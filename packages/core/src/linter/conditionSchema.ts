@@ -1382,15 +1382,8 @@ export function getConditionsZodSchema(
           });
           return z.NEVER;
         }
-        const groups = ["and", "or", "not"].filter(owns);
-        if (groups.length)
-          selected = z
-            .object({
-              [groups[0]]: z
-                .array(expression)
-                .min(1, `\`${groups[0]}\` must contain at least one condition`),
-            })
-            .strict();
+        const group = Object.keys(groupSchemas).find(owns);
+        if (group) selected = groupSchemas[group];
         else if (owns("variable")) selected = variableSchema;
         else if (owns("input")) {
           if (!input) {
@@ -1423,13 +1416,26 @@ export function getConditionsZodSchema(
       return result.data;
     }),
   );
+  // Built once, since building a schema takes far longer than parsing a condition with it.
+  const groupSchemas: Record<string, z.ZodTypeAny> = Object.fromEntries(
+    ["and", "or", "not"].map((group) => [
+      group,
+      z
+        .object({
+          [group]: z.array(expression).min(1, `\`${group}\` must contain at least one condition`),
+        })
+        .strict(),
+    ]),
+  );
+  const listSchema = z
+    .array(expression)
+    .min(1, "conditions must not be empty. Use '*' to match everything.");
   const schema = z.unknown().transform((value, ctx) => {
     if (value === "*") return value;
-    const result = (
-      Array.isArray(value)
-        ? z.array(expression).min(1, "conditions must not be empty. Use '*' to match everything.")
-        : expression
-    ).safeParse(value, diagnosticParseOptions);
+    const result = (Array.isArray(value) ? listSchema : expression).safeParse(
+      value,
+      diagnosticParseOptions,
+    );
     if (!result.success) {
       for (const issue of result.error.issues) ctx.addIssue({ ...issue });
       return z.NEVER;

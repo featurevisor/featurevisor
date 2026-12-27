@@ -10,6 +10,7 @@ jest.mock("../useCatalogIndex", () => ({
 }));
 
 import { CatalogProvider } from "../context/CatalogContext";
+import { getShown, writePieces } from "../components/valuePieces";
 import { ListPage, getListEntities, getFilterChips } from "./ListPage";
 import { OverviewPage } from "./HomePage";
 import { getHistoryMatcher } from "./HistoryPage";
@@ -97,6 +98,22 @@ describe("Catalog index views", () => {
     ).not.toContain("with:composition");
   });
 
+  it("tells the default of each variable in short, where any has one", () => {
+    const tell = (value: unknown) => writePieces(getShown(value));
+    withIndex({
+      variable: [
+        { key: "maintenance", variableType: "boolean", defaultValue: tell(false) },
+        { key: "hero", variableType: "object", defaultValue: tell({ title: "Hello", columns: 2 }) },
+        { key: "screen", variableType: "object", isComposed: true },
+      ],
+    });
+    const text = textContent(render("/variables"));
+    expect(text).toContain("Default: false");
+    expect(text).toContain("Default: title Hello, columns 2");
+    withIndex({ variable: [{ key: "screen", variableType: "object", isComposed: true }] });
+    expect(textContent(render("/variables"))).not.toContain("Default");
+  });
+
   it("shows attribute formats beside their type and filters by either", () => {
     const entities = [
       { key: "signupDate", href: "", attributeType: "string", attributeFormat: "date-time" },
@@ -108,9 +125,9 @@ describe("Catalog index views", () => {
     const html = render("/attributes");
     expect(html).toContain(">string · date-time</code>");
     expect(html).toContain(">string · semver</code>");
-    expect(html).toContain(">oneOf</code>");
+    expect(html).toContain(">one of</code>");
     expect(getFilterChips(mockIndex as CatalogIndex, "attributes")).toEqual([
-      { label: "oneOf", token: "type:oneOf", group: "Type" },
+      { label: "one of", token: "type:oneOf", group: "Type" },
       { label: "string", token: "type:string", group: "Type" },
       { label: "date-time", token: "format:date-time", group: "Format" },
       { label: "semver", token: "format:semver", group: "Format" },
@@ -177,19 +194,22 @@ describe("Catalog index views", () => {
           lastModified: commit("Carol", "2026-03-01T00:00:00Z"),
           created: commit("Alice", "2026-01-01T00:00:00Z"),
         },
+        { key: "zebra" },
       ],
     });
 
     const modified = render("/features?sort=modified");
-    expect(textContent(modified)).toContain("Modified");
+    expect(textContent(modified)).toContain("Changed");
     expect(modified).toContain('dateTime="2026-03-01T00:00:00Z"');
-    expect(modified).toContain("Recently modified");
+    expect(modified).toContain("Recently changed");
 
     const created = render("/features?sort=created");
     expect(textContent(created)).toContain("Created");
-    expect(textContent(created)).not.toContain("Modified");
+    expect(textContent(created)).not.toContain("Changed");
     expect(created).toContain('dateTime="2026-01-01T00:00:00Z"');
     expect(created).toMatch(/data-tip="Created [^"]* by Alice"/);
+    // One that is not committed yet is the newest there is
+    expect(textContent(created)).toMatch(/zebra.*uncommitted.*checkout/);
   });
 
   it("waits only where what is still being read decides the answer", () => {
@@ -199,10 +219,15 @@ describe("Catalog index views", () => {
     const early: CatalogPart[] = ["history", "targets", "datafiles"];
     expect(list("", early)).toContain("Features1");
     // Its column keeps its place for the dates on their way
-    expect(list("", early)).toContain("Modified");
-    expect(list("", [])).not.toContain("Modified");
-    for (const query of ["?sort=-modified", "?q=target:web", "?q=in:targets"]) {
+    expect(list("", early)).toContain("Changed");
+    expect(list("", [])).not.toContain("Changed");
+    for (const query of ["?sort=-modified", "?q=target:web", "?q=without:targets"]) {
       expect(list(query, early)).toContain("Loading features");
+      // Only the rows wait: what is typed and the menu pressed are still there
+      expect(list(query, early)).toContain("Features1");
+      expect(render(`/features${query}`, { editors: [], pending: early })).toContain(
+        'placeholder="Search features…"',
+      );
       expect(list(query, ["datafiles"])).not.toContain("Loading features");
     }
     expect(list("?sort=-name", early)).toContain("checkout");
@@ -239,6 +264,77 @@ describe("Catalog index views", () => {
     expect(getFilterChips(mockIndex as CatalogIndex, "segments").map((chip) => chip.token)).toEqual(
       ["with:usage", "without:usage"],
     );
+  });
+
+  it("filters every kind of definition by the Targets it is in", () => {
+    const targets = [{ key: "web" }, { key: "web-admin" }, { key: "Kiosk" }];
+    const lists: Array<[EntityPath, string]> = [
+      ["features", "feature"],
+      ["variables", "variable"],
+      ["segments", "segment"],
+      ["attributes", "attribute"],
+      ["schemas", "schema"],
+    ];
+    for (const [entityPath, type] of lists) {
+      const entities = [
+        { key: "a", targets: ["web", "web-admin"] },
+        { key: "b", targets: ["web-admin"] },
+        { key: "c", targets: [] },
+        { key: "d", archived: true },
+      ] as EntitySummary[];
+      withIndex({ [type]: entities, target: targets });
+      const chips = () =>
+        getFilterChips(mockIndex as CatalogIndex, entityPath)
+          .filter((chip) => chip.group === "Targets")
+          .map((chip) => [chip.label, chip.token]);
+      // One that delivers none of these is named too, as that is an answer
+      expect(chips()).toEqual([
+        ["Kiosk", "target:Kiosk"],
+        ["web", "target:web"],
+        ["web-admin", "target:web-admin"],
+        ["None", "without:targets"],
+      ]);
+      const keys = (query: string) => getListEntities(entities, query, "name").map((e) => e.key);
+      expect(keys("target:web")).toEqual(["a"]);
+      expect(keys("target:WEB-admin")).toEqual(["a", "b"]);
+      expect(keys("target:web target:web-admin")).toEqual(["a"]);
+      expect(keys("target:Kiosk")).toEqual([]);
+      expect(keys("without:targets")).toEqual(["c", "d"]);
+      expect(keys("with:targets")).toEqual(["a", "b"]);
+      expect(render(`/${entityPath}?q=target:web`)).toMatch(/>Targets<\/span>.*>web<\/span>/);
+      expect(render(`/${entityPath}?q=target:web`)).not.toContain("is not a filter");
+      // An archived definition is in none by itself, which is no reason to ask for those in none
+      withIndex({ [type]: [entities[0], entities[3]], target: targets });
+      expect(chips()).toHaveLength(3);
+      withIndex({ [type]: entities });
+      expect(chips()).toEqual([]);
+    }
+    withIndex({ test: [{ key: "a.spec", testKind: "feature" }], target: targets });
+    expect(filterMenus(render("/tests"))).toEqual(["Kind"]);
+    expect(filterMenus(render("/targets"))).toEqual([]);
+  });
+
+  it("keeps the count beside a Target short, as its own page lists what it delivers", () => {
+    withIndex({
+      feature: [{ key: "checkout", targets: ["web"] }, { key: "search" }],
+      variable: [{ key: "limit", targets: ["web"] }],
+      target: [{ key: "ios" }, { key: "web" }],
+    });
+    const text = textContent(render("/features?q=target:web"));
+    expect(text).toContain("Features1 of 2");
+    expect(text).not.toContain("also");
+  });
+
+  it("goes below the search field by how many menus there are, not by what they say", () => {
+    withIndex({
+      feature: [{ key: "checkout", environments: ["production"], tags: ["web"], targets: ["web"] }],
+      target: [{ key: "web" }],
+    });
+    const widths = ["", "?q=target:web+tag:web+in:production"].map(
+      (query) => render(`/features${query}`).match(/flex-basis:([^"]+)/)?.[1],
+    );
+    expect(widths[0]).toMatch(/rem$/);
+    expect(widths[1]).toBe(widths[0]);
   });
 
   it("names what each menu has on, and offers Reset", () => {

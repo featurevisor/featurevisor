@@ -38,6 +38,7 @@ const complete: Required<EntitySummary> = {
   hasVariations: true,
   hasVariables: false,
   variableType: "string",
+  defaultValue: ["1title ", "0Everything"],
   isComposed: false,
   hasTests: true,
   testKind: "scenario",

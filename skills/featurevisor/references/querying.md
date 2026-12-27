@@ -49,6 +49,7 @@ npx featurevisor query "FROM features WHERE differs ENVIRONMENT * SELECT feature
 | How many does each team own?                 | `FROM features, variables SELECT owner, count() GROUP BY owner`                                                                    |
 | What lacks an owner, a description or tests? | `FROM features, variables WHERE owner notExists or description notExists or not tested SELECT kind, key, owner`                    |
 | Which deadlines are due?                     | `FROM features, variables, segments WHERE deadlineStatus in ['overdue', 'today'] SELECT kind, key, owner, deadlineType, deadline`  |
+| What was introduced lately, and by whom?     | `FROM features, variables, segments, attributes SELECT kind, key, createdBy, created ORDER BY created DESC LIMIT 10`               |
 | Which flags are candidates for cleanup?      | `FROM features WHERE variations empty and rollout(feature(key)) = 100 SELECT key, owner, updated ORDER BY updated`                 |
 
 Adapt the keys, attributes and environments to the project, and read the answers from the output rather than predicting them. Each value in `--json` carries `why`, with the reason and the rule. Keep using `evaluate --explain` for every condition and bucket behind one answer, and `find-usage` for dependencies at any depth, since FQL's `segments`, `attributes` and `requires` are direct.
@@ -176,9 +177,11 @@ It serves `http://127.0.0.1:3000` in watch mode, reloading on every saved change
 2. Open the URL in your browser tool if you have one, otherwise give it to the user.
 3. Every edit you save appears there, so the user reviews changes visually instead of reading YAML diffs.
 
+Start `npx featurevisor editor` instead when the user wants to change definitions there as well ([cli.md](cli.md#editor)).
+
 The Catalog's sidebar also links its **Query** page, in beta, which answers questions across the whole project as tables written in FQL: rollouts in progress, what differs between environments, what one person or several get, who owns what, and more. A query lives in its link, so you can hand the user a link to the answer. Read [catalog-query.md](catalog-query.md) before writing FQL.
 
-Its search accepts qualifiers such as `tag:web`, `in:production`, `with:variations`, `variable:colour`, `without:tests` and `archived:false`. `uses:netherlands` finds what depends on `netherlands`, directly or not, and `usedby:chatFileUpload` finds what `chatFileUpload` depends on. A schema's page shows its fields with their titles, choices and messages, the targets that deliver it, its mutations by environment and its issues on tabs of their own, and its specs. `npx featurevisor catalog export` builds a static site for hosting, and `--test-report=<file>` shows results from `npx featurevisor test --json` output saved to a file.
+Its search accepts qualifiers such as `tag:web`, `target:web`, `in:production`, `with:variations`, `variable:colour`, `without:tests` and `archived:false`. `uses:netherlands` finds what depends on `netherlands`, directly or not, and `usedby:chatFileUpload` finds what `chatFileUpload` depends on. A schema's page shows its fields with their titles, choices and messages, the targets that deliver it, its mutations by environment and its issues on tabs of their own, and its specs. `npx featurevisor catalog export` builds a static site for hosting, and `--test-report=<file>` shows results from `npx featurevisor test --json` output saved to a file.
 
 When the person asking prefers the Catalog to the CLI, point them to where each answer lives ([Catalog docs](https://featurevisor.com/docs/catalog/#questions-it-answers)):
 

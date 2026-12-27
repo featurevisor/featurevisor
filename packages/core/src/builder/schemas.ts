@@ -18,7 +18,7 @@ import {
   segmentNode,
   variableNode,
 } from "../datasource/dependencies";
-import { visitConditionLocations } from "../datasource/conditionLocations";
+import { visitConditionLocations } from "@featurevisor/expressions";
 import {
   canBeBlank,
   hasEmbed,

@@ -16,17 +16,17 @@
  *
  *   2xs   11px  an axis, a key of the keyboard
  *   xs    12px  a caption, a count, a second line
- *   ui    13px  almost everything
- *   sm    14px  prose
+ *   ui    13px  almost everything, on lines of 20px
  *   lead  15px  a sentence that opens a page
  */
 @theme {
   --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
   --text-2xs--letter-spacing: 0.005em;
   --text-xs--letter-spacing: 0em;
   --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.25rem;
   --text-ui--letter-spacing: -0.003em;
-  --text-sm--letter-spacing: -0.006em;
   --text-lead: 0.9375rem;
   --text-lead--letter-spacing: -0.009em;
   --text-base--letter-spacing: -0.011em;
@@ -161,6 +161,82 @@
     border: 0;
     border-radius: 0;
     background: transparent;
+  }
+}
+
+/*
+ * What the lines of a table go by, in view as the others scroll past behind it. It covers the
+ * margin before it as well, and they fade as they get to it.
+ */
+[data-pinned] .first-column {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: linear-gradient(to left, transparent, var(--mv-color-elevated) 1.5rem);
+  box-shadow: -1rem 0 0 var(--mv-color-elevated);
+}
+
+/* Until any does there is nothing to cover, and what is behind it stays one piece */
+@supports (animation-timeline: scroll()) {
+  [data-pinned] .first-column {
+    background: none;
+    box-shadow: none;
+    animation: cover-column linear both;
+    animation-timeline: scroll(nearest inline);
+    animation-range: 0 1rem;
+  }
+}
+
+@keyframes cover-column {
+  1%,
+  to {
+    background: linear-gradient(to left, transparent, var(--mv-color-elevated) 1.5rem);
+    box-shadow: -1rem 0 0 var(--mv-color-elevated);
+  }
+}
+
+/* With hardly room for a second one beside it, it goes by as well */
+@container (width < 16rem) {
+  [data-pinned] .first-column {
+    position: static;
+    background: none;
+    box-shadow: none;
+    animation: none;
+  }
+}
+
+/* Where the margin is that of its lines, rather than of what they are scrolled in */
+[data-pinned][data-outer] .first-column {
+  left: 1rem;
+
+  .card & {
+    left: 0;
+  }
+}
+
+/*
+ * What goes on beyond the edge of its box fades towards it until there is no more to come. The line
+ * around the box stays as it is, and so does anything that fits.
+ */
+@utility scrolls-aside {
+  overflow-x: auto;
+  scroll-padding-right: 2rem;
+
+  @supports (animation-timeline: scroll()) {
+    animation: fade-aside linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: calc(100% - 2rem) 100%;
+  }
+}
+
+@keyframes fade-aside {
+  from,
+  49% {
+    mask-image:
+      linear-gradient(to left, transparent, #000 2rem), linear-gradient(#000 0 0),
+      linear-gradient(#000 0 0);
+    mask-clip: padding-box, padding-box, border-box;
+    mask-composite: add, exclude;
   }
 }
 
@@ -356,6 +432,18 @@
   color: var(--mv-color-faint);
 }
 
+/* 13px text in a row with 12px text, on its line: their boxes are rounded apart by a pixel */
+@utility beside-caption {
+  position: relative;
+  top: -1px;
+}
+
+/* The other way round: 12px text centred in a row of 13px text, such as a count after a name */
+@utility beside-ui {
+  position: relative;
+  top: 1px;
+}
+
 :root {
   --mv-font-sans:
     "Inter Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
@@ -474,22 +562,6 @@ pre,
   background: color-mix(in oklab, var(--mv-color-accent) 30%, transparent);
 }
 
-.variable-schema-col-path {
-  width: 28%;
-}
-
-.variable-schema-col-type {
-  width: 14%;
-}
-
-.variable-schema-col-constraints {
-  width: 30%;
-}
-
-.variable-schema-col-description {
-  width: 28%;
-}
-
 /*
  * With reduced motion nothing travels, grows or lights up. Colour and opacity still fade, since
  * they move nothing and a page that only jumps is harder to follow, not easier.
@@ -523,5 +595,36 @@ pre,
 
   .pressable:active:not(:disabled) {
     scale: none;
+  }
+}
+
+/*
+ * With colours of the reader's own, as in a high contrast theme, the browser draws no background
+ * and no shadow. What only those told apart has a line around it, and what counts by being filled,
+ * a tick or a dot, stays filled.
+ */
+@media (forced-colors: active) {
+  .ticks,
+  .rounded-full,
+  .w-2.rounded-sm {
+    forced-color-adjust: none;
+  }
+
+  .shadow-pop,
+  .shadow-tip,
+  .shadow-soft,
+  button.bg-primary {
+    outline: 1px solid CanvasText;
+  }
+
+  :is(a, button)[aria-current]:not([aria-current="false"]),
+  button[aria-pressed="true"],
+  [role="option"]:is([data-active="true"], [aria-selected="true"]:not([data-active])) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  :focus-visible {
+    outline: 2px solid Highlight !important;
   }
 }

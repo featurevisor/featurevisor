@@ -8,41 +8,39 @@ import {
   OverviewChip,
   MarkdownContent,
   Notice,
+  Permalink,
 } from "../../components/ui";
 import { ConditionTree, RootConditionsBox, SharedConditionView } from "../../components/trees";
-import { RuleOutcome, RuleValues } from "../../components/variations";
+import { useRowKeys } from "../../components/rowKeys";
+import { ValueParts } from "../../components/value";
+import { ForceOutcome, RuleValues, RuleVariation } from "../../components/variations";
 import { parseEntityConditions, type ConditionNode } from "../../components/conditionExpression";
-import {
-  FormattedValue,
-  RulePermalink,
-  isEveryoneSelector,
-  slugifyFragment,
-  useEntityDetail,
-  useScrollToHash,
-  RuleColumns,
-} from "./shared";
+import { isEveryoneSelector, slugifyFragment, useEntityDetail, RuleColumns } from "./shared";
 import {
   EnvironmentCount,
   EnvironmentPills,
   InheritanceNotice,
-  getEnvironmentItems,
   useComparedEnvironments,
+  useEnvironmentItems,
   useInheritEnvironments,
   useSelectedEnvironment,
 } from "./environments";
 import { EnvironmentComparison } from "./comparison";
 import { withInheritedEntries } from "../../environmentInheritance";
+import { Editable } from "../../editable";
 import { getDefinitionIn } from "../../environmentSets";
 import { Icon } from "../../components/icons";
 import { describeRollout, formatPercentage, RolloutValue, Ticks } from "../../components/rollout";
-import { useRollouts } from "./rollout";
+import { useScrollToHash } from "../../components/scrollToHash";
+import { ForcedNote, useRollouts } from "./rollout";
+import { getForced } from "./summary";
 
 export function FeatureRulesTab() {
   const { detail, setKey } = useEntityDetail();
   const { environmentKey } = useParams();
   const entity = detail.entity as Record<string, any>;
   const inherit = useInheritEnvironments();
-  const environments = getEnvironmentItems(detail, "rules", inherit);
+  const environments = useEnvironmentItems(detail, "rules");
   const resolved = withInheritedEntries(entity, inherit);
   const selectedEnvironment = useSelectedEnvironment(environments, environmentKey, resolved.rules);
   // What the rules of an environment read besides, as that environment has it
@@ -89,6 +87,7 @@ export function FeatureRulesTab() {
       forceDecides={hasDecidingForce(
         environments.length > 0 ? resolved.force?.[selectedEnvironment] : entity.force,
       )}
+      forced={getForced(resolved, selectedEnvironment)}
       observedRuleKeys={
         detail.observedRules
           ? new Set(
@@ -112,7 +111,7 @@ export function FeatureForceTab() {
   const { environmentKey } = useParams();
   const entity = detail.entity as Record<string, any>;
   const inherit = useInheritEnvironments();
-  const environments = getEnvironmentItems(detail, "force", inherit);
+  const environments = useEnvironmentItems(detail, "force");
   const resolved = withInheritedEntries(entity, inherit);
   const selectedEnvironment = useSelectedEnvironment(environments, environmentKey, resolved.force);
   const rows = environments.length > 0 ? resolved.force?.[selectedEnvironment] : entity.force;
@@ -122,7 +121,8 @@ export function FeatureForceTab() {
   return (
     <FeatureRows
       title="Force"
-      emptyTitle="No forced entries"
+      emptyTitle="No force entries"
+      emptyDescription="A force entry gives some users what they should have whatever the rules say, such as those who test the feature."
       base="force"
       environments={environments}
       selectedEnvironment={selectedEnvironment}
@@ -139,6 +139,7 @@ export function FeatureForceTab() {
 function FeatureRows(props: {
   title: string;
   emptyTitle?: string;
+  emptyDescription?: string;
   base: string;
   environments: string[];
   selectedEnvironment?: string;
@@ -154,6 +155,8 @@ function FeatureRows(props: {
   showFallthrough?: boolean;
   /** Rules only: a force entry sets enabled, so it can decide before requirements and rules. */
   forceDecides?: boolean;
+  /** Rules only: what a force entry sets for everyone, which leaves nothing for rules to decide */
+  forced?: boolean;
   /** Rules only: the feature's variations, which rules without their own allocation use. */
   featureVariations?: Array<{ value?: unknown; weight?: unknown }>;
   observedRuleKeys?: Set<string>;
@@ -171,6 +174,10 @@ function FeatureRows(props: {
       return <Navigate to={`../${props.base}`} replace />;
     }
   }
+  const at = [props.base, ...(props.selectedEnvironment ? [props.selectedEnvironment] : [])];
+  const add = (first?: boolean) => (
+    <Editable kind="add" at={at} what={props.base === "force" ? "force" : "rule"} first={first} />
+  );
 
   return (
     <div className="space-y-4">
@@ -181,7 +188,9 @@ function FeatureRows(props: {
         compared={compared}
         onCompare={setCompared}
         detailOf={props.environmentDetail}
-      />
+      >
+        <Editable kind="environment" at={at} />
+      </EnvironmentPills>
 
       {compared && props.rowsByEnvironment ? (
         <EnvironmentComparison
@@ -208,6 +217,8 @@ function FeatureRows(props: {
             />
           )}
 
+          <ForcedNote forced={props.forced} to={`../force/${props.selectedEnvironment || ""}`} />
+
           {props.requirement && (
             <RootConditionsBox node={props.requirement} setKey={props.setKey}>
               Checked before these rules. When they are not met, the feature is disabled.
@@ -226,9 +237,16 @@ function FeatureRows(props: {
                     : props.environments.length > 0
                       ? `The feature is disabled for everyone in ${props.selectedEnvironment}.`
                       : "The feature is disabled for everyone."
-                  : undefined
+                  : props.emptyDescription
               }
+              action={add(true)}
             />
+          )}
+          {props.rows.length > 1 && (
+            <p className="text-ui leading-5 text-muted">
+              {props.base === "rules" ? "Rules" : "Force entries"} are checked in order and the
+              first match decides.
+            </p>
           )}
           {props.rows.length > 0 && (
             <RuleList
@@ -240,6 +258,7 @@ function FeatureRows(props: {
               setKey={props.setKey}
             />
           )}
+          {props.rows.length > 0 && add()}
           {/* A rule for everyone catches every user, so nobody falls through it. */}
           {props.showFallthrough &&
             props.rows.length > 0 &&
@@ -269,10 +288,18 @@ function RuleList(props: {
   observedRuleKeys?: Set<string>;
   setKey?: string;
 }) {
-  const hasRollout = props.rows.some((row) => typeof row.percentage === "number");
-  const columns = hasRollout
-    ? "@2xl:grid-cols-[minmax(7.5rem,1.1fr)_minmax(0,2fr)_minmax(9.5rem,0.9fr)_minmax(0,1.6fr)]"
-    : "@2xl:grid-cols-[minmax(7.5rem,1fr)_minmax(0,2fr)_minmax(0,1.8fr)]";
+  const what = props.isRules ? "rule" : "force";
+  const variations = props.featureVariations || [];
+  const rowKeys = useRowKeys(props.rows, props.idPrefix.join("-"));
+  // Without any, a rule says who gets the feature and how many of them, and that is all
+  const hasVariations =
+    props.isRules &&
+    (variations.length > 0 || props.rows.some((row) => row.variation || row.variationWeights));
+  const columns = !props.isRules
+    ? "@2xl:grid-cols-[minmax(7.5rem,1fr)_minmax(0,2fr)_minmax(0,1.8fr)]"
+    : hasVariations
+      ? "@2xl:grid-cols-[minmax(7.5rem,1.1fr)_minmax(0,2fr)_minmax(9.5rem,0.9fr)_minmax(0,1.9fr)]"
+      : "@2xl:grid-cols-[minmax(7.5rem,1.1fr)_minmax(0,3.2fr)_minmax(12.5rem,1.3fr)]";
 
   return (
     <SharedConditionView.Provider value>
@@ -282,73 +309,96 @@ function RuleList(props: {
           labels={[
             props.isRules ? "Rule" : "Entry",
             "Conditions",
-            ...(hasRollout ? ["Rollout"] : []),
-            "Outcome",
+            ...(props.isRules ? ["Rollout"] : ["Outcome"]),
+            ...(hasVariations ? ["Variation"] : []),
           ]}
         />
         <div className="divide-y divide-border">
           {props.rows.map((row, index) => {
             const ruleKey = String(row.key || `#${index + 1}`);
+            const at = [...props.idPrefix.filter((part) => part !== undefined), index];
             const ruleId = slugifyFragment([...props.idPrefix, ruleKey].filter(Boolean).join("-"));
 
             return (
-              <section
-                key={row.key || index}
-                className={`grid gap-x-4 @4xl:gap-x-6 gap-y-4 p-4 @2xl:items-start ${columns}`}
-              >
-                <div className="min-w-0">
-                  <div className="group flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <h2
-                      id={ruleId}
-                      className="font-mono text-ui font-medium leading-6 text-text [overflow-wrap:anywhere]"
-                    >
-                      <EntityKey value={ruleKey} />
-                    </h2>
-                    {row.promotable === false && <Badge>not promotable</Badge>}
-                    <RulePermalink targetId={ruleId} />
-                  </div>
-                  {props.observedRuleKeys?.has(ruleKey) && (
-                    <p className="flex items-center gap-1.5 text-xs leading-5 text-success">
-                      <Icon name="check" className="h-3 w-3" />
-                      observed in tests
-                    </p>
-                  )}
-                  {row.summary && (
-                    <p className="mt-0.5 text-ui leading-5 text-muted">{row.summary}</p>
-                  )}
-                  {row.description && (
-                    <div className="mt-0.5">
-                      <MarkdownContent value={row.description} quiet />
+              <Editable key={rowKeys[index]} kind="row" at={at} what={what}>
+                <section
+                  className={`grid gap-x-4 @4xl:gap-x-6 gap-y-4 p-4 @2xl:items-start ${columns}`}
+                >
+                  <div className="min-w-0">
+                    <div className="group flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <h2
+                        id={ruleId}
+                        className="font-mono text-ui font-medium leading-6 text-text [overflow-wrap:anywhere]"
+                      >
+                        <Editable kind="name" at={at} what={what}>
+                          <EntityKey value={ruleKey} />
+                        </Editable>
+                      </h2>
+                      {row.promotable === false && <Badge>not promotable</Badge>}
+                      <Permalink targetId={ruleId} label="Link to this rule" />
                     </div>
-                  )}
-                </div>
-
-                <div className="min-w-0 space-y-1.5">
-                  <h3 className="caption @2xl:sr-only">Conditions</h3>
-                  <ConditionTree conditions={row.conditions} setKey={props.setKey} />
-                </div>
-
-                {hasRollout && (
-                  <div className="min-w-0 max-w-sm space-y-1.5">
-                    <h3 className="caption @2xl:sr-only">Rollout</h3>
-                    {typeof row.percentage === "number" && <Rollout value={row.percentage} />}
+                    {props.observedRuleKeys?.has(ruleKey) && (
+                      <p className="flex items-center gap-1.5 text-xs leading-5 text-success">
+                        <Icon name="check" className="h-3 w-3" />
+                        observed in tests
+                      </p>
+                    )}
+                    {row.summary && (
+                      <p className="mt-0.5 text-ui leading-5 text-muted">
+                        <Editable kind="text" at={[...at, "summary"]} label="summary">
+                          {row.summary}
+                        </Editable>
+                      </p>
+                    )}
+                    <Editable kind="text" at={[...at, "description"]} label="description" block>
+                      {row.description && (
+                        <div className="mt-0.5">
+                          <MarkdownContent value={row.description} quiet />
+                        </div>
+                      )}
+                    </Editable>
                   </div>
-                )}
 
-                <RuleOutcome
-                  row={row}
-                  className="min-w-0"
-                  ruleDefaults={props.isRules ? { variations: props.featureVariations } : undefined}
-                />
+                  <div className="min-w-0 space-y-1.5">
+                    <h3 className="caption @2xl:sr-only">Conditions</h3>
+                    <Editable kind="conditions" at={[...at, "conditions"]} everyone>
+                      <ConditionTree conditions={row.conditions} setKey={props.setKey} />
+                    </Editable>
+                  </div>
 
-                {/* Values can run long, so they take the width beside the rule's name */}
-                <RuleValues
-                  row={row}
-                  idPrefix={ruleId}
-                  setKey={props.setKey}
-                  className="min-w-0 @2xl:col-start-2 @2xl:-col-end-1"
-                />
-              </section>
+                  {props.isRules ? (
+                    <div className="min-w-0 max-w-sm space-y-1.5">
+                      <h3 className="caption @2xl:sr-only">Rollout</h3>
+                      {typeof row.percentage === "number" && (
+                        <Editable kind="percentage" at={[...at, "percentage"]}>
+                          <Rollout value={row.percentage} />
+                        </Editable>
+                      )}
+                    </div>
+                  ) : (
+                    <ForceOutcome row={row} at={at} className="min-w-0" />
+                  )}
+
+                  {hasVariations && (
+                    <RuleVariation
+                      row={row}
+                      at={at}
+                      variations={variations}
+                      // Its bar ends before what a row offers in its corner while editing
+                      className="min-w-0 @2xl:pr-[var(--room,2.75rem)]"
+                    />
+                  )}
+
+                  {/* Values can run long, so they take the width beside the rule's name */}
+                  <RuleValues
+                    row={row}
+                    at={at}
+                    idPrefix={ruleId}
+                    setKey={props.setKey}
+                    className="min-w-0 @2xl:col-start-2 @2xl:-col-end-1"
+                  />
+                </section>
+              </Editable>
             );
           })}
         </div>
@@ -404,16 +454,24 @@ function ExposeNotice(props: { expose: unknown; environment?: string }) {
           {scope} built by targets that select these tags include this feature. Targets without tag
           selectors still include it.
         </span>
-        <span className="mt-2 flex flex-wrap gap-1.5">
-          {props.expose.map((tag) => (
-            <OverviewChip key={String(tag)}>#{String(tag)}</OverviewChip>
-          ))}
+        <span className="mt-2 flex">
+          <Editable
+            kind="value"
+            at={props.environment ? ["expose", props.environment] : ["expose"]}
+            label="tags it is exposed to"
+          >
+            <span className="flex flex-wrap gap-1.5">
+              {props.expose.map((tag) => (
+                <OverviewChip key={String(tag)}>#{String(tag)}</OverviewChip>
+              ))}
+            </span>
+          </Editable>
         </span>
       </>
     );
   } else {
     title = "Exposure";
-    body = <FormattedValue value={props.expose} />;
+    body = <ValueParts value={props.expose} />;
   }
 
   return (

@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { decodeRouteSegment, entityLabels, getBasePath, getEntityRoute } from "../entityTypes";
 import { useCatalog } from "../context/CatalogContext";
+import { useEditorialCommands } from "../editable";
 import { joinWords } from "../environmentSets";
 import { getRollout, getRolloutFeatures, orderEnvironments } from "../rolloutState";
 import type { CatalogEntityType, CatalogIndex } from "../types";
@@ -28,7 +29,13 @@ function findDescription(index: CatalogIndex | undefined, type: CatalogEntityTyp
 /** Something the palette can do, such as switching the theme */
 export interface Command {
   label: string;
-  icon: IconName;
+  icon: IconName | { kind: Kind } | React.ComponentType<{ className?: string }>;
+  /** What others may look for it by */
+  besides?: string;
+  /** What it is about, for one that is about what is on the page */
+  group?: string;
+  /** For what is not to be done by whoever presses Enter a letter too soon */
+  tone?: "danger";
   run: () => void;
   /** The shortcut that does the same */
   keys?: string[];
@@ -52,6 +59,12 @@ function matchesName(name: string, query: string) {
     .split(/\s+/)
     .filter(Boolean)
     .every((term) => words.some((word) => word.startsWith(term)));
+}
+
+/** Whether a name was typed as it is said, which no definition can be called with a space in it */
+function isSaid(name: string, query: string) {
+  const typed = query.trim().toLowerCase();
+  return typed.includes(" ") && name.toLowerCase().startsWith(typed);
 }
 
 function useCurrentSetKey() {
@@ -107,12 +120,6 @@ export function GlobalSearch(props: { commands: Command[] }) {
   const { sets } = useCatalog().manifest;
   const { index } = useCatalogIndex(setKey, open && (!sets || Boolean(setKey)));
 
-  React.useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    setActive(0);
-  }, [open, setKey]);
-
   // Tokenizing every summary takes a moment on large projects. Do it while the reader
   // is still reaching for the keyboard, not on the first keystroke.
   React.useEffect(() => {
@@ -126,6 +133,9 @@ export function GlobalSearch(props: { commands: Command[] }) {
     const focused = document.activeElement;
     returnFocusRef.current =
       focused instanceof HTMLElement && focused !== document.body ? focused : null;
+    // Along with opening, as whoever types at once would add to what was looked for last
+    setQuery("");
+    setActive(0);
     setOpen(true);
   }
 
@@ -159,8 +169,13 @@ export function GlobalSearch(props: { commands: Command[] }) {
     [searching, index, searchQuery],
   );
   const { commands } = props;
+  const getEditorialCommands = useEditorialCommands();
   const items = React.useMemo<Item[]>(() => {
     if (!open) return [];
+    const toItem = (command: Command) => {
+      const { label, group = "Commands" } = command;
+      return { group, id: `command:${group}:${label}`, kind: "command" as const, command };
+    };
     const matches = (name: string) => !searching || matchesName(name, searchQuery);
     // Pages the project has nothing for stay out until they are asked for by name
     const pages = CATALOG_PAGES.filter(
@@ -168,35 +183,52 @@ export function GlobalSearch(props: { commands: Command[] }) {
         matches(page.label) &&
         (searching || (index ? hasPage(index, page) : !OPTIONAL_PAGES.has(page.kind))),
     );
-    return [
+    const all = [...getEditorialCommands(setKey), ...commands].filter(({ label, besides = "" }) =>
+      matches(`${label} ${besides}`),
+    );
+    const toPage = (page: (typeof pages)[number]) => ({
+      group: "Pages",
+      id: `page:${page.path}`,
+      kind: "page" as const,
+      page,
+    });
+    // What it is called is a better match than what some definition says somewhere
+    const isNamed = found.some(({ key }) => matchesName(key, searchQuery));
+    const isFirst = searching && found.length > 0 && !isNamed;
+    const first = all.filter(
+      ({ label, tone }) => tone !== "danger" && (isFirst || isSaid(label, searchQuery)),
+    );
+    const left = all.filter((command) => !first.includes(command));
+    const items = [
+      ...(isFirst ? pages.map(toPage) : []),
+      ...first.map(toItem),
       ...(searching ? found : recent.slice(0, RECENT_LIMIT)).map((result) => ({
         group: searching ? "Definitions" : "Recently viewed",
         id: `${result.type}:${result.key}`,
         kind: "definition" as const,
         result,
       })),
-      ...pages.map((page) => ({
-        group: "Pages",
-        id: `page:${page.path}`,
-        kind: "page" as const,
-        page,
-      })),
-      ...commands
-        .filter((command) => matches(command.label))
-        .map((command) => ({
-          group: "Commands",
-          id: `command:${command.label}`,
-          kind: "command" as const,
-          command,
-        })),
+      ...left.filter(({ group }) => group).map(toItem),
+      ...(isFirst ? [] : pages.map(toPage)),
+      ...left.filter(({ group }) => !group).map(toItem),
     ];
-  }, [open, searching, searchQuery, found, recent, commands, index]);
+    if (items.length > 0 || !index) return items;
+    return getEditorialCommands(setKey, searchQuery).map(toItem);
+  }, [open, searching, searchQuery, found, recent, commands, index, setKey, getEditorialCommands]);
 
   React.useEffect(() => {
     listRef.current
       ?.querySelector(`[data-index="${active}"]`)
       ?.scrollIntoView?.({ block: "nearest" });
   }, [active]);
+
+  // Enter is about what was typed, and what is found for that may be a moment behind
+  const entered = React.useRef(false);
+  React.useEffect(() => {
+    if (!entered.current || query !== searchQuery) return;
+    entered.current = false;
+    choose(items[active]);
+  });
 
   function choose(item: Item | undefined) {
     if (!item) return;
@@ -222,7 +254,8 @@ export function GlobalSearch(props: { commands: Command[] }) {
       setActive((current) => Math.max(current - 1, 0));
     } else if (event.key === "Enter") {
       event.preventDefault();
-      choose(items[active]);
+      if (query === searchQuery) choose(items[active]);
+      else entered.current = true;
     } else if (event.key === "Escape") {
       close();
     } else if (event.key === "Tab") {
@@ -240,7 +273,7 @@ export function GlobalSearch(props: { commands: Command[] }) {
       aria-keyshortcuts="Meta+K Control+K /"
     >
       <Icon name="search" className="h-4 w-4 md:h-3.5 md:w-3.5 md:text-faint" />
-      <span className="hidden min-w-0 flex-1 truncate text-left text-ui text-faint group-hover:text-muted md:inline">
+      <span className="hidden min-w-0 flex-1 truncate text-left text-ui text-faint transition-colors group-hover:text-muted md:inline">
         Search…
       </span>
       <kbd className="hidden rounded border border-border px-1 font-sans text-2xs leading-[18px] text-faint md:inline">
@@ -274,6 +307,7 @@ export function GlobalSearch(props: { commands: Command[] }) {
                   autoFocus
                   value={query}
                   onChange={(event) => {
+                    entered.current = false;
                     setQuery(event.target.value);
                     setActive(0);
                   }}
@@ -336,7 +370,12 @@ export function GlobalSearch(props: { commands: Command[] }) {
                           itemIndex === active ? "bg-raised" : ""
                         }`}
                       >
-                        <PaletteRow item={item} active={itemIndex === active} index={index} />
+                        <PaletteRow
+                          item={item}
+                          active={itemIndex === active}
+                          index={index}
+                          repeats={iconOf(items[itemIndex - 1]) === iconOf(item)}
+                        />
                       </li>
                     </React.Fragment>
                   ))}
@@ -364,8 +403,22 @@ function hasDeadlines(index: CatalogIndex) {
   );
 }
 
-function PaletteRow(props: { item: Item; active: boolean; index?: CatalogIndex | null }) {
+/** Of what is done with one definition, which has the same icon a row after another */
+const iconOf = (item?: Item) =>
+  item?.kind === "command" && typeof item.command.icon === "object"
+    ? `${item.group}:${item.command.icon.kind}`
+    : item?.id;
+
+function PaletteRow(props: {
+  item: Item;
+  active: boolean;
+  index?: CatalogIndex | null;
+  /** Its icon is that of the row before, and says nothing again */
+  repeats?: boolean;
+}) {
   const { item } = props;
+  const icon = item.kind === "command" ? item.command.icon : undefined;
+  const OwnIcon = typeof icon === "function" ? icon : undefined;
   const iconProps = {
     className: `h-4 w-4 ${props.active ? "text-muted" : "text-faint"}`,
     light: props.active ? ("on" as const) : undefined,
@@ -375,10 +428,16 @@ function PaletteRow(props: { item: Item; active: boolean; index?: CatalogIndex |
     const keys = item.kind === "page" ? ["g", item.page.key] : item.command.keys;
     return (
       <>
-        {item.kind === "page" ? (
+        {props.repeats ? (
+          <span className="w-4 shrink-0" />
+        ) : item.kind === "page" ? (
           <KindIcon kind={item.page.kind} {...iconProps} />
+        ) : OwnIcon ? (
+          <OwnIcon className={iconProps.className} />
+        ) : typeof icon === "string" ? (
+          <Icon name={icon} {...iconProps} />
         ) : (
-          <Icon name={item.command.icon} {...iconProps} />
+          <KindIcon kind={(icon as { kind: Kind }).kind} {...iconProps} />
         )}
         <span className="min-w-0 flex-1 truncate text-text">
           {item.kind === "page" ? item.page.label : item.command.label}

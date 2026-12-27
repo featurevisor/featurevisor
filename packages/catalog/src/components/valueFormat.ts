@@ -53,6 +53,15 @@ export function formatFieldPath(path: ReadonlyArray<unknown>): string {
   return text;
 }
 
+/** The names and indexes that such a path is of */
+export function readFieldPath(text: string): Array<string | number> {
+  const parts = text.match(/\["(?:[^"\\]|\\.)*"\]|[^.[\]]+/g) || [];
+  return parts.map((part) => {
+    if (part.startsWith("[")) return JSON.parse(part.slice(1, -1)) as string;
+    return FIELD_INDEX.test(part) ? Number(part) : part;
+  });
+}
+
 /** Strings stay quoted so "" and "3" remain distinguishable from nothing and 3. */
 export function formatOperand(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(formatOperand).join(", ")}]`;
@@ -91,5 +100,6 @@ export const DECODED_JSON_DESCRIPTION =
   "The alias receives the evaluated, decoded JSON value, which may be an object, array, scalar or null.";
 
 export function formatVariableType(type: string | undefined, isComposed?: boolean) {
+  if (type === "oneOf") return "one of";
   return type === "json" && isComposed ? "json, decoded" : type;
 }

@@ -1,8 +1,7 @@
-import { getComparisonReads } from "@featurevisor/expressions";
+import { getComparisonReads, visitConditionLocations } from "@featurevisor/expressions";
 import type { Conditions } from "@featurevisor/types";
 
 import type { AllowedConditions, ConditionKind, ConditionLocation } from "../config";
-import { visitConditionLocations } from "../datasource/conditionLocations";
 import { walkConditionLeaves } from "../datasource/conditions";
 
 type Path = (string | number)[];

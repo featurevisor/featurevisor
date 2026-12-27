@@ -208,7 +208,7 @@ export function RolloutShares(props: { counts: Counts; linkTo: (state: RolloutSt
                 style={{ width: "calc(var(--length, 100%) - var(--gap))" }}
               />
             </span>
-            <span className="mt-2.5 block text-base font-medium leading-6 tabular-nums text-text group-hover/share:text-primary group-focus-visible/share:text-primary">
+            <span className="mt-2.5 block text-lead font-medium leading-6 tabular-nums text-text group-hover/share:text-primary group-focus-visible/share:text-primary">
               {count}
             </span>{" "}
             <span className="block text-ui leading-5 text-muted first-letter:uppercase group-hover/share:text-primary group-focus-visible/share:text-primary">

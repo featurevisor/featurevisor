@@ -22,10 +22,11 @@ import {
   PageSkeleton,
   Tabs,
   getLead,
+  useLead,
 } from "../components/ui";
 import { DependencyMapFullView } from "../components/dependencyMap";
 import { DeprecatedDependencies, LifecycleBanner } from "../components/insights";
-import { useEntityDependencies, useSummaryLookup } from "../components/dependencies";
+import { useEntityDependencies } from "../components/dependencies";
 import { describeDeadline } from "../components/metadata";
 import {
   getDeadlineClock,
@@ -34,8 +35,11 @@ import {
   getSummaryDeadlines,
 } from "../metadata";
 import { EnvironmentDot, describeEnvironmentStatus } from "../components/EnvironmentDot";
-import { Icon, KindIcon } from "../components/icons";
+import { CopyButton } from "../components/copyButton";
+import { ChangesOf } from "../components/mutations";
+import { KindIcon } from "../components/icons";
 import { useCatalog, useRevision } from "../context/CatalogContext";
+import { Editable, useDraft, useEditorial, useIsEditorial } from "../editable";
 import { queryHref } from "../query/link";
 import { whoGetsThisQuery } from "../query/report";
 import { formatFullTimestamp, formatRelative } from "../dates";
@@ -46,6 +50,7 @@ import { describePresence } from "../environmentSets";
 import { ENVIRONMENT_PARAM, EnvironmentSwitch, useDetailIn } from "./entityDetail/differences";
 import { countItems } from "./entityDetail/shared";
 import { countSchemaIssues, countSchemaMutations } from "./entityDetail/SchemaTabs";
+import { useShownSummary } from "./entityDetail/summary";
 import { countUsage } from "./entityDetail/UsageTab";
 
 // Tabs live in entityDetail/. The router and tests import them from this page.
@@ -60,99 +65,18 @@ export { UsageTab } from "./entityDetail/UsageTab";
 export { TestsTab } from "./entityDetail/TestsTab";
 export { HistoryTab } from "./entityDetail/HistoryTab";
 
-async function copyText(value: string) {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(value);
-      return;
-    } catch {
-      // Fall through for browsers that expose the API but deny access in the current context.
-    }
-  }
-
-  const textarea = document.createElement("textarea");
-  textarea.value = value;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.select();
-
-  let copied = false;
-
-  try {
-    copied = document.execCommand("copy");
-  } finally {
-    document.body.removeChild(textarea);
-  }
-
-  if (!copied) {
-    throw new Error("Could not copy entity key");
-  }
-}
-
 function CopyEntityKeyButton(props: { entityKey: string }) {
-  const [status, setStatus] = React.useState<"idle" | "copied" | "error">("idle");
-  const resetTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  React.useEffect(() => {
-    return () => {
-      if (resetTimer.current) {
-        clearTimeout(resetTimer.current);
-      }
-    };
-  }, []);
-
-  async function handleCopy() {
-    if (resetTimer.current) {
-      clearTimeout(resetTimer.current);
-    }
-
-    try {
-      await copyText(props.entityKey);
-      setStatus("copied");
-    } catch {
-      setStatus("error");
-    }
-
-    resetTimer.current = setTimeout(() => {
-      setStatus("idle");
-      resetTimer.current = null;
-    }, 2000);
-  }
-
-  const label =
-    status === "copied"
-      ? `Copied ${props.entityKey}`
-      : status === "error"
-        ? `Could not copy ${props.entityKey}`
-        : `Copy ${props.entityKey}`;
-
   return (
-    <>
-      <button
-        type="button"
-        aria-label={label}
-        data-tip={label}
-        onClick={handleCopy}
-        className={[
-          "inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint outline-none transition-[color,background-color,opacity]",
-          "opacity-100 md:opacity-0 md:group-hover:opacity-100",
-          "hover:bg-raised hover:text-text",
-          "focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent",
-          status === "copied"
-            ? "bg-emerald-50 text-emerald-700 !opacity-100"
-            : status === "error"
-              ? "bg-rose-50 text-rose-700 !opacity-100"
-              : "",
-        ].join(" ")}
-      >
-        <Icon name={status === "copied" ? "check" : "copy"} className="h-3.5 w-3.5" />
-      </button>
-      <span className="sr-only" aria-live="polite">
-        {status === "copied" ? "Entity key copied" : status === "error" ? "Copy failed" : ""}
-      </span>
-    </>
+    <CopyButton
+      what={props.entityKey}
+      getText={() => props.entityKey}
+      className={[
+        "inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint outline-none transition-[color,background-color,opacity]",
+        "opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100",
+        "hover:bg-raised hover:text-text",
+        "focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent",
+      ].join(" ")}
+    />
   );
 }
 
@@ -202,6 +126,7 @@ const ENTITY_TABS = new Set([
   "usage",
   "contents",
   "history",
+  "source",
 ]);
 
 /**
@@ -266,7 +191,7 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
       <h1 className="page-title mt-2">
         {label.singular} <span className="font-mono text-[0.92em]">{fullKey}</span> does not exist
       </h1>
-      <p className="mt-2 text-sm text-muted">
+      <p className="mt-2 text-ui text-muted">
         It may have been renamed or removed
         {props.setKey ? ", or it may belong to another set." : "."}
       </p>
@@ -282,11 +207,20 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
           </div>
         </div>
       )}
-      <Link to={getEntityListRoute(props.type, props.setKey)} className={`mt-6 ${BUTTON_CLASS}`}>
-        Browse all {label.plural.toLowerCase()}
-      </Link>
+      <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <Editable kind="create" type={props.type} setKey={props.setKey} name={fullKey} />
+        <Link to={getEntityListRoute(props.type, props.setKey)} className={BUTTON_CLASS}>
+          Browse all {label.plural.toLowerCase()}
+        </Link>
+      </div>
     </div>
   );
+}
+
+/** The file itself, for whatever is quicker to type and for all that has no place of its own */
+export function SourceTab() {
+  if (!useIsEditorial()) return <Navigate to=".." replace />;
+  return <Editable kind="source" />;
 }
 
 /**
@@ -317,7 +251,7 @@ export function EntityDetailPage() {
  */
 function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
   const { detail } = props;
-  const summary = useSummaryLookup(props.setKey)(detail);
+  const summary = useShownSummary(detail, props.setKey);
   const status = detail.type === "feature" ? describeEnvironmentStatus(summary) : undefined;
   // A feature's rollout says so for each environment
   const presence =
@@ -325,6 +259,7 @@ function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
       ? undefined
       : describePresence(detail.perEnvironment?.versions, detail.environments);
   const changed = summary?.lastModified;
+  const created = summary?.created;
 
   return (
     <span className="block overflow-hidden">
@@ -345,7 +280,14 @@ function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
         )}
         {summary && !summary.archived && <OverdueItem summary={summary} />}
         {changed && (
-          <BylineItem title={formatFullTimestamp(changed.timestamp)}>
+          <BylineItem
+            title={[
+              `Changed ${formatFullTimestamp(changed.timestamp)}`,
+              ...(created && created.commit !== changed.commit
+                ? [`Created ${formatFullTimestamp(created.timestamp)} by ${created.author}`]
+                : []),
+            ].join("\n")}
+          >
             Changed {formatRelative(changed.timestamp)} by {changed.author}
           </BylineItem>
         )}
@@ -399,6 +341,16 @@ function WhoGetsThis(props: { type: "feature" | "variable"; entityKey: string; s
   );
 }
 
+/** What it is for, which is typed over where it stands */
+function Lead(props: { description: unknown }) {
+  const getLead = useLead();
+  return (
+    <Editable kind="text" at={["description"]} label="description" offer>
+      {getLead(["description"], props.description)}
+    </Editable>
+  );
+}
+
 function EntityDetailView() {
   const { entityPath, entityKey, setKey: encodedSetKey } = useParams();
   const setKey = encodedSetKey ? decodeRouteSegment(encodedSetKey) : undefined;
@@ -410,21 +362,30 @@ function EntityDetailView() {
       : null,
   );
   // The page shows what one environment has, where they do not all have the same
-  const detail = useDetailIn(loaded);
+  const detail = useDraft(useDetailIn(loaded), {
+    type: isEntityPath(entityPath) ? entityPathToType[entityPath] : undefined,
+    key: decodedEntityKey,
+    setKey,
+  });
   const [searchParams] = useSearchParams();
   const shownIn = searchParams.get(ENVIRONMENT_PARAM);
   const [error, setError] = React.useState<string | null>(null);
   const [notFound, setNotFound] = React.useState(false);
   const revision = useRevision();
+  const isEditorial = useEditorial();
   const dependencies = useEntityDependencies(detail, setKey);
   useDocumentTitle(
     notFound ? "Not found" : decodedEntityKey,
     isEntityPath(entityPath) && entityLabels[entityPathToType[entityPath]].plural,
     setKey,
   );
+  // Once, however often what it says changes, which it does with each letter while it is edited
+  const { type: viewedType, key: viewedKey } = detail || {};
   React.useEffect(() => {
-    if (detail) recordRecentEntity({ type: detail.type, key: detail.key, set: setKey });
-  }, [detail, setKey]);
+    if (viewedType && viewedKey) {
+      recordRecentEntity({ type: viewedType, key: viewedKey, set: setKey });
+    }
+  }, [viewedType, viewedKey, setKey]);
 
   React.useEffect(() => {
     if (!isEntityPath(entityPath) || !decodedEntityKey) {
@@ -441,8 +402,11 @@ function EntityDetailView() {
       })
       .catch((err: Error) => {
         if (!active) return;
-        if (err instanceof CatalogNotFoundError) setNotFound(true);
-        else setError(err.message);
+        if (err instanceof CatalogNotFoundError) {
+          // Also of one that was here until now
+          setDetail(null);
+          setNotFound(true);
+        } else setError(err.message);
       });
     return () => {
       active = false;
@@ -455,7 +419,8 @@ function EntityDetailView() {
 
   const type = entityPathToType[entityPath];
 
-  if (notFound) {
+  // One that is only just made may be here before the Catalog has it
+  if (notFound && !detail) {
     return <EntityNotFound type={type} entityKey={decodedEntityKey} setKey={setKey} />;
   }
 
@@ -472,8 +437,8 @@ function EntityDetailView() {
     );
   }
 
-  // Tabs with nothing to show are faint and cannot be opened. History is left enabled, since its
-  // entries are only known once they load.
+  // Tabs with nothing to show are dimmed. History never is, since its entries are only known once
+  // they load.
   const entity = detail.entity as Record<string, unknown>;
   const tabs = [
     { to: ".", label: "Overview" },
@@ -517,20 +482,45 @@ function EntityDetailView() {
         ]
       : []),
     ...(type === "target"
-      ? [{ to: "contents", label: "Contents", count: countUsage(detail, dependencies) }]
+      ? [
+          {
+            to: "contents",
+            label: "Contents",
+            count: countUsage(detail, dependencies),
+            whenEmpty: "Nothing is in it yet",
+          },
+        ]
       : type !== "test"
-        ? [{ to: "usage", label: "Usage", count: countUsage(detail, dependencies) }]
+        ? [
+            {
+              to: "usage",
+              label: "Usage",
+              count: countUsage(detail, dependencies),
+              whenEmpty: "Nothing uses it yet",
+            },
+          ]
         : []),
     { to: "history", label: "History" },
+    ...(isEditorial ? [{ to: "source", label: "Source" }] : []),
   ];
+  const lead = getLead(entity.description);
 
   return (
-    <div>
+    <Editable kind="definition" detail={detail} setKey={setKey}>
       <PageHeader
         // A long key breaks between its words, in lines of even length
-        title={<EntityKey value={detail.key} className="[text-wrap:balance]" />}
+        title={
+          <Editable kind="key">
+            <EntityKey value={detail.key} className="[text-wrap:balance]" />
+          </Editable>
+        }
         titleAction={<CopyEntityKeyButton entityKey={detail.key} />}
-        lead={getLead(entity.description)}
+        lead={
+          // Of a test, each of its assertions says what it is about instead
+          detail.type === "test"
+            ? lead
+            : (lead || isEditorial) && <Lead description={entity.description} />
+        }
         description={<EntityByline detail={detail} setKey={setKey} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -543,6 +533,7 @@ function EntityDetailView() {
               editLinks={detail.editLinks}
               perEnvironment={detail.perEnvironment}
             />
+            <Editable kind="actions" />
           </div>
         }
       />
@@ -558,11 +549,15 @@ function EntityDetailView() {
       {/* Going from tab to tab stays in the environment chosen */}
       <Tabs
         items={tabs}
+        // Where there is nothing yet, there is something to add
+        opensEmpty={isEditorial}
         search={shownIn ? `?${new URLSearchParams({ [ENVIRONMENT_PARAM]: shownIn })}` : undefined}
       />
       <div className="page-x py-6">
-        <Outlet context={{ detail, setKey }} />
+        <ChangesOf definition={type === "feature" || type === "variable" ? entity : undefined}>
+          <Outlet context={{ detail, setKey }} />
+        </ChangesOf>
       </div>
-    </div>
+    </Editable>
   );
 }

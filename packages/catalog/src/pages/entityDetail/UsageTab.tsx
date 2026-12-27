@@ -64,18 +64,16 @@ function getUsageLocationRoute(
     return ownerRoute;
   }
 
-  // "variation treatment › variable overrides › variable baz › #1" links to that
-  // override on the Variations tab, which expands the section from the anchor.
+  // "variation treatment › variable overrides › variable baz › #1" leads to all that is said of
+  // baz there, on a tab that opens the variation it is in from the anchor.
+  const overrides = parts.indexOf("variable overrides");
+  const variable = overrides === -1 ? undefined : parts[overrides + 1];
+  const suffix = variable
+    ? `-variables-${slugifyFragment(variable.slice("variable ".length))}`
+    : "";
   if (tab.startsWith("variation ")) {
-    const variationSlug = slugifyFragment(tab.slice("variation ".length));
-    const variablePart = parts.find(
-      (part) => part.startsWith("variable ") && part !== "variable overrides",
-    );
-    const section = parts.includes("variable overrides") ? "overrides" : "variables";
-
-    return variablePart
-      ? `${ownerRoute}/variations#${variationSlug}-${section}-${slugifyFragment(variablePart.slice("variable ".length))}`
-      : `${ownerRoute}/variations`;
+    const variation = slugifyFragment(tab.slice("variation ".length));
+    return `${ownerRoute}/variations${suffix && `#${variation}${suffix}`}`;
   }
 
   if (!["rules", "force", "overrides"].includes(tab)) {
@@ -85,15 +83,14 @@ function getUsageLocationRoute(
   const anchorParts: string[] = [];
   for (const part of parts) {
     // Root conditions were handled above. Elsewhere this can be an authored key.
-    if (part === "variable overrides") break;
-    if (part.startsWith("variable ")) break;
+    if (part === "variable overrides" || part.startsWith("variable ")) break;
     anchorParts.push(part);
   }
 
   const environment = environments.includes(anchorParts[1]) ? anchorParts[1] : undefined;
   const path = environment ? `${tab}/${environment}` : tab;
 
-  return `${ownerRoute}/${path}#${slugifyFragment(anchorParts.join("-"))}`;
+  return `${ownerRoute}/${path}#${slugifyFragment(anchorParts.join("-"))}${suffix}`;
 }
 
 /**
@@ -180,7 +177,7 @@ function FilterableList<T>(props: {
             ))}
           </ul>
         ) : (
-          <p className="px-4 py-3 text-sm text-muted">
+          <p className="px-4 py-3 text-ui text-muted">
             No {props.noun} match “{query}”.
           </p>
         )}

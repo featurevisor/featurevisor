@@ -38,6 +38,8 @@ import { getComparisonReads } from "@featurevisor/expressions";
 import { sortSetKeys } from "../entityTypes";
 import { swapSides } from "../comparisonSides";
 import { getTestReferences } from "../testReferences";
+import { getShown, writePieces } from "../components/valuePieces";
+import { readJson } from "../components/valueShape";
 import {
   NOT_IN_REPORT,
   countTestCases,
@@ -47,6 +49,7 @@ import {
 import { getCatalogInputWatchPaths, watchCatalogInputs } from "./watch";
 import {
   canServeFromThread,
+  EDITORIAL_DIRECTORY,
   isPathWithinDirectory,
   startCatalogServer,
   startCatalogServerThread,
@@ -152,6 +155,13 @@ export interface CatalogRuntime {
   reloadCatalogProject?: (
     rootDirectoryPath: string,
   ) => Promise<{ projectConfig: any; datasource: any }>;
+  /**
+   * The path of the module with `createInstructionsHandler`, which `editor` changes the project
+   * with. A path, since the server that answers with it runs in a thread of its own.
+   */
+  instructionsHandlerPath?: string;
+  /** The same for `createRepositoryHandler`, which says what is not committed and commits it */
+  repositoryHandlerPath?: string;
   /** Apply one authored global override to a value, using the builder's own semantics. */
   resolveOverrideValue?: (variable: any, override: any, baseValue: any) => any;
   /**
@@ -231,6 +241,8 @@ export interface CatalogServeOptions {
   thread?: boolean;
   /** Listen before there is an export, and hold the manifest until the handle's `show` */
   waiting?: boolean;
+  /** Let pages change the project, on this machine alone, as `editor` does */
+  editorial?: boolean;
 }
 
 interface CatalogHistoryIndex {
@@ -757,7 +769,7 @@ function getTestSummaryFields(testSpec: CatalogTestSpec): Partial<EntitySummary>
     };
   }
 
-  const kind = (["feature", "segment", "variable"] as const).find(
+  const kind = (["feature", "segment", "variable", "schema"] as const).find(
     (candidate) => typeof test[candidate] === "string",
   );
 
@@ -1231,7 +1243,15 @@ function readCommitSubjects(rootDirectoryPath: string | undefined, commits: stri
   try {
     const output = childProcess.execFileSync(
       "git",
-      ["-C", rootDirectoryPath, "log", "--no-walk", "--stdin", "--format=%H%x1f%s"],
+      [
+        "-C",
+        rootDirectoryPath,
+        "log",
+        "--no-show-signature",
+        "--no-walk",
+        "--stdin",
+        "--format=%H%x1f%s",
+      ],
       { encoding: "utf8", input: commits.join("\n"), stdio: ["pipe", "pipe", "ignore"] },
     );
     const wanted = new Set(commits);
@@ -1472,6 +1492,12 @@ function getDefinitionSummary(
       attributeFormat: typeof entity.format === "string" ? entity.format : undefined,
     }),
   };
+}
+
+/** What a variable is unless an override says otherwise, as short as a line of a list has it */
+function tellDefault({ defaultValue }: Record<string, any>) {
+  if (defaultValue === undefined) return undefined;
+  return writePieces(getShown(readJson(defaultValue) ?? defaultValue));
 }
 
 /** What the definitions of environments other than the one shown say differently, for search */
@@ -3300,6 +3326,7 @@ async function buildSetCatalog(
                       : undefined,
           ...getDependentCounts(plan.type, key, relationships),
           usedByCount: getUsedByCount(plan.type, key, relationships),
+          defaultValue: plan.type === "variable" ? tellDefault(entity) : undefined,
           ...getDependencySummary(plan.type, key, dependencyGraph, maps, nodeExists),
           environments:
             getPresentEnvironments(id) ||
@@ -3431,7 +3458,7 @@ async function buildSetCatalog(
   return { index, datasource: sources[0].datasource };
 }
 
-async function copyCatalogAssets(outputDirectoryPath: string) {
+function getCatalogAssetsPath() {
   const catalogPackagePath = path.dirname(require.resolve("@featurevisor/catalog/package.json"));
   const catalogDistPath = path.join(catalogPackagePath, "dist");
 
@@ -3441,7 +3468,18 @@ async function copyCatalogAssets(outputDirectoryPath: string) {
     );
   }
 
-  await fs.promises.cp(catalogDistPath, outputDirectoryPath, { recursive: true });
+  return catalogDistPath;
+}
+
+/** All of the app but the code that edits, which only the server of `editor` has */
+async function copyCatalogAssets(outputDirectoryPath: string) {
+  const catalogDistPath = getCatalogAssetsPath();
+  const editorialPath = path.join(catalogDistPath, EDITORIAL_DIRECTORY);
+
+  await fs.promises.cp(catalogDistPath, outputDirectoryPath, {
+    recursive: true,
+    filter: (source) => source !== editorialPath,
+  });
 }
 
 async function setCatalogBasePath(outputDirectoryPath: string, basePath?: string) {
@@ -4088,6 +4126,13 @@ export function getChangedCatalogSets(
   return changed;
 }
 
+/** Said in a sentence, as `catalog` and `editor` both start on the same port */
+function toServeError(error: unknown, port: number) {
+  if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") return error;
+  const message = `Port ${port} is in use. Choose another with --port.`;
+  return Object.assign(new Error(message), { code: "port_unavailable" });
+}
+
 /** Serve an export on this machine, made first where there is none */
 export async function serveCatalog(
   runtime: CatalogRuntime,
@@ -4096,6 +4141,12 @@ export async function serveCatalog(
   datasource: any,
   options: CatalogServeOptions = {},
 ): Promise<CatalogServerHandle> {
+  const port = Number(options.port ?? 3000);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw Object.assign(new Error("--port takes a number from 0 to 65535."), {
+      code: "invalid_cli_arguments",
+    });
+  }
   const outputDirectoryPath = options.outDir
     ? path.resolve(rootDirectoryPath, options.outDir)
     : projectConfig.catalogDirectoryPath;
@@ -4113,7 +4164,12 @@ export async function serveCatalog(
     });
   }
 
-  const port = Number(options.port ?? 3000);
+  const { instructionsHandlerPath, repositoryHandlerPath } = runtime;
+  if (options.editorial && !(instructionsHandlerPath && repositoryHandlerPath)) {
+    throw new Error("This version of the CLI has no editor.");
+  }
+
+  const name = options.editorial ? "Editor" : "Catalog";
   const basePath = projectConfig.catalogBasePath || "/";
   const start =
     options.thread && canServeFromThread() ? startCatalogServerThread : startCatalogServer;
@@ -4124,14 +4180,26 @@ export async function serveCatalog(
       basePath,
       liveReload: options.liveReload,
       waiting: options.waiting,
+      editorial: options.editorial
+        ? {
+            rootDirectoryPath,
+            instructionsHandlerPath: instructionsHandlerPath!,
+            repositoryHandlerPath: repositoryHandlerPath!,
+            assetsDirectoryPath: getCatalogAssetsPath(),
+          }
+        : undefined,
     },
-    (error) => {
-      console.error(`Unable to serve catalog on http://127.0.0.1:${port}/`);
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "EADDRINUSE") return;
+      console.error(`Unable to serve ${name.toLowerCase()} on http://127.0.0.1:${port}/`);
       console.error(error);
       process.exitCode = 1;
     },
-  );
-  console.log(`Catalog running at http://127.0.0.1:${port}${basePath}`);
+  ).catch((error) => {
+    throw toServeError(error, port);
+  });
+  console.log(`${name} running at http://127.0.0.1:${port}${basePath}`);
+  if (options.editorial) console.log("Saving a change writes this project's files.");
   return handle;
 }
 
@@ -4147,6 +4215,8 @@ export async function createCatalogDevSession(
     ? path.resolve(rootDirectoryPath, options.outDir)
     : projectConfig.catalogDirectoryPath;
   const before = known || loadHistory(outputDirectoryPath);
+  // Before the history is read, so that what is committed meanwhile still counts as a change
+  const gitFingerprint = getGitFingerprint(rootDirectoryPath);
   // Git works on it while the rest is found out
   const history = getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath, {
     known: before,
@@ -4161,7 +4231,7 @@ export async function createCatalogDevSession(
     links: getRepoLinks(repositoryRootDirectoryPath, options.branch),
     repositoryRootDirectoryPath,
     repositorySourceRootDirectoryPath,
-    gitFingerprint: getGitFingerprint(rootDirectoryPath),
+    gitFingerprint,
     setIndexes: Object.create(null),
     definitions: createCatalogDefinitionCache(),
     realPaths: new Map(),
@@ -4289,7 +4359,10 @@ export async function startCatalogDevMode(
   initialProjectConfig: any,
   initialDatasource: any,
   parsed: CatalogPluginParsedOptions,
+  /** Whether its pages can change the project */
+  editorial = false,
 ) {
+  const name = editorial ? "editor" : "catalog";
   const browserRouter = !(parsed.hashRouter || parsed["hash-router"]);
   let projectConfig = initialProjectConfig;
   let datasource = initialDatasource;
@@ -4315,6 +4388,7 @@ export async function startCatalogDevMode(
     liveReload: true,
     thread: true,
     waiting: true,
+    editorial,
   });
   /** The server would otherwise keep a process alive that has nothing left to do */
   const orClose = async <T>(run: () => T | Promise<T>) => {
@@ -4426,7 +4500,7 @@ export async function startCatalogDevMode(
     const slow = setTimeout(() => showWith({ updating: true }), CATALOG_SLOW_REBUILD_MS);
     const changedPaths = Array.from(pendingChangedPaths);
     pendingChangedPaths.clear();
-    console.log("\n[catalog] Rebuilding because project files changed");
+    console.log(`\n[${name}] Rebuilding because project files changed`);
 
     try {
       const configChanged = changedPaths.includes(configPath);
@@ -4481,6 +4555,10 @@ export async function startCatalogDevMode(
       if (configChanged || gitChanged || statePathsChanged) {
         gitWatchPaths = getGitWatchPaths(rootDirectoryPath);
         configureWatcher();
+        // Nobody told of a commit to another branch from before that was watched
+        exportQueued ||=
+          nextDevSession !== undefined &&
+          nextDevSession.gitFingerprint !== getGitFingerprint(rootDirectoryPath);
       }
       if (stopped) return;
 
@@ -4503,7 +4581,7 @@ export async function startCatalogDevMode(
       show(undefined);
     } catch (error) {
       changedPaths.forEach((file) => pendingChangedPaths.add(file));
-      console.error("[catalog] Export failed during watch mode");
+      console.error(`[${name}] Export failed during watch mode`);
       console.error(error);
       clearTimeout(slow);
       if (!stopped) showError(error);
@@ -4573,7 +4651,7 @@ export async function startCatalogDevMode(
     show(undefined);
   } catch (error) {
     // Watching goes on, and the page says what to put right
-    console.error("[catalog] Export failed");
+    console.error(`[${name}] Export failed`);
     console.error(error);
     showError(error);
   } finally {
@@ -4657,6 +4735,37 @@ export function createCatalogPlugin(
       {
         command: "catalog serve",
         description: "Serve the generated Catalog locally",
+      },
+    ],
+  };
+}
+
+/** The Catalog with pages that change the project, which is never exported */
+export function createEditorPlugin(
+  runtime: CatalogRuntime,
+  api: ReturnType<typeof createCatalogApi> = createCatalogApi(runtime),
+): CatalogPlugin {
+  return {
+    command: "editor",
+    handler: async ({ rootDirectoryPath, projectConfig, datasource, parsed }) => {
+      await startCatalogDevMode(
+        runtime,
+        api,
+        rootDirectoryPath,
+        projectConfig,
+        datasource,
+        parsed,
+        true,
+      );
+    },
+    examples: [
+      {
+        command: "editor",
+        description: "Change definitions in the browser, on this machine only",
+      },
+      {
+        command: "editor --port=4000",
+        description: "Serve the editor on another port",
       },
     ],
   };

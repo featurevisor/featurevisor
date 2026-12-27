@@ -1,15 +1,22 @@
-import { completeFql, expectsMore, matchLabel, type CompletionSource } from "./complete";
+import { matchLabel, takeItem } from "../completion";
+import { completeFql, type CompletionSource } from "./complete";
 import { PROPERTIES } from "./report";
 
 const project: CompletionSource = {
   environments: ["staging", "production"],
   features: [
-    { key: "foo", description: "Foo", variables: ["bar", "baz"] },
+    { key: "foo", description: "Foo", variables: ["bar", "baz"], variations: ["on", "off"] },
     { key: "allowSignup", variables: [] },
   ],
   variables: [{ key: "checkoutSettings" }, { key: "headerMessage" }],
   segments: ["nl", "eu"],
-  attributes: [{ key: "country" }, { key: "device" }, { key: "userId" }],
+  attributes: [
+    { key: "country", type: "string" },
+    { key: "device" },
+    { key: "userId" },
+    { key: "age", type: "integer" },
+    { key: "loggedIn", type: "boolean" },
+  ],
   tags: ["web", "checkout"],
   owners: ["growth-team"],
   values: { country: ["nl", "de"], device: ["mobile"], loggedIn: [true] },
@@ -38,9 +45,11 @@ function choose(query: string, label: string) {
   const source = query.replace("|", "");
   const completion = completeFql(source, caret, project)!;
   const item = completion.items.find((candidate) => candidate.label === label)!;
-  return source.slice(0, completion.from) + item.insert + source.slice(completion.to);
+  const { from, to, text } = takeItem(source, completion, item);
+  return source.slice(0, from) + text + source.slice(to);
 }
 
+const attributes = project.attributes.map(({ key }) => key);
 const featureProperties = Object.entries(PROPERTIES)
   .filter(([, property]) => property.subjects.includes("feature"))
   .map(([name]) => name);
@@ -90,7 +99,7 @@ describe("completeFql", () => {
     );
     expect(labels("SELECT feature(|")).toEqual(["'…'"]);
     expect(labels("SELECT feature('|")).toEqual(["foo", "allowSignup"]);
-    expect(choose("SELECT feature('f|oo'), country", "foo")).toBe("SELECT feature('foo'), country");
+    expect(choose("SELECT feature('f|o'), country", "foo")).toBe("SELECT feature('foo'), country");
     expect(labels("FROM features\nSELECT feature(key, |")).toEqual(["'staging'", "'production'"]);
     expect(labels("SELECT feature('foo', 'p|")).toEqual(["production"]);
     expect(labels("SELECT feature('foo').|")).toEqual(["variation", "bar", "baz"]);
@@ -149,7 +158,7 @@ describe("completeFql", () => {
 
   it("offers attributes, environments, contexts and limits where clauses take them", () => {
     expect(labels("FOR |")).toEqual(["EACH"]);
-    expect(labels("FOR EACH |")).toEqual(["*", "[{ … }]", "country", "device", "userId"]);
+    expect(labels("FOR EACH |")).toEqual(["*", "[{ … }]", ...attributes]);
     // A context in FOR EACH's list takes attribute keys, as CONTEXT's does
     expect(choose("FOR EACH [{ country: 'nl', dev|", "device")).toBe(
       "FOR EACH [{ country: 'nl', device: ",
@@ -185,6 +194,7 @@ describe("completeFql", () => {
     ]);
     expect(labels("FROM features\nWHERE usedBy |")).toEqual(["=", "!=", ">", ">=", "<", "<="]);
     expect(labels("FROM features\nWHERE deadline |")).toEqual([
+      "=",
       "before",
       "after",
       "exists",
@@ -194,7 +204,8 @@ describe("completeFql", () => {
     // a flag alone is a condition, so it continues with AND or OR
     expect(labels("FROM features\nWHERE feature(key) |").slice(0, 2)).toEqual(["AND", "OR"]);
     expect(labels("FROM features\nWHERE key = '|")).toEqual(["foo", "allowSignup"]);
-    expect(labels("FROM segments\nWHERE key in ['nl', '|")).toEqual(["nl", "eu"]);
+    // Not again what the list has
+    expect(labels("FROM segments\nWHERE key in ['nl', '|")).toEqual(["eu"]);
     expect(labels("FROM features\nWHERE deadlineStatus = '|")).toEqual([
       "overdue",
       "today",
@@ -268,7 +279,7 @@ describe("completeFql", () => {
   });
 
   it("leaves out what a context names already, and offers another context or any other", () => {
-    expect(labels("CONTEXT { country: 'nl', |")).toEqual(["device", "userId"]);
+    expect(labels("CONTEXT { country: 'nl', |")).toEqual(attributes.slice(1));
     expect(labels("FOR EACH [|")).toEqual(["{ … }", "OTHER"]);
     expect(labels("FOR EACH [{ country: 'nl' } AS Dutch, |")).toEqual(["{ … }", "OTHER"]);
   });
@@ -313,29 +324,104 @@ describe("completeFql", () => {
     expect(matchLabel("", "foo")).toEqual({ score: 0, letters: [] });
   });
 
-  it("opens by itself where the query waits for something particular", () => {
-    const at = (query: string) => expectsMore(query, query.length);
-    for (const query of [
-      "FROM ",
-      "FROM features ",
-      "FROM features WHERE ",
-      "FROM features WHERE owner ",
-      "FROM features WHERE owner = ",
-      "FROM features WHERE deprecated AND ",
-      "FROM features SELECT key, ",
-      "FROM features ORDER BY key ",
-      "CONTEXT { country: ",
-      "FOR EACH [",
-    ])
-      expect([query, at(query)]).toEqual([query, true]);
+  it("tells what has to follow from what only can", () => {
+    const has = (query: string) => {
+      const completion = complete(`${query}|`);
+      return completion !== null && !completion.isWhole;
+    };
     for (const query of [
       "",
+      "FROM ",
+      "FROM features WHERE ",
+      "FROM features WHERE owner ",
+      "WHERE country = ",
+      "FROM features WHERE deprecated AND ",
+      "FROM features SELECT key, ",
+      "FROM features ORDER BY ",
+      "CONTEXT { country: ",
+      "FOR EACH [",
+      "FROM features w",
+    ])
+      expect([query, has(query)]).toEqual([query, true]);
+    for (const query of [
+      "FROM features ",
+      "FROM features",
       "FROM features WHERE owner = 'x' ",
+      "FROM features WHERE deprecated ",
       "FROM features SELECT key ",
       "FROM features SELECT key AS share ",
+      "FROM features ORDER BY key ",
       "FROM features ORDER BY key DESC ",
       "FROM features WHERE owner exists ",
+      "FOR EACH country ",
     ])
-      expect([query, at(query)]).toEqual([query, false]);
+      expect([query, has(query)]).toEqual([query, false]);
+  });
+
+  it("completes a word from anywhere within it", () => {
+    // As after a letter of it was deleted, with the word it was before all others
+    expect(labels("FROM feat|res")[0]).toBe("features");
+    expect(choose("FROM feat|res WHERE archived", "features")).toBe("FROM features WHERE archived");
+    expect(labels("FROM |eatures")).toEqual(["features"]);
+    expect(labels("|ROM features")).toContain("FROM");
+    // A word that is whole is no other than itself
+    expect(labels("FROM feat|ures")).toEqual(["features"]);
+    expect(labels("FROM features WHE|RE archived")[0]).toBe("WHERE");
+    expect(labels("FROM features ENVIRONMENT stag|ing, production")).toEqual(["staging"]);
+    expect(labels("FROM features ORDER|")).toEqual(["ORDER BY"]);
+    expect(choose("WHERE feature('fo|).variation = 'a'", "foo")).toBe(
+      "WHERE feature('foo').variation = 'a'",
+    );
+    expect(choose("FROM features WHERE tags contains 'w|b' AND archived", "web")).toBe(
+      "FROM features WHERE tags contains 'web' AND archived",
+    );
+  });
+
+  it("offers a column once", () => {
+    expect(labels("FROM features SELECT key, |")).not.toContain("key");
+    expect(labels("FROM features SELECT key AS 'x', |")).not.toContain("key");
+    expect(labels("FROM features SELECT key, feature(key), |")).toContain("feature(key).variation");
+    expect(labels("FROM features SELECT key, own|er")[0]).toBe("owner");
+    expect(labels("FROM features SELECT key ORDER BY |")).toContain("key");
+  });
+
+  it("offers what a comparison takes", () => {
+    expect(labels("FROM features WHERE owner = |")).toEqual(["'growth-team'"]);
+    expect(labels("FROM features WHERE tags includes |")).toEqual(["'web'", "'checkout'"]);
+    expect(labels("FROM features WHERE archived = |")).toEqual(["true", "false"]);
+    expect(labels("FROM features WHERE usedBy > |")).toEqual([]);
+    expect(labels("SELECT age WHERE age >= |")).toEqual([]);
+    expect(labels("SELECT age WHERE age |").slice(0, 3)).toEqual(["=", "!=", ">"]);
+    expect(labels("SELECT loggedIn WHERE loggedIn = |")).toEqual(["true", "false"]);
+    expect(labels("SELECT country WHERE country = n|")).toEqual(["'nl'"]);
+    expect(labels("FROM features WHERE rollout(feature(key)) > |")).toEqual([]);
+    expect(labels("FROM features WHERE feature(key) = |")).toEqual(["true", "false"]);
+    expect(labels("FROM features SELECT feature(key) AS live WHERE live = |")).toEqual([
+      "true",
+      "false",
+    ]);
+    expect(labels("WHERE variable('headerMessage') = |")).toEqual(["'…'"]);
+    expect(labels("FROM features WHERE description contains |")).toEqual(["'…'"]);
+    expect(labels("FROM features WHERE created after |")).toHaveLength(4);
+    expect(labels("FROM features WHERE created after '|")).toHaveLength(4);
+    expect(labels("WHERE feature('foo').variation = |")).toEqual(["'on'", "'off'"]);
+    expect(labels("WHERE feature('foo').variation = 'o|")).toEqual(["on", "off"]);
+    expect(choose("FROM features WHERE tags includesAny |", "[ … ]")).toBe(
+      "FROM features WHERE tags includesAny []",
+    );
+    expect(labels("FROM features WHERE tags includesAny ['web', |]")).toEqual(["'checkout'"]);
+    expect(labels("FROM features WHERE tags includesAny ['web', '|']")).toEqual(["checkout"]);
+    expect(complete("FROM features WHERE tags includesAny ['web' |]")).toBeNull();
+  });
+
+  it("offers BY after the words that take it", () => {
+    expect(labels("FROM features GROUP |")).toEqual(["BY"]);
+    expect(labels("FROM features ORDER |")).toEqual(["BY"]);
+  });
+
+  it("offers nothing that would run into what is beside the caret", () => {
+    expect(complete("FROM features WHERE owner = 'x'|")).toBeNull();
+    expect(complete("FROM features WHERE feature('foo')|")).toBeNull();
+    expect(complete("FROM features WHERE |'x'")).toBeNull();
   });
 });

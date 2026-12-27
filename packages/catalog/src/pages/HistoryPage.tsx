@@ -214,6 +214,7 @@ function CommitRow(props: {
   showAuthor: boolean;
   /** Where the commit changed what this is the history of, when not in every environment */
   environments?: string[];
+  action?: React.ReactNode;
 }) {
   const { entry, day } = props;
   const id = React.useId();
@@ -228,7 +229,7 @@ function CommitRow(props: {
   const shared = getSharedPlaces(entities, props.setKey);
 
   return (
-    <li className="grid grid-cols-[4.25rem_0.5625rem_minmax(0,1fr)] gap-x-3 text-ui leading-6">
+    <li className="group/row grid grid-cols-[4.25rem_0.5625rem_minmax(0,1fr)] gap-x-3 text-ui leading-6">
       <div className="pt-1 text-right">
         {day && (
           <span data-tip={day.full} className="whitespace-nowrap tabular-nums">
@@ -250,25 +251,27 @@ function CommitRow(props: {
         />
       </div>
       <div className="min-w-0 pb-1.5 pt-1">
-        <div className="flex min-w-0 flex-col gap-x-6 gap-y-1 @3xl:flex-row @3xl:items-start">
+        <div className="grid min-w-0 gap-x-6 gap-y-1 @xl:grid-cols-[minmax(0,1fr)_auto] @4xl:flex @4xl:items-baseline">
           <div className="min-w-0 flex-1">
             <CommitSubject entry={entry} commitUrl={props.commitUrl} />
           </div>
           {props.showEntities && inline.length > 0 && (
-            <div className="flex min-w-0 flex-wrap items-center gap-1 @3xl:max-w-[55%] @3xl:justify-end">
+            <div className="flex min-w-0 flex-wrap items-center gap-1 @xl:col-span-2 @4xl:max-w-[55%] @4xl:justify-end">
               {shared && (
                 <span translate="no" className="mr-1.5 text-xs text-faint">
                   {shared}
                 </span>
               )}
-              {inline.map((entity) => (
-                <HistoryEntityChip
-                  key={`${entity.type}-${entity.key}-${entity.set || ""}`}
-                  entity={entity}
-                  setKey={props.setKey}
-                  hidePlaces={Boolean(shared)}
-                />
-              ))}
+              {/* Opened, all of them are listed below, and these would only be there twice */}
+              {!open &&
+                inline.map((entity) => (
+                  <HistoryEntityChip
+                    key={`${entity.type}-${entity.key}-${entity.set || ""}`}
+                    entity={entity}
+                    setKey={props.setKey}
+                    hidePlaces={Boolean(shared)}
+                  />
+                ))}
               {more > 0 && (
                 <button
                   type="button"
@@ -287,7 +290,7 @@ function CommitRow(props: {
               )}
             </div>
           )}
-          <div className="flex shrink-0 gap-x-3 text-xs leading-6 text-faint @3xl:justify-end">
+          <div className="flex shrink-0 gap-x-3 text-xs leading-6 text-faint @xl:col-start-2 @xl:row-start-1 @xl:justify-end">
             {props.environments && (
               <span translate="no" className="text-muted">
                 {props.environments.join(", ")}
@@ -295,7 +298,7 @@ function CommitRow(props: {
             )}
             {props.showAuthor && (
               <span
-                className="min-w-0 truncate text-muted @3xl:w-28"
+                className="min-w-0 truncate text-muted @xl:w-28"
                 data-tip={entry.author}
                 data-tip-cut=""
               >
@@ -305,10 +308,11 @@ function CommitRow(props: {
             <time
               dateTime={entry.timestamp}
               data-tip={formatFullTimestamp(entry.timestamp)}
-              className="tabular-nums @3xl:min-w-10 @3xl:text-right"
+              className="tabular-nums @xl:min-w-10 @xl:text-right"
             >
               {formatTime(entry.timestamp)}
             </time>
+            {props.action}
           </div>
         </div>
         {open && (
@@ -402,6 +406,8 @@ export function HistoryTimeline(props: {
   showEntities?: boolean;
   /** Where a commit changed what this is the history of, when not in every environment */
   environmentsOf?: (entry: HistoryEntry) => string[] | undefined;
+  /** What can be done with a commit, by its place among all that are loaded */
+  actionOf?: (entry: HistoryEntry, index: number) => React.ReactNode;
   /** Name the author of each commit, also when these are all by the same one */
   showAuthor?: boolean;
   /** Keep only matching commits. Applies to the pages loaded so far. */
@@ -477,7 +483,7 @@ export function HistoryTimeline(props: {
               key={month.key}
               className="grid gap-x-6 gap-y-2 @5xl:grid-cols-[9.5rem_minmax(0,1fr)]"
             >
-              <h2 className="section-title self-start @5xl:sticky @5xl:top-28 @5xl:pt-1">
+              <h2 className="section-title self-start @5xl:sticky @5xl:top-28 @5xl:pt-[5px]">
                 {month.label}
                 {complete && (
                   <span className="ml-2 font-sans text-xs font-normal tracking-normal text-faint @5xl:ml-0 @5xl:block">
@@ -502,6 +508,7 @@ export function HistoryTimeline(props: {
                       showEntities={props.showEntities !== false}
                       showAuthor={showAuthor}
                       environments={props.environmentsOf?.(entry)}
+                      action={props.actionOf?.(entry, entries.indexOf(entry))}
                     />
                   );
                 })}
@@ -586,14 +593,23 @@ export function HistoryPage() {
   const update = (key: string, value?: string) =>
     setSearchParams(withParam(key, value), { replace: true });
   const { activity } = history;
-  const commits = activity?.reduce((total, day) => total + day[1], 0);
+  const countCommits = (days: typeof activity) =>
+    days?.reduce((total, day) => total + day[1], 0) ?? 0;
+  const commits = activity && countCommits(activity);
+  const inPeriod =
+    period && countCommits(activity?.filter(([day]) => day >= period.from && day <= period.to));
   const hasSettled = history.page > 0 || Boolean(history.error);
+  const isEmpty = hasSettled && history.entries.length === 0;
 
   return (
     <div>
       <PageHeader
         title={setKey ? `History of ${setKey}` : "History"}
-        count={commits}
+        count={
+          commits && inPeriod !== undefined && inPeriod < commits
+            ? `${inPeriod} of ${commits}`
+            : commits || undefined
+        }
         description="What changed in the project’s definitions, commit by commit"
       />
       <div className="page-x pb-10">
@@ -612,7 +628,7 @@ export function HistoryPage() {
         </div>
         {/* Below a chart whose height is not known yet, they would move once it is */}
         <div
-          className={`mb-6 mt-6 flex flex-wrap items-center gap-2 ${hasSettled ? "" : "invisible"}`}
+          className={`mb-6 mt-6 flex flex-wrap items-center gap-2 ${isEmpty ? "hidden" : hasSettled ? "" : "invisible"}`}
         >
           <SearchField
             type="search"

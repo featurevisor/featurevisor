@@ -23,15 +23,27 @@ export function normalizeOptionValues(value: string | string[] | undefined): str
   return Array.isArray(value) ? value : [value];
 }
 
+/** Whether a key matches a pattern, where `*` stands for any characters, without backtracking */
+function matchesPattern(key: string, pattern: string): boolean {
+  const [start, ...middle] = pattern.split("*");
+  const end = middle.pop();
+  if (end === undefined) return key === pattern;
+  if (!key.startsWith(start)) return false;
+  let at = start.length;
+  for (const part of middle) {
+    const found = key.indexOf(part, at);
+    if (found === -1) return false;
+    at = found + part.length;
+  }
+  return at + end.length <= key.length && key.endsWith(end);
+}
+
+/** Whether a key of a feature, variable, schema or any other definition matches one of the patterns */
 export function matchesFeaturePatterns(
   featureKey: string,
-  patterns: Target["includeFeatures"],
+  patterns: string | string[] | undefined,
 ): boolean {
-  if (!patterns) return false;
-  return normalizeOptionValues(patterns).some((pattern) => {
-    const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
-    return new RegExp(`^${escaped}$`).test(featureKey);
-  });
+  return normalizeOptionValues(patterns).some((pattern) => matchesPattern(featureKey, pattern));
 }
 
 export function matchesTargetTags(candidateTags: string[], selector: Target["tags"]): boolean {

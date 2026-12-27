@@ -117,7 +117,7 @@ Then prompt your agent naturally:
 - "Why is `checkout` disabled for userId 123 in the Netherlands?"
 - "Roll out `newEditor` to employees first, then beta users, then everyone"
 
-Pair it with `npx featurevisor catalog` running locally to visually review every change your agent makes, live in the browser.
+Pair it with `npx featurevisor catalog` running locally to visually review every change your agent makes, live in the browser. Run `npx featurevisor editor` instead to make changes there yourself, review them and commit them.
 
 The skill's source lives in this repository under [`skills/`](./skills/).
 

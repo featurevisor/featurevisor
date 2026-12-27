@@ -236,7 +236,39 @@ export function createReachReader(
   return (key, environment) => rolloutOf(key, environment).reach;
 }
 
+interface ForceLike {
+  conditions?: unknown;
+  enabled?: boolean;
+}
+
+/**
+ * The entries that are looked at: up to the first that is for everyone, as only the first that
+ * matches counts. A kill switch is one, and has what those before it say as well.
+ */
+function getReachedForces(feature: ParsedFeature, environment: string, lookup: Lookup) {
+  const forces = (
+    Array.isArray(feature.force)
+      ? feature.force
+      : (feature.force as Record<string, unknown> | undefined)?.[environment] || []
+  ) as ForceLike[];
+  const end = forces.findIndex(
+    (force) => force && readConditions(force.conditions, lookup) === true,
+  );
+  return {
+    forEveryone: forces[end]?.enabled,
+    isOffForSome: (end === -1 ? forces : forces.slice(0, end)).some(
+      (force) => force?.enabled === false,
+    ),
+  };
+}
+
 function walkRules(feature: ParsedFeature, environment: string, lookup: Lookup): FeatureRollout {
+  // Checked before what the feature requires and before its rules, for all but those let in by name
+  const { forEveryone, isOffForSome } = getReachedForces(feature, environment, lookup);
+  if (forEveryone === false) return NO_ROLLOUT;
+  if (forEveryone)
+    return { reach: isOffForSome ? "some" : "everyone", everyone: 100, highest: 100 };
+
   const root = feature.conditions === undefined ? true : readConditions(feature.conditions, lookup);
   if (root === false) return NO_ROLLOUT;
 
@@ -272,13 +304,7 @@ function walkRules(feature: ParsedFeature, environment: string, lookup: Lookup):
   const some: FeatureRollout = { reach: "some", everyone, highest };
   if (everyone !== 100 || !everyRuleBeforeFalse) return some;
 
-  const forces = Array.isArray(feature.force)
-    ? feature.force
-    : (feature.force as Record<string, Array<{ enabled?: boolean }>> | undefined)?.[environment] ||
-      [];
-  return forces.some((force) => force && force.enabled === false)
-    ? some
-    : { reach: "everyone", everyone, highest };
+  return isOffForSome ? some : { reach: "everyone", everyone, highest };
 }
 
 /** The index's `rollouts`: one for each environment in the project's order, or one without any */

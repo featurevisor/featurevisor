@@ -15,7 +15,7 @@ import type {
   Commit,
   CommitHash,
 } from "@featurevisor/types";
-import { parsers, type CustomParser } from "@featurevisor/parsers";
+import type { CustomParser } from "@featurevisor/parsers";
 
 import { Adapter, DatafileFile, DatafileOptions } from "./adapter";
 import { ProjectConfig } from "../config";
@@ -26,6 +26,7 @@ import {
   testKeyFromRelativePath,
   TestKeyCollisionError,
 } from "./testKeys";
+import { readWhenChanged, type FileStamp } from "./fileReads";
 import { getHistoryRanges } from "./historyRanges";
 import { EntityParseError } from "./parseError";
 import { measureSchemas } from "./schemaSizes";
@@ -34,6 +35,7 @@ import {
   assertFlatAttributeKeys,
   isFlatAttributeKey,
 } from "./attributeNamespaces";
+import { BUILT_IN_PARSERS } from "../rewrite/lines";
 import { CLI_COLOR_CYAN, CLI_COLOR_GREEN, colorize } from "../tester/cliFormat";
 
 const execFileAsync = promisify(execFile);
@@ -93,6 +95,8 @@ export function getAllEntityFilePathsRecursively(directoryPath, extension?: stri
 
   for (const entry of fs.readdirSync(directoryPath, { withFileTypes: true })) {
     const filePath = path.join(directoryPath, entry.name);
+    // Emacs marks a file it has unsaved changes to with one beside it, or a link to nothing
+    if (entry.name.startsWith(".#")) continue;
     // A symbolic link is what it leads to
     const kind = entry.isSymbolicLink() ? fs.statSync(filePath) : entry;
 
@@ -126,29 +130,22 @@ function getPathSegmentsFromKey(
   return pathSegments;
 }
 
-/** Coarse filesystems record modification times in whole seconds, some in two. */
-const RACY_FILE_MARGIN_MS = 2000;
-
-function statIdentity(filePath: string) {
-  try {
-    const stat = fs.statSync(filePath);
-    return { size: stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino };
-  } catch {
-    return undefined;
-  }
+/** A spec's file as it was last read, and its value or why it has none, once something asked */
+interface TestSpecFile {
+  content: string;
+  result?: { value: unknown } | { error: unknown };
 }
+
+/**
+ * What Git says where no directory up to the root is a repository, or none up to where another file
+ * system begins, such as a volume of a container. Anything more than that is a failure.
+ */
+const NO_REPOSITORY =
+  /^fatal: not a git repository \(or any (of the parent directories\): \.git|parent up to mount point .+\)\nStopping at filesystem boundary \(GIT_DISCOVERY_ACROSS_FILESYSTEM not set\)\.)\s*$/;
 
 export class FilesystemAdapter extends Adapter {
   private parser: CustomParser;
-  private testSpecCache = new Map<
-    string,
-    {
-      content: string;
-      result: { value: unknown } | { error: unknown };
-      stat?: { size: number; mtimeMs: number; ino: number };
-      readAt: number;
-    }
-  >();
+  private testSpecCache = new Map<string, TestSpecFile & FileStamp>();
   private scenarioPathIndex?: Map<string, string>;
   private testPathIndex?: Map<string, string>;
 
@@ -228,11 +225,7 @@ export class FilesystemAdapter extends Adapter {
       this.parser.extension,
     )) {
       if (this.testSpecCache.has(filePath)) continue;
-      try {
-        this.readTestSpecFile(filePath, false);
-      } catch {
-        // Whoever needs this one reports it
-      }
+      this.isScenarioFile(filePath);
       if (performance.now() - since < BUSY_MS) continue;
       await nextTurn();
       since = performance.now();
@@ -262,12 +255,8 @@ export class FilesystemAdapter extends Adapter {
     );
     if (collisions.length > 0) throw new TestKeyCollisionError(collisions);
     filePaths.forEach((filePath, index) => {
-      let scenario = false;
-      try {
-        scenario = isScenarioSpec(this.readTestSpecFile(filePath, false));
-      } catch {
-        // An unreadable spec remains in the entity test collection for diagnostics.
-      }
+      // An unreadable spec remains in the entity test collection for diagnostics.
+      const scenario = this.isScenarioFile(filePath);
       const key = testKeyFromRelativePath(
         relativePaths[index],
         this.parser.extension,
@@ -291,21 +280,17 @@ export class FilesystemAdapter extends Adapter {
       ...parts.slice(0, -1),
       `${parts[parts.length - 1]}.spec.${this.parser.extension}`,
     );
-    this.scenarioPaths();
+    const known = this.scenarioPaths().get(key);
     let existing = this.testPathIndex?.get(key);
-    let stillEntity = false;
-    if (existing && fs.existsSync(existing)) {
-      try {
-        stillEntity = !isScenarioSpec(this.readTestSpecFile(existing, false));
-      } catch {
-        stillEntity = true;
-      }
-    }
-    if (
-      (existing && !stillEntity) ||
-      (direct !== existing && fs.existsSync(direct)) ||
-      (withSpec !== existing && fs.existsSync(withSpec))
-    ) {
+    const stillEntity =
+      existing !== undefined && fs.existsSync(existing) && !this.isScenarioFile(existing);
+    // A file that is a scenario, as it was, says nothing new. Listing all of them again for each
+    // key that is asked about takes seconds in a project with hundreds.
+    const isNew = (filePath: string) =>
+      filePath !== existing &&
+      fs.existsSync(filePath) &&
+      !(filePath === known && this.isScenarioFile(filePath));
+    if ((existing && !stillEntity) || isNew(direct) || isNew(withSpec)) {
       this.scenarioPaths(true);
       existing = this.testPathIndex?.get(key);
     }
@@ -323,23 +308,16 @@ export class FilesystemAdapter extends Adapter {
       ...parts.slice(0, -1),
       `${parts[parts.length - 1]}.spec.${this.parser.extension}`,
     );
-    const isScenarioPath = (filePath: string) => {
-      if (!fs.existsSync(filePath)) return false;
-      try {
-        return isScenarioSpec(this.readTestSpecFile(filePath, false));
-      } catch {
-        return false;
-      }
-    };
+    const isScenarioPath = (filePath: string) =>
+      fs.existsSync(filePath) && this.isScenarioFile(filePath);
     let existing = this.scenarioPaths().get(key);
     if (existing && !isScenarioPath(existing)) existing = this.scenarioPaths(true).get(key);
-    const directMatches = direct !== existing && isScenarioPath(direct);
-    const specMatches = withSpec !== existing && isScenarioPath(withSpec);
-    if (
-      directMatches ||
-      specMatches ||
-      (!existing && (fs.existsSync(direct) || fs.existsSync(withSpec)))
-    ) {
+    // Nor does a file that is a test, as it was
+    const known = this.testPathIndex?.get(key);
+    const isNew = (filePath: string) =>
+      filePath !== existing &&
+      (isScenarioPath(filePath) || (!existing && filePath !== known && fs.existsSync(filePath)));
+    if (isNew(direct) || isNew(withSpec)) {
       existing = this.scenarioPaths(true).get(key);
     }
     return existing || withSpec;
@@ -388,8 +366,7 @@ export class FilesystemAdapter extends Adapter {
    * files, so its output is not tied to this file alone.
    */
   async getEntityFingerprint(entityType: EntityType, entityKey: string) {
-    if (!Object.values(parsers).includes(this.parser as (typeof parsers)[keyof typeof parsers]))
-      return undefined;
+    if (!BUILT_IN_PARSERS.has(this.parser)) return undefined;
     try {
       const filePath = this.getEntityPath(entityType, entityKey);
       const stat = await fs.promises.stat(filePath);
@@ -399,41 +376,43 @@ export class FilesystemAdapter extends Adapter {
     }
   }
 
-  private readTestSpecFile<T>(filePath: string, clone = true): T {
-    let cached = this.testSpecCache.get(filePath);
-    const stat = statIdentity(filePath);
-    // Listing and reading specs repeatedly, as watch mode does, skips unchanged files. A file
-    // modified shortly before it was read may have changed within the same timestamp, so
-    // its contents are compared instead, as Git does for racily clean files.
-    const unchanged =
-      cached?.stat &&
-      stat &&
-      cached.stat.size === stat.size &&
-      cached.stat.mtimeMs === stat.mtimeMs &&
-      cached.stat.ino === stat.ino &&
-      stat.mtimeMs < cached.readAt - RACY_FILE_MARGIN_MS;
-    if (!cached || !unchanged) {
-      const readAt = Date.now();
-      const content = fs.readFileSync(filePath, "utf8");
-      if (!cached || cached.content !== content) {
-        try {
-          cached = {
-            content,
-            result: { value: this.parseEntityContent(content, filePath) },
-            stat,
-            readAt,
-          };
-        } catch (error) {
-          cached = { content, result: { error }, stat, readAt };
-        }
-      } else {
-        cached = { ...cached, stat, readAt };
-      }
-      this.testSpecCache.set(filePath, cached);
+  /**
+   * Whether a spec's file holds a scenario, which `checks` at its root tells. Built in formats write
+   * a key as it is unless a backslash escapes part of it, so a file without the word is not parsed.
+   */
+  private isScenarioFile(filePath: string): boolean {
+    try {
+      const { content } = this.testSpecFile(filePath);
+      const written = !BUILT_IN_PARSERS.has(this.parser) || /checks|\\/.test(content);
+      return written && isScenarioSpec(this.readTestSpecFile(filePath, false));
+    } catch {
+      return false;
     }
-    if ("error" in cached.result) throw cached.result.error;
+  }
+
+  /** A spec's file, which watch mode asks for repeatedly, parsed again only when its text differs */
+  private testSpecFile(filePath: string): TestSpecFile {
+    const before = this.testSpecCache.get(filePath);
+    const file = readWhenChanged<TestSpecFile>(filePath, before, (bytes) => {
+      const content = bytes.toString("utf8");
+      return { content, result: before?.content === content ? before.result : undefined };
+    });
+    this.testSpecCache.set(filePath, file);
+    return file;
+  }
+
+  private readTestSpecFile<T>(filePath: string, clone = true): T {
+    const file = this.testSpecFile(filePath);
+    if (!file.result) {
+      try {
+        file.result = { value: this.parseEntityContent(file.content, filePath) };
+      } catch (error) {
+        file.result = { error };
+      }
+    }
+    if ("error" in file.result) throw file.result.error;
     // Consumers can expand or normalize a spec without mutating the cached authoring value.
-    return (clone ? structuredClone(cached.result.value) : cached.result.value) as T;
+    return (clone ? structuredClone(file.result.value) : file.result.value) as T;
   }
 
   async entityExists(entityType: EntityType, entityKey: string): Promise<boolean> {
@@ -649,6 +628,7 @@ export class FilesystemAdapter extends Adapter {
           "-c",
           "core.quotepath=false",
           "log",
+          "--no-show-signature",
           "--name-only",
           "--no-renames",
           "--pretty=format:%h|%an|%aI",
@@ -880,6 +860,8 @@ export class FilesystemAdapter extends Adapter {
         "git",
         [
           "log",
+          // Which some have Git do by itself, and would be read as commits
+          "--no-show-signature",
           // With the ids of files, which take Git no longer than their names alone
           "--raw",
           "--no-renames",
@@ -947,9 +929,7 @@ export class FilesystemAdapter extends Adapter {
         if (code !== 0) {
           if (
             code === 128 &&
-            (/^fatal: not a git repository \(or any of the parent directories\): \.git\s*$/.test(
-              diagnostic,
-            ) ||
+            (NO_REPOSITORY.test(diagnostic) ||
               /^fatal: your current branch '[^'\n]+' does not have any commits yet\s*$/.test(
                 diagnostic,
               ))
@@ -1164,6 +1144,7 @@ export class FilesystemAdapter extends Adapter {
         "-c",
         "core.quotepath=false",
         "show",
+        "--no-show-signature",
         "--no-renames",
         "--relative",
         commitHash,

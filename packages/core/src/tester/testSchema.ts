@@ -218,9 +218,21 @@ export async function testSchema(
       passed: true,
       errors: [],
     };
-    const fail = (message: string, expected: unknown, actual: unknown) => {
+    /** `details` has the field of the assertion it is about, where it is one of them. */
+    const fail = (
+      message: string,
+      expected: unknown,
+      actual: unknown,
+      details?: Record<string, unknown>,
+    ) => {
       testResult.passed = result.passed = false;
-      result.errors!.push({ type: "schema", expected, actual, message });
+      result.errors!.push({
+        type: "schema",
+        expected,
+        actual,
+        message,
+        ...(details ? { details } : {}),
+      });
     };
 
     // What a form reads at each expected field, through `withInput`, compared once validated.
@@ -293,6 +305,7 @@ export async function testSchema(
                 .join("\n")}`,
           assertion.expectedToBeValid,
           valid,
+          { field: "expectedToBeValid", issues: issues.map(describeIssue) },
         );
       }
 
@@ -314,6 +327,7 @@ export async function testSchema(
             `The issues differ from expectedIssues:\n${lines.join("\n")}`,
             assertion.expectedIssues,
             issues.map(describeIssue),
+            { field: "expectedIssues" },
           );
         }
       }
@@ -344,6 +358,7 @@ export async function testSchema(
           `The constraints differ from expectedConstraints:\n${lines.join("\n")}`,
           assertion.expectedConstraints,
           constraintsFound,
+          { field: "expectedConstraints" },
         );
     }
 
@@ -367,6 +382,7 @@ export async function testSchema(
           `The excluded fields differ from expectedExcluded:\n${lines.join("\n")}`,
           assertion.expectedExcluded,
           excludedFound,
+          { field: "expectedExcluded" },
         );
     }
 

@@ -6,7 +6,7 @@ import { execFileSync } from "child_process";
 import childProcess from "child_process";
 import { EventEmitter } from "events";
 import { PassThrough } from "stream";
-import type { CustomParser } from "@featurevisor/parsers";
+import { parsers, type CustomParser } from "@featurevisor/parsers";
 
 import { getProjectConfig } from "../config";
 import { buildDatafile } from "../builder";
@@ -94,8 +94,24 @@ describe("core: filesystemAdapter", () => {
       for (const key of keys) {
         await datasource.readTest(key);
         datasource.getTestSourcePath(key);
+        // One name is asked about as a test and as a scenario, and only one of them has it
+        datasource.getScenarioSourcePath(key);
       }
-      expect(discovery.mock.calls.filter(([refresh]) => refresh === true)).toHaveLength(1);
+      const countListings = () => discovery.mock.calls.filter(([refresh]) => refresh).length;
+      expect(countListings()).toBe(1);
+
+      // What a file turned into since is noticed, in either direction
+      const file = path.join(root, "tests", "entity-1.spec.yml");
+      writeFile(file, "checks:\n  - feature: ready\n    enabled: true\n");
+      expect(datasource.getScenarioSourcePath("entity-1")).toBe(file);
+      expect(countListings()).toBe(2);
+      datasource.getTestSourcePath("entity-1");
+      expect(countListings()).toBe(2);
+      expect(await datasource.listTests()).not.toContain("entity-1");
+      writeFile(file, "feature: ready\nassertions: []\n");
+      expect(datasource.getTestSourcePath("entity-1")).toBe(file);
+      expect(await datasource.listScenarios()).toEqual([]);
+
       writeFile(path.join(root, "tests", "entity-0.yml"), "feature: ready\nassertions: []\n");
       expect(() => datasource.getTestSourcePath("entity-0")).toThrow("share a test key");
     } finally {
@@ -243,6 +259,32 @@ describe("core: filesystemAdapter", () => {
     expect(fs.existsSync(path.join(root, "tests", "scenarios", "ready.spec.yml"))).toBe(true);
     await datasource.deleteScenario(key("checkout/ready"));
     await expect(datasource.scenarioExists(key("checkout/ready"))).resolves.toBe(false);
+  });
+
+  it("tells scenarios apart however their root is written, parsing only what may be one", async () => {
+    const root = createProject("module.exports = {};");
+    const parse = jest.spyOn(parsers.yml, "parse");
+    try {
+      const specs = {
+        plain: "checks:\n  - feature: checkout\n",
+        quoted: '"checks":\n  - feature: checkout\n',
+        escaped: '"\\u0063hecks":\n  - feature: checkout\n',
+        test: "feature: checkout\nassertions: []\n",
+        mention: "# checks the cart\nfeature: checkout\nassertions: []\n",
+      };
+      for (const [name, text] of Object.entries(specs)) {
+        writeFile(path.join(root, "tests", `${name}.yml`), text);
+      }
+      const datasource = new Datasource(getProjectConfig(root), root);
+      expect((await datasource.listScenarios()).sort()).toEqual(["escaped", "plain", "quoted"]);
+      expect((await datasource.listTests()).sort()).toEqual(["mention", "test"]);
+      expect(parse.mock.calls.map(([, file]) => path.basename(String(file), ".yml"))).not.toContain(
+        "test",
+      );
+    } finally {
+      parse.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("retains malformed and mixed specs for individual diagnostics", async () => {
@@ -479,6 +521,20 @@ describe("core: filesystemAdapter", () => {
     await expect(datasource.readFeature("checkout.page")).resolves.toMatchObject({
       description: "Checkout page",
     });
+  });
+
+  it("passes over what Emacs leaves beside a file with unsaved changes", async () => {
+    const root = createProject("module.exports = {};");
+    try {
+      const features = path.join(root, "features");
+      writeFile(path.join(features, "checkout.yml"), "description: Checkout\n");
+      writeFile(path.join(features, ".#cart.yml"), "author@machine.123:456");
+      fs.symlinkSync("author@machine.123:456", path.join(features, ".#checkout.yml"));
+      const datasource = new Datasource(getProjectConfig(root), root);
+      await expect(datasource.listFeatures()).resolves.toEqual(["checkout"]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("keeps scenarios separate from tests and preserves raw authoring data", async () => {
@@ -766,37 +822,31 @@ describe("core: filesystemAdapter", () => {
   });
 
   it("skips rereading unchanged test specs, but compares contents of recently written ones", async () => {
-    // Permissions are how this observes reads, and they do not restrict root.
-    if (process.getuid?.() === 0) return;
     const root = createProject("module.exports = {};");
     const file = path.join(root, "tests", "checkout.spec.yml");
-    const age = (seconds: number) => {
-      const time = new Date(Date.now() - seconds * 1000);
-      fs.utimesSync(file, time, time);
-    };
     writeFile(file, "feature: checkout\nassertions: []\n");
-    age(60);
+    const minuteAgo = new Date(Date.now() - 60_000);
+    fs.utimesSync(file, minuteAgo, minuteAgo);
     const adapter = new FilesystemAdapter(getProjectConfig(root), root);
+    // What the adapter keeps of a file is replaced only when the file is read again.
+    const kept = () => (adapter as unknown as { testSpecCache: Map<string, object> }).testSpecCache;
+    const readSpec = async () => {
+      const before = kept().get(file);
+      const spec = await adapter.readEntity("test", "checkout");
+      return { spec, again: kept().get(file) !== before };
+    };
     try {
-      await adapter.readEntity("test", "checkout");
-      // An unreadable file proves the cached spec is served without reading it again.
-      fs.chmodSync(file, 0o000);
-      await expect(adapter.readEntity("test", "checkout")).resolves.toMatchObject({
-        feature: "checkout",
-      });
+      expect(await readSpec()).toMatchObject({ again: true });
+      expect(await readSpec()).toMatchObject({ again: false, spec: { feature: "checkout" } });
 
       // An edit changes size or time, so it is read again.
-      fs.chmodSync(file, 0o644);
       writeFile(file, "feature: checkout\nassertions: [{ at: 1 }]\n");
-      await expect(adapter.readEntity("test", "checkout")).resolves.toMatchObject({
-        assertions: [{ at: 1 }],
-      });
+      const edited = { again: true, spec: { assertions: [{ at: 1 }] } };
+      expect(await readSpec()).toMatchObject(edited);
       // Written moments ago, it could still change within the same timestamp, so its
       // contents keep being read and compared.
-      fs.chmodSync(file, 0o000);
-      await expect(adapter.readEntity("test", "checkout")).rejects.toThrow();
+      expect(await readSpec()).toMatchObject(edited);
     } finally {
-      fs.chmodSync(file, 0o644);
       fs.rmSync(root, { recursive: true, force: true });
     }
   });

@@ -391,6 +391,10 @@ describe("parseFql", () => {
     expect(messages("FROM features\nSELECT variables.bar")).toEqual([
       "variables.bar is what someone gets, not a property. Read it with feature(key).bar.",
     ]);
+    expect(messages("FROM features\nSELECT creator")).toEqual([
+      "No property called creator. Did you mean createdBy?",
+    ]);
+    expect(messages("FROM features\nSELECT constructor")[0]).toMatch(/^No property .* Try key, /);
     expect(messages("FROM variables\nSELECT bucketBy")).toEqual([
       "bucketBy is a property of features only.",
     ]);

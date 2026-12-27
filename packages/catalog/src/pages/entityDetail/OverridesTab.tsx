@@ -1,26 +1,28 @@
 import * as React from "react";
-import { Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 
 import type { EntityDetail } from "../../types";
-import { Badge, EmptyState, EntityKey, MarkdownContent } from "../../components/ui";
+import {
+  Badge,
+  EmptyState,
+  EntityKey,
+  MarkdownContent,
+  SENTENCE_LINK_CLASS,
+  Permalink,
+} from "../../components/ui";
 import { ConditionTree, RootConditionsBox, SharedConditionView } from "../../components/trees";
 import { parseEntityConditions, type ConditionNode } from "../../components/conditionExpression";
-import { VariableValueView } from "../../components/variables";
-import { MutationView } from "../../components/mutations";
-import {
-  RulePermalink,
-  isEveryoneSelector,
-  slugifyFragment,
-  useEntityDetail,
-  useScrollToHash,
-  RuleColumns,
-} from "./shared";
+import { Given } from "../../components/given";
+import { ValueView, type Base } from "../../components/value";
+import { getOverridden } from "../../components/changes";
+import { useRowKeys } from "../../components/rowKeys";
+import { isEveryoneSelector, slugifyFragment, useEntityDetail, RuleColumns } from "./shared";
 import {
   EnvironmentCount,
   EnvironmentPills,
   InheritanceNotice,
-  getEnvironmentItems,
   useComparedEnvironments,
+  useEnvironmentItems,
   useInheritEnvironments,
   useSelectedEnvironment,
 } from "./environments";
@@ -28,13 +30,15 @@ import { EnvironmentComparison } from "./comparison";
 import { getInheritedFrom, withInherited } from "../../environmentInheritance";
 import { getDefinitionIn } from "../../environmentSets";
 import { Icon } from "../../components/icons";
+import { useScrollToHash } from "../../components/scrollToHash";
+import { Editable, type Path } from "../../editable";
 
 export function VariableOverridesTab() {
   const { detail, setKey } = useEntityDetail();
   const { environmentKey } = useParams();
   const entity = detail.entity as Record<string, any>;
   const inherit = useInheritEnvironments();
-  const environments = getEnvironmentItems(detail, "overrides", inherit);
+  const environments = useEnvironmentItems(detail, "overrides");
   const resolved = withInherited(entity.overrides, inherit);
   const selectedEnvironment = useSelectedEnvironment(environments, environmentKey, resolved);
   const rows = environments.length > 0 ? resolved?.[selectedEnvironment] : entity.overrides;
@@ -110,7 +114,7 @@ function AccumulationPreview(props: {
           <details className="mt-1">
             <summary className="cursor-pointer text-xs text-primary">Show value</summary>
             <div className="mt-2">
-              <VariableValueView value={props.defaultValue} />
+              <ValueView value={props.defaultValue} />
             </div>
           </details>
         </li>
@@ -135,7 +139,7 @@ function AccumulationPreview(props: {
                   {index === lastApplied ? "Resulting value" : "Value after this step"}
                 </summary>
                 <div className="mt-2">
-                  <VariableValueView value={step.value} />
+                  <ValueView value={step.value} />
                 </div>
               </details>
             )}
@@ -181,6 +185,7 @@ function VariableOverrideRows(props: {
   const gated = props.gate !== undefined;
   useScrollToHash([base, props.selectedEnvironment, props.rows.length]);
   const { compared, setCompared } = useComparedEnvironments(props.environments);
+  const rowKeys = useRowKeys(props.rows, props.selectedEnvironment);
   const inherit = useInheritEnvironments();
 
   if (props.environments.length > 0 && props.selectedEnvironment) {
@@ -189,6 +194,7 @@ function VariableOverrideRows(props: {
       return <Navigate to={`../${base}`} replace />;
     }
   }
+  const at = [base, ...(props.selectedEnvironment ? [props.selectedEnvironment] : [])];
 
   return (
     <div className="space-y-4">
@@ -201,7 +207,9 @@ function VariableOverrideRows(props: {
         detailOf={(environment) => (
           <EnvironmentCount rows={props.rowsByEnvironment?.[environment]} />
         )}
-      />
+      >
+        <Editable kind="environment" at={at} />
+      </EnvironmentPills>
 
       {compared && props.rowsByEnvironment ? (
         <EnvironmentComparison
@@ -246,6 +254,7 @@ function VariableOverrideRows(props: {
                       ? "Users who pass the root gate get the default value."
                       : "Everyone gets the default value."
               }
+              action={<Editable kind="add" at={at} what="override" first />}
             />
           )}
           {props.rows.length > 0 && (
@@ -255,6 +264,8 @@ function VariableOverrideRows(props: {
                 : props.composed
                   ? "All composition sources are evaluated first. Overrides then run at runtime in order, replacing or mutating the assembled object."
                   : "Overrides are checked in order and the first match supplies the value."}
+              {props.rows.some((row) => row.overrides?.length) &&
+                " One within another changes that value for some of those it matched."}
               {hasContinue(props.rows) &&
                 " An override with continue lets later matches keep changing it."}
             </p>
@@ -266,11 +277,17 @@ function VariableOverrideRows(props: {
                 <div className="divide-y divide-border">
                   {props.rows.map((row, index) => (
                     <VariableOverrideSection
-                      key={row.key || index}
+                      key={rowKeys[index]}
                       override={row}
                       index={index}
-                      base={base}
-                      selectedEnvironment={props.selectedEnvironment}
+                      at={[...at, index]}
+                      idPrefix={[base, props.selectedEnvironment].filter(Boolean).join("-")}
+                      // What a composed one comes to is only known as it is evaluated
+                      base={
+                        props.composed
+                          ? undefined
+                          : { value: props.defaultValue, when: "by default" }
+                      }
                       observedPaths={props.observedPaths}
                       setKey={props.setKey}
                     />
@@ -279,6 +296,7 @@ function VariableOverrideRows(props: {
               </div>
             </SharedConditionView.Provider>
           )}
+          {props.rows.length > 0 && <Editable kind="add" at={at} what="override" />}
           {/* An override for everyone catches every user, so nobody falls through it. */}
           {props.rows.length > 0 && !props.rows.some(isCatchAllOverride) && props.composed && (
             <p className="text-ui leading-5 text-muted">
@@ -295,7 +313,12 @@ function VariableOverrideRows(props: {
                   {JSON.stringify(props.defaultValue)}
                 </code>
               ) : (
-                "shown on Overview"
+                <>
+                  shown on{" "}
+                  <Link to=".." className={SENTENCE_LINK_CLASS}>
+                    Overview
+                  </Link>
+                </>
               )}
               .
             </p>
@@ -306,108 +329,116 @@ function VariableOverrideRows(props: {
   );
 }
 
-const COLUMNS = "@2xl:grid-cols-[minmax(7.5rem,1fr)_minmax(0,2fr)_minmax(0,2fr)]";
+/** What it gives has the most room, as it may be a table, and conditions are mostly a few words */
+const COLUMNS = "@2xl:grid-cols-[minmax(7.5rem,1fr)_minmax(0,2fr)_minmax(0,3fr)]";
 
 /** One override's name, whom it is for and what they get, each in its column where there is room */
 function VariableOverrideSection(props: {
   override: VariableOverrideView;
   index: number;
+  at: Path;
   depth?: number;
-  base: string;
-  selectedEnvironment?: string;
+  idPrefix: string;
+  /** What the value is where it does not match */
+  base?: Base;
   ancestorKeys?: string[];
   observedPaths?: Set<string>;
   setKey?: string;
 }) {
-  const { override, index, depth = 0, setKey } = props;
+  const { override, index, at, depth = 0, base, setKey } = props;
   const ancestorKeys = props.ancestorKeys || [];
   const overrideKey = String(override.key || `#${index + 1}`);
   const keyPath = [...ancestorKeys, overrideKey];
-  const overrideId = slugifyFragment(
-    [props.base, props.selectedEnvironment, ...keyPath].filter(Boolean).join("-"),
-  );
+  const overrideId = slugifyFragment([props.idPrefix, ...keyPath].join("-"));
   const hasConditions = override.conditions !== undefined;
-  const hasMutate = override.mutate !== undefined;
+  const childKeys = useRowKeys(override.overrides || []);
 
   return (
-    <section className="@container">
-      <div className={`grid gap-x-4 @4xl:gap-x-6 gap-y-4 ${COLUMNS} ${depth > 0 ? "" : "p-4"}`}>
-        <header className="min-w-0">
-          <div className="group flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <h2
-              id={overrideId}
-              className="font-mono text-ui font-medium leading-6 text-text [overflow-wrap:anywhere]"
-            >
-              <EntityKey value={overrideKey} />
-            </h2>
-            {override.continue === true && <Badge tone="info">continues to next sibling</Badge>}
-            {override.promotable === false && <Badge>not promotable</Badge>}
-            <RulePermalink targetId={overrideId} label="Link to this override" />
-          </div>
-          {props.observedPaths?.has(JSON.stringify(keyPath)) && (
-            <p className="flex items-center gap-1.5 text-xs leading-5 text-success">
-              <Icon name="check" className="h-3 w-3" />
-              observed in tests
-            </p>
-          )}
-          {override.description && (
-            <div className="mt-0.5">
-              <MarkdownContent value={override.description} quiet />
+    <Editable kind="row" at={at} what="override">
+      <section className="@container">
+        <div className={`grid gap-x-4 @4xl:gap-x-6 gap-y-4 ${COLUMNS} ${depth > 0 ? "" : "p-4"}`}>
+          <header className="min-w-0 pl-[var(--step,0rem)]">
+            <div className="group flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <h2
+                id={overrideId}
+                className="font-mono text-ui font-medium leading-6 text-text [overflow-wrap:anywhere]"
+              >
+                <Editable kind="name" at={at} what="override">
+                  <EntityKey value={overrideKey} />
+                </Editable>
+              </h2>
+              {override.continue === true && <Badge tone="info">continues to next sibling</Badge>}
+              {override.promotable === false && <Badge>not promotable</Badge>}
+              <Permalink targetId={overrideId} label="Link to this override" />
             </div>
-          )}
-        </header>
+            {props.observedPaths?.has(JSON.stringify(keyPath)) && (
+              <p className="flex items-center gap-1.5 text-xs leading-5 text-success">
+                <Icon name="check" className="h-3 w-3" />
+                observed in tests
+              </p>
+            )}
+            <Editable kind="text" at={[...at, "description"]} label="description" block>
+              {override.description && (
+                <div className="mt-0.5">
+                  <MarkdownContent value={override.description} quiet />
+                </div>
+              )}
+            </Editable>
+          </header>
 
-        {hasConditions && (
-          <OverrideBlock title="Conditions" inColumn={depth === 0}>
-            <ConditionTree conditions={override.conditions as any} setKey={setKey} />
+          {hasConditions && (
+            <OverrideBlock title="Conditions">
+              <Editable kind="conditions" at={[...at, "conditions"]} everyone>
+                <ConditionTree conditions={override.conditions as any} setKey={setKey} />
+              </Editable>
+            </OverrideBlock>
+          )}
+
+          {/* Its lines end before what a row offers in its corner while editing */}
+          <OverrideBlock title="Value" className="@2xl:pr-[var(--room,0rem)]">
+            <Given
+              at={at}
+              label="value"
+              value={override.mutate === undefined ? override.value : undefined}
+              mutate={override.mutate}
+              base={base}
+            />
           </OverrideBlock>
-        )}
 
-        <OverrideBlock
-          title={hasMutate ? "Mutation" : "Value"}
-          inColumn={depth === 0 && !hasMutate}
-        >
-          {hasMutate ? (
-            <MutationView value={override.mutate} />
-          ) : (
-            <VariableValueView value={override.value} />
-          )}
-        </OverrideBlock>
-
-        {override.overrides?.length ? (
-          <div className="min-w-0 space-y-3 @2xl:col-span-2 @2xl:col-start-2">
-            <h3 className="caption">Nested overrides</h3>
-            <div className="space-y-5 border-l border-edge pl-4">
+          {override.overrides?.length ? (
+            // Further in by its name alone, so that a column is one at any depth
+            <div
+              className="relative min-w-0 space-y-4 before:absolute before:inset-y-0 before:left-[calc(var(--step,1rem)-1rem)] before:w-px before:bg-edge @max-2xl:pl-4 @2xl:col-span-full @2xl:[--step:var(--next)]"
+              style={{ "--next": `${depth + 1}rem` } as React.CSSProperties}
+            >
+              <h3 className="sr-only">Nested overrides</h3>
               {override.overrides.map((child, childIndex) => (
                 <VariableOverrideSection
-                  key={child.key || childIndex}
+                  key={childKeys[childIndex]}
                   override={child}
                   index={childIndex}
+                  at={[...at, "overrides", childIndex]}
                   depth={depth + 1}
-                  base={props.base}
-                  selectedEnvironment={props.selectedEnvironment}
+                  idPrefix={props.idPrefix}
+                  base={base && { value: getOverridden(override, base.value), when: "otherwise" }}
                   ancestorKeys={keyPath}
                   observedPaths={props.observedPaths}
                   setKey={setKey}
                 />
               ))}
             </div>
-          </div>
-        ) : null}
-      </div>
-    </section>
+          ) : null}
+        </div>
+      </section>
+    </Editable>
   );
 }
 
-function OverrideBlock(props: {
-  title: string;
-  /** Whether the list's own heading names it where there is room */
-  inColumn?: boolean;
-  children: React.ReactNode;
-}) {
+/** The list's own heading names it where there is room for columns */
+function OverrideBlock(props: { title: string; className?: string; children: React.ReactNode }) {
   return (
-    <div className="min-w-0 space-y-1.5">
-      <h3 className={`caption leading-5 ${props.inColumn ? "@2xl:sr-only" : ""}`}>{props.title}</h3>
+    <div className={`min-w-0 space-y-1.5 ${props.className || ""}`}>
+      <h3 className="caption leading-5 @2xl:sr-only">{props.title}</h3>
       {props.children}
     </div>
   );

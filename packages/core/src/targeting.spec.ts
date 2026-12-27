@@ -5,6 +5,7 @@ import {
   getSchemaReferences,
   getTargetFeatureKeys,
   getTargetVariableKeys,
+  matchesFeaturePatterns,
   resolveTargets,
   targetIncludesFeature,
   targetIncludesVariable,
@@ -182,5 +183,33 @@ describe("a reference a mutation repoints", () => {
       "tag",
     ]);
     expect([...getSchemaReferences(compiled)]).toEqual(["v2"]);
+  });
+});
+
+describe("matchesFeaturePatterns", () => {
+  it("matches a whole key, with * for any characters, none included", () => {
+    const matching = (pattern: string) =>
+      ["checkout", "checkout.page", "web.checkout", "a+b", "aba"].filter((key) =>
+        matchesFeaturePatterns(key, pattern),
+      );
+    expect(matching("checkout")).toEqual(["checkout"]);
+    expect(matching("checkout*")).toEqual(["checkout", "checkout.page"]);
+    expect(matching("*checkout")).toEqual(["checkout", "web.checkout"]);
+    expect(matching("*check*out*")).toEqual(["checkout", "checkout.page", "web.checkout"]);
+    expect(matching("checkout.*")).toEqual(["checkout.page"]);
+    expect(matching("a+b")).toEqual(["a+b"]);
+    // the start and the end of a pattern never share characters of the key
+    expect(matching("ab*ba")).toEqual([]);
+    expect(matching("a*b*a")).toEqual(["aba"]);
+    expect(matching("**")).toHaveLength(5);
+    expect(matchesFeaturePatterns("checkout", ["web*", "check*"])).toBe(true);
+    expect(matchesFeaturePatterns("checkout", [])).toBe(false);
+    expect(matchesFeaturePatterns("checkout", undefined)).toBe(false);
+  });
+
+  it("answers at once whatever the pattern", () => {
+    const started = Date.now();
+    expect(matchesFeaturePatterns("a".repeat(200), `${"*a".repeat(100)}b`)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 });

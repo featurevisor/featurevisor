@@ -9,6 +9,7 @@ import { AppShell } from "../components/shell";
 import { ConditionTree } from "../components/trees";
 import { AttributeConditionValues } from "../components/insights";
 import { EditLink } from "../components/editLink";
+import { EditorialProvider, type Editorial } from "../editable";
 import { describeConditions, parseEntityConditions } from "../components/conditionExpression";
 import {
   EntityDetailPage,
@@ -669,6 +670,14 @@ describe("Catalog entity surfaces", () => {
       ).toContain("Users who match no rule above get the feature disabled.");
     });
 
+    it("says that the first match decides where more than one rule could", () => {
+      const rule = { key: "nl", conditions: "netherlands", percentage: 50 };
+      expect(renderRules({ rules: [rule] })).not.toContain("the first match decides");
+      expect(renderRules({ rules: [rule, { ...rule, key: "de" }] })).toMatch(
+        /Rules are checked in order and the\s+first match decides\./,
+      );
+    });
+
     it("leaves room for force entries, which decide before requirements and rules", () => {
       const forceOnly = renderRules({
         conditions: [{ feature: "foo" }],
@@ -704,23 +713,43 @@ describe("Catalog entity surfaces", () => {
       expect(variationOnly).toContain("The feature is disabled for everyone.");
     });
 
-    it("shows every rule's outcome, including what it inherits", () => {
+    it("says which variation every rule gives, including what comes from the feature", () => {
       const html = renderRules({
         variations: [
-          { value: "control", weight: 10 },
           { value: "treatment", weight: 90 },
+          { value: "control", weight: 10 },
         ],
         rules: [
-          { key: "qa", conditions: "qa", percentage: 100, variation: "treatment" },
+          { key: "qa", conditions: "qa", percentage: 100, variation: "control" },
+          {
+            key: "nl",
+            conditions: "nl",
+            percentage: 100,
+            variationWeights: { control: 30, treatment: 70 },
+          },
           { key: "everyone", conditions: "*", percentage: 50 },
-          { key: "off", conditions: "legacy", percentage: 100, enabled: false },
         ],
       });
-      // Every rule gets an outcome, not only those that set something, below the column's heading.
-      expect(html.match(/>Outcome</g)).toHaveLength(4);
-      expect(html.match(/by default/g)).toHaveLength(2);
-      // Only the rule that names no variation and stays enabled falls back to the feature.
-      expect(html.match(/Variation weights, from the feature/g)).toHaveLength(1);
+      // The column's heading, and one in every rule for where there are no columns
+      expect(html.match(/>Variation</g)).toHaveLength(4);
+      expect(html.match(/Weights of its own/g)).toHaveLength(1);
+      expect(html.match(/From the feature’s weights/g)).toHaveLength(1);
+      // Each has the colour that it has everywhere else, which goes by the feature's order
+      const controls = html.match(/bg-[\w-]+(?="><\/span><span[^>]*>(<span[^>]*>)?control<)/g);
+      expect(new Set(controls).size).toBe(1);
+      expect(controls).toHaveLength(3);
+    });
+
+    it("has no more than the rollout for a rule without variations", () => {
+      const html = renderRules({
+        rules: [
+          { key: "qa", conditions: "qa", percentage: 100 },
+          { key: "everyone", conditions: "*", percentage: 50 },
+        ],
+      });
+      expect(html).toContain(">Rollout<");
+      for (const other of ["Outcome", "Enabled", "Variation"])
+        expect(html).not.toContain(`>${other}<`);
     });
 
     it("compares environments with positions and weights as percentages", () => {
@@ -835,6 +864,28 @@ describe("Catalog entity surfaces", () => {
     expect(html).not.toContain("Propose change");
   });
 
+  it("proposes a change on the Git host only where the page cannot make it", () => {
+    const edit = "https://github.com/acme/flags/edit/main/{{path}}";
+    const link = (
+      <MemoryRouter>
+        <CatalogProvider
+          manifest={{
+            ...manifest,
+            links: { provider: "github", edit } as CatalogManifest["links"],
+          }}
+        >
+          <EditLink sourcePath="features/checkout.yml" />
+        </CatalogProvider>
+      </MemoryRouter>
+    );
+    const editorial = { Provider: (props: { children?: unknown }) => props.children };
+    const inEditor = (
+      <EditorialProvider editorial={editorial as unknown as Editorial}>{link}</EditorialProvider>
+    );
+    expect(renderToStaticMarkup(link)).toContain("Propose change");
+    expect(renderToStaticMarkup(inEditor)).toBe("");
+  });
+
   it("encodes source paths and only calls an origin HEAD branch the default", () => {
     const linkFor = (links: Partial<NonNullable<CatalogManifest["links"]>>) =>
       renderToStaticMarkup(
@@ -880,10 +931,10 @@ describe("Catalog entity surfaces", () => {
 
     expect(keys("", "name")).toEqual(["Alpha1", "alpha10", "alpha2", "beta"]);
     expect(keys("", "-name")).toEqual(["beta", "alpha2", "alpha10", "Alpha1"]);
-    // Entities without history sort last, by key.
-    expect(keys("", "modified")).toEqual(["alpha10", "beta", "Alpha1", "alpha2"]);
+    // What has no commit yet is the newest of all
+    expect(keys("", "modified")).toEqual(["alpha2", "alpha10", "beta", "Alpha1"]);
     // The newest first, whenever each was last changed
-    expect(keys("", "created")).toEqual(["Alpha1", "beta", "alpha10", "alpha2"]);
+    expect(keys("", "created")).toEqual(["alpha2", "Alpha1", "beta", "alpha10"]);
     expect(keys("alpha flag", "name")).toEqual(["Alpha1", "alpha10", "alpha2"]);
     // The source list is never reordered in place.
     expect(entities.map((entity) => entity.key)).toEqual(["beta", "alpha10", "alpha2", "Alpha1"]);
@@ -954,11 +1005,12 @@ describe("Catalog entity surfaces", () => {
         methods: { type: "array", defaultValue: [] },
         size: { type: "integer", defaultValue: 1 },
       },
+      disabledVariationValue: "control",
       variations: [
-        { value: "control", weight: 50 },
+        { value: "control", description: "As it is today", weight: 60 },
         {
           value: "treatment",
-          weight: 50,
+          weight: 40,
           variables: { color: "red", "methods:appendUnique": "card" },
           variableOverrides: { color: [{ conditions: "nl", value: "orange" }] },
         },
@@ -982,16 +1034,27 @@ describe("Catalog entity surfaces", () => {
         route,
       );
 
+    it("has a line for each variation, with its share and what it is", () => {
+      const html = renderTab(<FeatureVariationsTab />, "/features/checkout/variations");
+      const [lines] = html.split("What each sets");
+      const said = lines
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      expect(said).toBe("control 60% when disabled As it is today treatment 40%");
+      // It is said there and not once more in the table or in full
+      expect(html.match(/As it is today/g)).toHaveLength(1);
+    });
+
     it("tabulates every variable against every variation", () => {
       const html = renderTab(<FeatureVariationsTab />, "/features/checkout/variations");
       expect(html).toContain("What each sets");
       // Text is bare, as in the variation below it
       expect(html).toMatch(/<code[^>]*data-tip="&quot;blue&quot;"[^>]*>blue<\/code>/);
       expect(html).toContain('href="/features/checkout/variations#treatment-variables-color"');
-      // A mutation links to its own entry under the full key.
-      expect(html).toContain(">mutated</a>");
-      expect(html).toContain("treatment-variables-methods-appendunique");
-      expect(html).toContain(">+1 override</a>");
+      // Changes of a part are said as such, and lead to all that is said of that variable
+      expect(html).toContain('href="/features/checkout/variations#treatment-variables-methods"');
+      expect(html).toContain("1 override<");
       // Control sets nothing the table does not already say, so it has no card of its own.
       expect(html.match(/<section class="card/g)).toHaveLength(1);
       // Short sections start open.
@@ -1013,12 +1076,12 @@ describe("Catalog entity surfaces", () => {
         setters.color.map((setter) =>
           [setter.kind, setter.name, setter.detail].filter(Boolean).join(" "),
         ),
-      ).toEqual(["variation treatment", "variation treatment overrides", "force #1 in production"]);
+      ).toEqual(["variation treatment", "force #1 in production"]);
       expect(setters.methods).toEqual([
         {
           kind: "variation",
           name: "treatment",
-          to: "/features/checkout/variations#treatment-variables-methods-appendunique",
+          to: "/features/checkout/variations#treatment-variables-methods",
         },
       ]);
       expect(setters.size).toEqual([
@@ -1026,14 +1089,14 @@ describe("Catalog entity surfaces", () => {
           kind: "rule",
           name: "everyone",
           detail: "in production",
-          to: "/features/checkout/rules/production#rules-production-everyone",
+          to: "/features/checkout/rules/production#rules-production-everyone-variables-size",
         },
       ]);
 
       const html = renderTab(<FeatureVariablesTab />, "/features/checkout/variables");
       expect(html).toContain("Set by");
       expect(html).toContain(
-        'href="/features/checkout/rules/production#rules-production-everyone"',
+        'href="/features/checkout/rules/production#rules-production-everyone-variables-size"',
       );
     });
   });

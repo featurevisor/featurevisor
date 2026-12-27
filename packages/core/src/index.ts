@@ -15,6 +15,13 @@ export * from "./info";
 export * from "./list";
 export * from "./sets";
 export * from "./promoter";
+export { createInstructionsHandler, executeInstructions } from "./instructions";
+export type {
+  ExecuteOptions,
+  InstructionsDependencies,
+  InstructionsHandler,
+  InstructionsHandlerOptions,
+} from "./instructions";
 export * from "./cli";
 export * from "./error";
 

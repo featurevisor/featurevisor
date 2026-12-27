@@ -640,6 +640,21 @@ export function projectOf(index: CatalogIndex, environments: string[]): FqlProje
   };
 }
 
+/** What people call a property before they know its name */
+const CALLED: Record<string, string> = {
+  name: "key",
+  team: "owner",
+  author: "createdBy",
+  creator: "createdBy",
+  createdAt: "created",
+  modified: "updated",
+  modifiedBy: "updatedBy",
+  lastModified: "updated",
+  changed: "updated",
+  changedBy: "updatedBy",
+  updatedAt: "updated",
+};
+
 /** Names that used to be columns but are what someone gets, with how to read each now */
 const READ_INSTEAD: Record<string, string> = {
   enabled: "feature(key)",
@@ -649,6 +664,10 @@ const READ_INSTEAD: Record<string, string> = {
   reason: "reason(feature(key))",
   override: "override(variable(key))",
 };
+
+/** What a map says of a name somebody typed, which may be one every object has */
+const said = (map: Record<string, string>, name: string) =>
+  Object.prototype.hasOwnProperty.call(map, name) ? map[name] : undefined;
 
 /** Placeholder names that stand in for reads while WHERE compiles as a condition expression */
 const placeholder = (index: number, length: number) => `q${index}`.padEnd(Math.max(length, 3), "_");
@@ -670,6 +689,20 @@ const COMPARE: Record<PropertyType, string> = {
   date: "exists",
   boolean: "",
 };
+
+/** Comparisons for being the same, and whether each asks for the opposite */
+const SAME: Record<string, boolean> = { equals: false, in: false, notEquals: true, notIn: true };
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** A date that falls on a day, or that is the same moment as one written with a time */
+function onDate(attribute: string, value: string, start: number) {
+  const leaf = (operator: string, at?: string) => ({ attribute, operator, value: at });
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? leaf("before", new Date(start + DAY).toISOString())
+    : { not: [leaf("after", value)] };
+  return { and: [{ attribute, operator: "exists" }, { not: [leaf("before", value)] }, end] };
+}
 
 const TYPE_WORDS: Record<PropertyType, string> = {
   text: "text",
@@ -793,19 +826,28 @@ function parseWhere(
     const leaf = conditions as Record<string, unknown>;
     if (typeof leaf.attribute === "string") {
       nameOf(leaf.attribute);
-      // A date compares as conditions compare it, so it is a day or a time with a timezone. Any
-      // other text would match nothing, and the table would come back empty without a word.
-      if (
-        (leaf.operator === "before" || leaf.operator === "after") &&
-        typeof leaf.value === "string" &&
-        getPortableTimestamp(leaf.value, true) === null
-      ) {
-        const at = text.indexOf(`'${leaf.value}'`);
+      // A date is a day or a time with a timezone, as conditions compare it. Any other text would
+      // match nothing, and the table would come back empty without a word.
+      const toTimestamp = (value: string) => {
+        const timestamp = getPortableTimestamp(value, true);
+        if (timestamp !== null) return timestamp;
+        const at = text.indexOf(`'${value}'`);
         throw new Failure(
           `A date is a day, such as '2027-01-01', or a time with a timezone, such as '2027-01-01T00:00:00Z'.`,
           offset + Math.max(0, at),
-          at < 0 ? undefined : offset + at + leaf.value.length + 2,
+          at < 0 ? undefined : offset + at + value.length + 2,
         );
+      };
+      const operator = String(leaf.operator);
+      if ((operator === "before" || operator === "after") && typeof leaf.value === "string")
+        toTimestamp(leaf.value);
+      const { attribute } = leaf;
+      const expr = reads[attribute];
+      const type = expr ? typeOf(expr) : propertyOf(attribute)?.type;
+      const dates = [leaf.value].flat().filter((value) => typeof value === "string") as string[];
+      if (type === "date" && operator in SAME && dates.length > 0) {
+        const found = { or: dates.map((value) => onDate(attribute, value, toTimestamp(value))) };
+        return SAME[operator] ? { not: [found] } : found;
       }
       // A bare name after the operator compares with another property of the row, and a read
       // such as variable('x') with what it answers, either way round.
@@ -1321,8 +1363,9 @@ export function parseFql(
         fail(`${name} is a property of ${subjectWords(property.subjects)} only.`, item.offset);
         return;
       }
-      if (READ_INSTEAD[name] || name.startsWith("variables.")) {
-        const instead = READ_INSTEAD[name] ?? `feature(key).${name.slice("variables.".length)}`;
+      const read = said(READ_INSTEAD, name);
+      if (read || name.startsWith("variables.")) {
+        const instead = read ?? `feature(key).${name.slice("variables.".length)}`;
         fail(`${name} is what someone gets, not a property. Read it with ${instead}.`, item.offset);
         return;
       }
@@ -1332,7 +1375,9 @@ export function parseFql(
       );
       fail(
         ownWord(name, place) ??
-          `No property called ${name}. Try ${some(known)}, or metadata.<key>.`,
+          (said(CALLED, name)
+            ? `No property called ${name}. Did you mean ${CALLED[name]}?`
+            : `No property called ${name}. Try ${some(known)}, or metadata.<key>.`),
         item.offset,
       );
       return;

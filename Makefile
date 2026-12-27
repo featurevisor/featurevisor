@@ -106,7 +106,8 @@ fmt-examples:
 		fi; \
 	done
 
-# CI runs install, build, lint, typecheck and test. Run this locally before publishing.
+# CI runs install, build, lint, typecheck and test on a pull request, and publishes without
+# testing again. Run this locally before publishing.
 check:
 	make install
 	make build

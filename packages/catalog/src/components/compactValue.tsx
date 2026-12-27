@@ -1,43 +1,75 @@
 import * as React from "react";
 
 import { ColorSwatch, isColor } from "./colorSwatch";
+import { joinPath } from "./mutationPath";
+import { cut, getShown, type Piece } from "./valuePieces";
+import type { Difference } from "./valueShape";
 
-// Text that would read as a number, a boolean or nothing at all without its quotes
-const AMBIGUOUS_TEXT = /^(|true|false|null|-?\d+(\.\d+)?|.*[,{}[\]].*)$/;
+/** What a tooltip has room for */
+const TIP_LENGTH = 600;
+
+const TONES = { name: "text-muted", structure: "text-faint" };
+
+/** Each piece in its tone, as names are told from values by that alone */
+export const Pieces = (props: { pieces: Piece[] }) =>
+  props.pieces.map(({ text, tone }, index) =>
+    tone ? (
+      <span key={index} className={TONES[tone]}>
+        {text}
+      </span>
+    ) : (
+      text
+    ),
+  );
 
 /**
  * A value short enough for a table cell. Text is bare, as in the variation below, unless it
- * would read as another type. The full value is in the title.
+ * would read as another type. The full value is in its tooltip.
  */
 export function CompactValue(props: { value: unknown }) {
-  const value = props.value;
-  const text = getCellText(value);
-  const shortened = text.length > CELL_LENGTH ? `${text.slice(0, CELL_LENGTH - 1)}…` : text;
+  const { value } = props;
   return (
     <code
       className={`font-mono text-xs ${isColor(value) ? "whitespace-nowrap" : "[overflow-wrap:anywhere]"}`}
-      data-tip={JSON.stringify(value)}
+      data-tip={cut(JSON.stringify(value) ?? "", TIP_LENGTH)}
     >
       <ColorSwatch value={value} />
-      {shortened}
+      <Pieces pieces={getShown(value)} />
     </code>
   );
 }
 
-/** The longest value a table cell shows whole */
-const CELL_LENGTH = 48;
-
-/** A value on one line, with quotes only where a reader needs them */
-function getCellText(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(getCellText).join(", ")}]`;
-  if (value && typeof value === "object") {
-    const entries = Object.entries(value).map(([key, item]) => `${key}: ${getCellText(item)}`);
-    return entries.length > 0 ? `{ ${entries.join(", ")} }` : "{}";
-  }
-  return typeof value === "string" && !AMBIGUOUS_TEXT.test(value) ? value : JSON.stringify(value);
+/** How a value differs from another, a line for each part that does, as far as there is room */
+export function DifferenceLines(props: { differences: Difference[]; most: number }) {
+  const { differences, most } = props;
+  const shown = differences.length > most + 1 ? differences.slice(0, most) : differences;
+  const more = differences.length - shown.length;
+  return (
+    <>
+      {shown.map(({ path, with: added, without, missing, ...difference }, index) => (
+        <span
+          key={index}
+          data-tip={missing && `${missing}, so this changes nothing`}
+          className={`block min-w-0 ${missing ? "line-through decoration-faint opacity-60" : ""}`}
+        >
+          {path.length > 0 && (
+            <code className="font-mono text-xs text-muted">{joinPath(path.map(nameOf))} </code>
+          )}
+          {"value" in difference ? (
+            <CompactValue value={difference.value} />
+          ) : (
+            <>
+              <span className="text-muted">{added ? "with" : "without"} </span>
+              <code className="font-mono text-xs">
+                {(added || without)!.map(nameOf).join(", ")}
+              </code>
+            </>
+          )}
+        </span>
+      ))}
+      {more > 0 && <span className="block text-faint">and {more} more</span>}
+    </>
+  );
 }
 
-/** Whether a cell shows the value whole */
-export function fitsCell(value: unknown) {
-  return getCellText(value).length <= CELL_LENGTH;
-}
+const nameOf = (name: string) => name || '""';

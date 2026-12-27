@@ -1,6 +1,6 @@
 # @featurevisor/catalog
 
-A read only website for browsing Featurevisor definitions, targeting, dependencies and test specs.
+A website for browsing Featurevisor definitions, targeting, dependencies and test specs, and an editor for changing them on your own machine.
 
 ## Installation
 
@@ -16,9 +16,21 @@ Catalog is included with the CLI. Run it from a Featurevisor project:
 npx featurevisor catalog
 ```
 
-This package contains the UI assets used by the CLI. See the guide for static exports and hosting.
+It is only for reading. To change definitions on the same pages, on your own
+machine, run the editor:
 
-See the [documentation](https://featurevisor.com/docs/catalog/).
+```bash
+npx featurevisor editor
+```
+
+Where the project is in a Git repository, what was changed can be looked at and
+committed there as well, on the branch that is checked out or on a new one.
+Commits stay on your machine until you push them, which can be done there too,
+as can pulling what others pushed and switching to another branch.
+
+This package contains the UI assets used by the CLI. See the documentation of
+the [Catalog](https://featurevisor.com/docs/catalog/), with static exports and
+hosting, and of the [editor](https://featurevisor.com/docs/editor/).
 
 ## Browser checks
 
@@ -39,7 +51,8 @@ reading or changing the system clipboard.
 Coverage includes root and nested deployment paths, browser and hash routing,
 static hosting, Sets with and without environments, slash keys, test and scenario
 matrix permalinks, the clipboard, filters, browser history, Git history pages
-and live prefix changes without copying assets again.
+and live prefix changes without copying assets again. It also edits a project
+of its own with `featurevisor editor`, and reads the files that come of it.
 
 ## License
 

@@ -1,23 +1,11 @@
 import { CALLS, clauseStarts, lexFql } from "../query/fql";
 import { colourExpression } from "../components/expressionTokens";
+import { KEYWORD_CLASS, type CodeSegment } from "../components/codeEditor";
 import { TOKEN_CLASSES } from "../components/trees";
 
-/**
- * A highlighted piece of FQL: its text, the class that colours it, and whether an error is about
- * it. An error's piece with no text marks where something is missing, as at the end of a query.
- */
-export type FqlSegment = { text: string; className?: string; error?: true };
-
-/**
- * Clause keywords, in the violet family of `and`, `or` and `not`, so FQL's own words share one hue
- * beside the sky of text, the rose of calls and the amber of numbers. A shade stronger than theirs,
- * so on a dark page they stand apart from the near white of names.
- */
-export const KEYWORD_CLASS = "font-bold text-violet-700 dark:text-violet-400";
-
 /** FQL coloured as the Catalog colours conditions, with clause keywords in bold */
-export function highlight(source: string): FqlSegment[] {
-  const segments: FqlSegment[] = [];
+export function highlight(source: string): CodeSegment[] {
+  const segments: CodeSegment[] = [];
   const tokens = lexFql(source);
   let expression: { start: number } | undefined;
   const flushExpression = (end: number) => {
@@ -67,46 +55,4 @@ export function highlight(source: string): FqlSegment[] {
   }
   flushExpression(source.length);
   return segments;
-}
-
-/**
- * The segments with each error's range marked, split where a range starts or ends inside one, and
- * an empty segment where a range is empty, so the editor underlines exactly what each error is
- * about. The segments' text is the query's, in order.
- */
-export function markErrors(
-  segments: FqlSegment[],
-  ranges: Array<{ start: number; end: number }>,
-): FqlSegment[] {
-  if (!ranges.length) return segments;
-  const marked: FqlSegment[] = [];
-  const empties = ranges.filter((range) => range.end <= range.start).map((range) => range.start);
-  const inside = (at: number) => ranges.some((range) => range.start <= at && at < range.end);
-  const cuts = new Set(ranges.flatMap((range) => [range.start, range.end]));
-  let at = 0;
-  const empty = (offset: number) => {
-    if (empties.includes(offset)) marked.push({ text: "", error: true });
-  };
-  for (const segment of segments) {
-    let piece = "";
-    let start = at;
-    for (const character of segment.text) {
-      if (cuts.has(at) && piece) {
-        marked.push(
-          inside(start) ? { ...segment, text: piece, error: true } : { ...segment, text: piece },
-        );
-        piece = "";
-        start = at;
-      }
-      if (piece === "") empty(at);
-      piece += character;
-      at += character.length;
-    }
-    if (piece)
-      marked.push(
-        inside(start) ? { ...segment, text: piece, error: true } : { ...segment, text: piece },
-      );
-  }
-  empty(at);
-  return marked;
 }

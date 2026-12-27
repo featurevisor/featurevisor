@@ -1,0 +1,361 @@
+/*
+ * The bar rises from the edge it sits at, and leaves in half the time. Saved with the keyboard, it
+ * comes and goes at once: see `usePresence`.
+ */
+.save-bar {
+  transition:
+    transform 160ms ease-out,
+    opacity 160ms ease-out;
+
+  @starting-style {
+    transform: translateY(0.75rem);
+    opacity: 0;
+  }
+
+  &[data-open="true"] {
+    transition-duration: 240ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  &[data-open="false"] {
+    transform: translateY(0.5rem);
+    opacity: 0;
+  }
+}
+
+/*
+ * The marks in the margin: see `marks.tsx`. They grow a little as they are pointed at, as they are
+ * there to be pressed. What was marked and is saved now is told where it is, and goes by itself.
+ */
+.change-line,
+.change-under,
+.change-dash {
+  transition: transform 120ms var(--ease-out);
+}
+
+.change-line {
+  transform-origin: left;
+
+  .group\/mark:hover & {
+    transform: scaleX(2);
+  }
+}
+
+/* Beneath what stands amid other words */
+.change-under {
+  .group\/mark:hover & {
+    transform: scaleY(2);
+  }
+}
+
+.change-dash {
+  transform-origin: left;
+
+  .group\/mark:hover & {
+    transform: scale(1.35, 2);
+  }
+}
+
+.change-saved {
+  animation: change-saved 1100ms ease-out both;
+}
+
+@keyframes change-saved {
+  0%,
+  45% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Marks on rows stand beside their card, which would cut them off */
+.card:has(> * > [data-row]) {
+  overflow: visible;
+}
+
+/* Why the project cannot be read is told in a corner that the bar reaches into, so it goes above */
+body:has(.save-bar) .project-error {
+  bottom: calc(var(--bar-height, 3rem) + 2rem);
+}
+
+/* Whatever gets the keyboard is scrolled clear of it */
+html {
+  scroll-padding-bottom: 6rem;
+}
+
+/* What is in it is in sight already, and would have the page scroll to its end */
+.save-bar * {
+  scroll-margin-bottom: -6rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .save-bar,
+  .change-line,
+  .change-under,
+  .change-dash {
+    transition: none;
+  }
+}
+
+/*
+ * A list while one of its items is dragged: see `useSortable`. Rows of a card keep the ground they
+ * stand on, so that the place that is free shows through as a shade of its own.
+ */
+[data-sorting="rows"] {
+  background: color-mix(in oklab, var(--mv-color-accent) 9%, var(--sort-ground));
+}
+
+[data-sorting="rows"]:last-child {
+  border-radius: 0 0 0.5rem 0.5rem;
+}
+
+[data-sorting] > [data-sort] {
+  transition: transform 200ms var(--ease-out);
+  user-select: none;
+}
+
+[data-sorting="rows"] > [data-sort],
+[data-sort="settling"] {
+  background: var(--sort-ground);
+}
+
+[data-sort="lifted"],
+[data-sort="settling"] {
+  z-index: 10;
+}
+
+[data-sorting] > [data-sort="lifted"] {
+  background: var(--mv-color-elevated);
+  box-shadow: var(--mv-shadow-pop);
+  transition: none;
+}
+
+[data-sorting="cards"] > [data-sort="lifted"] {
+  border-radius: 0.5rem;
+}
+
+/* What has no ground of its own gets one as it is lifted, with some room around it */
+[data-sorting="loose"] > [data-sort="lifted"] {
+  border-radius: 1px;
+  box-shadow:
+    0 0 0 5px var(--mv-color-elevated),
+    0 0 0 6px color-mix(in oklab, var(--mv-color-text) 16%, var(--mv-color-elevated)),
+    0 10px 24px 6px rgb(0 0 0 / 0.18);
+}
+
+/* Taken to the side, it says what it goes into, or after what it comes out */
+[data-sort][data-holds="in"] {
+  --holds: color-mix(in oklab, var(--mv-color-accent) 9%, var(--sort-ground, transparent));
+  background: var(--holds);
+}
+
+[data-sorting="loose"] > [data-holds="in"] {
+  border-radius: 1px;
+  box-shadow: 0 0 0 5px var(--holds);
+}
+
+[data-sort][data-holds="out"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--mv-color-accent);
+}
+
+/* Clear of the ground that the one dragged has around it */
+[data-sort] [data-holds="out"]:has([data-sorting="loose"])::after {
+  bottom: -9px;
+}
+
+/* What an item is taken by shows with the item that is pointed at, and not with those around it */
+@media (pointer: fine) {
+  [data-sort] > [data-grip] {
+    opacity: 0;
+  }
+
+  [data-sort="lifted"] > [data-grip],
+  [data-sort]:hover:not(:has([data-sort]:hover > [data-grip])) > [data-grip],
+  [data-sort] > [data-grip]:focus-visible {
+    opacity: 1;
+  }
+
+  /* and with none of the others while one is dragged */
+  [data-sorting] > [data-sort=""] > [data-grip] {
+    opacity: 0;
+  }
+}
+
+/*
+ * What is to be done with a row shows with it: with the one that is pointed at and those it is in,
+ * and not with the others in there.
+ */
+.over-row {
+  @media (pointer: coarse) {
+    background: color-mix(in oklab, var(--mv-color-elevated) 90%, transparent);
+  }
+}
+
+@media (pointer: fine) {
+  .with-row {
+    opacity: 0;
+    transition-property: color, background-color, opacity;
+  }
+
+  .with-row:is(:focus-visible, [aria-expanded="true"]) {
+    opacity: 1;
+  }
+
+  @scope (.group\/row:is(:hover, :focus-within)) to (.group\/row) {
+    .with-row {
+      opacity: 1;
+    }
+
+    .over-row {
+      background: color-mix(in oklab, var(--mv-color-elevated) 90%, transparent);
+    }
+  }
+}
+
+/*
+ * What removes a part of a value, or adds to it, shows with that part alone. A property may have properties of its
+ * own, and a list items, where everything around what is pointed at is pointed at as well. What can
+ * be done with an item stands apart from its properties, so it is there with any of them.
+ */
+@media (pointer: fine) {
+  .with-part {
+    opacity: 0;
+    transition-property: color, background-color, opacity;
+  }
+
+  [data-part]:hover:not(:has([data-part]:hover)) > [data-own] .with-part,
+  [data-part="item"]:hover:not(:has([data-part="item"]:hover)) > [data-own] > .with-part,
+  [data-part="item"]:hover:not(:has([data-part="item"]:hover))
+    > [data-own]
+    > :is([data-adder], [data-line])
+    .with-part,
+  [data-own]:focus-within .with-part,
+  section:is(:hover, :focus-within) > .part-title > .with-part,
+  .with-part:is(:focus-visible, [aria-expanded="true"], :has([aria-expanded="true"])) {
+    opacity: 1;
+  }
+
+  /* A choice amid what is read looks as it does to who only reads, until it is pointed at */
+  [data-in-reading]:not(:hover, :focus-within) .choice-mark {
+    opacity: 0;
+  }
+
+  /* and what is about one cell of a line, with that cell */
+  .with-cell {
+    opacity: 0;
+    transition-property: color, background-color, opacity;
+  }
+
+  :is([data-cell], [data-part="property"]):hover > .with-cell,
+  [data-part="property"]:hover > * > * > .with-cell,
+  .with-cell:is(:focus-visible, [aria-expanded="true"]) {
+    opacity: 1;
+  }
+}
+
+/* What leaves out a choice is after the mark of that, which hangs over the end of its column */
+:has(> .choice-mark) + .in-hand:not(.absolute) {
+  width: 1rem;
+  margin-left: 1rem;
+  margin-right: -2rem;
+}
+
+/* Where there is nothing to point with, a dash beside each of them would read as a value */
+@media (pointer: coarse) {
+  [data-cell]:not(:focus-within) > .in-hand {
+    display: none;
+  }
+}
+
+/* Lines of a table are taken from the margin of its box, or of the card it is in */
+.in-table {
+  left: -1rem;
+  z-index: 2;
+
+  [data-outer] & {
+    left: 0;
+  }
+
+  .card [data-outer] & {
+    left: -1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sorting] > [data-sort] {
+    transition: none;
+  }
+}
+
+/*
+ * What changes something in the place it was read, such as conditions. On the page it is the box
+ * that was there. In a card there was none, so it hangs out by what it sets its text in, which
+ * then stays where it was.
+ */
+.edit-frame {
+  --frame-x: 1rem;
+  --frame-y: 0.75rem;
+  padding: var(--frame-y) var(--frame-x);
+  border: 1px solid var(--mv-color-border);
+  border-radius: 0.5rem;
+  background: var(--mv-color-elevated);
+  transition: border-color 150ms;
+
+  .card & {
+    --frame-x: 0.625rem;
+    --frame-y: 0.375rem;
+    margin: calc(-1px - var(--frame-y)) calc(-1px - var(--frame-x));
+    border-radius: 0.375rem;
+    background: var(--mv-color-surface);
+  }
+
+  &:focus-within {
+    border-color: var(--mv-color-accent);
+  }
+}
+
+/* What is typed into where a value was: a box on the page, and in a card some room around it */
+.card .typed-block {
+  margin: 0 -0.25rem;
+  padding: 0 0.25rem;
+  border-radius: 0.25rem;
+
+  &:focus-within {
+    background: var(--mv-color-surface);
+  }
+}
+
+.edit-foot {
+  margin: 0.5rem calc(-1 * var(--frame-x)) calc(-1 * var(--frame-y));
+  padding: 0 0.375rem 0 var(--frame-x);
+  border-top: 1px solid var(--mv-color-border);
+}
+
+/* A part of a value that says what there is without it steps back, as it does where it is read */
+[data-same],
+[data-same] .text-text {
+  color: var(--mv-color-muted);
+}
+
+/* Around what was copied, or what was pasted and is there now, for as long as it takes to see it */
+.copied-around {
+  animation: copied-around 900ms ease-out both;
+}
+
+@keyframes copied-around {
+  0%,
+  35% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}

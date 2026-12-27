@@ -1,5 +1,4 @@
-import * as React from "react";
-import { flushSync } from "react-dom";
+import { createViewChoice } from "./viewChoice";
 
 /**
  * How a reader chose to see conditions, in a project that writes them as expressions: as the
@@ -8,59 +7,33 @@ import { flushSync } from "react-dom";
  */
 export type ConditionView = "tree" | "expression";
 
-const STORAGE_KEY = "featurevisor-catalog:conditions";
-const listeners = new Set<() => void>();
-// the choice for this page view, when storage is unavailable
-let chosen: ConditionView | undefined;
-
-function read(): ConditionView {
-  if (chosen) return chosen;
-  try {
-    return window.localStorage.getItem(STORAGE_KEY) === "expression" ? "expression" : "tree";
-  } catch {
-    return "tree";
-  }
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== STORAGE_KEY) return;
-    chosen = undefined;
-    listener();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
-}
+let settings = {
+  storageKey: "featurevisor-catalog:conditions",
+  first: "tree" as ConditionView,
+  /** Whether both are there whatever the project writes */
+  always: false,
+};
 
 /**
- * Switching changes the height of every condition on the page, so the control the reader used
- * would move with the conditions above it. It stays where it was on screen instead.
+ * Where conditions are changed, they are expressions until someone chooses otherwise, as those are
+ * quick to type. A project that writes trees still does, so its files say nothing against it.
  */
-function keepInPlace(anchor: Element | undefined, change: () => void) {
-  if (!anchor) return change();
-  const before = anchor.getBoundingClientRect().top;
-  change();
-  window.scrollBy({ top: anchor.getBoundingClientRect().top - before, behavior: "instant" });
+export function preferExpressions() {
+  settings = {
+    storageKey: "featurevisor-catalog:editorial:conditions",
+    first: "expression",
+    always: true,
+  };
 }
 
-export function useConditionView(): [
-  ConditionView,
-  (view: ConditionView, anchor?: Element) => void,
-] {
-  const view = React.useSyncExternalStore(subscribe, read, () => "tree" as const);
-  const choose = React.useCallback((next: ConditionView, anchor?: Element) => {
-    chosen = next;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // Keep the choice for this page view even when it cannot be stored.
-    }
-    // rendered at once, so the anchor's new place can be measured
-    keepInPlace(anchor, () => flushSync(() => listeners.forEach((listener) => listener())));
-  }, []);
-  return [view, choose];
-}
+/** Whether a project's conditions can show as either */
+export const hasConditionViews = (writesExpressions: boolean | undefined) =>
+  settings.always || writesExpressions === true;
+
+/** Whether everyone is called that in either, rather than by the `*` that expressions have for it */
+export const namesEveryone = () => settings.always;
+
+export const useConditionView = createViewChoice<ConditionView>(
+  ["tree", "expression"],
+  () => settings,
+);

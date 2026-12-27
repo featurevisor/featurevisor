@@ -71,7 +71,7 @@ describe("Catalog subpath server", () => {
             resolve(result);
           },
         };
-        handler({ url, headers: { host } }, response).catch(reject);
+        handler({ method: "GET", url, headers: { host } }, response).catch(reject);
       },
     );
   }
@@ -221,9 +221,13 @@ describe("Catalog subpath server", () => {
       }));
       document.querySelector = querySelector;
       const setTimeout = jest.fn();
+      const heeds: Record<string, (event: { persisted: boolean }) => void> = {};
+      const addEventListener = (name: string, heed: (typeof heeds)[string]) => {
+        heeds[name] = heed;
+      };
       runInNewContext(script, {
         document,
-        window: { location, dispatchEvent },
+        window: { location, dispatchEvent, addEventListener },
         CustomEvent,
         EventSource,
         fetch,
@@ -248,6 +252,14 @@ describe("Catalog subpath server", () => {
       expect(location.reload).toHaveBeenCalledTimes(1);
       listener({ data: "//external.test/" });
       expect(location.assign).toHaveBeenCalledTimes(1);
+
+      // Kept for going back to, it has no connection until it is on screen again
+      heeds.pagehide({ persisted: true });
+      expect(source.close).toHaveBeenCalledTimes(1);
+      heeds.pageshow({ persisted: false });
+      expect(EventSource).toHaveBeenCalledTimes(1);
+      heeds.pageshow({ persisted: true });
+      expect(EventSource).toHaveBeenCalledTimes(2);
 
       // It stays on screen while the server is away, and loads again once it is back
       location.reload.mockClear();

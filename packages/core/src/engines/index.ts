@@ -1,4 +1,4 @@
-import { getComparisonReads } from "@featurevisor/expressions";
+import { getComparisonReads, visitConditionLocations } from "@featurevisor/expressions";
 import { getPortableTimestamp } from "@featurevisor/sdk";
 import type { Target } from "@featurevisor/types";
 
@@ -6,7 +6,6 @@ import type { ProjectConfig } from "../config";
 import type { Datasource } from "../datasource";
 import { walkConditionLeaves } from "../datasource/conditions";
 import type { ConditionPath } from "../datasource/conditions";
-import { visitConditionLocations } from "../datasource/conditionLocations";
 import { buildTargetDatafile } from "../builder/buildProject";
 import { resolveBuildEnvironments } from "../builder/environments";
 import {

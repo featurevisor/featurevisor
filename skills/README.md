@@ -39,7 +39,8 @@ One skill, `featurevisor`, for Featurevisor v4:
 - **Verification**: a definition of done the agent follows after every change: `fmt`, `lint`, specs, `evaluate --explain` on representative contexts, `test --uncovered`, and `diff` to summarize the change.
 - **Testing**: feature, segment and global variable specs, checks, standalone scenarios, matrices, targets, JSON reports and exact case reruns.
 - **Querying**: `list`, `find-usage`, `find-duplicate-segments`, `evaluate --explain`, `assess-distribution` and `diff` for answering questions without reading YAML by hand.
-- **Visual review**: the Catalog in watch mode, so changes made by prompt appear in the browser as they are saved.
+- **Visual review**: the Catalog in watch mode, so changes made by prompt appear in the browser as they are saved, and the editor for those who want to make some of the changes themselves.
+- **Instructions**: `featurevisor execute`, for changes to several definitions at once, renames everywhere and exact previews.
 - **Catalog queries**: FQL reports from `featurevisor query` and the Catalog's Query page, for questions across the whole project as shareable tables, from rollouts in progress to what several users get.
 - **Applications**: the JavaScript SDK in Node.js, browsers, edge runtimes and React Native, React and Vue, typed code generation, validating forms and API bodies with `@featurevisor/schemas`, SDKs in other languages and their spec runners, and OpenFeature providers.
 - **Recipes**: gradual rollouts, A/B and multivariate tests, kill switches, scheduled launches, early access programmes, entitlements, version gates and flag cleanup.

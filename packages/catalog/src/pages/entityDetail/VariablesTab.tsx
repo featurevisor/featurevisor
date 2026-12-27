@@ -4,18 +4,16 @@ import { Navigate } from "react-router-dom";
 import { getBasePath, encodeRouteSegment } from "../../entityTypes";
 import { EmptyState } from "../../components/ui";
 import { FeatureVariablesList, type VariableSetter } from "../../components/variables";
-import {
-  getVariationOverrideId,
-  getVariationSlug,
-  getVariationVariableId,
-  rootVariableKey,
-} from "../../components/variations";
+import { getSettings } from "../../components/changes";
+import { getSettingId } from "../../components/settings";
+import { getVariationSlug } from "../../components/variations";
 import { ReferenceChips, getFeatureReaders } from "../../components/dependencies";
 import { getEnvironmentMap, slugifyFragment, useEntityDetail } from "./shared";
+import { Editable } from "../../editable";
 
 /**
  * Every place in a feature that sets each variable: variations, rules and force entries, in
- * every environment. Mutation keys such as "methods:appendUnique" count for their variable.
+ * every environment. Changes of a part of one, such as "methods:appendUnique", count for it.
  */
 export function getVariableSetters(
   entity: Record<string, any>,
@@ -24,52 +22,40 @@ export function getVariableSetters(
 ): Record<string, VariableSetter[]> {
   const setters: Record<string, VariableSetter[]> = Object.create(null);
   const featureRoute = `${basePath}/features/${encodeRouteSegment(featureKey)}`;
-  const add = (keys: string[], setter: VariableSetter) => {
-    for (const name of new Set(keys.map(rootVariableKey))) {
-      const list = (setters[name] ||= []);
-      if (!list.some((item) => item.to === setter.to)) list.push(setter);
+  const add = (row: any, setter: Omit<VariableSetter, "to">, route: string, idPrefix: string) => {
+    for (const { name, entries } of getSettings(entity, row)) {
+      const isForSome = entries.length === 0;
+      (setters[name] ||= []).push({
+        ...setter,
+        detail: [setter.detail, isForSome && "for some"].filter(Boolean).join(", ") || undefined,
+        to: `${route}#${getSettingId(idPrefix, name)}`,
+      });
     }
   };
   for (const variation of Array.isArray(entity.variations) ? entity.variations : []) {
-    const slug = getVariationSlug(variation);
-    for (const key of Object.keys(variation.variables || {}))
-      add([key], {
-        kind: "variation",
-        name: String(variation.value),
-        to: `${featureRoute}/variations#${getVariationVariableId(slug, key)}`,
-      });
-    for (const key of Object.keys(variation.variableOverrides || {}))
-      add([key], {
-        kind: "variation",
-        name: String(variation.value),
-        detail: "overrides",
-        to: `${featureRoute}/variations#${getVariationOverrideId(slug, key)}`,
-      });
+    const setter = { kind: "variation", name: String(variation.value) };
+    add(variation, setter, `${featureRoute}/variations`, getVariationSlug(variation));
   }
   for (const [environment, rules] of getEnvironmentMap(entity.rules)) {
     for (const [index, rule] of (Array.isArray(rules) ? rules : []).entries()) {
-      const ruleKey = String(rule?.key || `#${index + 1}`);
-      const anchor = slugifyFragment(["rules", environment, ruleKey].filter(Boolean).join("-"));
-      const setter = {
-        kind: "rule",
-        name: ruleKey,
-        detail: environment && `in ${environment}`,
-        to: `${featureRoute}/rules${environment ? `/${environment}` : ""}#${anchor}`,
-      };
+      const name = String(rule?.key || `#${index + 1}`);
       add(
-        [...Object.keys(rule?.variables || {}), ...Object.keys(rule?.variableOverrides || {})],
-        setter,
+        rule,
+        { kind: "rule", name, detail: environment && `in ${environment}` },
+        `${featureRoute}/rules${environment ? `/${environment}` : ""}`,
+        slugifyFragment(["rules", environment, name].filter(Boolean).join("-")),
       );
     }
   }
   for (const [environment, entries] of getEnvironmentMap(entity.force)) {
     for (const [index, entry] of (Array.isArray(entries) ? entries : []).entries()) {
-      add(Object.keys(entry?.variables || {}), {
-        kind: "force",
-        name: `#${index + 1}`,
-        detail: environment && `in ${environment}`,
-        to: `${featureRoute}/force${environment ? `/${environment}` : ""}`,
-      });
+      const name = String(entry?.key || `#${index + 1}`);
+      add(
+        entry,
+        { kind: "force", name, detail: environment && `in ${environment}` },
+        `${featureRoute}/force${environment ? `/${environment}` : ""}`,
+        slugifyFragment(["force", environment, name].filter(Boolean).join("-")),
+      );
     }
   }
   return setters;
@@ -87,6 +73,7 @@ export function FeatureVariablesTab() {
       <EmptyState
         title="No variables"
         description="A feature’s variables are values that change with it, such as a label or a limit, without a new release of the application."
+        action={<Editable kind="add" at={["variablesSchema"]} what="variable" first />}
       />
     );
   }
@@ -97,11 +84,14 @@ export function FeatureVariablesTab() {
   }
 
   return (
-    <FeatureVariablesList
-      variablesSchema={variablesSchema}
-      setKey={setKey}
-      setBy={getVariableSetters(entity, getBasePath(setKey), detail.key)}
-      readBy={readBy}
-    />
+    <div className="space-y-3">
+      <FeatureVariablesList
+        variablesSchema={variablesSchema}
+        setKey={setKey}
+        setBy={getVariableSetters(entity, getBasePath(setKey), detail.key)}
+        readBy={readBy}
+      />
+      <Editable kind="add" at={["variablesSchema"]} what="variable" />
+    </div>
   );
 }

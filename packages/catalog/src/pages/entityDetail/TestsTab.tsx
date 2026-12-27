@@ -3,6 +3,7 @@ import { Navigate } from "react-router-dom";
 import { useCatalog } from "../../context/CatalogContext";
 import { EmptyState } from "../../components/ui";
 import { EntityTests } from "../../components/tests";
+import { Editable } from "../../editable";
 import { RelatedScenarios } from "../../components/testNavigation";
 import { entityLabels } from "../../entityTypes";
 import { groupEntityTests } from "../../testReferences";
@@ -28,6 +29,7 @@ export function TestsTab() {
         <EmptyState
           title="No tests"
           description={`A test spec lists contexts and what this ${entityLabels[detail.type].singular.toLowerCase()} should come to in each, and runs before a change is merged.`}
+          action={<Editable kind="create" type="test" setKey={setKey} subject={detail} />}
         />
       )}
       {groups.map((group) => (

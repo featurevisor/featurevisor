@@ -88,6 +88,7 @@ function expectedField(error: TestResultAssertionError, type: TestResult["type"]
   if (error.type === "flag") return ["expectedToBeEnabled"];
   if (error.type === "variation") return ["expectedVariation"];
   if (error.type === "segment") return ["expectedToMatch"];
+  if (error.type === "schema") return [error.details?.field];
   if (error.type === "variable")
     return type === "variable"
       ? ["expectedValue"]

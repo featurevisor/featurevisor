@@ -6,9 +6,8 @@ import type {
   Segment,
 } from "@featurevisor/types";
 
-import { getComparisonReads } from "@featurevisor/expressions";
+import { getComparisonReads, visitConditionLocations } from "@featurevisor/expressions";
 
-import { visitConditionLocations } from "../datasource/conditionLocations";
 import { walkConditionLeaves } from "../datasource/conditions";
 import { forEachSchemaRead } from "../schemaReads";
 

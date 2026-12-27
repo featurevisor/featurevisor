@@ -129,14 +129,48 @@ export function examplesFor(source: ExampleSource): ExampleGroup[] {
           about: "How many features carry each tag",
           query: lines("FROM features", "SELECT tags, count()", "GROUP BY tags"),
         },
+      ],
+    },
+    {
+      section: "History",
+      examples: [
+        {
+          title: "Recently created",
+          about: "The ten newest definitions, who introduced each and when",
+          query: lines(
+            "FROM features, variables, segments, attributes",
+            "SELECT kind, key, createdBy, created",
+            "ORDER BY created DESC",
+            "LIMIT 10",
+          ),
+        },
         {
           title: "Recently changed",
-          about: "The ten latest changes to features, variables and segments",
+          about: "The ten latest changes, who made each and when",
           query: lines(
-            "FROM features, variables, segments",
+            "FROM features, variables, segments, attributes",
             "SELECT kind, key, updatedBy, updated",
             "ORDER BY updated DESC",
             "LIMIT 10",
+          ),
+        },
+        {
+          title: "Untouched the longest",
+          about: "Features nobody has changed for the longest time",
+          query: lines(
+            "FROM features",
+            "SELECT key, owner, createdBy, updated",
+            "ORDER BY updated",
+            "LIMIT 10",
+          ),
+        },
+        {
+          title: "Who introduces what",
+          about: "How many definitions each author introduced",
+          query: lines(
+            "FROM features, variables, segments, attributes",
+            "SELECT createdBy, count()",
+            "GROUP BY createdBy",
           ),
         },
       ],

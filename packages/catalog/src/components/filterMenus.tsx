@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Icon } from "./icons";
 import { Popover } from "./menu";
-import { SEARCH_INPUT } from "./ui";
+import { CheckBox, SEARCH_INPUT } from "./ui";
 
 /** A filter a list offers, backed by one search qualifier token. */
 export interface FilterChip {
@@ -90,8 +90,8 @@ export function FilterMenus(props: {
   query: string;
   chips: FilterChip[];
   onChange: (query: string) => void;
-  /** How many definitions a query finds. Worked out only while a menu is open. */
-  countMatches?: (query: string) => number;
+  /** How many definitions a query finds, once that is known. Asked only while a menu is open. */
+  countMatches?: (query: string) => number | undefined;
 }) {
   const facets = React.useMemo(() => getFilterFacets(props.chips), [props.chips]);
   const [openFacet, setOpenFacet] = React.useState<string | null>(null);
@@ -149,7 +149,7 @@ function FilterMenu(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onChange: (query: string) => void;
-  countMatches?: (query: string) => number;
+  countMatches?: (query: string) => number | undefined;
 }) {
   const { facet, open, onOpenChange } = props;
   const id = React.useId();
@@ -316,7 +316,7 @@ function FilterMenu(props: {
           )}
           <div className="max-h-80 overflow-y-auto p-1">
             {sections.length === 0 && (
-              <p className="px-2 py-6 text-center text-sm text-muted">Nothing matches</p>
+              <p className="px-2 py-6 text-center text-ui text-muted">Nothing matches</p>
             )}
             {sections.map((section) => (
               <div key={section.heading || "options"} role="group" aria-label={section.heading}>
@@ -334,17 +334,7 @@ function FilterMenu(props: {
                       onClick={() => props.onChange(toggleToken(props.query, chip.token))}
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 text-left text-ui leading-5 text-text outline-none hover:bg-raised focus:bg-raised pointer-coarse:py-2.5"
                     >
-                      <span
-                        aria-hidden="true"
-                        className={[
-                          "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
-                          checked
-                            ? "border-accent bg-accent text-white dark:text-background"
-                            : "border-edge",
-                        ].join(" ")}
-                      >
-                        {checked && <Icon name="check" className="h-3 w-3" />}
-                      </span>
+                      <CheckBox checked={checked} />
                       <span
                         className={`min-w-0 flex-1 truncate ${count === 0 && !checked ? "text-faint" : ""}`}
                       >

@@ -334,6 +334,18 @@ describe("conditions as expressions", () => {
     expect(html).toMatch(/aria-pressed="true" data-tip="Show as a tree"/);
   });
 
+  it("reads a tree with more groups than it needs as an expression without them", () => {
+    const pays = { attribute: "plan", operator: "equals", value: "paid" };
+    const expected = "netherlands\nand plan == 'paid'";
+    expect(toExpression({ and: ["netherlands", pays] }, ".")).toBe(expected);
+    expect(toExpression([{ or: ["netherlands"] }, { and: [pays] }], ".")).toBe(expected);
+    expect(toExpression([{ and: ["netherlands", pays] }], ".")).toBe(expected);
+    // Those that say something stay
+    expect(toExpression({ or: [{ and: ["netherlands", pays] }, "beta"] }, ".")).toBe(
+      "(\n  netherlands\n  and plan == 'paid'\n)\nor beta",
+    );
+  });
+
   it("writes conditions as fmt writes their expression", () => {
     expect(toExpression(conditions, ".")).toBe("netherlands\nand plan in ['paid', 'enterprise']");
     expect(toExpression("*")).toBe("'*'");

@@ -75,7 +75,7 @@ test.each([
     if (fallback && typeof fallback === "object") expect(unavailable).toContain("Unavailable");
     else if (fallback === "") expect(unavailable).toContain("&quot;&quot;");
     else if (fallback === null) expect(unavailable).toContain(">null</code>");
-    else expect(unavailable).toContain(`>${String(fallback)}</code>`);
+    else expect(unavailable).toContain(`>${String(fallback)}</span></code>`);
     expect(html.indexOf(">Root conditions</h2>")).toBeLessThan(
       html.indexOf(typeof composition.compose === "string" ? ">Alias</h2>" : ">Composition</h2>"),
     );
@@ -361,7 +361,7 @@ test("composed environment comparison shows variable selectors without evaluated
     undefined,
     "/overrides/staging?compare=staging,production",
   );
-  for (const text of ["eligible", "policy", "Mutations", "Continue", "Not in production"])
+  for (const text of ["eligible", "policy", "Mutation", "Continue", "Not in production"])
     expect(html).toContain(text);
   expect(html).not.toMatch(/default value|Accumulation when|Resulting value/i);
 });

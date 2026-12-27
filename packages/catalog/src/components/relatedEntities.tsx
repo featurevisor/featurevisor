@@ -5,6 +5,7 @@ import { entityLabels, getEntityRoute } from "../entityTypes";
 import type { CatalogEntityType, EntitySummary } from "../types";
 import { Badge, CountBadge, EntityKey, SearchField, getPlainLine } from "./ui";
 import { EnvironmentDot } from "./EnvironmentDot";
+import { formatVariableType } from "./valueFormat";
 import { useCatalogIndex } from "../useCatalogIndex";
 
 /** Lists longer than this start collapsed and gain a filter. */
@@ -49,7 +50,9 @@ function RelatedEntityRow(props: {
         <span className="flex min-w-0 items-center gap-2">
           <EntityKey value={props.entityKey} className="font-mono text-ui font-medium text-text" />
           {props.type === "variable" && summary?.variableType && (
-            <code className="font-mono text-xs text-faint">{summary.variableType}</code>
+            <code className="font-mono text-xs text-faint">
+              {formatVariableType(summary.variableType, summary.isComposed)}
+            </code>
           )}
           {props.badge && <Badge tone="info">{props.badge}</Badge>}
           {summary?.deprecated && <Badge tone="warning">deprecated</Badge>}
@@ -141,7 +144,7 @@ export function RelatedEntities(props: {
             ))}
           </ul>
         ) : (
-          <p className="px-3 py-2 text-sm text-muted">
+          <p className="px-3 py-2 text-ui text-muted">
             No {plural} match “{query}”.
           </p>
         )}

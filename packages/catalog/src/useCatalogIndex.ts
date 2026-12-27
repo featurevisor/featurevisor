@@ -41,7 +41,16 @@ export function useCatalogIndex(setKey?: string, enabled = true) {
               : { setKey, index, error: null },
           ),
       )
-      .catch((error: Error) => active && setState({ setKey, index: null, error: error.message }));
+      .catch(
+        (error: Error) =>
+          active &&
+          setState((current) =>
+            // One that is here already is of more use than none, until the next one is
+            current.setKey === setKey && current.index
+              ? current
+              : { setKey, index: null, error: error.message },
+          ),
+      );
 
     return () => {
       active = false;

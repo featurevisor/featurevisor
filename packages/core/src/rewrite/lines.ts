@@ -1,9 +1,9 @@
 import { formatJson, parsers, type CustomParser } from "@featurevisor/parsers";
 
 /**
- * Text tools for the commands that rewrite definition files, fmt, migrate, convert and promote,
- * which load them only when they write. A rewrite merges its change into a file's own lines, so
- * every line the change does not touch stays exactly as written.
+ * Text tools for the commands that rewrite definition files, such as fmt, migrate, convert and
+ * promote. A rewrite merges its change into a file's own lines, so every line the change does not
+ * touch stays exactly as written.
  */
 
 /** For each line of `a`, its line in `b` when both are on the longest common subsequence */
@@ -56,14 +56,43 @@ export function align(a: string[], b: string[]): number[] {
 
 /**
  * Applies the changes from `base` to `changed` onto `source`, where `base` is `source` as the
- * writer renders it. Undefined when a change touches a line the two render differently.
+ * writer renders it. The two may differ in white space: a writer may unfold a long text, or leave
+ * out blank lines and spaces. Undefined when a change touches a line they render differently in
+ * any other way, since a writer that leaves out a comment must not lose it here.
  */
 export function mergeLines(source: string, base: string, changed: string): string | undefined {
   const s = source.split("\n");
   const b = base.split("\n");
   const c = changed.split("\n");
-  const inSource = align(b, s);
+  const words = (lines: string[]) => lines.join("").replace(/\s/g, "");
+  const inSource = align(
+    b.map((line) => words([line])),
+    s.map((line) => words([line])),
+  );
   const inChanged = align(b, c);
+
+  /** A base line's own line in the source, when both have it, as they have a start and an end */
+  const own = (line: number): number | undefined => {
+    if (line === -1) return -1;
+    if (line === b.length) return s.length;
+    return inSource[line] === -1 ? undefined : inSource[line];
+  };
+  const below = (line: number) => {
+    const at = own(line);
+    return at === undefined ? undefined : at + 1;
+  };
+
+  /** The source's lines for the base's from `start` to before `end` */
+  const place = (start: number, end: number): [number, number] | undefined => {
+    if (start === end) {
+      const at = below(start - 1) ?? own(start);
+      return at === undefined ? undefined : [at, at];
+    }
+    const from = own(start) ?? below(start - 1);
+    const to = below(end - 1) ?? own(end);
+    if (from === undefined || to === undefined) return undefined;
+    return words(s.slice(from, to)) === words(b.slice(start, end)) ? [from, to] : undefined;
+  };
 
   const result: string[] = [];
   let sourceAt = 0;
@@ -80,23 +109,10 @@ export function mergeLines(source: string, base: string, changed: string): strin
     const until = end < b.length ? inChanged[end] : c.length;
     if (end === i && until === changedAt) break;
 
-    let from: number;
-    let to: number;
-    if (end > i) {
-      for (let k = i; k < end; k++) {
-        if (inSource[k] === -1 || (k > i && inSource[k] !== inSource[k - 1] + 1)) return undefined;
-      }
-      from = inSource[i];
-      to = inSource[end - 1] + 1;
-    } else if (i > 0) {
-      if (inSource[i - 1] === -1) return undefined;
-      from = to = inSource[i - 1] + 1;
-    } else {
-      from = to = 0;
-    }
-    if (from < sourceAt) return undefined;
-    result.push(...s.slice(sourceAt, from), ...c.slice(changedAt, until));
-    sourceAt = to;
+    const placed = place(i, end);
+    if (!placed || placed[0] < sourceAt) return undefined;
+    result.push(...s.slice(sourceAt, placed[0]), ...c.slice(changedAt, until));
+    sourceAt = placed[1];
     changedAt = until;
     i = end;
   }

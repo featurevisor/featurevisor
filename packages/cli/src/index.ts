@@ -1,13 +1,12 @@
 import * as fs from "fs";
 import * as path from "path";
 
-import {
-  Datasource,
-  FeaturevisorCLIError,
-  formatFeaturevisorCLIError,
-  getProjectConfig,
-  runCLI,
-} from "@featurevisor/core";
+// The parts of Core that every command needs. Its main entry point loads all of it, which takes
+// longer than many commands run for, so each command loads the rest it needs itself.
+import { runCLI } from "@featurevisor/core/lib/cli";
+import { getProjectConfig } from "@featurevisor/core/lib/config";
+import { Datasource } from "@featurevisor/core/lib/datasource";
+import { FeaturevisorCLIError, formatFeaturevisorCLIError } from "@featurevisor/core/lib/error";
 
 import {
   findProjectRootDirectoryPath,

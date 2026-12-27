@@ -57,14 +57,21 @@ const cases: Array<{
     name: "rule variable override under a rule key",
     type: "feature",
     location: "rules › production › conditions › variable overrides › variable colour › #1",
-    suffix: "/rules/production#rules-production-conditions",
+    suffix: "/rules/production#rules-production-conditions-variables-colour",
+    environments: ["production"],
+  },
+  {
+    name: "rule that reads a variable of the feature",
+    type: "feature",
+    location: "rules › production › everyone › variable limit",
+    suffix: "/rules/production#rules-production-everyone",
     environments: ["production"],
   },
   {
     name: "variation key",
     type: "feature",
     location: "variation conditions › variable overrides › variable colour › #1",
-    suffix: "/variations#conditions-overrides-colour",
+    suffix: "/variations#conditions-variables-colour",
   },
   {
     name: "feature root conditions",

@@ -175,6 +175,49 @@ describe("feature reach", () => {
     expect(reaches.afterA.reach.staging).toBe("none");
   });
 
+  describe("a force entry for everyone", () => {
+    const tester = { attribute: "userId", operator: "equals", value: "user-1" } as const;
+    const forced = (key: string, force: unknown[], more: Partial<ParsedFeature> = {}) =>
+      feature(key, everywhere("*", 100), {
+        ...more,
+        force: { production: force } as ParsedFeature["force"],
+      });
+    const off = { conditions: "*", enabled: false };
+
+    it("switches a feature off along with those that need it", () => {
+      const reaches = reachesOf([
+        forced("checkout", [off]),
+        feature("vouchers", everywhere([{ feature: "checkout" }], 100)),
+      ]);
+      expect(reaches.checkout.reach).toEqual({ staging: "everyone", production: "none" });
+      expect(reaches.vouchers.reach).toEqual({ staging: "everyone", production: "none" });
+      expect(reaches.checkout.status.environmentStatus).toBe("other");
+    });
+
+    it("counts for whoever no entry before it matches", () => {
+      const reaches = reachesOf([
+        forced("tested", [{ conditions: [tester], enabled: true }, off]),
+        forced("unreached", [{ conditions: "*", variation: "treatment" }, off]),
+        forced("undecided", [{ conditions: [tester], enabled: false }]),
+      ]);
+      expect(reaches.tested.reach.production).toBe("none");
+      // The first of them matches, and leaves the flag to the rules
+      expect(reaches.unreached.reach.production).toBe("everyone");
+      expect(reaches.undecided.reach.production).toBe("some");
+    });
+
+    it("switches a feature on whatever it requires", () => {
+      const on = { conditions: "*", enabled: true };
+      const conditions = { feature: "missing" };
+      const reaches = reachesOf([
+        forced("open", [on], { conditions }),
+        forced("mostly", [{ conditions: [tester], enabled: false }, on], { conditions }),
+      ]);
+      expect(reaches.open.reach).toEqual({ staging: "none", production: "everyone" });
+      expect(reaches.mostly.reach.production).toBe("some");
+    });
+  });
+
   it("reads archived, missing and unexposed parents as off", () => {
     const reaches = reachesOf([
       feature("archivedParent", everywhere("*", 100), { archived: true }),

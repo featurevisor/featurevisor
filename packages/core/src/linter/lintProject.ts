@@ -130,6 +130,8 @@ export interface LintProjectOptions {
   now?: string;
   /** Warning codes reported as errors, so they fail lint */
   failOn?: string[];
+  /** Reads a definition's file for positions inside it, when the project is not as it is on disk */
+  readFile?: (filePath: string) => string;
 }
 
 export interface LintErrorItem {
@@ -419,7 +421,10 @@ export async function lintProject(
   }
 
   // Expressions: problems inside them point to the exact file, line and column.
-  const locateExpression = createExpressionLocator(datasource.getExtension() === "yml");
+  const locateExpression = createExpressionLocator(
+    datasource.getExtension() === "yml",
+    options.readFile,
+  );
   /** The expressions of the definition being linted, so its problems can be located. */
   let expressionContext: { fullPath: string; records: ConditionExpressionRecord[] } | undefined;
   /** Code frames to print, kept out of JSON output. */

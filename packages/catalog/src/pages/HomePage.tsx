@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 
 import { useCatalog } from "../context/CatalogContext";
+import { Editable } from "../editable";
 import {
   decodeRouteSegment,
   encodeRouteSegment,
@@ -9,7 +10,7 @@ import {
   getBasePath,
   getEntityRoute,
 } from "../entityTypes";
-import { BUTTON_CLASS, EmptyState, OverviewSection, PageSkeleton } from "../components/ui";
+import { EmptyState, OverviewSection, PageSkeleton, ReadAboutLink } from "../components/ui";
 import type { CatalogEntityType, CatalogIndex, EntitySummary } from "../types";
 import { getHistorySets, summarizeHistoryEntities, useHistory } from "./HistoryPage";
 import { ActivityChart } from "../components/activityChart";
@@ -135,7 +136,7 @@ function SentenceLink(props: {
 
 /** All there is of something, as a person says it */
 function wholeOf(total: number, noun: string) {
-  if (total === 1) return `Its one ${noun}`;
+  if (total === 1) return `Its only ${noun}`;
   return total === 2 ? `Both ${noun}s` : `All ${count(total, noun)}`;
 }
 
@@ -177,7 +178,7 @@ function ProjectSentence(props: {
       ) : live === 0 ? (
         <>
           {total === 1 ? "Its " : "None of its "}
-          {all(total === 1 ? "one feature" : count(total, "feature"))}{" "}
+          {all(total === 1 ? "only feature" : count(total, "feature"))}{" "}
           {total === 1 ? "is not" : "are"} live{where} yet
         </>
       ) : (
@@ -190,7 +191,8 @@ function ProjectSentence(props: {
       )}
       {others.length > 0 && (
         <>
-          , alongside{" "}
+          {/* With nothing live there is nothing for them to be alongside */}
+          {live > 0 ? ", alongside " : total > 0 ? ". It also has " : ". It has "}
           {others.map((type, position) => (
             <React.Fragment key={type}>
               {position > 0 && " and "}
@@ -385,7 +387,13 @@ export function OverviewPage() {
     ? kept("feature").filter((item) => !item.entity.owners?.length)
     : [];
   const unused = (type: CatalogEntityType) =>
-    of(type).filter((item) => item.entity.usedByCount === 0);
+    kept(type).filter((item) => item.entity.usedByCount === 0);
+  // Nothing archived is waiting for tests, an owner or a use, so the list leaves it out as well
+  const without = (type: CatalogEntityType, what: string) =>
+    list(
+      entityTypeToPath[type],
+      `without:${what}${of(type).length > kept(type).length ? " archived:false" : ""}`,
+    );
 
   const attention: Finding[] = [
     {
@@ -447,22 +455,22 @@ export function OverviewPage() {
     },
     {
       label: "Features without tests",
-      to: list("features", "without:tests"),
+      to: without("feature", "tests"),
       items: untested("feature"),
     },
     {
       label: "Variables without tests",
-      to: list("variables", "without:tests"),
+      to: without("variable", "tests"),
       items: untested("variable"),
     },
     {
       label: "Features without an owner",
-      to: list("features", "without:owner"),
+      to: without("feature", "owner"),
       items: unowned,
     },
     ...(["segment", "attribute", "schema"] as const).map((type) => ({
       label: `Unused ${entityTypeToPath[type]}`,
-      to: list(entityTypeToPath[type], "without:usage"),
+      to: without(type, "usage"),
       items: unused(type),
     })),
   ];
@@ -573,24 +581,17 @@ export function OverviewPage() {
 
       <div className="mt-8">
         {features.length === 0 ? (
-          <div className="card">
-            <EmptyState
-              kind="feature"
-              title="Define the first feature"
-              description="A feature is a file in the project that says who gets it, in which environment and how far it is rolled out."
-              action={
-                <a
-                  href="https://featurevisor.com/docs/features/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className={BUTTON_CLASS}
-                >
-                  Read about features
-                  <span className="sr-only"> (opens in a new tab)</span>
-                </a>
-              }
-            />
-          </div>
+          <EmptyState
+            kind="feature"
+            title="Define the first feature"
+            description="A feature is a file in the project that says who gets it, in which environment and how far it is rolled out."
+            action={
+              <>
+                <Editable kind="create" type="feature" setKey={setKey} />
+                <ReadAboutLink docs="features" what="features" />
+              </>
+            }
+          />
         ) : isTable ? (
           <OverviewSection
             title="Rollouts"

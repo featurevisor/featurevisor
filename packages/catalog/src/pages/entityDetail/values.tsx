@@ -1,9 +1,15 @@
+import * as React from "react";
 import { Link } from "react-router-dom";
 
-import { CompactValue, fitsCell } from "../../components/compactValue";
+import { Editable } from "../../editable";
+import { CompactValue, DifferenceLines } from "../../components/compactValue";
+import { fitsCell } from "../../components/valuePieces";
+import { toDifference } from "../../components/changes";
+import { getMutationEntries } from "../../components/mutationPath";
+import { useMissing } from "../../components/mutations";
 import { EntityKey, OverviewSection } from "../../components/ui";
-import { VariableValueView } from "../../components/variables";
-import { rootVariableKey } from "../../components/variations";
+import { ValueView } from "../../components/value";
+import { getDifferences, type Difference } from "../../components/valueShape";
 import {
   getInheritedFrom,
   type InheritEnvironments,
@@ -13,8 +19,8 @@ import { compareEnvironments } from "../../environmentOrder";
 import { getDefinitionIn } from "../../environmentSets";
 import type { EntityDetail } from "../../types";
 import { useInheritEnvironments } from "./environments";
-import { describeWho } from "./rollout";
-import { getEnvironmentMap } from "./shared";
+import { useWho } from "./rollout";
+import { getEnvironmentMap, isEveryoneSelector } from "./shared";
 
 interface OverrideRow {
   key?: string;
@@ -56,7 +62,7 @@ function getValueLists(detail: EntityDetail, inherit?: InheritEnvironments) {
 
 /** An override for everyone leaves nobody for the default */
 const reachesDefault = (rows: OverrideRow[]) =>
-  !rows.some((row) => describeWho(row, 0) === "Everyone");
+  !rows.some((row) => isEveryoneSelector(row.conditions));
 
 /**
  * Who gets which value of a variable, an environment after another as a change travels: each
@@ -66,6 +72,7 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
   const entity = props.detail.entity as Record<string, unknown>;
   const inherit = useInheritEnvironments();
   const lists = getValueLists(props.detail, inherit);
+  const who = useWho();
 
   if (lists.length === 0) return null;
 
@@ -92,7 +99,7 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
               <section
                 key={environment || "all"}
                 aria-label={environment}
-                className="grid gap-y-2 p-4 @2xl:col-span-full @2xl:grid-cols-subgrid"
+                className="grid items-baseline gap-y-2 p-4 @2xl:col-span-full @2xl:grid-cols-subgrid"
               >
                 {environment ? (
                   <div className="min-w-0 leading-6">
@@ -126,9 +133,9 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
                     <Row
                       key={row.key || index}
                       name={<EntityKey value={String(row.key || `#${index + 1}`)} />}
-                      who={describeWho(row, index)}
+                      who={who(row, index)}
                     >
-                      <OverrideValue row={row} />
+                      <OverrideValue row={row} defaultValue={definition.defaultValue} />
                     </Row>
                   ))}
                   {rows.length > OVERRIDE_LIMIT && (
@@ -144,7 +151,9 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
                       name={<span className="font-sans text-faint">Default</span>}
                       who={rows.length === 0 ? "Everyone" : "Everyone else"}
                     >
-                      <CompactValue value={definition.defaultValue} />
+                      <Editable kind="value" at={["defaultValue"]} label="default value" cell>
+                        <CompactValue value={definition.defaultValue} />
+                      </Editable>
                     </Row>
                   )}
                 </ol>
@@ -157,18 +166,26 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
   );
 }
 
-/** A variable's default in full, unless "Who gets what" above it has it whole already */
+/**
+ * A variable's default in full, unless "Who gets what" above it has it whole already. Once it is
+ * there it stays, as it may be what is being changed that made it that short.
+ */
 export function DefaultValue(props: { detail: EntityDetail }) {
   const inherit = useInheritEnvironments();
   const { defaultValue } = props.detail.entity as { defaultValue?: unknown };
-  const isShown =
+  const isSaid =
     defaultValue !== undefined &&
     fitsCell(defaultValue) &&
     getValueLists(props.detail, inherit).some(({ rows }) => reachesDefault(rows));
 
-  return isShown ? null : (
+  const [isApart, setApart] = React.useState(!isSaid);
+  if (!isSaid && !isApart) setApart(true);
+
+  return isSaid && !isApart ? null : (
     <OverviewSection title="Default value">
-      <VariableValueView value={defaultValue} />
+      <Editable kind="value" at={["defaultValue"]} label="default value">
+        <ValueView value={defaultValue} />
+      </Editable>
     </OverviewSection>
   );
 }
@@ -176,7 +193,7 @@ export function DefaultValue(props: { detail: EntityDetail }) {
 /** The value is the answer, so it has the most room and wraps rather than being cut short */
 function Row(props: { name: React.ReactNode; who?: string; children: React.ReactNode }) {
   return (
-    <li className="grid gap-x-4 text-ui leading-6 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,1.15fr)_minmax(0,2.6fr)] @2xl:col-span-3 @2xl:grid-cols-subgrid @2xl:gap-x-6">
+    <li className="grid items-baseline gap-x-4 text-ui leading-6 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,1.15fr)_minmax(0,2.6fr)] @2xl:col-span-3 @2xl:grid-cols-subgrid @2xl:gap-x-6">
       <span className="min-w-0 font-mono text-text [overflow-wrap:anywhere]">{props.name}</span>
       <span data-tip={props.who} data-tip-cut="" className="min-w-0 truncate text-muted">
         {props.who}
@@ -186,27 +203,46 @@ function Row(props: { name: React.ReactNode; who?: string; children: React.React
   );
 }
 
-function OverrideValue(props: { row: OverrideRow }) {
+/** More of them than this are better read in the override itself */
+const DIFFERENCE_LIMIT = 3;
+
+/** What an override makes of the default, rather than all of what it leaves as it is */
+function getOverrideDifferences(
+  row: OverrideRow,
+  defaultValue: unknown,
+  getMissing: (path: string) => string | undefined,
+): Difference[] | undefined {
+  if (row.mutate !== undefined) {
+    return getMutationEntries(row.mutate).map(([key, value]) => ({
+      ...toDifference([key, value]),
+      missing: getMissing(key),
+    }));
+  }
+  const differences = getDifferences(row.value, defaultValue);
+  const [first] = differences;
+  // One that has nothing in common with it is a value of its own
+  return !first || (first.path.length === 0 && "value" in first) ? undefined : differences;
+}
+
+function OverrideValue(props: { row: OverrideRow; defaultValue: unknown }) {
   const { row } = props;
+  const getMissing = useMissing();
   const nested = row.overrides?.length || 0;
-  const changed =
-    row.mutate && typeof row.mutate === "object"
-      ? [...new Set(Object.keys(row.mutate).map(rootVariableKey))]
-      : [];
+  const hasOwn = row.value !== undefined || row.mutate !== undefined;
+  const differences = hasOwn
+    ? getOverrideDifferences(row, props.defaultValue, getMissing)
+    : undefined;
 
   return (
     <>
-      {row.value !== undefined ? (
-        <CompactValue value={row.value} />
-      ) : row.mutate !== undefined ? (
-        <>
-          <span className="text-muted">changes</span>{" "}
-          <span className="font-mono text-xs">{changed.join(", ") || "it"}</span>
-        </>
-      ) : null}
+      {differences ? (
+        <DifferenceLines differences={differences} most={DIFFERENCE_LIMIT} />
+      ) : (
+        hasOwn && <CompactValue value={row.value} />
+      )}
       {nested > 0 && (
         <span className="text-muted">
-          {row.value !== undefined || row.mutate !== undefined ? ", then " : ""}
+          {hasOwn ? (differences ? "then " : ", then ") : ""}
           {nested} nested {nested === 1 ? "override" : "overrides"}
         </span>
       )}

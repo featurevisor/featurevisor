@@ -28,7 +28,10 @@ interface Shown {
 /** Text that ends in an ellipsis, here or in the part of it that is cut */
 function isCut(anchor: HTMLElement) {
   return [anchor, ...anchor.querySelectorAll<HTMLElement>(".truncate")].some(
-    (element) => element.scrollWidth > element.clientWidth,
+    (element) =>
+      element.scrollWidth > element.clientWidth ||
+      // Where it may take a few lines, it is cut at the last of them
+      (element.className.includes("line-clamp") && element.scrollHeight > element.clientHeight),
   );
 }
 
@@ -107,15 +110,17 @@ export function TooltipLayer() {
     let visible = false;
     let closedAt = -NEIGHBOUR_WINDOW;
     let pointerX: number | undefined;
+    // What it is about may go without a word, such as once it was deleted
+    const observer = new MutationObserver(() => anchor?.isConnected || hide());
 
     function show(next: HTMLElement, instant: boolean, x?: number) {
       const text = next.dataset.tip;
-      // Its menu is open, so what it does is on screen
-      if (!text || !next.isConnected || next.matches('[aria-haspopup][aria-expanded="true"]')) {
-        return;
-      }
+      // What it opens is open, or being dragged, so what it does or is in full is on screen
+      const isUsed = next.closest('[aria-haspopup][aria-expanded="true"], [data-sorting]');
+      if (!text || !next.isConnected || isUsed) return;
       if (next.hasAttribute("data-tip-cut") && !isCut(next)) return;
       visible = true;
+      observer.observe(document.body, { childList: true, subtree: true });
       setShown({ anchor: next, text, keys: next.dataset.tipKeys?.split(" ") || [], x, instant });
     }
 
@@ -123,6 +128,7 @@ export function TooltipLayer() {
       window.clearTimeout(timer);
       if (!visible) return;
       visible = false;
+      observer.disconnect();
       closedAt = performance.now();
       setShown(null);
     }
@@ -193,6 +199,7 @@ export function TooltipLayer() {
     window.addEventListener("blur", hide);
     return () => {
       window.clearTimeout(timer);
+      observer.disconnect();
       document.removeEventListener("pointerover", onPointerOver, passive);
       document.removeEventListener("pointermove", onPointerMove, passive);
       document.documentElement.removeEventListener("pointerleave", onPointerLeave);

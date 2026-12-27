@@ -57,8 +57,8 @@ describe("Catalog server startup", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  function startServer() {
-    return serveCatalog(runtime, root, { catalogDirectoryPath: root }, {}, { port: "0" });
+  function startServer(port = "0") {
+    return serveCatalog(runtime, root, { catalogDirectoryPath: root }, {}, { port });
   }
 
   function failSynchronously(error: Error) {
@@ -117,10 +117,32 @@ describe("Catalog server startup", () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it("refuses a port that is none before it starts anything", async () => {
+    for (const port of ["abc", "99999", "-1", "1.5"]) {
+      await expect(startServer(port)).rejects.toMatchObject({
+        message: "--port takes a number from 0 to 65535.",
+        code: "invalid_cli_arguments",
+      });
+    }
+    expect(server.listen).not.toHaveBeenCalled();
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it("says in a sentence that the port is in use", async () => {
+    const pending = startServer();
+    const rejected = expect(pending).rejects.toMatchObject({
+      message: "Port 0 is in use. Choose another with --port.",
+      code: "port_unavailable",
+    });
+    server.emit("error", Object.assign(new Error("listen failed"), { code: "EADDRINUSE" }));
+    await rejected;
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
   it.each(["event", "throw"])(
     "removes startup listeners after a listen %s failure",
     async (mode) => {
-      const error = Object.assign(new Error("listen failed"), { code: "EADDRINUSE" });
+      const error = Object.assign(new Error("listen failed"), { code: "EACCES" });
       if (mode === "throw") failSynchronously(error);
       const pending = startServer();
       const rejected = expect(pending).rejects.toBe(error);

@@ -230,6 +230,42 @@ describe("core: specs lint refuses", () => {
     expect(report.errors).toEqual([]);
   });
 
+  it("builds what selected specs look up, and everything only when they all run", async () => {
+    write("featurevisor.config.js", "module.exports = { environments: ['staging', 'live'] };\n");
+    fs.rmSync(path.join(root, "tests"), { recursive: true });
+    const feature = (key: string, looksUp: string) => {
+      write(
+        `features/${key}.yml`,
+        `description: ${key}\ntags:\n  - web\nbucketBy: plan\nrules:\n  staging: []\n  live: []\n`,
+      );
+      write(
+        `tests/features/${key}.spec.yml`,
+        `feature: ${key}\nassertions:\n  - at: 1\n    context: {}\n    ${looksUp}\n    expectedToBeEnabled: false\n`,
+      );
+    };
+    feature("banner", "environment: staging");
+    feature("checkout", "environment: live\n    target: web");
+    const run = async (selection: Record<string, unknown>) => {
+      // What a report is made from reads everything as well
+      const options = {
+        json: true,
+        quiet: true,
+        provenance: false,
+        report: createTestReport(),
+        ...selection,
+      };
+      const dependencies = deps(options);
+      const targets = jest.spyOn(dependencies.datasource, "readTarget");
+      await testProject(dependencies, options);
+      expect(options.report.passed).toBe(true);
+      return [options.report.results.length, targets.mock.calls.length];
+    };
+    expect(await run({ keyPattern: "^banner$" })).toEqual([1, 0]);
+    expect(await run({ keyPattern: "^checkout$" })).toEqual([1, 1]);
+    expect(await run({ keyPattern: "^nothing$" })).toEqual([0, 0]);
+    expect(await run({})).toEqual([2, 2]);
+  });
+
   it("gives native runners each refusal in the listing, beside the specs that run", async () => {
     const log = jest.spyOn(console, "log").mockImplementation(() => {});
     try {

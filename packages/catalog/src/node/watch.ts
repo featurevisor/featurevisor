@@ -11,6 +11,26 @@ function isWithinDirectory(directoryPath: string, candidatePath: string) {
   );
 }
 
+/**
+ * When a new directory is looked at. Native watching starts some time after it is asked for, tens of
+ * milliseconds on a busy machine, and nothing tells when. What is written until then is only found
+ * by looking again.
+ */
+const NEW_DIRECTORY_LOOKS_MS = [0, 250, 1000];
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.());
+
+/** What tells one state of a file from another */
+const getSignature = (stat: fs.Stats) =>
+  `${stat.dev}:${stat.ino}:${stat.mode}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+
+/**
+ * Whether the system watches a directory with all that is in it. Elsewhere, as on Linux, Node does
+ * so by watching each file, and hears nothing more of one that another file was moved over, which
+ * is how the editor, Git and many others save. So each directory is watched there instead.
+ */
+const canWatchTrees = () => process.platform === "darwin" || process.platform === "win32";
+
 /** Watch authored inputs, with metadata polling only when native watching fails. */
 export function watchCatalogInputs(
   rootDirectoryPath: string,
@@ -40,8 +60,15 @@ export function watchCatalogInputs(
     );
   const watchers = new Map<
     string,
-    { watcher: fs.FSWatcher; recursive: boolean; identity: string }
+    {
+      watcher: fs.FSWatcher;
+      recursive: boolean;
+      identity: string;
+      /** While a new directory is looked at, what native events said about its files by themselves */
+      heard?: Set<string>;
+    }
   >();
+  const watchesTrees = canWatchTrees();
   let stopped = false;
   let polling = false;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -64,10 +91,7 @@ export function watchCatalogInputs(
         // Do not follow directory symlinks outside the selected inputs or into cycles.
         const stat = await fs.promises.lstat(entry);
         if (stopped) return;
-        next.set(
-          entry,
-          `${stat.dev}:${stat.ino}:${stat.mode}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`,
-        );
+        next.set(entry, getSignature(stat));
         if (stat.isDirectory() && !extras.has(entry)) {
           for (const child of await fs.promises.readdir(entry)) {
             await visit(path.join(entry, child));
@@ -112,7 +136,7 @@ export function watchCatalogInputs(
     polling = true;
     closeWatchers();
     console.warn(
-      "Catalog native watching unavailable; using polling.",
+      "Native file watching is unavailable, so files are polled.",
       error instanceof Error ? error.message : "",
     );
     // The first scan also invalidates existing inputs, covering the transition gap.
@@ -157,28 +181,49 @@ export function watchCatalogInputs(
       !polling &&
       watchers.get(directory) === registration &&
       inputDirectoryIdentity(directory) === registration.identity;
-    const changed = [directory];
-    try {
-      // Attach before listing to cover files written before native subscription delivery.
-      const children = await fs.promises.readdir(directory, { withFileTypes: true });
+    const heard = (registration.heard = new Set<string>());
+    let known = new Map<string, string>();
+    for (const wait of NEW_DIRECTORY_LOOKS_MS) {
+      if (wait > 0) await pause(wait);
       if (!current()) return;
-      for (const child of children) {
-        const entry = path.join(directory, child.name);
-        if (!shouldWatch(entry)) continue;
-        if (child.isDirectory()) {
-          const identity = inputDirectoryIdentity(entry);
-          if (identity !== undefined) {
-            attach(entry, { recursive: true, identity }, true);
-            changed.push(entry);
+      const changed = wait > 0 ? [] : [directory];
+      const files: string[] = [];
+      try {
+        // Attach before listing to cover files written before native subscription delivery.
+        const children = await fs.promises.readdir(directory, { withFileTypes: true });
+        if (!current()) return;
+        for (const child of children) {
+          const entry = path.join(directory, child.name);
+          if (!shouldWatch(entry)) continue;
+          if (child.isDirectory()) {
+            const identity = inputDirectoryIdentity(entry);
+            if (identity !== undefined && watchers.get(entry)?.identity !== identity) {
+              attach(entry, { recursive: true, identity }, true);
+              changed.push(entry);
+            }
+          } else if (child.isFile()) {
+            files.push(entry);
           }
-        } else if (child.isFile()) {
-          changed.push(entry);
         }
+        const found = new Map<string, string>();
+        await Promise.all(
+          files.map(async (entry) => {
+            // One that is gone by now counts as removed
+            const stat = await fs.promises.lstat(entry).catch(() => undefined);
+            if (stat) found.set(entry, getSignature(stat));
+          }),
+        );
+        for (const entry of new Set([...known.keys(), ...files])) {
+          if (known.get(entry) !== found.get(entry) && !heard.has(entry)) changed.push(entry);
+        }
+        known = found;
+      } catch {
+        // The directory notification still invalidates inputs if listing is unavailable.
       }
-    } catch {
-      // The directory notification still invalidates inputs if listing is unavailable.
+      if (!current()) return;
+      if (changed.length > 0) onChange(changed);
     }
-    if (current()) onChange(changed);
+    registration.heard = undefined;
   }
 
   function attach(
@@ -194,7 +239,8 @@ export function watchCatalogInputs(
     }
     if (stopped || polling) return;
     try {
-      const watcher = fs.watch(directory, { recursive: target.recursive }, (event, filename) => {
+      const recursive = target.recursive && watchesTrees;
+      const watcher = fs.watch(directory, { recursive }, (event, filename) => {
         if (stopped || polling || watchers.get(directory)?.watcher !== watcher) return;
         const replaced = event === "rename" && directoryIdentity(directory) !== target.identity;
         const changedPath =
@@ -212,6 +258,7 @@ export function watchCatalogInputs(
         }
         // Native events are authoritative even if size and timestamps are unchanged.
         const changed = shouldWatch(changedPath) ? [changedPath] : affected;
+        watchers.get(path.dirname(changedPath))?.heard?.add(changedPath);
         if (changed.length > 0 && !stopped) onChange(changed);
       });
       watchers.set(directory, { watcher, ...target });
@@ -220,9 +267,27 @@ export function watchCatalogInputs(
       });
       if (recover && target.recursive && inputDirectoryIdentity(directory) === target.identity) {
         void scanNewDirectory(directory);
+      } else if (target.recursive && !watchesTrees) {
+        attachWithin(directory);
       }
     } catch (error) {
       usePolling(error);
+    }
+  }
+
+  /** Watches the directories in one as well, and those in them */
+  function attachWithin(directory: string) {
+    let children: fs.Dirent[] = [];
+    try {
+      children = fs.readdirSync(directory, { withFileTypes: true });
+    } catch {
+      // It is gone by now, which the one above it tells
+    }
+    for (const child of children) {
+      const entry = path.join(directory, child.name);
+      if (!child.isDirectory() || !shouldWatch(entry)) continue;
+      const identity = inputDirectoryIdentity(entry);
+      if (identity !== undefined) attach(entry, { recursive: true, identity }, false);
     }
   }
 

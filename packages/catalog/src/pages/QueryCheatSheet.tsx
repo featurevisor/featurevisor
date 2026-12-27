@@ -274,6 +274,10 @@ const ON_THIS_PAGE: React.ReactNode[] = [
     query runs again.
   </>,
   <>
+    Pressing a column&apos;s heading sorts by it and writes that as ORDER BY, dates and numbers from
+    the highest first. Pressing it again turns the order around.
+  </>,
+  <>
     Examples ask questions in the project&apos;s own names. Saved lists the queries the project
     keeps in its <Mono>queries</Mono> directory, and a link opens one by key, as{" "}
     <Mono>#key=rollouts.inProgress</Mono>.
@@ -345,7 +349,7 @@ const TYPES: Array<{ type: PropertyType; label: string; example: string }> = [
   { type: "list", label: "Lists", example: "WHERE tags includes 'web'" },
   { type: "boolean", label: "True or false", example: "WHERE deprecated and not tested" },
   { type: "number", label: "Numbers", example: "WHERE usedBy = 0" },
-  { type: "date", label: "Dates", example: "WHERE deadline before '2027-01-01T00:00:00Z'" },
+  { type: "date", label: "Dates", example: "WHERE deadline before '2027-01-01'" },
 ];
 
 /** Questions that run in any project */
@@ -429,6 +433,15 @@ export const CHEAT_SHEET_EXAMPLES: Array<{ title: string; query: string }> = [
       "FROM features, variables, segments",
       "SELECT kind, key, updated, updatedBy",
       "ORDER BY updated DESC",
+      "LIMIT 10",
+    ].join("\n"),
+  },
+  {
+    title: "Created lately, and by whom",
+    query: [
+      "FROM features, variables, segments, attributes",
+      "SELECT kind, key, createdBy, created",
+      "ORDER BY created DESC",
       "LIMIT 10",
     ].join("\n"),
   },

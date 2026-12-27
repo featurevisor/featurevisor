@@ -19,9 +19,13 @@ const fail = (error: Error) =>
     listening,
   });
 
-startCatalogServer(workerData as CatalogServerSettings, (error) => {
-  if (listening) fail(error);
-}).then((handle) => {
+startCatalogServer(
+  workerData as CatalogServerSettings,
+  (error) => {
+    if (listening) fail(error);
+  },
+  (isWorking) => say({ type: "working", isWorking }),
+).then((handle) => {
   listening = true;
   port.on("message", async ({ method, args }: CatalogServerCall) => {
     if (method === "close") {

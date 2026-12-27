@@ -24,7 +24,7 @@ import {
   useFocusOnClose,
   useFullView,
 } from "./fullView";
-import { isMac } from "../platform";
+import { isMac, prefersStill } from "../platform";
 
 /** Columns fit their longest key between these widths, and longer keys are cut with an ellipsis */
 const MIN_NODE_WIDTH = 152;
@@ -550,7 +550,7 @@ function nextZoomStep(zoom: number, direction: 1 | -1) {
 }
 
 const zoomStepClass =
-  "flex w-7 cursor-pointer items-center justify-center outline-none hover:bg-raised hover:text-text focus-visible:bg-raised disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent [&>svg]:h-3.5 [&>svg]:w-3.5";
+  "flex w-7 cursor-pointer items-center justify-center outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent [&>svg]:h-3.5 [&>svg]:w-3.5";
 
 /** The map's own controls, smaller than the full view's close button so they sit quietly */
 const cornerControlClass =
@@ -664,7 +664,7 @@ function MapCanvas(props: {
     if (full && node && (!document.activeElement || document.activeElement === document.body)) {
       node.focus({ preventScroll: true });
     }
-    if (!surroundings || typeof surroundings.animate !== "function" || prefersReducedMotion()) {
+    if (!surroundings || typeof surroundings.animate !== "function" || prefersStill()) {
       return;
     }
     surroundings.animate([{ opacity: 0.25 }, { opacity: 1 }], {
@@ -852,7 +852,7 @@ function MapCanvas(props: {
             aria-label={`Zoom ${percent}%, reset to 100%`}
             data-tip="Reset to 100%"
             data-tip-keys="0"
-            className="min-w-11 cursor-pointer px-1.5 text-2xs font-medium tabular-nums outline-none hover:bg-raised hover:text-text focus-visible:bg-raised"
+            className="min-w-11 cursor-pointer px-1.5 text-2xs font-medium tabular-nums outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
           >
             {percent}%
           </button>
@@ -877,7 +877,7 @@ function MapCanvas(props: {
           data-tip="Centre"
           className={cornerControlClass}
         >
-          <Icon name="centre" />
+          <Icon name="centre" className="h-3.5 w-3.5" />
         </button>
       )}
       {showExpand && (
@@ -889,7 +889,7 @@ function MapCanvas(props: {
           data-tip="Full view"
           className={cornerControlClass}
         >
-          <Icon name="expand" />
+          <Icon name="expand" className="h-3.5 w-3.5" />
         </button>
       )}
     </>
@@ -1191,13 +1191,5 @@ function NodeContent(props: {
       </span>
       <span className="col-start-2 row-start-2 min-w-0">{props.name}</span>
     </span>
-  );
-}
-
-function prefersReducedMotion() {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
 }

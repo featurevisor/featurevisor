@@ -9,12 +9,15 @@ import {
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { verifyExperimentAllocation } from "./test-experiment-allocation.mjs";
 
@@ -59,8 +62,10 @@ function execute(projectDirectoryPath, args, options = {}) {
       NO_COLOR: "1",
       // Deadlines count days in the reader's timezone, so every run reads them as CI does
       TZ: options.timeZone || "UTC",
+      ...options.env,
     },
     timeout: 120_000,
+    ...(options.input !== undefined ? { input: options.input } : {}),
   });
 
   if (result.error) {
@@ -843,6 +848,327 @@ function testScenarioChecks(projectDirectoryPath) {
   } finally {
     rmSync(integrationDirectory, { recursive: true, force: true });
   }
+}
+
+function testInstructions() {
+  const project = join(temporaryDirectoryPath, "example-1-instructions");
+  cpSync(join(rootDirectoryPath, "examples", "example-1"), project, {
+    recursive: true,
+    filter: (path) => !/[/\\](catalog|datafiles|node_modules)$/.test(path),
+  });
+  const discount = join(project, "features", "discount.yml");
+  const original = readFileSync(discount, "utf8");
+
+  // one instruction on its own is a request with just that instruction
+  runJson(project, ["execute", '{"op":"describe"}'], (response) => {
+    assert.equal(response.ok, true);
+    assert.equal(response.results[0].counts.feature, 48);
+    assert.match(response.results[0].hash, /^[0-9a-f]{16}$/);
+    assert.deepEqual(response.results[0].config.environments, ["staging", "production"]);
+  });
+
+  const read = execute(project, ["execute", "-"], {
+    input: JSON.stringify([{ op: "read", feature: "discount", path: "/rules/production/@1" }]),
+  });
+  assert.equal(read.status, 0, read.stderr);
+  const readResponse = parseJson(read, "featurevisor execute -");
+  assert.deepEqual(readResponse.results[0].value, { key: "1", conditions: "*", percentage: 0 });
+  assert.equal(readResponse.results[0].file, "features/discount.yml");
+  pass("featurevisor execute - reads a request from standard input");
+
+  const requestPath = join(project, "rollout.json");
+  writeFileSync(
+    requestPath,
+    JSON.stringify({
+      instructions: [
+        {
+          op: "update",
+          feature: "discount",
+          ifMatch: readResponse.results[0].hash,
+          patch: [{ op: "replace", path: "/rules/production/@1/percentage", value: 25 }],
+        },
+        {
+          op: "evaluate",
+          feature: "discount",
+          environment: "production",
+          context: { userId: "user-1" },
+        },
+      ],
+    }),
+  );
+  runJson(project, ["execute", "rollout.json", "--dry-run"], (response) => {
+    assert.equal(response.dryRun, true);
+    assert.equal(response.written, false);
+    assert.equal(response.changes[0].file, "features/discount.yml");
+    assert.match(response.changes[0].diff, /-\s+percentage: 0\n\+\s+percentage: 25/);
+    // user-1 falls above rule 1's 25%, and the response says where
+    assert.equal(response.results[1].evaluations.flag.reason, "no_match");
+    assert.equal(typeof response.results[1].evaluations.flag.bucketValue, "number");
+  });
+  assert.equal(readFileSync(discount, "utf8"), original, "a dry run wrote a file");
+
+  runJson(project, ["execute", "rollout.json"], (response) => {
+    assert.equal(response.written, true);
+  });
+  assert.equal(
+    readFileSync(discount, "utf8"),
+    original.replace(/percentage: 0\n$/, "percentage: 25\n"),
+    "the update changed more than its line",
+  );
+  run(project, ["lint"]);
+
+  fail(project, ["execute", "rollout.json"], /"code": ?"conflict"/);
+
+  // the file's own text takes the change back, and the datafile built says so
+  const undo = [
+    { op: "datafile", environment: "production", target: "checkout" },
+    { op: "replace", feature: "discount", source: original },
+    { op: "datafile", environment: "production", target: "checkout" },
+  ];
+  runJson(project, ["execute", JSON.stringify(undo)], ({ results: [changed, , undone] }) => {
+    const everyone = ({ datafile }) => datafile.features.discount.traffic[1].percentage;
+    assert.deepEqual([everyone(changed), everyone(undone)], [25000, 0]);
+    assert.notEqual(changed.datafile.revision, undone.datafile.revision);
+  });
+  assert.equal(readFileSync(discount, "utf8"), original, "the source was not written as given");
+  // a datafile is what `build` gives, every schema included when it is for no Target
+  for (const target of [undefined, "checkout"]) {
+    const selection = ["--environment=production", ...(target ? [`--target=${target}`] : [])];
+    const build = ["build", "--json", "--no-state-files", "--revision-from-hash", ...selection];
+    const datafile = JSON.stringify({ op: "datafile", environment: "production", target });
+    runJson(project, build, (built) => {
+      runJson(project, ["execute", datafile], ({ results }) => {
+        assert.deepEqual(results[0].datafile, built);
+      });
+    });
+  }
+  runJson(project, ["execute", "--dry-run", "rollout.json"], (response) => {
+    assert.equal(response.ok, true, "the hash a definition had is not its hash again");
+  });
+
+  // specs run against the change, and stop it when they fail
+  const enable = [{ op: "replace", path: "/rules/production/@1/percentage", value: 100 }];
+  const guarded = [
+    { op: "update", feature: "discount", patch: enable },
+    { op: "test", feature: "discount" },
+  ];
+  const before = readFileSync(discount, "utf8");
+  const refused = parseJson(execute(project, ["execute", JSON.stringify(guarded)]), "execute");
+  assert.equal(refused.errors[0].code, "tests_failed");
+  assert.equal(refused.results[1].failures[0].code, "assertion_failed");
+  assert.equal(readFileSync(discount, "utf8"), before, "a change was written past a failing spec");
+  pass("featurevisor execute writes nothing when the specs in its request fail");
+
+  fail(
+    project,
+    ["execute", '[{"op":"delete","segment":"blackFridayWeekend"}]'],
+    /still names segment \\?"blackFridayWeekend\\?"/,
+  );
+  fail(project, ["execute"], /Give a request: a JSON file/);
+  fail(project, ["execute", "{ not json"], /The request is not JSON/);
+  fail(project, ["execute", "missing.json"], /Could not read the request/);
+}
+
+/** Starts `execute --serve` on a free port, and gives what talks to it once it is ready */
+async function serve(project, args = []) {
+  const child = spawn(process.execPath, [cliPath, "execute", "--serve", "--port=0", ...args], {
+    cwd: project,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  let output = "";
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", (text) => (output += text));
+  const until = async (isTrue, what) => {
+    for (const end = Date.now() + 20_000; !(await isTrue()); await sleep(20)) {
+      assert.ok(Date.now() < end && child.exitCode === null, `${what} never happened\n${output}`);
+    }
+  };
+  await until(() => /Ready after/.test(output), "getting ready");
+  const url = output.match(/http:\S+/)[0];
+  const post = async (request) => {
+    const headers = { "Content-Type": "application/json" };
+    const answer = await fetch(url, { method: "POST", headers, body: JSON.stringify(request) });
+    return { status: answer.status, ...(await answer.json()) };
+  };
+  const events = [];
+  const listening = (async () => {
+    let text = "";
+    const decoder = new TextDecoder();
+    for await (const chunk of (await fetch(url)).body) {
+      text += decoder.decode(chunk, { stream: true });
+      const parts = text.split("\n\n");
+      text = parts.pop();
+      events.push(...parts.map((part) => JSON.parse(part.replace("data: ", ""))));
+    }
+  })();
+  listening.catch(() => {}); // cut off when the server is killed below
+  await until(() => events.length > 0, "the first event");
+  return { child, exited, listening, url, post, events, until, output: () => output };
+}
+
+async function testInstructionsServer() {
+  const project = join(temporaryDirectoryPath, "instructions-server");
+  const write = (file, text) => {
+    mkdirSync(dirname(join(project, file)), { recursive: true });
+    writeFileSync(join(project, file), text);
+  };
+  const country = join(project, "attributes", "country.yml");
+  const config = (tags) => `module.exports = { tags: ${tags} };\n`;
+  write("featurevisor.config.js", config('require("./settings/tags")'));
+  write("settings/tags.js", 'module.exports = ["web"];\n');
+  write("attributes/country.yml", "description: Country\ntype: string\n");
+  const describe = (value) => ({
+    op: "update",
+    attribute: "country",
+    patch: [{ op: "replace", path: "/description", value }],
+  });
+  const servers = [];
+
+  try {
+    const server = await serve(project);
+    servers.push(server);
+    const { post, events, until } = server;
+    const tags = async () => (await post({ op: "describe" })).results?.[0].config.tags;
+    runJson(project, ["execute", '{"op":"describe"}'], (response) => {
+      assert.equal(response.results[0].hash, events[0].hash);
+    });
+
+    // a reader that has seen enough, such as `head`, leaves no stack trace behind
+    const left = spawn(process.execPath, [cliPath, "execute", '{"op":"describe"}'], {
+      cwd: project,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let complaint = "";
+    left.stderr.on("data", (text) => (complaint += text));
+    left.stdout.destroy();
+    assert.equal(await new Promise((resolve) => left.once("close", resolve)), 0, complaint);
+    assert.equal(complaint, "");
+
+    const saved = await post(describe("Where they are"));
+    assert.equal(saved.written, true);
+    assert.equal(readFileSync(country, "utf8"), "description: Where they are\ntype: string\n");
+    await until(() => events.length > 1, "the event of a write");
+    writeFileSync(country, "description: By hand\ntype: string\n");
+    await until(() => events.length > 2, "the event of an edit");
+    await sleep(500);
+    assert.equal(events.length, 3, "a change was announced more than once");
+    assert.equal(events[1].changes[0].hash, saved.changes[0].hash);
+    pass("featurevisor execute --serve writes, and tells once of every change");
+
+    // the configuration and what it requires are read again, and a mistake in them stops nothing
+    write("settings/tags.js", 'module.exports = ["web", "ios"];\n');
+    assert.deepEqual(await tags(), ["web", "ios"]);
+    await until(() => events.length > 3, "the event of a new configuration");
+    assert.deepEqual([events[3].config, events[3].changes], [true, []]);
+    write("settings/tags.js", "module.exports = [;\n");
+    const broken = await post({ op: "describe" });
+    assert.deepEqual([broken.status, broken.ok], [500, false]);
+    assert.equal(broken.errors[0].code, "invalid_project_configuration");
+    await until(() => events.length > 4, "the event of a broken configuration");
+    assert.deepEqual([events[4].config, events[4].changes], [true, []]);
+    write("settings/tags.js", 'module.exports = ["android"];\n');
+    await until(() => events.length > 5, "the event of a repaired configuration");
+    assert.deepEqual(await tags(), ["android"]);
+    assert.notEqual(events[5].hash, events[0].hash, "the hash is the same with other settings");
+    // what it requires may move, and may be written by the configuration itself
+    rmSync(join(project, "settings", "tags.js"));
+    write("settings/tags/index.js", 'module.exports = require("./own.json");\n');
+    write("settings/tags/own.json", '["tv"]');
+    assert.deepEqual(await tags(), ["tv"]);
+    const generates = 'require("fs").writeFileSync(__dirname + "/own.json", "[\\"car\\"]");\n';
+    write("featurevisor.config.js", generates + config('require("./own.json")'));
+    assert.deepEqual(await tags(), ["car"]);
+    write("featurevisor.config.js", config('["web"]'));
+    assert.deepEqual(await tags(), ["web"]);
+    // a clock ahead of this machine's must not have it read again for every request
+    const ahead = new Date(Date.now() + 3_600_000);
+    utimesSync(join(project, "featurevisor.config.js"), ahead, ahead);
+    await sleep(500);
+    const settled = events.length;
+    for (let i = 0; i < 3; i++) assert.deepEqual(await tags(), ["web"]);
+    await sleep(500);
+    assert.equal(events.length, settled, "an unchanged configuration was loaded again");
+    pass("featurevisor execute --serve follows its configuration");
+
+    fail(project, ["execute", "--serve", `--port=${new URL(server.url).port}`], /is in use/);
+    fail(project, ["execute", "--serve", "{}"], /give --serve none/);
+    fail(project, ["execute", "--serve", "--set=dev"], /does not configure Sets/);
+    fail(project, ["execute", "--serve", "--port=web"], /--port takes a number/);
+    assert.equal((await fetch(new URL("/", server.url))).status, 404);
+
+    const preview = await serve(project, ["--dry-run"]);
+    servers.push(preview);
+    const before = readFileSync(country, "utf8");
+    const previewed = await preview.post(describe("Preview"));
+    assert.deepEqual([previewed.ok, previewed.dryRun, previewed.written], [true, true, false]);
+    assert.equal(readFileSync(country, "utf8"), before);
+    pass("featurevisor execute --serve --dry-run writes nothing");
+
+    // a request that is never sent in full keeps nothing running
+    const { hostname, port } = new URL(server.url);
+    const half = connect(Number(port), hostname);
+    half.on("error", () => {});
+    half.write(
+      `POST /instructions HTTP/1.1\r\nHost: localhost:${port}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"op"`,
+    );
+    for (const [{ child, exited, listening, output }, signal] of [
+      [server, "SIGINT"],
+      [preview, "SIGTERM"],
+    ]) {
+      child.kill(signal);
+      await listening; // the stream ends rather than being cut off
+      assert.equal(await exited, 0, output());
+    }
+    pass("featurevisor execute --serve stops when asked, and ends its streams");
+  } finally {
+    for (const { child } of servers) child.kill("SIGKILL");
+  }
+}
+
+/** What a command loads and leaves behind decides how fast it starts, whatever the machine */
+function testStartup(projectDirectoryPath) {
+  const recorder = join(temporaryDirectoryPath, "loaded.cjs");
+  writeFileSync(
+    recorder,
+    `process.on("exit", () => console.error("loaded " + JSON.stringify(Object.keys(require.cache))));`,
+  );
+  const loadedBy = (...args) => {
+    const result = execute(projectDirectoryPath, args, {
+      env: { NODE_OPTIONS: `--require=${JSON.stringify(recorder)}` },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const files = JSON.parse(/^loaded (.*)$/m.exec(result.stderr)[1]);
+    return files.map((file) => file.replaceAll("\\", "/"));
+  };
+  const commands = [["config"], ["info"], ["list", "--features"], ["lint"], ["test"], ["build"]];
+  for (const args of commands) {
+    const instructions = loadedBy(...args).filter((file) =>
+      file.includes("/core/lib/instructions/"),
+    );
+    assert.deepEqual(instructions, [], `${formatCommand(args)} loads instructions`);
+  }
+  const heavy =
+    /\/node_modules\/zod\/|\/catalog\/lib\/|\/core\/lib\/builder\/|\/(lint|test)Project\.js$/;
+  assert.deepEqual(
+    loadedBy("config").filter((file) => heavy.test(file)),
+    [],
+  );
+  pass("featurevisor loads only what the command it runs needs");
+
+  for (const CI of ["", "true"]) {
+    const directory = mkdtempSync(join(temporaryDirectoryPath, "startup-"));
+    execute(projectDirectoryPath, ["config"], {
+      env: {
+        CI,
+        TMPDIR: directory,
+        TEMP: directory,
+        TMP: directory,
+        NODE_COMPILE_CACHE: undefined,
+      },
+    });
+    assert.equal(existsSync(join(directory, "node-compile-cache")), CI === "");
+  }
+  pass("featurevisor keeps compiled code between runs, except in CI");
 }
 
 function testStandardProject(projectDirectoryPath) {
@@ -2372,6 +2698,7 @@ try {
   mkdirSync(join(standardProject, "generated-datafiles"), { recursive: true });
   mkdirSync(join(setProject, "generated-datafiles"), { recursive: true });
 
+  testStartup(standardProject);
   testStandardProject(standardProject);
   testDateContexts(standardProject);
   testVariableDiagnostics(standardProject);
@@ -2398,6 +2725,8 @@ try {
 
   testDefinitionDiff(standardProject);
   testDefinitionDiff(setProject, true);
+  testInstructions();
+  await testInstructionsServer();
 
   console.log(`\nFeaturevisor CLI integration checks passed: ${checks}`);
 } finally {

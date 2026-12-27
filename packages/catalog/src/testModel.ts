@@ -218,7 +218,8 @@ export function getTestValuePresence(value: unknown): "missing" | "null" | "valu
 }
 
 function getMatrixCombinations(matrix: AssertionMatrix) {
-  const keys = Object.keys(matrix);
+  // While it is being written, a value may not be a list yet
+  const keys = Object.keys(matrix).filter((key) => Array.isArray(matrix[key]));
 
   if (keys.length === 0) {
     return [];
@@ -407,7 +408,7 @@ export function countTestCases(test: Test) {
       total +
       (matrix
         ? Object.values(matrix).reduce(
-            (combinations, values) => combinations * values.length,
+            (combinations, values) => combinations * (Array.isArray(values) ? values.length : 1),
             Object.keys(matrix).length > 0 ? 1 : 0,
           )
         : 1),

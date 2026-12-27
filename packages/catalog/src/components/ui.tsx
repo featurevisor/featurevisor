@@ -2,7 +2,9 @@ import * as React from "react";
 import { NavLink, Link, useLocation, useMatch, useResolvedPath } from "react-router-dom";
 
 import { useOptionalCatalog } from "../context/CatalogContext";
+import { useSettled, type Path } from "../editable";
 import { onDemand, useOnDemand } from "../onDemand";
+import { Breakable } from "./breaks";
 import { JsonText } from "./json";
 import { Icon, KindIcon, type Kind } from "./icons";
 import { linkImages } from "./markdownImages";
@@ -71,7 +73,8 @@ export function EntityChip(props: {
       {props.label && (
         <span className="shrink-0 font-sans text-faint first-letter:lowercase">{props.label}</span>
       )}
-      <span className="min-w-0 [overflow-wrap:anywhere]">{props.children}</span>
+      {/* On a line with other text, the chip stands on its words rather than on its icon */}
+      <span className="min-w-0 self-baseline [overflow-wrap:anywhere]">{props.children}</span>
     </Link>
   );
 }
@@ -100,6 +103,16 @@ function SkeletonRows(props: { count: number; className?: string }) {
         </div>
       ))}
     </>
+  );
+}
+
+/** Rows that wait for a part of the project still being read, below the search that asked for it */
+export function RowsSkeleton(props: { label: string }) {
+  return (
+    <div role="status" aria-live="polite" aria-busy="true">
+      <span className="sr-only">{props.label}</span>
+      <SkeletonRows count={12} className="page-x" />
+    </div>
   );
 }
 
@@ -271,6 +284,17 @@ export function getLead(description: unknown): string | undefined {
   return text && text.length <= 200 && !/[\n`*_[\]<>#|]|https?:/.test(text) ? text : undefined;
 }
 
+/** The same by where it is written, as one that is typed over stays where it is until that is done */
+export function useLead() {
+  const settle = useSettled();
+  return (at: Path, description: unknown): string | undefined => {
+    const before = settle(at, description);
+    if (before === description) return getLead(description);
+    const isLead = !before || getLead(before) !== undefined;
+    return isLead && typeof description === "string" ? description : undefined;
+  };
+}
+
 /** A description's first line without its Markdown, for a row or a table with one line to give it */
 export function getPlainLine(description: unknown): string | undefined {
   if (typeof description !== "string") return undefined;
@@ -289,7 +313,7 @@ export function DescriptionField(props: { value?: unknown; showTopDivider?: bool
   return (
     <div className={showTopDivider ? "border-t border-border pt-6" : undefined}>
       <h2 className="section-title">Description</h2>
-      <div className="mt-2 min-w-0 text-sm [overflow-wrap:anywhere]">
+      <div className="mt-2 min-w-0 text-ui [overflow-wrap:anywhere]">
         <MarkdownContent value={props.value} />
       </div>
     </div>
@@ -312,7 +336,7 @@ export function LabelValueBadge(props: {
 
   if (props.compact) {
     return (
-      <span className="inline-flex h-5 shrink-0 items-center gap-1 text-xs leading-none">
+      <span className="inline-flex h-5 shrink-0 items-center gap-1 text-xs leading-5">
         <span className="text-faint">{props.label}</span>
         <span className="text-muted">{valueContent}</span>
       </span>
@@ -343,6 +367,29 @@ export function OverviewChipLink(props: { to: string; title?: string; children: 
   );
 }
 
+/** Leads to a place of the page it is on, by a route, as that may be in the hash of the address too */
+export function PlaceLink(
+  props: Omit<React.ComponentProps<typeof Link>, "to"> & { targetId: string },
+) {
+  const { targetId, ...link } = props;
+  const { pathname, search } = useLocation();
+  return <Link {...link} to={{ pathname, search, hash: `#${targetId}` }} />;
+}
+
+/** The look of a link to one of a list by itself, which comes with it, and is there where nothing points */
+export const PERMALINK_CLASS =
+  "inline-flex rounded p-1 text-faint opacity-0 outline-none transition-[opacity,color] hover:text-text focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent group-hover:opacity-100 pointer-coarse:opacity-100";
+
+export const Permalink = (props: { targetId: string; label: string }) => (
+  <PlaceLink targetId={props.targetId} aria-label={props.label} className={PERMALINK_CLASS}>
+    <Icon name="link" className="h-3.5 w-3.5" />
+  </PlaceLink>
+);
+
+/** A link in a sentence, which its colour alone would not tell from the words around it */
+export const SENTENCE_LINK_CLASS =
+  "text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary";
+
 /** A label and its value side by side, in a panel that says how wide it is */
 export const FACT_ROW_CLASS =
   "grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 @lg:grid-cols-[8rem_minmax(0,1fr)]";
@@ -369,16 +416,23 @@ export function OverviewMetaPanel(props: {
   );
 }
 
+/** What a page that is edited adds to a row of facts, inside it, as a list of them holds only rows */
+export const MetaRowContext = React.createContext<{ className?: string; end?: React.ReactNode }>(
+  {},
+);
+
 export function OverviewMetaRow(props: { label: string; children?: React.ReactNode }) {
+  const { className = "", end } = React.useContext(MetaRowContext);
   if (!props.children) {
     return null;
   }
 
   return (
-    <div className={FACT_ROW_CLASS}>
+    <div className={`${FACT_ROW_CLASS} ${className}`.trim()}>
       <dt className="caption leading-6">{props.label}</dt>
       <dd className="flex min-h-6 min-w-0 flex-wrap items-center gap-1 text-ui">
         {props.children}
+        {end}
       </dd>
     </div>
   );
@@ -423,6 +477,8 @@ export function EmptyState(props: {
   description?: React.ReactNode;
   /** What is missing, as its icon, where the page is about nothing else */
   kind?: Kind;
+  /** More of it than fits a sentence */
+  details?: React.ReactNode;
   action?: React.ReactNode;
 }) {
   return (
@@ -434,8 +490,9 @@ export function EmptyState(props: {
           {props.description}
         </p>
       )}
+      {props.details}
       {props.action && (
-        <div className="mt-5 flex flex-wrap justify-center gap-2">{props.action}</div>
+        <div className="mt-5 flex flex-wrap justify-center gap-2 empty:hidden">{props.action}</div>
       )}
     </div>
   );
@@ -446,6 +503,22 @@ const CONTROL_CLASS =
 
 /** A button, or a link that acts as one */
 export const BUTTON_CLASS = `${CONTROL_CLASS} pressable h-8 gap-2 whitespace-nowrap border border-border bg-elevated px-3 text-ui text-text hover:border-edge hover:bg-raised`;
+
+/** To the page of the documentation about what there is none of yet */
+export function ReadAboutLink(props: { docs: string; what: string }) {
+  return (
+    <a
+      href={`https://featurevisor.com/docs/${props.docs}/`}
+      target="_blank"
+      rel="noreferrer"
+      className={BUTTON_CLASS}
+    >
+      Read about {props.what}
+      <Icon name="external" className="h-3.5 w-3.5 text-faint" />
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
 
 /** One of several choices, such as an environment or a filter. The chosen one takes the accent. */
 export function pillClass(active: boolean) {
@@ -464,6 +537,17 @@ export const OVERLAY_CLASS =
   "fixed inset-0 z-50 flex items-start justify-center overscroll-contain bg-slate-950/40 px-4 pt-[12vh] dark:bg-black/60";
 
 export const DIALOG_CLASS = "w-full overflow-hidden rounded-xl bg-elevated shadow-pop";
+
+/** What is wrong with something, in Core's words, with what is code in them set as code */
+export function Message(props: { children: string }) {
+  const parts = props.children.split("`");
+  // They come in pairs, or are what somebody wrote
+  if (parts.length % 2 === 0) return props.children;
+  return parts.map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
+}
+
+/** The same where nothing can be set, as in a tooltip */
+export const toPlainMessage = (message: string) => message.replace(/`([^`]*)`/g, "$1");
 
 /** A key of the keyboard */
 export function Key(props: { children: React.ReactNode; onDark?: boolean }) {
@@ -590,6 +674,24 @@ export function Meter(props: { value: number; colorClass?: string; className?: s
   );
 }
 
+/** The box of something that is chosen or not, which what it is in says in words */
+export function CheckBox(props: { checked: boolean | "mixed" }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+        props.checked
+          ? "border-accent bg-accent text-white dark:text-background"
+          : "border-edge bg-elevated"
+      }`}
+    >
+      {props.checked && (
+        <Icon name={props.checked === "mixed" ? "minus" : "check"} className="h-3 w-3" />
+      )}
+    </span>
+  );
+}
+
 /** Something to know before reading on, such as a deprecation or where the rules come from */
 export function Notice(props: {
   tone?: "warning" | "danger" | "info";
@@ -645,6 +747,7 @@ export function SearchField(
       <Icon name="search" className="h-3.5 w-3.5" />
       <input
         {...SEARCH_INPUT}
+        aria-label={input.placeholder}
         {...input}
         className="h-full min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint max-sm:text-base [&::-webkit-search-cancel-button]:appearance-none"
       />
@@ -673,14 +776,21 @@ export function PageHeader(props: {
   return (
     <div className="page-x flex flex-wrap items-start justify-between gap-4 pb-5 pt-7 sm:flex-nowrap">
       <div className="min-w-0 max-w-full grow sm:flex-1">
-        <div className="group flex min-w-0 items-center gap-2">
-          <h1 className="page-title min-w-0 [overflow-wrap:anywhere]">{props.title}</h1>
+        <div className="group flex min-w-0 items-baseline gap-2">
+          {/* A key breaks where it has to, but the name of a list is whole and its count wraps */}
+          <h1
+            className={`page-title ${props.count === undefined ? "min-w-0 [overflow-wrap:anywhere]" : "shrink-0"}`}
+          >
+            {props.title}
+          </h1>
           {props.count !== undefined && (
-            <span className="mt-1.5 text-lead tabular-nums leading-6 text-faint">
+            <span className="min-w-0 text-lead tabular-nums leading-6 text-faint">
               {props.count}
             </span>
           )}
-          {props.titleAction ? <div className="shrink-0">{props.titleAction}</div> : null}
+          {props.titleAction ? (
+            <div className="shrink-0 self-center">{props.titleAction}</div>
+          ) : null}
         </div>
         {props.lead && (
           <p className="mt-1 max-w-[75ch] text-lead leading-6 text-text [overflow-wrap:anywhere] [text-wrap:pretty]">
@@ -724,25 +834,43 @@ function moveFocusBetweenLinks(event: React.KeyboardEvent<HTMLElement>) {
 }
 
 const TAB_CLASS =
-  "relative inline-flex h-10 shrink-0 items-center whitespace-nowrap text-ui font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 focus-visible:text-text focus-visible:after:bg-slate-400";
+  "scroll-mx-6 relative inline-flex h-10 shrink-0 items-center whitespace-nowrap text-ui font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 before:absolute before:-inset-x-1.5 before:inset-y-1.5 before:rounded focus-visible:text-text focus-visible:before:ring-2 focus-visible:before:ring-accent";
 
-function TabItem(props: { to: string; label: string; count?: number; search?: string }) {
+/** Told apart at a glance from a tab with something in it, whether or not it opens */
+const EMPTY_TAB_CLASS = "text-slate-400 contrast-more:text-muted";
+
+function TabItem(props: {
+  to: string;
+  label: string;
+  count?: number;
+  search?: string;
+  opensEmpty?: boolean;
+  whenEmpty?: string;
+}) {
   const resolved = useResolvedPath(props.to);
   const isActive = Boolean(useMatch({ path: resolved.pathname, end: props.to === "." }));
-  const empty = props.count === 0;
+  const isEmpty = props.count === 0;
+  const count = isEmpty ? (
+    <span className="sr-only"> (none)</span>
+  ) : (
+    props.count !== undefined && (
+      <span className="beside-ui ml-1.5 text-xs font-normal tabular-nums text-faint">
+        {props.count}
+      </span>
+    )
+  );
 
-  // Empty tabs are not links, unless already open through a direct URL. They hold their place, so
-  // the others stay where they are from one definition to the next, but not on a phone, where they
-  // would push the others out of sight.
-  if (empty && !isActive) {
+  // Empty tabs hold their place, so the others stay where they are from one definition to the
+  // next, but not on a phone, where they would push the others out of sight.
+  if (isEmpty && !isActive && !props.opensEmpty) {
     return (
       <span
         aria-disabled="true"
         data-tip="Nothing to show"
-        className={`${TAB_CLASS} cursor-default text-slate-400 max-sm:hidden`}
+        className={`${TAB_CLASS} cursor-default ${EMPTY_TAB_CLASS} max-sm:hidden`}
       >
         {props.label}
-        <span className="sr-only"> (none)</span>
+        {count}
       </span>
     );
   }
@@ -751,15 +879,16 @@ function TabItem(props: { to: string; label: string; count?: number; search?: st
     <NavLink
       to={{ pathname: props.to, search: props.search }}
       end={props.to === "."}
+      data-tip={isEmpty && !isActive ? (props.whenEmpty ?? "None yet, add one here") : undefined}
       className={[
         TAB_CLASS,
-        isActive ? "text-text after:bg-accent" : "text-muted hover:text-text",
+        isActive
+          ? "text-text after:bg-accent"
+          : `${isEmpty ? EMPTY_TAB_CLASS : "text-muted"} hover:text-text`,
       ].join(" ")}
     >
       {props.label}
-      {!empty && props.count !== undefined && (
-        <span className="ml-1.5 text-xs font-normal tabular-nums text-faint">{props.count}</span>
-      )}
+      {count}
     </NavLink>
   );
 }
@@ -797,8 +926,13 @@ function useScrollFade(ref: React.RefObject<HTMLElement | null>) {
 }
 
 export function Tabs(props: {
-  /** A count of 0 disables the tab, as there is nothing to show. Others say theirs. */
-  items: { to: string; label: string; count?: number }[];
+  /**
+   * A tab with a count of 0 is dimmed, as there is nothing to show. Others say theirs. What it says
+   * of that is for one that opens and has nothing to add.
+   */
+  items: { to: string; label: string; count?: number; whenEmpty?: string }[];
+  /** Empty tabs open too, where something can be added to them. Otherwise they are no links. */
+  opensEmpty?: boolean;
   /** What every tab's address carries, such as the environment a definition is shown as in */
   search?: string;
   children?: React.ReactNode;
@@ -810,11 +944,14 @@ export function Tabs(props: {
   // On narrow screens tabs scroll sideways. Keep the active tab in view after navigating.
   const fade = useScrollFade(scrollerRef);
 
+  // A count that comes later makes them wider
+  const counts = props.items.map(({ count }) => count).join();
+
   React.useEffect(() => {
     scrollerRef.current
       ?.querySelector('[aria-current="page"]')
       ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [location.pathname]);
+  }, [location.pathname, counts]);
 
   return (
     <Wrapper>
@@ -825,11 +962,11 @@ export function Tabs(props: {
       >
         <div
           ref={scrollerRef}
-          className="-mb-px flex gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="-mx-2 -mb-px flex gap-5 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           style={fade}
         >
           {props.items.map((item) => (
-            <TabItem key={item.to} {...item} search={props.search} />
+            <TabItem key={item.to} {...item} search={props.search} opensEmpty={props.opensEmpty} />
           ))}
         </div>
       </nav>
@@ -838,27 +975,13 @@ export function Tabs(props: {
   );
 }
 
-/**
- * Where a long key may wrap: after a dot, dash, underscore or slash, and before a capital that
- * starts a word, so `expressCheckoutForReturningCustomers` breaks between its words rather than
- * inside one. Anywhere else stays a last resort.
- */
-const KEY_BREAKS = /([./_-])|([a-z0-9])(?=[A-Z])/g;
-
-/** A key's parts between its break points, without lookbehind, which older Safari cannot parse */
-function keyParts(key: string): string[] {
-  return key.replace(KEY_BREAKS, "$1$2\u0000").split("\u0000").filter(Boolean);
-}
-
 export function EntityKey(props: { value: string; className?: string }) {
   return (
     <span
       translate="no"
-      className={["inline leading-snug [overflow-wrap:anywhere]", props.className || ""].join(" ")}
+      className={["inline [overflow-wrap:anywhere]", props.className || ""].join(" ")}
     >
-      {keyParts(props.value).flatMap((part, index) =>
-        index === 0 ? [part] : [<wbr key={index} />, part],
-      )}
+      <Breakable name={props.value} />
     </span>
   );
 }

@@ -11,20 +11,22 @@ import {
   entityPaths,
   entityPathToType,
   getBasePath,
-  getEntityRoute,
 } from "../entityTypes";
 import { useCatalog } from "../context/CatalogContext";
+import { Editable } from "../editable";
 import { GlobalSearch, type Command } from "./search";
 import { KeyboardShortcuts } from "./shortcuts";
 import { ScrollRestoration } from "./scrollRestoration";
 import { Icon, KindIcon, type IconName, type Kind } from "./icons";
 import { MENU_ITEM_CLASS, Popover, SelectMenu, useMenu } from "./menu";
 import { usePresence } from "./presence";
+import { keepTabWithin } from "./tabOrder";
 import { TooltipLayer } from "./tooltip";
 import { getThemePreference, setThemePreference, type ThemePreference } from "../theme";
 import { useCatalogIndex } from "../useCatalogIndex";
+import { useKeptPlace } from "../keptPlace";
 import { recallListSearch } from "../listMemory";
-import { readRecentEntities, watchRecentEntities, type RecentEntity } from "../recentEntities";
+import { RecentlyViewed } from "./recent";
 import { formatDate, formatFullTimestamp, formatTime, formatTimeWithSeconds } from "../dates";
 import { getDeadlineClock, getProjectDeadlines } from "../metadata";
 import { getRolloutFeatures, hasRolloutsPage } from "../rolloutState";
@@ -237,18 +239,18 @@ function SidebarNav(props: { setKey?: string; collapsed: boolean }) {
                   <KindIcon
                     kind={item.kind}
                     light={isActive ? "on" : undefined}
-                    className={`h-4 w-4 ${isActive ? "text-muted" : "text-faint group-hover:text-muted"}`}
+                    className={`h-4 w-4 ${isActive ? "text-muted" : "text-faint transition-colors group-hover:text-muted"}`}
                   />
                   <span className={props.collapsed ? "sr-only" : "min-w-0 flex-1 truncate"}>
                     {item.label}
                   </span>
                   {!props.collapsed && Boolean(item.count) && (
-                    <span className="text-xs font-normal tabular-nums text-faint">
+                    <span className="beside-ui text-xs font-normal tabular-nums text-faint">
                       {item.count}
                     </span>
                   )}
                   {!props.collapsed && item.badge && (
-                    <span className="text-xs font-normal text-faint">{item.badge}</span>
+                    <span className="beside-ui text-xs font-normal text-faint">{item.badge}</span>
                   )}
                 </>
               )}
@@ -257,50 +259,6 @@ function SidebarNav(props: { setKey?: string; collapsed: boolean }) {
         </div>
       ))}
     </nav>
-  );
-}
-
-/** How many of the definitions viewed last the sidebar keeps at hand */
-const RECENT_LIMIT = 5;
-
-/** The definitions this reader opened last, as a way back to what they are working on */
-function RecentlyViewed(props: { setKey?: string }) {
-  const { index } = useCatalogIndex(props.setKey);
-  const [recent, setRecent] = React.useState<RecentEntity[]>(readRecentEntities);
-
-  React.useEffect(() => watchRecentEntities(() => setRecent(readRecentEntities())), []);
-
-  const items = recent
-    .filter((item) => (item.set || undefined) === props.setKey)
-    .filter((item) => index?.entities[item.type]?.some((entity) => entity.key === item.key))
-    .slice(0, RECENT_LIMIT);
-
-  if (items.length === 0) return null;
-
-  return (
-    <section aria-label="Recently viewed" className="mt-6">
-      <h2 className="caption mb-1.5 px-2">Recently viewed</h2>
-      <ul className="space-y-px">
-        {items.map((item) => (
-          <li key={`${item.type}:${item.key}`}>
-            <NavLink
-              to={getEntityRoute(item.type, item.key, props.setKey)}
-              data-tip={item.key}
-              data-tip-side="right"
-              data-tip-cut=""
-              className={({ isActive }) =>
-                `group flex h-7.5 items-center gap-2.5 rounded-md px-2 text-ui transition-colors pointer-coarse:h-10 ${FOCUS_RING} ${
-                  isActive ? "text-text" : "text-muted hover:bg-raised/50 hover:text-text"
-                }`
-              }
-            >
-              <KindIcon kind={item.type} className="h-4 w-4 text-faint group-hover:text-muted" />
-              <span className="min-w-0 flex-1 truncate">{item.key}</span>
-            </NavLink>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 
@@ -331,13 +289,16 @@ function SidebarFooter(props: { collapsed: boolean }) {
         data-tip-side="right"
         className={navItemClass(false, false, props.collapsed)}
       >
-        <Icon name="book" className="h-4 w-4 text-faint group-hover:text-muted" />
+        <Icon name="book" className="h-4 w-4 text-faint transition-colors group-hover:text-muted" />
         <span className={props.collapsed ? "sr-only" : "min-w-0 flex-1 truncate"}>
           Documentation
           <span className="sr-only"> on featurevisor.com (opens in a new tab)</span>
         </span>
         {!props.collapsed && (
-          <Icon name="external" className="h-3.5 w-3.5 text-faint group-hover:text-muted" />
+          <Icon
+            name="external"
+            className="h-3.5 w-3.5 text-faint transition-colors group-hover:text-muted"
+          />
         )}
       </a>
       {!props.collapsed && (
@@ -364,9 +325,19 @@ function Logo(props: { collapsed?: boolean }) {
   return (
     <Link
       to="/"
-      aria-label="Featurevisor Catalog home"
-      className={`flex min-w-0 items-center gap-2 rounded-md pointer-coarse:h-10 ${FOCUS_RING}`}
+      aria-label="Featurevisor home"
+      className={`${LOGO_CLASS} rounded-md pointer-coarse:h-10 ${FOCUS_RING}`}
     >
+      <LogoImages collapsed={props.collapsed} />
+    </Link>
+  );
+}
+
+const LOGO_CLASS = "flex min-w-0 items-center gap-2";
+
+function LogoImages(props: { collapsed?: boolean }) {
+  return (
+    <>
       <img
         src={`${getCatalogBasePath()}favicon.png`}
         alt=""
@@ -383,7 +354,7 @@ function Logo(props: { collapsed?: boolean }) {
           decoding="async"
         />
       )}
-    </Link>
+    </>
   );
 }
 
@@ -443,7 +414,11 @@ function SidebarContent(props: { setKey?: string; collapsed: boolean }) {
       {/* It scrolls down only, which leaves a sideways swipe to the drawer around it */}
       <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto px-3 pb-6 pt-3 [scrollbar-width:thin]">
         <SidebarNav setKey={props.setKey} collapsed={props.collapsed} />
-        {showRecent && <RecentlyViewed setKey={props.setKey} />}
+        {showRecent && (
+          <Editable kind="recent" setKey={props.setKey}>
+            <RecentlyViewed setKey={props.setKey} />
+          </Editable>
+        )}
       </div>
       <div className="border-t border-border p-3">
         <SidebarFooter collapsed={props.collapsed} />
@@ -532,20 +507,8 @@ function SidebarDrawer(props: { setKey?: string; open: boolean; onClose: () => v
   if (!present) return null;
 
   function onKeyDown(event: React.KeyboardEvent) {
-    if (event.key === "Escape") {
-      onClose();
-      return;
-    }
-    if (event.key !== "Tab") return;
-    // Tab stays inside, as the page behind is covered
-    const items = [
-      ...(panelRef.current?.querySelectorAll<HTMLElement>("a[href], button, select") || []),
-    ];
-    const edge = event.shiftKey ? items[0] : items[items.length - 1];
-    if (document.activeElement === edge || (event.shiftKey && event.target === panelRef.current)) {
-      event.preventDefault();
-      (event.shiftKey ? items[items.length - 1] : items[0])?.focus();
-    }
+    if (event.key === "Escape") onClose();
+    else keepTabWithin(event, panelRef.current);
   }
 
   return (
@@ -687,6 +650,7 @@ const PAGE_LABELS: Record<string, string> = {
   deadlines: "Deadlines",
   query: "Query",
   history: "History",
+  changes: "Uncommitted changes",
 };
 
 /** Between where a page sits and what it is about, after the set and after the section alike */
@@ -749,6 +713,36 @@ function Breadcrumbs(props: { setKey?: string }) {
   );
 }
 
+const SIDEBAR_CLASS = "fixed inset-y-0 left-0 z-40 hidden flex-col bg-background text-text lg:flex";
+const TOP_BAR_CLASS = "sticky top-0 z-30 h-13 bg-background";
+/** Clips rather than hides what overflows, so the tab bar can stick to the viewport */
+const MAIN_CLASS =
+  "min-h-[calc(100vh-3.25rem)] overflow-clip bg-surface pb-16 dark:lg:border-l dark:lg:border-border";
+const getLogoPlaceClass = (collapsed: boolean) =>
+  `flex h-13 shrink-0 items-center ${collapsed ? "justify-center" : "px-[1.1875rem]"}`;
+
+/** The same frame with nothing in it, for as long as it is not known what the project has */
+export function EmptyShell(props: { children: React.ReactNode }) {
+  const collapsed = readCollapsed();
+  return (
+    <div className="min-h-screen">
+      <div data-theme="dark" className={`${SIDEBAR_CLASS} ${collapsed ? "w-14" : "w-60"}`}>
+        <div className={getLogoPlaceClass(collapsed)}>
+          <span className={LOGO_CLASS}>
+            <LogoImages collapsed={collapsed} />
+          </span>
+        </div>
+      </div>
+      <div className={collapsed ? "lg:pl-14" : "lg:pl-60"}>
+        <div data-theme="dark" className={TOP_BAR_CLASS}>
+          <PageEdge />
+        </div>
+        <main className={MAIN_CLASS}>{props.children}</main>
+      </div>
+    </div>
+  );
+}
+
 function readCollapsed() {
   try {
     return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "collapsed";
@@ -790,7 +784,7 @@ function ProjectError(props: { children: React.ReactNode }) {
       className={`px-4 py-3 text-ui leading-5 text-text ${
         first
           ? "page-mx mt-7 rounded-lg bg-danger/8"
-          : "fixed bottom-4 right-4 z-50 w-120 max-w-[calc(100vw-2rem)] rounded-lg bg-elevated shadow-pop"
+          : "project-error fixed bottom-4 right-4 z-50 w-120 max-w-[calc(100vw-2rem)] rounded-lg bg-elevated shadow-pop"
       }`}
     >
       <p className="font-medium">The project could not be read</p>
@@ -826,6 +820,7 @@ export function AppShell(props: { children: React.ReactNode }) {
 
   // Choosing a page in the drawer shows it
   React.useEffect(() => setDrawerOpen(false), [location.pathname]);
+  useKeptPlace();
 
   function toggleSidebar() {
     setCollapsed(!collapsed);
@@ -890,7 +885,7 @@ export function AppShell(props: { children: React.ReactNode }) {
           event.preventDefault();
           document.getElementById("main-content")?.focus();
         }}
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-elevated focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-text focus:shadow-pop"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-elevated focus:px-4 focus:py-2 focus:text-ui focus:font-medium focus:text-text focus:shadow-pop"
       >
         Skip to content
       </a>
@@ -903,13 +898,8 @@ export function AppShell(props: { children: React.ReactNode }) {
       <ScrollRestoration />
 
       {/* The sidebar and the top bar stay dark in the light theme, and only the page changes */}
-      <aside
-        data-theme="dark"
-        className={`fixed inset-y-0 left-0 z-40 hidden flex-col bg-background text-text lg:flex ${collapsed ? "w-14" : "w-60"}`}
-      >
-        <div
-          className={`flex h-13 shrink-0 items-center ${collapsed ? "justify-center" : "px-[1.1875rem]"}`}
-        >
+      <aside data-theme="dark" className={`${SIDEBAR_CLASS} ${collapsed ? "w-14" : "w-60"}`}>
+        <div className={getLogoPlaceClass(collapsed)}>
           <Logo collapsed={collapsed} />
         </div>
         <SidebarContent setKey={setKey} collapsed={collapsed} />
@@ -920,7 +910,7 @@ export function AppShell(props: { children: React.ReactNode }) {
       <div className={collapsed ? "lg:pl-14" : "lg:pl-60"}>
         <header
           data-theme="dark"
-          className="sticky top-0 z-30 flex h-13 items-center gap-1 bg-background px-2 text-text sm:pr-3"
+          className={`${TOP_BAR_CLASS} flex items-center gap-1 px-2 text-text sm:pr-3`}
         >
           <IconButton
             icon="menu"
@@ -940,18 +930,14 @@ export function AppShell(props: { children: React.ReactNode }) {
             <SetSwitcher currentSetKey={setKey} />
             <Breadcrumbs setKey={setKey} />
           </div>
+          <Editable kind="uncommitted" />
           <GlobalSearch commands={commands} />
           <ThemeMenu preference={theme} onChange={chooseTheme} />
           <RepositoryLink />
           <PageEdge />
         </header>
 
-        <main
-          id="main-content"
-          tabIndex={-1}
-          // Clip rather than hide overflow, so the tab bar can stick to the viewport.
-          className="min-h-[calc(100vh-3.25rem)] overflow-clip bg-surface pb-16 outline-none dark:lg:border-l dark:lg:border-border"
-        >
+        <main id="main-content" tabIndex={-1} className={`${MAIN_CLASS} outline-none`}>
           <ProjectError>{props.children}</ProjectError>
         </main>
       </div>

@@ -93,6 +93,13 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     prettyOutput: { type: "boolean", description: "format Catalog JSON for inspection" },
     blockSize: { type: "number", description: "target Catalog block size in bytes" },
   },
+  editor: {
+    port: { type: "number", alias: "p", description: "server port" },
+    testReport: {
+      type: "string",
+      description: "show results from a `featurevisor test --json` report file",
+    },
+  },
   config: outputOptions,
   diff: {
     ...outputOptions,
@@ -180,6 +187,16 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     importReactPath: { type: "string", hidden: true },
     importSchemasPath: { type: "string", hidden: true },
     importSchemasReactPath: { type: "string", hidden: true },
+  },
+  execute: {
+    ...outputOptions,
+    ...setOption,
+    dryRun: {
+      type: "boolean",
+      description: "do everything the request asks except writing, and show what would change",
+    },
+    serve: { type: "boolean", description: "answer requests over HTTP until stopped" },
+    port: { type: "number", alias: "p", description: "port to serve on, 4000 by default" },
   },
   fmt: {
     ...outputOptions,

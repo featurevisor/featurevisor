@@ -49,10 +49,10 @@ function withFeatures(list: EntitySummary[]) {
   mockIndex = { set: "", counts: {}, entities: { feature: list } } as unknown as CatalogIndex;
 }
 
-const render = (route: string) =>
+const render = (route: string, dev?: CatalogManifest["dev"]) =>
   renderToStaticMarkup(
     <MemoryRouter initialEntries={[route]}>
-      <CatalogProvider manifest={manifest}>
+      <CatalogProvider manifest={{ ...manifest, dev }}>
         <Routes>
           <Route path="/" element={<OverviewPage />} />
           <Route path="/rollouts" element={<RolloutsPage />} />
@@ -173,6 +173,25 @@ describe("the Rollouts page", () => {
     const none = render("/rollouts?q=owner:nobody");
     expect(text(none)).toContain("No features match these filters");
     expect(none).toMatch(/href="\/rollouts"[^>]*>Show all 9</);
+  });
+
+  it("filters by the Targets features are in, once that is known", () => {
+    const list = features.map((each) => ({
+      ...each,
+      targets: each.key.startsWith("chat.") ? ["web"] : ["ios"],
+    }));
+    const target = [
+      { key: "ios", href: "" },
+      { key: "web", href: "" },
+    ];
+    mockIndex = { set: "", counts: {}, entities: { feature: list, target } };
+    const html = render("/rollouts?q=target:web");
+    expect(html).toMatch(/>Targets<\/span>.*>web<\/span>/);
+    expect(text(html)).toContain("3 of 9");
+    const early = render("/rollouts?q=target:web", { editors: [], pending: ["targets"] });
+    expect(early).toContain("Loading rollouts");
+    expect(text(early)).not.toContain("No features match");
+    withFeatures(features);
   });
 
   it("offers every owner, however many teams there are", () => {

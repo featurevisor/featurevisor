@@ -4,7 +4,8 @@ import { MemoryRouter } from "react-router-dom";
 
 import { generateSchemaExample } from "./insights";
 import { SchemaChoices, SchemaFields, SchemaOverview, SchemaValue } from "./schemaFields";
-import { SchemaTable } from "./variables";
+import { AllowedValues, getTypeName } from "./schemaRules";
+import { getStructure, SchemaTable } from "./variables";
 import { getEntityRoute } from "../entityTypes";
 
 function render(element: React.ReactElement) {
@@ -13,12 +14,16 @@ function render(element: React.ReactElement) {
 
 /** The text of an element, with tags and runs of space collapsed, as a person reads it. */
 function text(html: string) {
-  return html
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    html
+      // Where a long name may break is no space
+      .replace(/<wbr\s*\/?>/g, "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&quot;/g, '"')
+      .replace(/&#x27;/g, "'")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 const profileForm = {
@@ -69,7 +74,7 @@ describe("a schema's structure on its Overview", () => {
     const fields = text(render(<SchemaFields schema={profileForm} />));
 
     expect(fields).toContain(
-      "displayName string required Display name 2 to 40 characters placeholder Ada Lovelace examples Ada, Grace",
+      "displayName string required Display name 2 to 40 characters placeholder Ada Lovelace examples Ada Grace",
     );
     expect(fields).toContain("bio string About you up to 500 characters input textarea");
     expect(fields).not.toContain("—");
@@ -79,7 +84,7 @@ describe("a schema's structure on its Overview", () => {
     const fields = text(render(<SchemaFields schema={profileForm} />));
 
     expect(fields).toContain(
-      "country string required Country GB United Kingdom flag gb BE Belgium hidden",
+      "country string required Country value title flag hidden GB United Kingdom gb BE Belgium true",
     );
     // `order` lists displayName and country first, then the rest come as written.
     expect(fields.indexOf("displayName string")).toBeLessThan(fields.indexOf("country string"));
@@ -117,7 +122,7 @@ describe("a schema's structure on its Overview", () => {
     const fields = text(render(<SchemaFields schema={schema} />));
 
     expect(fields).toContain("at least variable minimumOrderTotal a multiple of 5");
-    expect(fields).toContain("below attribute topRate above 0");
+    expect(fields).toContain("above 0 below attribute topRate");
     expect(fields).toContain("up to attribute limits.name characters a version");
     expect(fields).toContain("one of variable documentKinds by field country");
     expect(fields).toContain("city string required with street");
@@ -202,6 +207,33 @@ describe("a schema's structure on its Overview", () => {
     expect(fields.indexOf("guests")).toBeLessThan(fields.indexOf("Changes under"));
   });
 
+  test("a limit that is read says what goes while there is nothing to read", () => {
+    const fields = text(
+      render(
+        <SchemaFields
+          schema={{
+            type: "object",
+            properties: {
+              seats: {
+                type: "integer",
+                minimum: 1,
+                maximum: { attribute: "seatLimit", ifMissing: "skip" },
+              },
+              guests: {
+                type: "array",
+                items: { type: "string" },
+                minItems: { variable: "fewest", ifMissing: { value: 2 } },
+              },
+            },
+          }}
+        />,
+      ),
+    );
+
+    expect(fields).toContain("at least 1 at most attribute seatLimit , if there is one");
+    expect(fields).toContain("at least variable fewest items, or else 2");
+  });
+
   test("says which fields are left out, and how one reads what people enter", () => {
     const fields = text(
       render(
@@ -219,7 +251,7 @@ describe("a schema's structure on its Overview", () => {
     );
 
     expect(fields).toContain(
-      "at least 2 characters left out until a mutation includes it white space around it ignored",
+      "at least 2 characters white space around it ignored left out until a mutation includes it",
     );
     expect(fields).toContain("empty counts as entered");
     expect(fields.match(/left out|white space|empty counts/g)).toHaveLength(3);
@@ -264,7 +296,7 @@ describe("a schema's structure on its Overview", () => {
     };
 
     expect(text(render(<SchemaChoices schema={plan} />))).toBe(
-      "free Free price 0 pro Pro price 12 tone blue",
+      "value title price tone free Free 0 pro Pro 12 blue",
     );
   });
 
@@ -515,14 +547,76 @@ describe("a schema's structure on its Overview", () => {
     ).toEqual({ kind: "personal", country: "nl" });
   });
 
-  test("a variable's table has a column for constraints and descriptions only when a row fills it", () => {
+  test("a variable's table has a column for what is allowed and why only when a row fills it", () => {
     const table = (name: Record<string, unknown>) =>
       text(render(<SchemaTable schema={{ type: "object", properties: { name } }} />));
 
     const filled = table({ type: "string", maxLength: 20, description: "In full" });
-    expect(filled).toContain("Path Type Constraints Description");
+    expect(filled).toContain(
+      "Name Type Allowed Description name string up to 20 characters In full",
+    );
     expect(filled).not.toContain("Annotations");
-    expect(table({ type: "string" })).toMatch(/^Path Type name string/);
+    expect(table({ type: "string" })).toMatch(/^Name Type name string/);
+  });
+
+  test("a variable's table leaves out no property, however it is said", () => {
+    const rows = text(
+      render(
+        <SchemaTable
+          schema={{
+            type: "object",
+            required: ["address"],
+            additionalProperties: true,
+            properties: {
+              address: {
+                type: "object",
+                description: "Where it goes",
+                properties: { city: { oneOf: [{ type: "string" }, { const: null }] } },
+              },
+              extra: { type: "object" },
+              id: { oneOf: [{ type: "string", maxLength: 8 }, { type: "integer" }] },
+              size: { oneOf: [{ const: "s" }, { const: "m" }] },
+              links: {
+                type: "array",
+                maxItems: 3,
+                items: { type: "object", properties: { url: { type: "string" } } },
+              },
+              tags: { type: "array", items: { type: "string", enum: ["new", "sale"] } },
+            },
+          }}
+        />,
+      ),
+    );
+
+    expect(rows).toMatch(/^any other keys too Name/);
+    expect(rows).toContain("address object required Where it goes");
+    expect(rows).toContain("city string or null");
+    expect(rows).toContain("extra object any keys, holding text, numbers, booleans or null");
+    expect(rows).toContain("id one of string up to 8 characters integer");
+    expect(rows).toContain("size choice s m");
+    expect(rows).toContain("links object[] up to 3 items");
+    expect(rows).toContain("url string");
+    expect(rows).toContain("tags string[] new sale");
+  });
+
+  test("one value takes a few words rather than a table", () => {
+    expect(getStructure({ type: "string" })).toBeUndefined();
+    expect(getStructure({ type: "object" })).toBeUndefined();
+    expect(getStructure({ schema: "colour" })).toBeUndefined();
+    expect(getStructure({ type: "string", enum: ["eur"] })).toBe("words");
+    // Forms are told apart once one of them says more than its type
+    expect(getStructure({ oneOf: [{ type: "string" }, { type: "integer" }] })).toBeUndefined();
+    expect(getTypeName({ oneOf: [{ type: "string" }, { type: "integer" }] })).toBe(
+      "string or integer",
+    );
+    expect(getStructure({ oneOf: [{ type: "string", maxLength: 8 }, { type: "integer" }] })).toBe(
+      "words",
+    );
+    expect(getStructure({ type: "array", items: { type: "string" }, maxItems: 2 })).toBe("words");
+    expect(getStructure({ type: "object", properties: { a: { type: "string" } } })).toBe("parts");
+    expect(
+      text(render(<AllowedValues node={{ type: "integer", minimum: 1, enum: [1, 2] }} />)),
+    ).toBe("at least 1 1 2");
   });
 
   test("the Overview of a list of choices keeps the Set in its links", () => {

@@ -1,4 +1,16 @@
-import type { ConditionLocation } from "../config";
+/** Every place a definition can have `conditions`, as named in `allowedConditions`. */
+export const CONDITION_LOCATIONS = [
+  "segments",
+  "features",
+  "rules",
+  "force",
+  "featureVariableOverrides",
+  "variables",
+  "variableOverrides",
+  "schemas",
+] as const;
+
+export type ConditionLocation = (typeof CONDITION_LOCATIONS)[number];
 
 export type ConditionPath = (string | number)[];
 
@@ -13,9 +25,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Visits every `conditions` value a segment, feature or global variable authors, with its
- * location as named in `allowedConditions` and its path in the definition. The one walker
- * for authored condition locations, so every check and expression expansion see the same places.
+ * Visits every `conditions` value a segment, feature, global variable or schema authors, with its
+ * location as named in `allowedConditions` and its path in the definition. The one walker for
+ * authored condition locations, so every check, expansion and page that edits sees the same places.
  */
 export function visitConditionLocations(
   entityType: "segment" | "feature" | "variable" | "schema",

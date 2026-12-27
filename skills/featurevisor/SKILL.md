@@ -1,6 +1,6 @@
 ---
 name: featurevisor
-description: Author, test, query and integrate Featurevisor feature flags, A/B experiments and remote configuration. Use in Featurevisor projects (featurevisor.config.js) for features, segments, attributes, global variables and compositions, conditions, rollouts, test specs and scenarios, datafiles, targets, Sets and promotions, the Catalog and the CLI, and for explaining why a context gets a value. Also use for validating application data and rendering forms against delivered schemas with @featurevisor/schemas, for Featurevisor SDKs in JavaScript, React, Vue, signals and other languages, OpenFeature providers, CLI plugins, and upgrades from v2 or v3. A generic feature flag request outside a Featurevisor project is not enough on its own.
+description: Author, test, query and integrate Featurevisor feature flags, A/B experiments and remote configuration. Use in Featurevisor projects (featurevisor.config.js) for features, segments, attributes, global variables and compositions, conditions, rollouts, test specs and scenarios, datafiles, targets, Sets and promotions, the Catalog, the editor and the CLI, and for explaining why a context gets a value. Also use for validating application data and rendering forms against delivered schemas with @featurevisor/schemas, for Featurevisor SDKs in JavaScript, React, Vue, signals and other languages, OpenFeature providers, CLI plugins, and upgrades from v2 or v3. A generic feature flag request outside a Featurevisor project is not enough on its own.
 ---
 
 # Featurevisor
@@ -20,7 +20,7 @@ Engineers, product managers, marketers and people who describe what they want wi
 - **Routine changes:** raising a percentage, adding a rule above the catch-all, adding a feature, forcing a feature on for QA. Do these confidently.
 - **Risky changes:** renaming a rule key, changing `bucketBy`, changing variation weights, lowering a percentage, archiving something still referenced. These move users between results. Say so plainly ("some users would lose the feature mid-session") and confirm before proceeding.
 - **Close the loop.** After a change, say in one or two sentences what happens once it ships. For example: "once this merges and CI deploys the datafile, about 10% of users in the Netherlands see the banner, everyone else sees nothing."
-- **Offer the Catalog** to anyone who wants to see the project rather than read YAML ([Visual review with the Catalog](#visual-review-with-the-catalog)).
+- **Offer the Catalog** to anyone who wants to see the project rather than read YAML ([Visual review with the Catalog](#visual-review-with-the-catalog)), and the editor to anyone who wants to change it themselves without writing YAML.
 
 ## Orient yourself first
 
@@ -164,6 +164,7 @@ Every CLI command is local and safe to run without asking, `fmt` included, excep
 - `migrate` **rewrites a v3 project's definitions for v4**. Show `migrate --diff` first, then run it on the user's go ahead ([upgrading-to-v4.md](references/upgrading-to-v4.md)).
 - `convert --apply` **restructures the whole project** between environments, sets and neither, or rewrites every condition as an expression or as a tree. Run `convert --to=<target>` without `--apply` first, show the preview, then apply on the user's go ahead ([cli.md](references/cli.md#convert)).
 - `fmt --simplify` **changes the shape of datafiles**, writing each condition in its simplest form that evaluates the same. Show `fmt --simplify --diff` first, then apply on the user's go ahead.
+- `execute` without `--dry-run` **writes definition files** when its request changes them. Preview with `--dry-run`, show the diffs, then run it on the user's go ahead for anything beyond a routine change ([instructions.md](references/instructions.md)).
 
 | Command                                                                                   | Purpose                                                              |
 | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
@@ -186,6 +187,7 @@ Every CLI command is local and safe to run without asking, `fmt` included, excep
 | `npx featurevisor generate-code --language typescript --out-dir ./src`                    | Typed bindings for applications                                      |
 | `npx featurevisor build --no-state-files`                                                 | Build datafiles without touching state                               |
 | `npx featurevisor catalog`                                                                | Browsable read-only project UI with live reload                      |
+| `npx featurevisor editor`                                                                 | The same UI, where the user can change definitions and commit them   |
 | `npx featurevisor query "<FQL>" --json`                                                   | A question across the project, answered as a table                   |
 
 **Prefer the CLI to reading YAML by hand** for questions such as "what uses segment X?" or "why is this feature off for me?". Its `--json` output is authoritative and parseable. Repeatable `--target=<target>` options evaluate, test or list against specific target datafiles. Full reference: [cli.md](references/cli.md). Question playbook: [querying.md](references/querying.md).
@@ -216,6 +218,7 @@ Read the matching file in full **before** authoring or debugging in that area. D
 | Build and deploy datafiles, CI                                                                              | [building-datafiles.md](references/building-datafiles.md)                                                     |
 | Write specs, checks and scenarios, read reports                                                             | [testing.md](references/testing.md)                                                                           |
 | Any CLI command and its options                                                                             | [cli.md](references/cli.md)                                                                                   |
+| Change several definitions at once, rename everywhere, or preview edits exactly with `execute`              | [instructions.md](references/instructions.md)                                                                 |
 | Answer questions about a project, debug an evaluation, browse the Catalog                                   | [querying.md](references/querying.md)                                                                         |
 | Write FQL queries for `featurevisor query` or the Catalog, and keep them in `queries/`                      | [catalog-query.md](references/catalog-query.md)                                                               |
 | JavaScript or TypeScript SDK in any runtime                                                                 | [sdk-javascript.md](references/sdk-javascript.md)                                                             |
@@ -307,6 +310,8 @@ Run `npx featurevisor evaluate --feature=<key> --context='{…}' --explain` rath
 ### Visual review with the Catalog
 
 `npx featurevisor catalog` serves a read-only UI of the whole project at `http://127.0.0.1:3000` and reloads on every saved change. For sessions with several changes, or users who prefer not to read YAML, start it once in the background and open the URL in your browser tool if you have one, or give it to the user. Use `--port=<n>` if 3000 is taken.
+
+`npx featurevisor editor` serves the same pages, and there the user can change anything where it is shown, save it to the project's files and commit it, on this machine only. Offer it to a user who wants to make some of the changes themselves. One of the two is enough, as the editor shows all that the Catalog does. Both of you work on the same files: read a definition again before you edit it, since they may have saved a change, and what you write shows on their page at once, beside anything they have not saved yet. They can also commit, change branches, pull and push from there, so look at `git status` again before you commit.
 
 ### Questions across the project
 

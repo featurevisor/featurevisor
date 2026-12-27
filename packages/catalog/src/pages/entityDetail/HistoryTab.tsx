@@ -2,6 +2,7 @@ import * as React from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { useCatalog } from "../../context/CatalogContext";
+import { Editable } from "../../editable";
 import { encodeRouteSegment, entityLabels } from "../../entityTypes";
 import type { CatalogIndex, EntityDetail, HistoryEntry } from "../../types";
 import { EmptyState, Segments } from "../../components/ui";
@@ -127,6 +128,10 @@ export function HistoryTab() {
           environmentsOf={(entry) =>
             entry.entities.find(({ type, key }) => type === detail.type && key === detail.key)
               ?.environments
+          }
+          // The latest is how it is
+          actionOf={(entry, index) =>
+            index > 0 && <Editable kind="version" commit={entry.commit} />
           }
         />
       )}

@@ -68,10 +68,67 @@ const collapsed = (html: string) =>
   (html.match(/<h3[^>]*><button[^>]*aria-expanded="false"/g) || []).length;
 
 describe("Catalog test cases", () => {
-  it("keeps small specs open", () => {
+  it("keeps small specs open, and of the cases of a matrix the first", () => {
+    const separate = {
+      key: "allocation",
+      feature: "allocation",
+      assertions: [0, 50, 100].map((at) => ({ at, expectedToBeEnabled: true })),
+    } as Test;
+    expect(expanded(render(separate))).toBe(3);
+    expect(render(separate)).toContain("Collapse all");
+
     const html = render(scenario([0, 50, 100]));
-    expect(expanded(html)).toBe(3);
-    expect(html).toContain("Collapse all");
+    expect(expanded(html)).toBe(1);
+    expect(collapsed(html)).toBe(2);
+    expect(html).toContain("Expand all");
+  });
+
+  it("says once what the cases of a matrix are called, unless each has its own", () => {
+    const describe = (description: string) =>
+      render({
+        key: "features.allocation",
+        feature: "allocation",
+        assertions: [{ matrix: { at: [0, 50], country: ["nl"] }, at: "${{ at }}", description }],
+      } as unknown as Test);
+    const shared = describe("One in ten");
+    expect(shared.match(/One in ten/g)).toHaveLength(1);
+    expect(shared.indexOf("One in ten")).toBeLessThan(shared.indexOf("1.1"));
+
+    const own = describe("At ${{ at }}%");
+    expect(own).toContain("At 0%");
+    expect(own).toContain("At 50%");
+    expect(own).not.toContain("${{");
+    // Its name has the first of its values, so only the other one stands beside it
+    expect(own.replace(/<[^>]+>/g, " ")).toMatch(/1\.2\s+At 50%\s+country\s+nl\s/);
+  });
+
+  it("says what a scenario is about on its own page, above the cases of its matrix", () => {
+    const [assertion] = scenario([0, 50]).assertions!;
+    const html = render({
+      ...scenario([0, 50]),
+      assertions: [{ ...assertion, description: "One of both" }],
+    } as Test);
+    expect(html.match(/One of both/g)).toHaveLength(1);
+    expect(html.indexOf("What it checks")).toBeLessThan(html.indexOf(">Cases "));
+    expect(html.indexOf(">Cases ")).toBeLessThan(html.indexOf("One of both"));
+  });
+
+  it("begins the page of a spec with what it is for and all else that it checks", () => {
+    const check = { variable: "limit", operator: "greaterThan", value: 3 };
+    const html = render({
+      key: "variables.total",
+      variable: "total",
+      assertions: [{ matrix: { country: ["nl", "be"] }, checks: [check] }, { checks: [check] }],
+    } as unknown as Test);
+    const order = ["Tests variable", "What it checks", ">Assertions ", "Expand all"];
+    const found = order.map((each) => html.indexOf(each));
+    expect(found).toEqual([...found].sort((a, b) => a - b));
+    expect(found).not.toContain(-1);
+    // The heading has the count of what it is over, and the other one is across from it
+    expect(html).toMatch(/>Assertions <span[^>]*>2</);
+    expect(html).toContain(">3 cases<");
+    expect(html).not.toContain("2 assertions");
+    expect(html).toContain("3 checks across 3 cases");
   });
 
   it("collapses larger specs to one line per case without repeating matrix values", () => {

@@ -207,7 +207,7 @@ Without FROM, each row is a context, one for each combination CONTEXT, AT and FO
 ## Grouping, ordering and pivots
 
 - **GROUP BY** gathers rows by one or more columns, and `count()` counts each group. SELECT names only what GROUP BY names, and `count()`. A list counts once per item, so totals can pass the rows. A read groups by its answer: On, Off and each share. With several environments, the environment becomes a group of its own, and `GROUP BY ENVIRONMENT` names it. Groups sort by count, most first, unless ORDER BY says otherwise, and `SELECT count()` alone counts every row WHERE keeps.
-- **ORDER BY** takes properties, reads, details, `ENVIRONMENT`, `AT`, `count()` in a grouped report, or a heading `AS` gave, as one bare word. Each sorts as it reads best: a flag by its share, `deadlineStatus` by urgency, `status` by how far it reached, `kind` as feature, variable, segment, attribute, numbers and dates by size, text naturally so `item-2` comes before `item-10`, a list by its first item. Blanks come last either way. A column need not be selected, except in a grouped report.
+- **ORDER BY** takes properties, reads, details, `ENVIRONMENT`, `AT`, `count()` in a grouped report, or a heading `AS` gave, as one bare word. Each sorts as it reads best: a flag by its share, `deadlineStatus` by urgency, `status` by how far it reached, `kind` as feature, variable, segment, attribute, numbers and dates by size, text naturally so `item-2` comes before `item-10`, a list by its first item. Blanks come last either way. A column need not be selected, except in a grouped report. On the page, pressing a column's heading writes this clause: text from A first, dates and numbers from the largest first, and pressed again the other way.
 - **PIVOT BY** says what goes across the top. `PIVOT BY ENVIRONMENT` puts each environment there, a column for each under every read. A read with an environment of its own, as `rollout(feature(key, 'production')) AS Live`, stays one column. `PIVOT BY CONTEXT` puts each context there, a column for each under every read, headed by its name or its values, and places in the rollout as `at 10`. It needs FROM for its rows. `PIVOT BY country` puts each value of an attribute FOR EACH varies there, a row for the rest of each context and each environment, and `PIVOT BY AT` each place AT names. A pivot needs a read and cannot group. It takes one thing, so `PIVOT BY ENVIRONMENT, country` is an error. For environments and countries across the top together, give each read its own environment and pivot by country: `SELECT feature(key, 'staging') AS Staging, feature(key, 'production') AS Production` with `PIVOT BY country` gives `Staging (nl)`, `Staging (de)`, `Production (nl)` and `Production (de)`.
 - **LIMIT** comes after ordering, and the summary says how many there were, as "10 of 42 rows".
 
@@ -244,9 +244,13 @@ Without FROM, each row is a context, one for each combination CONTEXT, AT and FO
 | `deadline`        | date          | all                           | When its most pressing open deadline is due                   |
 | `deadlineType`    | text          | all                           | What that deadline is for, such as `remove`                   |
 | `deadlineStatus`  | text          | all                           | overdue, today, upcoming, later or done                       |
+| `created`         | date          | all                           | When it was introduced, from Git                              |
+| `createdBy`       | text          | all                           | Who introduced it                                             |
 | `updated`         | date          | all                           | When it last changed, from Git                                |
 | `updatedBy`       | text          | all                           | Who last changed it                                           |
 | `metadata.<path>` | text          | all                           | Anything else in its metadata, such as `metadata.jira`        |
+
+`created` and `createdBy` are of the oldest commit that touched the definition's file, so a definition that was renamed counts as introduced under its new key. What is not committed yet has none of the four, and sorts last.
 
 `status` counts the features a feature depends on, as the dot in lists does. A feature whose rules reach users in production while a feature it requires is off there is `other`, and one no environment lets users get is `disabled`.
 
@@ -445,7 +449,7 @@ SELECT key, owner, metadata.jira AS ticket, deadlineType AS 'due for', deadline,
 ORDER BY deadline
 ```
 
-A date in `WHERE` is a day, such as `'2027-01-01'`, which is midnight UTC, or a time with a timezone. Any other text is an error that says what to write. In `CONTEXT` and `FOR EACH`, an attribute with `format: date-time` takes only a time with a timezone.
+A date in `WHERE` is a day, such as `'2027-01-01'`, or a time with a timezone. With `=` a day means any time on it, in UTC, and with `before` and `after` the midnight it starts at, so `after '2027-01-01'` takes in the day itself. Any other text is an error that says what to write. In `CONTEXT` and `FOR EACH`, an attribute with `format: date-time` takes only a time with a timezone.
 
 **Why each user gets their variation, forced or allocated**
 

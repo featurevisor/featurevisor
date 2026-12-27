@@ -76,9 +76,11 @@ export interface EntitySummary {
   hasVariations?: boolean;
   hasVariables?: boolean;
   variableType?: string;
+  /** Variables only: the default value told in short, for `readPieces` */
+  defaultValue?: string[];
   isComposed?: boolean;
   hasTests?: boolean;
-  testKind?: "feature" | "segment" | "variable" | "scenario";
+  testKind?: "feature" | "segment" | "variable" | "schema" | "scenario";
   testSubject?: string;
   /** How many cases a test comes to, or how many checks a scenario has */
   caseCount?: number;
@@ -416,4 +418,6 @@ export interface EntityDetail<T = Record<string, unknown>> {
    * keyed "type:key", with the chain from the selected entity that pulled each one in.
    */
   contentPulledIn?: Record<string, EntityReference[]>;
+  /** While it is edited: what is saved of the entity, which is newer than all the rest here */
+  saved?: EntityDetail["entity"];
 }

@@ -1050,7 +1050,7 @@ class Parser {
     if (value.type === "list") {
       this.fail(
         "expression_list_value",
-        `\`${symbol}\` does not take a list.`,
+        `\`${symbol === "==" ? this.eq : symbol}\` does not take a list.`,
         value.start,
         value.end,
         symbol === "!="
@@ -1158,7 +1158,8 @@ class Parser {
     this.skipTrivia();
     const start = this.pos;
     const character = this.peek();
-    const after = symbol ?? operator ?? "";
+    // By the sign as it is written here, which is only one for a query
+    const after = symbol === "==" ? this.eq : (symbol ?? operator ?? "");
 
     if (this.atEnd()) {
       this.fail(
@@ -1599,7 +1600,7 @@ class Parser {
           `Unexpected \`${word}\`.`,
           start,
           end,
-          "Join conditions with and or or.",
+          "Join conditions with `and` or `or`.",
         );
       }
     }

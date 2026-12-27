@@ -4,12 +4,13 @@ import * as React from "react";
 
 import { EmptyState } from "../../components/ui";
 import {
-  AllocationBar,
   FeatureVariationsList,
   VariableValuesTable,
+  VariationRows,
 } from "../../components/variations";
 import { ReferenceChips, getFeatureReaders } from "../../components/dependencies";
 import { useEntityDetail } from "./shared";
+import { Editable } from "../../editable";
 
 export function FeatureVariationsTab() {
   const { detail, setKey } = useEntityDetail();
@@ -23,6 +24,7 @@ export function FeatureVariationsTab() {
       <EmptyState
         title="No variations"
         description="Everyone who gets this feature gets the same version of it. Variations split them between several, as an experiment does."
+        action={<Editable kind="add" at={["variations"]} what="variation" first />}
       />
     );
   }
@@ -34,13 +36,9 @@ export function FeatureVariationsTab() {
   }
   return (
     <div className="space-y-8">
-      <div className="card p-4">
-        <AllocationBar
-          items={variations.map((variation: { value?: unknown; weight?: unknown }) => ({
-            label: <span className="font-mono text-xs">{String(variation.value)}</span>,
-            weight: Number(variation.weight) || 0,
-          }))}
-        />
+      <div>
+        <VariationRows variations={variations} whenDisabled={entity.disabledVariationValue} />
+        <Editable kind="add" at={["variations"]} what="variation" />
       </div>
       <VariableValuesTable
         variations={variations}

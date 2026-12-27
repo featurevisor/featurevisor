@@ -59,6 +59,11 @@ export class Datasource {
     return this.rootDirectoryPath;
   }
 
+  /** The adapter definitions are read and written through */
+  getAdapter(): Adapter {
+    return this.adapter;
+  }
+
   getSet() {
     return this.set;
   }

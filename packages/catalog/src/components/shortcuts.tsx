@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 
+import { useEditorialShortcuts } from "../editable";
 import { getBasePath } from "../entityTypes";
 import { getSearchKeys } from "../platform";
 import { CATALOG_PAGES, getPageRoute } from "./pages";
@@ -24,7 +25,7 @@ function isTyping(target: EventTarget | null) {
 const getGeneral = (): Array<{ label: string; keys: string[] }> => [
   { label: "Search, or run a command", keys: getSearchKeys() },
   { label: "The next and the previous row of a list", keys: ["j", "k"] },
-  { label: "The next and the previous tab", keys: ["←", "→"] },
+  { label: "The previous and the next tab", keys: ["←", "→"] },
   { label: "Collapse or expand the sidebar", keys: ["["] },
   { label: "This list", keys: ["?"] },
 ];
@@ -51,6 +52,7 @@ export function KeyboardShortcuts(props: {
 }) {
   const navigate = useNavigate();
   const { open, setOpen } = props;
+  const editing = useEditorialShortcuts();
   const pendingSince = React.useRef(0);
   const basePath = getBasePath(props.setKey);
   // The document listener outlives a render, so it reaches the latest handler through a ref.
@@ -120,6 +122,20 @@ export function KeyboardShortcuts(props: {
               <ShortcutRow key={item.label} {...item} />
             ))}
           </dl>
+          {editing.length > 0 && (
+            <section>
+              <h3 className="caption mb-2">Edit</h3>
+              <dl className="grid gap-x-10 gap-y-1.5 sm:grid-cols-2">
+                {editing.map((item) => (
+                  <ShortcutRow key={item.label} {...item} />
+                ))}
+              </dl>
+              <p className="mt-2 text-xs leading-5 text-faint">
+                What is pointed at, or has the keyboard, is what is copied or moved, and is where
+                something is pasted.
+              </p>
+            </section>
+          )}
           <section>
             <h3 className="caption mb-2">Go to a page</h3>
             <dl className="grid gap-x-10 gap-y-1.5 sm:grid-cols-2">

@@ -298,7 +298,10 @@ function readCommitOrder(cwd: string, directory: string): Promise<Map<string, nu
   return new Promise((resolve) => {
     execFile(
       "git",
-      ["log", "--date-order", "--full-history", "--no-merges", "--pretty=%h", "--", directory],
+      [
+        ...["log", "--no-show-signature", "--date-order", "--full-history", "--no-merges"],
+        ...["--pretty=%h", "--", directory],
+      ],
       { cwd, maxBuffer: Infinity },
       (error, stdout) => {
         const commits = error ? [] : stdout.split("\n").filter(Boolean);

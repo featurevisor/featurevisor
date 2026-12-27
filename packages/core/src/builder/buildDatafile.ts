@@ -61,7 +61,7 @@ import {
   resolveSchemaEnvironment,
   settleSchema,
 } from "./schemas";
-import { getTargetSchemaKeys } from "../targeting";
+import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 
 import { getTraffic } from "./traffic";
 import {
@@ -247,19 +247,6 @@ function matchesBuildTags(candidateTags: string[], buildTags?: BuildTags): boole
   }
 
   return true;
-}
-
-function matchesFeaturePatterns(featureKey: FeatureKey, patterns?: "*" | FeatureKey[]): boolean {
-  if (!patterns) {
-    return false;
-  }
-
-  const normalizedPatterns = patterns === "*" ? [patterns] : patterns;
-
-  return normalizedPatterns.some((pattern) => {
-    const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
-    return new RegExp(`^${escaped}$`).test(featureKey);
-  });
 }
 
 export interface BuildOptions {

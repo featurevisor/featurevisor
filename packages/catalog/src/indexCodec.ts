@@ -37,6 +37,7 @@ const fields: Record<keyof EntitySummary, Kind> = {
   hasVariations: "boolean",
   hasVariables: "boolean",
   variableType: "string",
+  defaultValue: "strings",
   isComposed: "boolean",
   hasTests: "boolean",
   testKind: "string",

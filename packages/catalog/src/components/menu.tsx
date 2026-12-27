@@ -4,6 +4,42 @@ import { getLastKey } from "../platform";
 import { Icon, type IconName } from "./icons";
 import { usePresence } from "./presence";
 
+/** How soon a letter follows another where both are of one word */
+const WORD_TIME = 700;
+let typed = { text: "", at: -WORD_TIME };
+
+/**
+ * What the keys do in a menu: the arrows go around it, Home and End to its ends, and a letter to
+ * the next item that starts with it.
+ */
+export function moveInMenu(event: React.KeyboardEvent, items: HTMLElement[]) {
+  const current = items.indexOf(document.activeElement as HTMLElement);
+  const move = (index: number) => {
+    event.preventDefault();
+    items[(index + items.length) % items.length]?.focus();
+  };
+  if (event.key === "ArrowDown") move(current + 1);
+  else if (event.key === "ArrowUp") move(current - 1);
+  else if (event.key === "Home") move(0);
+  else if (event.key === "End") move(items.length - 1);
+  else if (/^.$/u.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    const letter = event.key.toLowerCase();
+    const isGoingOn = event.timeStamp - typed.at < WORD_TIME && typed.text !== letter;
+    // A space is one of its letters within a word, and otherwise presses the item
+    if (letter === " " && !isGoingOn) return;
+    event.preventDefault();
+    typed = { text: isGoingOn ? typed.text + letter : letter, at: event.timeStamp };
+    // A letter goes on to the next, and a word stays with the one that it still is
+    const from = isGoingOn ? Math.max(current, 0) : current + 1;
+    const next = [...items.slice(from), ...items.slice(0, from)].find((item) =>
+      [item.textContent, item.dataset.word].some((each) =>
+        each?.trim().toLowerCase().startsWith(typed.text),
+      ),
+    );
+    if (next) move(items.indexOf(next));
+  }
+}
+
 /**
  * A button and the menu it opens. Arrow keys move between items and wrap, Home and End jump, a
  * letter goes to the next item starting with it, Tab leaves, and Escape or a press elsewhere
@@ -81,24 +117,8 @@ export function useMenu(label: string) {
       role: "menu",
       "aria-label": label,
       onKeyDown: (event: React.KeyboardEvent) => {
-        const items = getItems();
-        const current = items.indexOf(document.activeElement as HTMLElement);
-        const move = (index: number) => {
-          event.preventDefault();
-          items[(index + items.length) % items.length]?.focus();
-        };
-        if (event.key === "ArrowDown") move(current + 1);
-        else if (event.key === "ArrowUp") move(current - 1);
-        else if (event.key === "Home") move(0);
-        else if (event.key === "End") move(items.length - 1);
-        else if (event.key === "Tab") close(false);
-        else if (/^\S$/u.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
-          const letter = event.key.toLowerCase();
-          const next = [...items.slice(current + 1), ...items.slice(0, current + 1)].find((item) =>
-            item.textContent?.trim().toLowerCase().startsWith(letter),
-          );
-          if (next) move(items.indexOf(next));
-        }
+        if (event.key === "Tab") close(false);
+        else moveInMenu(event, getItems());
       },
     },
   };

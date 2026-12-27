@@ -2,8 +2,9 @@ import * as React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import type { EntityDetail } from "../../types";
-import { BUTTON_CLASS } from "../../components/ui";
+import { BUTTON_CLASS, SENTENCE_LINK_CLASS } from "../../components/ui";
 import { SelectMenu } from "../../components/menu";
+import { Editable, useEditorial } from "../../editable";
 import { compareEnvironments } from "../../environmentOrder";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import {
@@ -16,19 +17,15 @@ export function useInheritEnvironments() {
   return useOptionalCatalog()?.manifest.projectConfig.inheritEnvironments;
 }
 
-export function getEnvironmentItems(
-  detail: EntityDetail,
-  tab: "rules" | "force" | "overrides",
-  inherit?: InheritEnvironments,
-) {
-  const entity = detail.entity as Record<string, any>;
-  const value = withInherited(entity[tab], inherit);
+/** The environments a list is written for, or all there are where one more can be written */
+export function useEnvironmentItems(detail: EntityDetail, tab: "rules" | "force" | "overrides") {
+  const inherit = useInheritEnvironments();
+  const isEditorial = useEditorial();
+  const value = withInherited((detail.entity as Record<string, any>)[tab], inherit);
 
-  if (!value || Array.isArray(value)) {
-    return [];
-  }
-
-  return Object.keys(value).sort(compareEnvironments(detail.environments));
+  if (Array.isArray(value)) return [];
+  if (isEditorial && detail.environments?.length) return detail.environments;
+  return Object.keys(value || {}).sort(compareEnvironments(detail.environments));
 }
 
 /**
@@ -48,19 +45,29 @@ export function InheritanceNotice(props: {
   const parent = environment ? inherit?.[environment]?.from : undefined;
   const entry = environment ? (authored as Record<string, unknown> | undefined)?.[environment] : [];
   const emptied = !from && parent && Array.isArray(entry) && entry.length === 0;
+  const isEditorial = useEditorial();
   if (!from && !emptied) return null;
 
   const link = (
-    <Link to={`../${props.base}/${from ?? parent}`} className="text-primary hover:underline">
+    <Link to={`../${props.base}/${from ?? parent}`} className={SENTENCE_LINK_CLASS}>
       {from ?? parent}
     </Link>
   );
   return (
-    <p className="text-sm text-muted">
+    <p className="text-ui text-muted">
       {from ? (
         <>
-          Inherited from {link}. Add <code className="font-mono text-xs">{environment}</code> to{" "}
-          {props.list} to give it its own.
+          Inherited from {link}.{" "}
+          {isEditorial ? (
+            <>
+              A change here gives <code className="font-mono text-xs">{environment}</code> its own.
+            </>
+          ) : (
+            <>
+              Add <code className="font-mono text-xs">{environment}</code> to {props.list} to give
+              it its own.
+            </>
+          )}
         </>
       ) : (
         <>
@@ -151,6 +158,8 @@ export function EnvironmentPills(props: {
   onCompare?: (value?: [string, string]) => void;
   /** Beside each name, such as its rollout or how many entries it has */
   detailOf?: (environment: string) => React.ReactNode;
+  /** After them, about the one that is selected */
+  children?: React.ReactNode;
 }) {
   if (props.environments.length === 0) {
     return null;
@@ -168,7 +177,7 @@ export function EnvironmentPills(props: {
               key={environment}
               to={`../${props.base}/${environment}`}
               aria-current={selected ? "true" : undefined}
-              className={`inline-flex h-9 items-center gap-3 rounded-md border px-3 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
+              className={`relative inline-flex h-9 items-center gap-3 rounded-md border px-3 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
                 selected
                   ? "border-edge bg-raised font-medium text-text"
                   : "border-border text-muted hover:border-edge hover:text-text"
@@ -176,9 +185,11 @@ export function EnvironmentPills(props: {
             >
               {environment}
               {props.detailOf?.(environment)}
+              <Editable kind="unsavedIn" at={[props.base, environment]} />
             </Link>
           );
         })}
+      {!props.compared && props.children}
       {props.compared && (
         <div className="flex flex-wrap items-center gap-2">
           {[0, 1].map((position) => (
@@ -219,7 +230,7 @@ export function EnvironmentPills(props: {
                 : [selected, last],
             );
           }}
-          className={`${BUTTON_CLASS} ml-auto`}
+          className={`${BUTTON_CLASS} sm:ml-auto`}
         >
           {props.compared ? "Done comparing" : "Compare environments"}
         </button>
@@ -231,7 +242,7 @@ export function EnvironmentPills(props: {
 /** How many entries an environment has, for lists that are not rollouts */
 export function EnvironmentCount(props: { rows: unknown }) {
   return (
-    <span className="text-xs font-normal tabular-nums text-faint">
+    <span className="beside-ui text-xs font-normal tabular-nums text-faint">
       {Array.isArray(props.rows) ? props.rows.length : 0}
     </span>
   );

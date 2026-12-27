@@ -3,13 +3,14 @@ import {
   treeToExpression,
   type ExpressionOptions,
   type TreeComment,
+  visitConditionLocations,
+  type ConditionPath,
 } from "@featurevisor/expressions";
 import { IGNORE_LINE_COMMENT } from "@featurevisor/parsers";
 import type { Conditions } from "@featurevisor/types";
 import { isMap, isNode, isScalar, isSeq, Scalar } from "yaml";
 import type { Document, Node, Pair } from "yaml";
 
-import { visitConditionLocations, type ConditionPath } from "../datasource/conditionLocations";
 import { EXPRESSION_LAYOUT, HOUSE_STYLE } from "../formatter/style";
 
 /**

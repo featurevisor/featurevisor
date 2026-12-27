@@ -2,6 +2,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Icon } from "./icons";
+import { keepTabWithin } from "./tabOrder";
 
 /**
  * A full view: something on a page shown over it, filling the window less a margin. The dependency
@@ -120,24 +121,6 @@ export function FullViewDialog(props: {
     };
   }, []);
 
-  function keepFocusInside(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== "Tab") return;
-    const focusable = [
-      ...(dialogRef.current?.querySelectorAll<HTMLElement>(
-        "a[href], button, textarea, input, select",
-      ) || []),
-    ];
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last?.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first?.focus();
-    }
-  }
-
   // Server rendering, as tests do, has no document to show it over
   if (typeof document === "undefined") return null;
 
@@ -154,7 +137,7 @@ export function FullViewDialog(props: {
         role="dialog"
         aria-modal="true"
         aria-label={props.label}
-        onKeyDown={keepFocusInside}
+        onKeyDown={(event) => keepTabWithin(event, dialogRef.current)}
         className="flex min-h-0 w-full flex-col overflow-hidden rounded-xl bg-surface shadow-pop"
       >
         <div className="flex items-center justify-between gap-3 border-b border-border py-3 pl-5 pr-3">
