@@ -962,11 +962,12 @@ describe("Catalog entity surfaces", () => {
         methods: { type: "array", defaultValue: [] },
         size: { type: "integer", defaultValue: 1 },
       },
+      disabledVariationValue: "control",
       variations: [
-        { value: "control", weight: 50 },
+        { value: "control", description: "As it is today", weight: 60 },
         {
           value: "treatment",
-          weight: 50,
+          weight: 40,
           variables: { color: "red", "methods:appendUnique": "card" },
           variableOverrides: { color: [{ conditions: "nl", value: "orange" }] },
         },
@@ -989,6 +990,18 @@ describe("Catalog entity surfaces", () => {
         </Routes>,
         route,
       );
+
+    it("has a line for each variation, with its share and what it is", () => {
+      const html = renderTab(<FeatureVariationsTab />, "/features/checkout/variations");
+      const [lines] = html.split("What each sets");
+      const said = lines
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      expect(said).toBe("control 60% when disabled As it is today treatment 40%");
+      // It is said there and not once more in the table or in full
+      expect(html.match(/As it is today/g)).toHaveLength(1);
+    });
 
     it("tabulates every variable against every variation", () => {
       const html = renderTab(<FeatureVariationsTab />, "/features/checkout/variations");

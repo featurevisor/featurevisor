@@ -1,8 +1,8 @@
 import * as React from "react";
 
 import type { Path, Places } from "../editable";
-import { ChangeMark, type Marked } from "./marks";
-import { AddButton, Hint, Problems, TypedText } from "./parts";
+import { ChangeMark, NewContext, type Marked } from "./marks";
+import { AddButton, Hint, Problems, TypedText, WITH_ROW_CLASS } from "./parts";
 import { renameNamed } from "./references";
 import { drafts, openAt, useField, useOpened } from "./state";
 import { getAt, isObject } from "./values";
@@ -48,7 +48,11 @@ export function TextControl(props: Places["text"] & { children?: React.ReactNode
   if (!children) {
     // What is there may be shown elsewhere, as a long description is
     return props.offer && !field.value ? (
-      <AddButton className="-ml-1.5" onClick={() => setOpen(true)}>
+      <AddButton
+        // Where a row has no room for it, or no pointer to bring it, its menu has the same
+        className={`-ml-1.5 ${props.offer === "with-row" ? `-my-1 hidden @xl:inline-flex pointer-coarse:!hidden ${WITH_ROW_CLASS}` : ""}`}
+        onClick={() => setOpen(true)}
+      >
         Add a {label}
       </AddButton>
     ) : null;
@@ -88,12 +92,15 @@ export function Rest(props: {
   block?: boolean;
   /** With the press that opens it, where it was not opened from the keyboard */
   onOpen: (event?: React.MouseEvent) => void;
+  /** What was there before, where that is short enough to say */
+  was?: string;
+  markClassName?: string;
   children: React.ReactNode;
 }) {
   const Tag = props.block ? "div" : "span";
   return (
     <Tag className={props.block ? "relative" : "relative inline-block max-w-full"}>
-      <ChangeMark field={props.field} />
+      <ChangeMark field={props.field} was={props.was} className={props.markClassName} />
       <Tag
         role="button"
         tabIndex={0}
@@ -131,16 +138,18 @@ export function NameInput(props: {
   value: string;
   label: string;
   taken?: string[];
-  onDone: (name: string | undefined) => void;
+  /** With whether it was Enter that ended it, for what is said after a name */
+  onDone: (name: string | undefined, isEntered: boolean) => void;
   className?: string;
 }) {
   const [typed, setTyped] = React.useState(props.value);
   const isTaken = typed !== props.value && props.taken?.includes(typed);
   const finished = React.useRef(false);
-  const finish = (kept: boolean) => {
+  const finish = (kept: boolean, isEntered = false) => {
     if (finished.current) return;
     finished.current = true;
-    props.onDone(kept && typed && typed !== props.value && !isTaken ? typed : undefined);
+    const isNew = kept && typed && typed !== props.value && !isTaken;
+    props.onDone(isNew ? typed : undefined, isEntered);
   };
   return (
     <span
@@ -154,7 +163,7 @@ export function NameInput(props: {
         invalid={isTaken}
         // A name is one word, and a space typed in it is most likely meant as a dash
         onChange={(text) => setTyped(text.replace(/\s+/g, "-"))}
-        onDone={finish}
+        onDone={(kept) => finish(kept, kept)}
         onBlur={() => finish(true)}
         // One that is still to be named has nothing yet to be as wide as
         className={`${props.value ? "" : "min-w-48"} ${props.className || ""}`}
@@ -175,7 +184,8 @@ export const NAMED_BY: Partial<Record<Places["name"]["what"], string>> = {
 };
 
 export function NameControl(props: Places["name"] & { children?: React.ReactNode }) {
-  const { at, what } = props;
+  const { at, what, again } = props;
+  const isInNew = React.useContext(NewContext);
   const property = NAMED_BY[what];
   const nameAt = property ? [...at, property] : at;
   const [open, setOpen] = React.useState(false);
@@ -183,7 +193,7 @@ export function NameControl(props: Places["name"] & { children?: React.ReactNode
   const field = useField<string>(nameAt);
   const { definition } = field;
   const siblings = useField(at.slice(0, -1)).value;
-  useOpened([...at, "name"], () => setOpen(true));
+  useOpened([...at, again ? "name again" : "name"], () => setOpen(true));
   if (what === "force") return props.children;
 
   const name = property ? (field.value ?? "") : own;
@@ -197,21 +207,30 @@ export function NameControl(props: Places["name"] & { children?: React.ReactNode
         label={`Name of this ${what === "variableOverride" ? "override" : what}`}
         value={name}
         taken={getNames(siblings, property)}
-        onDone={(next) => {
+        onDone={(next, isEntered) => {
           setOpen(false);
           if (next) rename(next);
+          // How many get it is what is said next of one that nobody has yet
+          if (isEntered && isInNew && what === "variation") openAt([...at, "weight"]);
         }}
       />
     );
   }
   const mark = {
     ...field,
-    changed: property ? field.changed && !field.added : false,
+    changed: property ? field.changed && !field.added && !again : false,
     problems: [],
     putBack: () => rename(field.original!),
   };
   return (
-    <Rest field={mark} label={`Rename ${name}`} onOpen={() => setOpen(true)}>
+    <Rest
+      field={mark}
+      label={`Rename ${name}`}
+      onOpen={() => setOpen(true)}
+      was={field.original}
+      // In the margin of its row, where its colour is before it
+      markClassName={what === "variation" ? "!-left-[1.875rem]" : undefined}
+    >
       {props.children}
     </Rest>
   );

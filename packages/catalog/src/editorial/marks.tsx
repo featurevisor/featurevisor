@@ -123,8 +123,14 @@ interface Missing {
 const NOTHING: ReturnType<typeof compareLists> = { gone: [], moved: new Map() };
 
 /** On one of a list: that it is new or stands elsewhere, and that others beside it are gone */
-export function RowMarks(props: { at: Path; field: Field; className: string }) {
-  const { at, field, className } = props;
+export function RowMarks(props: {
+  at: Path;
+  field: Field;
+  className: string;
+  /** The definition without some of them, where more than the list goes along with one */
+  without?: (file: Value, names: string[]) => Value;
+}) {
+  const { at, field, className, without } = props;
   const listAt = at.slice(0, -1);
   const index = Number(at[at.length - 1]);
   const list = useField<unknown[]>(listAt);
@@ -146,7 +152,15 @@ export function RowMarks(props: { at: Path; field: Field; className: string }) {
     const places = here.map(({ from }) => from);
     return {
       names: here.map((each) => each.name),
-      putBack: () => putBackFrom((all) => all.filter((_, place) => !places.includes(place))),
+      putBack: () =>
+        without
+          ? putBack([], (file) =>
+              without(
+                file,
+                here.map((each) => each.name!),
+              ),
+            )
+          : putBackFrom((all) => all.filter((_, place) => !places.includes(place))),
     };
   };
 

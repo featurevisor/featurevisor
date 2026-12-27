@@ -1,4 +1,4 @@
-import { moveEnd, setWeight, sum } from "./weights";
+import { moveEnd, setWeight, splitEvenly, sum } from "./weights";
 
 describe("moveEnd", () => {
   test("gives to one what it takes from the next", () => {
@@ -39,4 +39,14 @@ describe("setWeight", () => {
       }
     }
   });
+});
+
+test("splitEvenly comes to a hundred with nobody a hundredth apart", () => {
+  expect(splitEvenly(2)).toEqual([50, 50]);
+  expect(splitEvenly(3)).toEqual([33.34, 33.33, 33.33]);
+  for (let count = 1; count <= 12; count++) {
+    const weights = splitEvenly(count);
+    expect(sum(weights)).toBe(100);
+    expect(Math.max(...weights) - Math.min(...weights)).toBeLessThan(0.011);
+  }
 });

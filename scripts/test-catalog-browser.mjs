@@ -2476,6 +2476,37 @@ async function runEditorial() {
     writeFileSync(file("features", "checkout.yml"), written);
     await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
 
+    // A variation is named and given its share in its line, and a new one asks for both in turn
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/variations" });
+    await waitFor(has("Split into variations"));
+    await clickText("button", "Split into variations");
+    await click(named("Rename treatment"));
+    await waitFor("document.activeElement.ariaLabel === 'Name of this variation'");
+    await evaluate("document.activeElement.select()");
+    await type("roomy");
+    await press("Enter");
+    await clickText("button", "Add a variation");
+    await waitFor("document.activeElement.ariaLabel === 'Name of this variation'");
+    await type("airy");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'Weight of airy'", "Its share is next");
+    await type("20");
+    await press("Enter");
+    const shares =
+      "[...document.querySelectorAll('[aria-label^=\"Weight of\"]')].map(el => el.value).join()";
+    await waitFor(shares + " === '30,50,20'", "The first makes room for it");
+    await clickText("button", "Split evenly");
+    await waitFor(shares + " === '33.34,33.33,33.33'");
+    await waitFor("!" + has("Split evenly"), "It is only offered while it does something");
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved features/checkout.yml"));
+    assert.match(
+      read("features", "checkout.yml"),
+      /- value: control\n {4}weight: 33.34\n\n? {2}- value: roomy\n {4}weight: 33.33\n\n? {2}- value: airy\n/,
+    );
+    writeFileSync(file("features", "checkout.yml"), written);
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
+
     // The mark on what was changed puts it back. Pressed twice, Save is not taken back again.
     const describe = async (text) => {
       await click(named("Edit description"));

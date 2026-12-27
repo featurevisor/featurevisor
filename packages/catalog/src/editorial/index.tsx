@@ -11,7 +11,7 @@ import { ConditionsControl } from "./conditions";
 import { CreateControl, CreateDialog } from "./create";
 import { DeadlineControl, FactControl, FactsControl, TargetsControl } from "./facts";
 import { ActionsControl, KeyControl } from "./header";
-import { EnabledControl, VariationControl, WeightsControl } from "./outcome";
+import { EnabledControl, VariationControl, WeightControl, WeightsControl } from "./outcome";
 import { PercentageControl } from "./rollout";
 import { QueryControl, useQueryDraft } from "./query";
 import { AddControl, EnvironmentControl, RowControl } from "./rows";
@@ -77,6 +77,7 @@ export const editorial: Editorial = {
     enabled: EnabledControl,
     variation: VariationControl,
     weights: WeightsControl,
+    weight: WeightControl,
     value: ValueControl,
     mutation: MutationControl,
     type: TypeControl,

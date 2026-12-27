@@ -31,3 +31,10 @@ export function setWeight(weights: number[], index: number, weight: number): num
   }
   return next;
 }
+
+/** As even as hundredths of a percent have it, with what is left over going to the first ones */
+export function splitEvenly(count: number): number[] {
+  const each = Math.floor(10000 / count);
+  const left = 10000 - each * count;
+  return Array.from({ length: count }, (_, index) => (each + (index < left ? 1 : 0)) / 100);
+}

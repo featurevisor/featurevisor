@@ -45,6 +45,7 @@ import {
   useRead,
   useReader,
   useShown,
+  type Field,
 } from "./state";
 import { getFreeName, getNames, NAMED_BY, NameInput, openName } from "./texts";
 import { getFirstAssertion } from "./shapes";
@@ -53,7 +54,8 @@ import { getDisabledActions, getExposeActions, getPromotableActions } from "./se
 import { Grip, useSortable } from "./sortable";
 import { getAt, isObject, omit, type Value } from "./values";
 import { isKey, openCreate } from "./wanted";
-import { round } from "./weights";
+import { useShares } from "./outcome";
+import { round, splitEvenly } from "./weights";
 
 /** What one of each is called in a sentence */
 const NOUNS: Record<Listed, string> = {
@@ -409,11 +411,7 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
         { label: "Rename", run: () => openName(at) },
         item.description === undefined && {
           label: "Add a description",
-          run: () => {
-            // The table has a row for them once one of them has one
-            if (!isVariable) field.update((now) => ({ ...now, description: "" }));
-            openAt([...at, "description"]);
-          },
+          run: () => openAt([...at, "description"]),
         },
         isVariable && {
           label: "Say what it can be",
@@ -463,32 +461,68 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
           tone: "danger",
           run: () => {
             goOnNearby();
-            drafts.change(field.definition, (value) => {
-              const next = removeNamed(value, what, name);
-              return isVariable ? next : fillWeights(next);
-            });
+            drafts.change(field.definition, (value) =>
+              isVariable ? removeNamed(value, what, name) : withoutVariations(value, [name]),
+            );
           },
         },
       ]}
     />
   );
 
-  if (!isVariable) {
-    return (
-      <span className="group/row inline-flex min-w-0 items-center gap-1">
-        {props.children}
-        {menu}
-      </span>
-    );
-  }
+  const Row = isVariable ? VariableRow : VariationRow;
+  return (
+    <Row at={at} field={field} name={name} menu={menu}>
+      <NewContext.Provider value={field.added}>{props.children}</NewContext.Provider>
+    </Row>
+  );
+}
+
+interface NamedRowProps {
+  at: Path;
+  field: Field<Value>;
+  name: string;
+  menu: React.ReactNode;
+  children: React.ReactNode;
+}
+
+/** Shown from A to Z, so it has no place to be moved to */
+function VariableRow({ at, field, menu, children }: NamedRowProps) {
   return (
     <div data-row="" className="group/row relative [--menu:1.25rem]">
       <VariableMarks at={at} field={field} className="!-left-3.5" />
-      <NewContext.Provider value={field.added}>{props.children}</NewContext.Provider>
+      {children}
       <div className={`absolute right-2 top-3.5 flex ${OVER_ROW_CLASS}`}>{menu}</div>
     </div>
   );
 }
+
+/** In the order that the bar above has them, which who gets which goes by */
+function VariationRow({ at, field, name, menu, children }: NamedRowProps) {
+  const list = useField<Value[]>(at.slice(0, -1));
+  const sortable = useSortable({
+    label: name,
+    look: "rows",
+    onMove: (from, to) => list.update((now) => moveItem(now || [], from, to)),
+  });
+  return (
+    <div
+      {...sortable.item}
+      data-row=""
+      // Beside the share at its end where that is all there is room for, or no pointer to bring it
+      className="group/row relative pointer-coarse:pr-9 @max-xl:pr-7"
+    >
+      <RowMarks at={at} field={field} without={withoutVariations} className="!-left-3.5" />
+      {(list.value?.length || 0) > 1 && <Grip {...sortable.grip} dotsClassName="mt-2" />}
+      {children}
+      <div className={`absolute right-2 top-3 flex ${OVER_ROW_CLASS}`}>{menu}</div>
+    </div>
+  );
+}
+
+/** A feature without some of its variations, and without what it says of them anywhere else */
+const withoutVariations = (value: Value, names: string[]) =>
+  fillWeights(names.reduce((rest, name) => removeNamed(rest, "variation", name), value));
 
 /** Once a variation is gone, what it had goes to the first of those that are left */
 function fillWeights(value: Value): Value {
@@ -671,10 +705,14 @@ export function getSchemaOf(at: Path, read: (at: Path) => unknown): Schema | und
 function AddVariation({ at, first }: Places["add"]) {
   const list = useField<Value[]>(at);
   const items = list.value || [];
-  return (
+  const { weights, set } = useShares(at);
+  const even = splitEvenly(items.length);
+  // In whichever order they are written, and in thirds with one digit or with three
+  const isEven = weights.every((weight) => Math.abs(weight - even[0]) < 0.1);
+  const add = (
     <AddButton
       first={first}
-      className={first ? "" : "-ml-1.5 mt-2"}
+      className={first ? "" : "-ml-1.5"}
       onClick={() => {
         if (items.length === 0) {
           // One alone says nothing, so there are two to begin with
@@ -684,16 +722,24 @@ function AddVariation({ at, first }: Places["add"]) {
           ]);
           return;
         }
-        const name = getFreeName(
-          items.length < 2 ? "treatment" : "treatment-2",
-          getNames(items, "value"),
-        );
+        const name = getFreeName("treatment", getNames(items, "value"));
         list.update((now) => [...(now || []), { value: name, weight: 0 }]);
         openName([...at, items.length]);
       }}
     >
       {items.length === 0 ? "Split into variations" : "Add a variation"}
     </AddButton>
+  );
+  if (first) return add;
+  return (
+    <div className="mt-2 flex flex-wrap gap-x-2">
+      {add}
+      {!isEven && (
+        <button type="button" onClick={() => set(even)} className={ADD_CLASS}>
+          Split evenly
+        </button>
+      )}
+    </div>
   );
 }
 

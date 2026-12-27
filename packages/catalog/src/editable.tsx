@@ -59,10 +59,13 @@ export interface Places {
   /** Beside the name of what is a press away, for whether anything there is unsaved */
   unsavedIn: { at: Path };
 
-  /** Words, such as a description. Where there are none, `offer` is a way to write some. */
-  text: { at: Path; label: string; offer?: boolean; block?: boolean };
-  /** What one of a list is called there */
-  name: { at: Path; what: Listed };
+  /**
+   * Words, such as a description. Where there are none, `offer` is a way to write some, which a row
+   * can have come and go with it.
+   */
+  text: { at: Path; label: string; offer?: boolean | "with-row"; block?: boolean };
+  /** What one of a list is called there, or is called `again` beside the place it has of its own */
+  name: { at: Path; what: Listed; again?: boolean };
   /** Around one of a list, for its place in it and all that is to be done with it */
   row: { at: Path; what: Listed };
   /** Where a list ends, for one more */
@@ -75,8 +78,13 @@ export interface Places {
   /** What a rule or a force entry gives, by the place of that rule or entry */
   enabled: { at: Path };
   variation: { at: Path };
-  /** How variations split people: a feature's own, or those of a rule */
-  weights: { at: Path };
+  /**
+   * How variations split people: a feature's own, or those of a rule. A `bare` one is the bar alone,
+   * over rows that say the rest.
+   */
+  weights: { at: Path; bare?: boolean };
+  /** The share of one variation, by its place in the list */
+  weight: { at: Path };
   /** What a variable is, or is set to. In a `cell` there is only room for a short one. */
   value: { at: Path; label: string; cell?: boolean };
   /** The changes made to a value, rather than one in its place */

@@ -529,6 +529,69 @@ function getDescription(variation: VariationRecord) {
   return typeof variation.description === "string" ? variation.description.trim() : "";
 }
 
+/**
+ * A feature's variations, a line for each below how they split people: what it is called, its share
+ * and what it is. What they set is compared in a table of its own.
+ */
+export function VariationRows(props: {
+  variations: VariationRecord[];
+  /** The variation it still has while the feature is disabled */
+  whenDisabled?: unknown;
+}) {
+  const weights = props.variations.map(({ weight }) => Number(weight) || 0);
+  return (
+    <div className="card @container">
+      <div className="p-4">
+        <Editable kind="weights" at={["variations"]} bare>
+          <ShareBar items={weights.map((weight) => ({ weight }))} />
+        </Editable>
+      </div>
+      <div className="divide-y divide-border border-t border-border">
+        {props.variations.map((variation, index) => {
+          const at = ["variations", index];
+          return (
+            <Editable key={index} kind="row" at={at} what="variation">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 px-4 py-2.5 text-ui leading-5 @xl:grid-cols-[14rem_3.5rem_minmax(0,1fr)]">
+                <div className="flex min-w-0 gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-sm ${variationColor(index)}`}
+                  />
+                  <span className="min-w-0 font-mono text-text [overflow-wrap:anywhere]">
+                    <Editable kind="name" at={at} what="variation">
+                      {String(variation.value)}
+                    </Editable>
+                  </span>
+                </div>
+                <div className="text-right tabular-nums text-text">
+                  <Editable kind="weight" at={at}>
+                    {weights[index]}%
+                  </Editable>
+                </div>
+                <div className="col-span-full flex min-w-0 flex-wrap items-baseline gap-x-2 pl-4.5 text-muted @xl:col-span-1 @xl:pl-0">
+                  {props.whenDisabled !== undefined && props.whenDisabled === variation.value && (
+                    <span data-tip="Given while the feature is disabled">
+                      <Badge>when disabled</Badge>
+                    </span>
+                  )}
+                  <Editable
+                    kind="text"
+                    at={[...at, "description"]}
+                    label="description"
+                    offer="with-row"
+                  >
+                    {getDescription(variation)}
+                  </Editable>
+                </div>
+              </div>
+            </Editable>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** In view as the variations scroll by, over the marks that their changes have */
 const NAME_COLUMN = "first-column !z-[3]";
 
@@ -539,8 +602,6 @@ const NAME_COLUMN = "first-column !z-[3]";
 export function VariableValuesTable(props: {
   variations: VariationRecord[];
   variablesSchema: Record<string, unknown>;
-  /** The variation it still has while the feature is disabled */
-  whenDisabled?: unknown;
   /** Who checks each variation, by its value. */
   checkedBy?: Map<string, React.ReactNode>;
 }) {
@@ -556,17 +617,10 @@ export function VariableValuesTable(props: {
     );
   const compared = names.filter((name) => isEditorial || isSet(name));
   const untouched = names.filter((name) => !compared.includes(name));
-  // What is said of the variations themselves, before and after what they set
   const checked = props.variations.some((variation) =>
     props.checkedBy?.has(String(variation.value)),
   );
-  // Without anything else to say of them, there is room to say what each is
-  const described =
-    props.variations.some((variation) => typeof variation.description === "string") ||
-    (isEditorial && compared.length === 0 && !checked);
-  // Where they can be changed, this is where that is done, whether or not they set anything
-  const hasTable =
-    compared.length > 0 || described || checked || isEditorial || props.whenDisabled !== undefined;
+  const hasTable = compared.length > 0 || checked;
   if (!hasTable && untouched.length === 0) return null;
   const anchor = (id: string) => ({
     pathname: location.pathname,
@@ -594,45 +648,17 @@ export function VariableValuesTable(props: {
                         aria-hidden="true"
                         className={`h-2 w-2 shrink-0 rounded-sm ${variationColor(index)}`}
                       />
-                      <Editable kind="row" at={["variations", index]} what="variation">
-                        <span className="font-mono">
-                          <Editable kind="name" at={["variations", index]} what="variation">
-                            {String(variation.value)}
-                          </Editable>
-                        </span>
-                      </Editable>
-                      {props.whenDisabled !== undefined &&
-                        props.whenDisabled === variation.value && (
-                          <span data-tip="Given while the feature is disabled">
-                            <Badge>when disabled</Badge>
-                          </span>
-                        )}
+                      <span className="font-mono">
+                        <Editable kind="name" at={["variations", index]} what="variation" again>
+                          {String(variation.value)}
+                        </Editable>
+                      </span>
                     </span>
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {described && (
-                <tr>
-                  <td className={`py-2 pl-4 pr-3 align-top text-muted ${NAME_COLUMN}`}>
-                    Description
-                  </td>
-                  {compared.length > 0 && <td />}
-                  {props.variations.map((variation, index) => (
-                    <td key={index} className="px-3 py-2 align-top leading-5 text-muted last:pr-4">
-                      <Editable
-                        kind="text"
-                        at={["variations", index, "description"]}
-                        label="description"
-                        offer
-                      >
-                        {getDescription(variation)}
-                      </Editable>
-                    </td>
-                  ))}
-                </tr>
-              )}
               {compared.map((name) => {
                 const schema = props.variablesSchema[name] as Record<string, unknown> | undefined;
                 return (
@@ -772,7 +798,32 @@ export function variationColor(index: number) {
   return WEIGHT_COLORS[Math.max(0, index) % WEIGHT_COLORS.length];
 }
 
-/** Stacked allocation bar for variation weights. */
+/** The shares alone. They are people, so in ticks as every rollout is, though of any number. */
+export function ShareBar(props: {
+  items: Array<{ weight: number; muted?: boolean }>;
+  /** On top of the bar */
+  children?: React.ReactNode;
+}) {
+  const total = props.items.reduce((sum, item) => sum + Math.max(0, item.weight), 0);
+  return (
+    <div className="relative">
+      <div aria-hidden="true" className="ticks !w-full flex h-3 [--tick-gap:2px] [--tick:3px]">
+        {props.items.map((item, index) =>
+          item.weight > 0 ? (
+            <div
+              key={index}
+              className={item.muted ? "bg-slate-300" : variationColor(index)}
+              style={{ width: `${total > 0 ? (item.weight / total) * 100 : 0}%` }}
+            />
+          ) : null,
+        )}
+      </div>
+      {props.children}
+    </div>
+  );
+}
+
+/** The shares with what each is on a line below them */
 export function AllocationBar(props: {
   items: Array<{
     label: React.ReactNode;
@@ -787,28 +838,13 @@ export function AllocationBar(props: {
   Item?: React.ComponentType<{ index: number; className: string; children: React.ReactNode }>;
 }) {
   const { Item } = props;
-  const total = props.items.reduce((sum, item) => sum + Math.max(0, item.weight), 0);
 
   return (
     <div className="space-y-2.5">
-      {/* A share of people, so in ticks as every rollout is, though of whatever number fits */}
-      <div className="relative">
-        <div aria-hidden="true" className="ticks !w-full flex h-3 [--tick-gap:2px] [--tick:3px]">
-          {props.items.map((item, index) =>
-            item.weight > 0 ? (
-              <div
-                key={index}
-                className={item.muted ? "bg-slate-300" : variationColor(index)}
-                style={{ width: `${total > 0 ? (item.weight / total) * 100 : 0}%` }}
-              />
-            ) : null,
-          )}
-        </div>
-        {props.children}
-      </div>
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-ui">
+      <ShareBar items={props.items}>{props.children}</ShareBar>
+      <ul className="flex flex-wrap gap-x-6 gap-y-1 text-ui">
         {props.items.map((item, index) => {
-          const className = "inline-flex items-center gap-1.5";
+          const className = "inline-flex items-center gap-2";
           const content = (
             <>
               <span
