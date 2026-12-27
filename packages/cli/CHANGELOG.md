@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.24.0](https://github.com/featurevisor/featurevisor/compare/v4.23.1...v4.24.0) (2026-12-27)
+
+### Features
+
+* edit projects in the browser, and with instructions ([#460](https://github.com/featurevisor/featurevisor/issues/460)) ([13196f5](https://github.com/featurevisor/featurevisor/commit/13196f566e29fa8629afb9f4b3b739d2f9490eca))
+
+
 ## [4.23.1](https://github.com/featurevisor/featurevisor/compare/v4.23.0...v4.23.1) (2026-12-24)
 
 **Note:** Version bump only for package @featurevisor/cli
