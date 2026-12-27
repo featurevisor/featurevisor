@@ -955,6 +955,11 @@ describe("singleEquals", () => {
     expect(fails("feature('checkout') = 'on'").message).toContain("= true or = false");
     expect(fails("isPremium equals true").hint).toBe("Write isPremium = ....");
     expect(fails("= 'nl'").message).toBe("Expected a name before `=`.");
+    expect(fails("country = ")).toMatchObject({
+      message: "Expected a value after `=`.",
+      start: { offset: 9 },
+    });
+    expect(fails("country = ['nl', 'de']").message).toBe("`=` does not take a list.");
   });
 
   it("leaves conditions with ==", () => {
