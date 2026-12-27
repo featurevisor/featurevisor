@@ -1,4 +1,5 @@
 import type { BucketBy } from "./bucket";
+import type { DatafileContent } from "./datafile";
 import type { EntityType } from "./history";
 import type { MetadataKind } from "./metadata";
 
@@ -41,6 +42,7 @@ export interface InstructionResults {
   lint: LintInstructionResult;
   test: TestInstructionResult;
   evaluate: EvaluateResult;
+  datafile: DatafileResult;
   create: WriteResult;
   replace: WriteResult;
   update: WriteResult;
@@ -69,11 +71,18 @@ export interface ListInstruction {
    * finds definitions with nothing there.
    */
   where?: Record<JsonPointer, unknown>;
-  /** Include each definition's value */
-  values?: boolean;
+  /** Include each definition's value, or only what these pointers find in it */
+  values?: boolean | JsonPointer[];
+  /** Include what each definition uses and is used by, as `references` gives it for one */
+  references?: boolean;
 }
 
-export type ReadInstruction = { op: "read"; path?: JsonPointer } & EntityReference;
+export type ReadInstruction = {
+  op: "read";
+  path?: JsonPointer;
+  /** Include the file's text, which a file that cannot be parsed still has */
+  source?: boolean;
+} & EntityReference;
 export type ReferencesInstruction = { op: "references" } & EntityReference;
 export type LintInstruction = { op: "lint" } & (EntityReference | {});
 /**
@@ -96,12 +105,24 @@ export type EvaluateInstruction = {
   target?: string;
 } & ({ feature: string } | { variable: string });
 
-export type CreateInstruction = { op: "create"; value: Record<string, unknown> } & EntityReference;
+/** The datafile applications would load, for one Target or the whole project. Nothing is written. */
+export interface DatafileInstruction {
+  op: "datafile";
+  environment?: string;
+  target?: string;
+}
+
+/** A whole definition: its value, or its file's text, which is written as it is given */
+export type InstructionContents =
+  | { value: Record<string, unknown>; source?: never }
+  | { source: string; value?: never };
+
+export type CreateInstruction = { op: "create" } & InstructionContents & EntityReference;
 export type ReplaceInstruction = {
   op: "replace";
-  value: Record<string, unknown>;
   ifMatch?: InstructionHash;
-} & EntityReference;
+} & InstructionContents &
+  EntityReference;
 export type UpdateInstruction = {
   op: "update";
   patch: PatchOperation[];
@@ -129,6 +150,7 @@ export type Instruction =
   | LintInstruction
   | TestInstruction
   | EvaluateInstruction
+  | DatafileInstruction
   | CreateInstruction
   | ReplaceInstruction
   | UpdateInstruction
@@ -159,7 +181,7 @@ export type InstructionIssue = {
   /** The definition's file, relative to the project */
   file?: string;
   hint?: string;
-  /** Where in the file as the request leaves it, one based, for problems inside expressions */
+  /** Where in the file as the request leaves it, one based, for problems inside expressions and text */
   line?: number;
   column?: number;
   details?: Record<string, unknown>;
@@ -229,15 +251,26 @@ export interface DescribedConfig {
   promotionFlows?: { from: string; to: string }[];
 }
 
+export type ListItem = EntityReference & {
+  hash: InstructionHash;
+  value?: unknown;
+  /** What each pointer in the instruction's `values` found, without those that found nothing */
+  values?: Record<JsonPointer, unknown>;
+  uses?: ReferenceLocation[];
+  usedBy?: ReferenceLocation[];
+};
+
 export interface ListResult {
-  items: (EntityReference & { hash: InstructionHash; value?: unknown })[];
+  items: ListItem[];
 }
 
 export type ReadResult = EntityReference & {
   hash: InstructionHash;
   file?: string;
   path?: JsonPointer;
-  value: unknown;
+  /** Left out for a file that cannot be parsed, when its `source` was asked for */
+  value?: unknown;
+  source?: string;
 };
 
 export type ReferenceLocation = EntityReference & { path: JsonPointer };
@@ -288,6 +321,11 @@ export type EvaluateResult =
       };
     }
   | { variable: string; value: unknown; evaluation: EvaluationDetails };
+
+export interface DatafileResult {
+  /** Its revision is a hash of what it holds, so it changes whenever the datafile does */
+  datafile: DatafileContent;
+}
 
 export type WriteResult = EntityReference & { hash: InstructionHash };
 export type DeleteResult = EntityReference;

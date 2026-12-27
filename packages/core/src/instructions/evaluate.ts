@@ -8,10 +8,9 @@ import type {
 } from "@featurevisor/types";
 import type { Evaluation, FeaturevisorDiagnostic } from "@featurevisor/sdk";
 
-import { buildRuntimeDatafiles } from "../builder/buildRuntimeDatafiles";
 import { getContextWarnings } from "../linter/contextWarnings";
-import { suggestKey } from "../linter/diagnostics";
-import { InstructionError, describe, messageOf, reference } from "./errors";
+import { buildStaged } from "./datafile";
+import { describe, reference } from "./errors";
 import type { Named, OperationContext } from "./operations";
 import { formatPointer } from "./pointer";
 import type { Stage } from "./stage";
@@ -20,27 +19,6 @@ import type { Stage } from "./stage";
  * Evaluating a feature or global variable from the staged project, with the SDK an app would use,
  * so an answer and its reasons are the SDK's own.
  */
-
-/** The environment to evaluate in, or false in a project without any */
-function environmentOf(stage: Stage, environment: string | undefined): string | false {
-  const environments = stage.config.environments || [];
-  const invalid = (message: string) => new InstructionError("invalid_request", message);
-  if (!environments.length) {
-    if (environment === undefined) return false;
-    throw invalid(`This project has no environments, so "evaluate" takes none.`);
-  }
-  if (environment === undefined) {
-    throw invalid(
-      `This project has environments, so "evaluate" needs one of ${environments.map((name) => `"${name}"`).join(", ")}.`,
-    );
-  }
-  if (!environments.includes(environment)) {
-    throw invalid(
-      `Unknown environment "${environment}".${suggestKey(environment, environments) || ` The environments are ${environments.join(", ")}.`}`,
-    );
-  }
-  return environment;
-}
 
 /**
  * Context values that do not fit their attributes, as `featurevisor evaluate` warns of them, read
@@ -111,19 +89,7 @@ export async function evaluate(
   { stage, index, warnings }: OperationContext,
 ): Promise<InstructionResult<"evaluate">> {
   await stage.expect(type, key);
-  const selection = { environment: environmentOf(stage, environment), target };
-  if (target !== undefined) await stage.expect("target", target);
-
-  const [{ datafile }] = await stage
-    .derive(`datafile ${JSON.stringify(selection)}`, () =>
-      buildRuntimeDatafiles(stage.dependencies, { ...selection, revision: "instructions" }),
-    )
-    .catch((error) => {
-      throw new InstructionError(
-        "evaluate_failed",
-        `The project could not be built to evaluate: ${messageOf(error)} Lint it to see why.`,
-      );
-    });
+  const datafile = await buildStaged(stage, "evaluate", { environment, target });
 
   for (const { message, path } of await contextWarnings(stage, context)) {
     warnings.push({

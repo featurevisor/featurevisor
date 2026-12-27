@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
-import type { InstructionsResponse } from "@featurevisor/types";
+import type { InstructionResult, InstructionsResponse } from "@featurevisor/types";
 import type { CustomParser } from "@featurevisor/parsers";
 
 import { getProjectConfig } from "../config/projectConfig";
@@ -12,6 +12,7 @@ import { lintProject } from "../linter/lintProject";
 import { createTestReport } from "../tester/report";
 import { testProject } from "../tester/testProject";
 import { executeInstructions } from "./execute";
+import { entityOf } from "./request";
 
 /** Copies a directory, leaving out what `skip` names. Plain calls, never fs.cpSync, whose native filter callbacks have crashed Jest workers. */
 function copyDirectory(from: string, to: string, skip: RegExp) {
@@ -64,6 +65,12 @@ function project(example: string) {
   };
 }
 
+/** What an item of a list names, as an instruction names it */
+const entityReference = (item: object) => {
+  const { type, key } = entityOf(item)!;
+  return { [type]: key };
+};
+
 const codes = (response: InstructionsResponse) => response.errors.map((issue) => issue.code);
 
 describe("instructions on Example 1", () => {
@@ -114,6 +121,108 @@ describe("instructions on Example 1", () => {
     expect(
       checkout.items.every((item) => (item.value as { tags: string[] }).tags.includes("checkout")),
     ).toBe(true);
+  });
+
+  it("lists only what pointers find, as the columns of a table", async () => {
+    const response = await example.run({
+      op: "list",
+      type: "feature",
+      keys: ["discount", "footer"],
+      values: ["/description", "/rules/production/@everyone/percentage", "/archived"],
+    });
+    expect((response.results[0] as InstructionResult<"list">).items).toEqual([
+      {
+        feature: "discount",
+        hash: expect.any(String),
+        values: { "/description": expect.any(String) },
+      },
+      {
+        feature: "footer",
+        hash: expect.any(String),
+        values: { "/description": expect.any(String) },
+      },
+    ]);
+  });
+
+  it("lists what every definition uses and is used by, as `references` gives it for each", async () => {
+    const listed = await example.run({ op: "list", references: true });
+    const { items } = listed.results[0] as InstructionResult<"list">;
+    const each = await example.run(
+      items.map((item) => ({ op: "references", ...entityReference(item) })),
+    );
+    expect(items).toEqual(
+      each.results.map((result) => ({ ...result, hash: expect.stringMatching(/^[0-9a-f]{16}$/) })),
+    );
+    expect(items.some((item) => item.segment && !item.usedBy!.length)).toBe(true);
+  });
+
+  it("reads and writes a file's own text, which takes a change back to the byte", async () => {
+    const file = "features/withSchema.yml";
+    const original = example.read(file);
+    const changed = await example.run([
+      { op: "read", feature: "withSchema", source: true },
+      {
+        op: "update",
+        feature: "withSchema",
+        patch: [{ op: "remove", path: "/variablesSchema" }],
+      },
+      { op: "read", feature: "withSchema", source: true },
+      { op: "lint", feature: "withSchema" },
+    ]);
+    const [before, , after] = changed.results as InstructionResult<"read">[];
+    expect(before.source).toBe(original);
+    expect(after.source).not.toContain("variablesSchema");
+    expect(after.value).not.toHaveProperty("variablesSchema");
+
+    const text = `# written by hand\n${original.trimEnd()}`;
+    const written = await example.run([
+      { op: "replace", feature: "withSchema", source: text, ifMatch: before.hash },
+      { op: "create", segment: "copied", source: example.read("segments/qa.yml") },
+    ]);
+    expect(written).toMatchObject({ ok: true, written: true });
+    expect(example.read(file)).toBe(text);
+    expect(example.read("segments/copied.yml")).toBe(example.read("segments/qa.yml"));
+    const [{ hash }] = written.results as InstructionResult<"replace">[];
+    await example.run({
+      op: "replace",
+      feature: "withSchema",
+      source: before.source,
+      ifMatch: hash,
+    });
+    expect(example.read(file)).toBe(original);
+  });
+
+  it("reads the text of a file that cannot be parsed, and takes it corrected", async () => {
+    const broken = "description: QA\nconditions: [";
+    example.write("segments/qa.yml", broken);
+    const read = await example.run({ op: "read", segment: "qa", source: true });
+    expect(read.ok).toBe(true);
+    expect(read.results[0]).toEqual({
+      segment: "qa",
+      hash: expect.any(String),
+      file: "segments/qa.yml",
+      source: broken,
+    });
+    expect(read.warnings).toMatchObject([{ code: "read_failed", segment: "qa" }]);
+
+    const replace = (source: string) => example.run({ op: "replace", segment: "qa", source });
+    expect((await replace("description: QA\nconditions: *\n")).errors).toMatchObject([
+      {
+        code: "invalid_value",
+        segment: "qa",
+        file: "segments/qa.yml",
+        message: expect.stringContaining('The source of segment "qa" cannot be parsed: '),
+        line: 2,
+        column: 13,
+      },
+    ]);
+    expect((await replace("- qa\n")).errors).toMatchObject([
+      { message: 'The source of segment "qa" holds a list, not an object.' },
+    ]);
+    expect(await replace('description: QA\nconditions: "*"\n')).toMatchObject({
+      ok: true,
+      written: true,
+    });
   });
 
   it("reads a definition as authored, or one value inside it", async () => {
@@ -293,6 +402,61 @@ describe("instructions on Example 1", () => {
           'This project has environments, so "evaluate" needs one of "staging", "production".',
       }),
     ]);
+  });
+
+  it("gives the datafile an application would load, as the request leaves the project", async () => {
+    const production = { op: "datafile" as const, environment: "production" };
+    const response = await example.run({
+      dryRun: true,
+      instructions: [
+        production,
+        production,
+        { ...production, target: "checkout" },
+        {
+          op: "update",
+          feature: "footer",
+          patch: [{ op: "add", path: "/rules/production/0/description", value: "Not built" }],
+        },
+        production,
+        {
+          op: "update",
+          feature: "footer",
+          patch: [{ op: "replace", path: "/rules/production/0/percentage", value: 0 }],
+        },
+        production,
+        {
+          op: "evaluate",
+          feature: "footer",
+          environment: "production",
+          target: "checkout",
+          context: { userId: "user-1" },
+        },
+        { ...production, target: "chekout" },
+      ],
+    });
+    const { results } = response as { results: InstructionResult<"datafile">[] };
+    const [first, again, checkout, , described, , changed] = results.map((each) => each.datafile);
+    expect(Object.keys(first.features)).toContain("footer");
+    // without a Target it holds every schema, as `build` gives it
+    const schemas = await example.run({ op: "list", type: "schema" });
+    const { items } = schemas.results[0] as InstructionResult<"list">;
+    expect(Object.keys(first.schemas!).sort()).toEqual(
+      items.map((item) => (item as { schema: string }).schema).sort(),
+    );
+    expect(first.featurevisorVersion).toBe(checkout.featurevisorVersion);
+    expect(Object.keys(checkout.features).length).toBeLessThan(Object.keys(first.features).length);
+    // a revision says when an application has something new to load
+    expect(again.revision).toBe(first.revision);
+    expect(described.revision).toBe(first.revision);
+    expect(changed.revision).not.toBe(first.revision);
+    // a Target without the feature evaluates it as the application would
+    expect(response.results[7]).toMatchObject({ feature: "footer", enabled: false });
+    expect(response.errors).toMatchObject([
+      { code: "not_found", target: "chekout", instruction: 8 },
+    ]);
+    expect(await example.run({ op: "datafile" })).toMatchObject({
+      errors: [{ message: expect.stringContaining('so "datafile" needs one of "staging"') }],
+    });
   });
 
   it("says why it evaluated as it did, in the SDK's words", async () => {
@@ -834,16 +998,17 @@ describe("instructions in other projects", () => {
         const before = await test();
         expect(before.assertions).toMatchObject({ passed: expect.any(Number), failed: 0 });
         const listed = await example.run([{ op: "list" }]);
-        const { items } = listed.results[0] as { items: Record<string, string>[] };
+        const { items } = listed.results[0] as InstructionResult<"list">;
         const response = await example.run(
           items
             .filter((item) => !item.test && !item.scenario)
             // a spec of the forms asserts who a rollout reaches, which a feature's new key changes
             .filter((item) => !(item.feature && name === "example-forms"))
-            .map((item) => {
-              const [kind, key] = Object.entries(item).find(([field]) => field !== "hash")!;
-              return { op: "rename", [kind]: key, to: `${key}Renamed` };
-            }),
+            .map((item) => ({
+              op: "rename",
+              ...entityReference(item),
+              to: `${entityOf(item)!.key}Renamed`,
+            })),
         );
         expect(response.errors).toEqual([]);
         expect(await test()).toEqual(before);

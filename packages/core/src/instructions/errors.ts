@@ -4,6 +4,8 @@ import type { EntityReference, EntityType } from "@featurevisor/types";
 export type IssueExtra = {
   path?: string;
   file?: string;
+  line?: number;
+  column?: number;
   hint?: string;
   details?: Record<string, unknown>;
 } & { [K in EntityType]?: string };
@@ -11,6 +13,9 @@ export type IssueExtra = {
 /** What an error says, whatever was thrown */
 export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
+
+/** A text with a full stop, for another sentence to follow it */
+export const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 /** A problem with a stable code, which ends the instruction it happens in */
 export class InstructionError extends Error {

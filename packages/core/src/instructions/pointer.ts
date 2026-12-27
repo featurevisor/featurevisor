@@ -1,4 +1,4 @@
-import { suggestKey } from "../linter/diagnostics";
+import { suggestKey } from "../linter/suggestKey";
 import { describeValue, isObject, own } from "./values";
 
 /**

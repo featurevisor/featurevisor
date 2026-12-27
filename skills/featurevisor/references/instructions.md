@@ -44,21 +44,32 @@ An instruction names its definition by kind: `"feature"`, `"segment"`, `"attribu
 | `op`                | Does                                                                                                                                |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `describe`          | The project's `hash`, Sets, counts and supported ops, and in `config` the settings definitions must follow, such as `environments`  |
-| `list`              | Definitions with hashes. `type`, `keys` (such as `checkout.*`), `where` (`{ "/tags": "web" }`) and `values: true`                   |
-| `read`              | One definition as authored, or a value inside it with `path`                                                                        |
+| `list`              | Definitions with hashes. `type`, `keys` (such as `checkout.*`), `where` (`{ "/tags": "web" }`), `values` and `references`           |
+| `read`              | One definition as authored, or a value inside it with `path`, and its file's text with `source: true`                               |
 | `references`        | What a definition `uses`, and what it is `usedBy`, with paths, contexts in specs and Targets included                               |
 | `lint`              | Lint findings at that point of the request, as data, for the project or one definition                                              |
 | `test`              | Specs run at that point of the request, all of them, those about one definition, or one spec by its own key                         |
 | `evaluate`          | A feature's `enabled`, `variation` and `variables`, or a global variable's `value`, from the staged project, with the SDK's reasons |
-| `create`, `replace` | A whole definition, new or existing                                                                                                 |
+| `datafile`          | The datafile an application would load from the staged project, for an `environment` and, if given, a `target`                      |
+| `create`, `replace` | A whole definition, new or existing, as a `value` or as `source`, the text of its file                                              |
 | `update`            | A JSON Patch                                                                                                                        |
 | `delete`            | Removes a definition. Fails while anything needs it, and warns of the rest that names it                                            |
 | `rename`            | Renames it and rewrites every reference, in conditions, expressions, schemas, tests and saved queries too                           |
 | `copy`              | Copies it to a new key                                                                                                              |
 
-In `where`, a list matches when it contains the value, and `null` also matches what is missing, so `{ "/metadata/owner": null }` finds definitions without an owner. A rename leaves the key of a spec as it is, so rename the `test` too when it is named after the definition.
+In `list`, `values: true` includes each definition, and a list of paths only what they find, as in `"values": ["/description", "/rules/production/@everyone/percentage"]`. `references: true` includes what each `uses` and is `usedBy`, so one request finds every segment nothing uses. In `where`, a list matches when it contains the value, and `null` also matches what is missing, so `{ "/metadata/owner": null }` finds definitions without an owner. A rename leaves the key of a spec as it is, so rename the `test` too when it is named after the definition.
 
 Later instructions see earlier ones, so `lint`, `test` and `evaluate` after an `update` show the result before anything is written. Both report as data: read `valid`, or `passed` and `failures`. A failed `test` also stops the request's changes from being written, with the error `tests_failed`. Each failure has code `assertion_failed`, its spec, a `path` to the expectation, and what was `expected` and `actual` in `details`. `evaluate` warns of a deprecated feature or variable it reads (`deprecated_feature`, `deprecated_variable`), and of context values that do not fit their attributes, such as a number for a string attribute (`context_value_mismatch`), so check its warnings before trusting the answer.
+
+## Source
+
+Prefer `update`: it says what changes, and the file keeps its comments and layout. Use `source` where the text itself matters:
+
+- **To take a change back exactly.** Read the definition with `source: true` before the change, and `replace` it with that `source` after.
+- **To repair a file that cannot be parsed.** `read` with `source: true` still gives its text and `hash`, with a `read_failed` warning and no `value`. Correct the text and `replace` it.
+- **To see the file a change makes.** A `read` with `source: true` after an `update`, in a dry run, gives the whole file as it would be written, for a program that commits it some other way.
+
+A `source` is written as it is given, never formatted, and checked like any other change. Text that cannot be parsed fails with `invalid_value`, and the `line` and `column` where the parser gives them.
 
 ## Patches
 
@@ -82,7 +93,7 @@ Prefer `@key` to indexes: it cannot point at the wrong rule. `add` or `move` to 
 ```
 
 - `results` has one entry per instruction, until the first that fails.
-- `changes` has each changed definition with its new `hash` and its `diff`, as Git prints it. The diffs joined together are a patch, so `git apply -R` takes a whole request back, comments included.
+- `changes` has each changed definition with its new `hash` and its `diff`, as Git prints it. The diffs joined together are a patch, so `git apply -R` takes a whole request back, comments included. Only a rename that changes nothing but capitals cannot go back that way on macOS and Windows, where Git sees one file.
 - `errors` and `warnings` have a `code`, a `message`, the definition, a `path` inside it and the `instruction`, which is the last one that changed the definition, or that changed what it names. Decide on `code`. Paths name list items by key where they can, such as `/rules/production/@2/conditions/@blackFriday`, so they can go straight into a patch. A problem inside a condition expression has the path of the whole expression, and the `line` and `column` of the problem in the file.
 - The exit code is 1 when `ok` is false.
 
@@ -98,7 +109,8 @@ Prefer `@key` to indexes: it cannot point at the wrong rule. `add` or `move` to 
 | `tests_failed`                                                   | Specs fail with the change. Read `failures` in that instruction's result, then correct the change, or the specs when the behaviour is meant to change                |
 | `busy`                                                           | Another request has been writing for ten seconds. Retry later                                                                                                        |
 | `read_failed`                                                    | The definition's file cannot be parsed. Show the user the message, or write the whole definition again with `replace`                                                |
-| `evaluate_failed`, `test_failed`                                 | The project is too broken to build or test. Run `lint` to see why                                                                                                    |
+| `build_failed`, `test_failed`                                    | The project is too broken to build or test. Run `lint` to see why                                                                                                    |
+| `not_supported`                                                  | The project keeps its definitions somewhere other than files, so they have no `source`. Use `value`                                                                  |
 | `write_failed`, `internal_error`                                 | Not the request's fault. Tell the user the message. If `written` is true, some files changed, so check them with Git                                                 |
 
 Warnings to relay to the user:
@@ -108,6 +120,7 @@ Warnings to relay to the user:
 - `matrix_reference`: a test matrix still mentions the old key.
 - `query_reference`: a saved query names the old key, and FQL would read the new one as something else there, such as a property of its rows.
 - `existing_errors`: the project had lint errors this request did not cause.
+- `read_failed`: a definition whose file cannot be parsed was passed over, so its own references are missing from the answer, and a rename or deletion may have left a name in it. The `hint` says which.
 - `dangling_reference`: something lint allows, such as a Target, still names a deleted definition. Remove the name in the same request.
 - `file_rewritten`: a file was written whole, so check its comments in the diff.
 
@@ -128,8 +141,10 @@ const response = await executeInstructions(
 );
 ```
 
-It never throws: any input gets a response, so a server can pass on a request body as it is, once it has decided who may send it. Keep `datasource` between requests, and only files that changed are parsed again. A third argument, `{ dryRun: true, set: "production" }`, holds whatever the request says. The types, such as `InstructionsRequest`, are in `@featurevisor/types`.
+It never throws: any input gets a response, so a server can pass on a request body as it is, once it has decided who may send it. Keep `datasource` between requests, and only files that changed are read again. A third argument, `{ dryRun: true, set: "production" }`, holds whatever the request says. The types, such as `InstructionsRequest`, are in `@featurevisor/types`, where `InstructionResult<"list">` is the result of one op.
+
+A `datafile` can go straight to an SDK instance, so an application shows a change before it is written. Give it with `f.setDatafile(datafile, true)`, which replaces the one before, since a merge would keep what a change deletes. Its `revision` is a hash of what it holds, so it stays the same until the datafile changes.
 
 ## Limits
 
-Instructions change definition files only. They never write datafiles, commit or push. `featurevisor.config.js` is code and cannot be changed through them.
+Instructions change definition files only. They never write datafiles, commit, push or read history. `featurevisor.config.js` is code and cannot be changed through them.

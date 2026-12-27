@@ -2,7 +2,7 @@ import type { InstructionIssue, InstructionResult } from "@featurevisor/types";
 
 import { createTestReport, type ReportCase } from "../tester/report";
 import { testProject, type TestProjectOptions } from "../tester/testProject";
-import { InstructionError, messageOf, reference } from "./errors";
+import { InstructionError, messageOf, reference, sentence } from "./errors";
 import type { Named, OperationContext } from "./operations";
 import { keyedPointer } from "./pointer";
 import { entityOf } from "./request";
@@ -76,7 +76,7 @@ export async function test(
   } catch (error) {
     throw new InstructionError(
       "test_failed",
-      `The specs could not run: ${messageOf(error)} Lint the project to see why.`,
+      `The specs could not run: ${sentence(messageOf(error))} Lint the project to see why.`,
     );
   }
 

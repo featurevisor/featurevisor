@@ -3,7 +3,7 @@ import * as os from "os";
 import * as path from "path";
 
 import { InstructionError } from "./errors";
-import { hashText } from "./files";
+import { hashText } from "./hash";
 import { lockPath, withLock, writeFiles } from "./write";
 
 describe("writing files", () => {

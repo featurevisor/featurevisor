@@ -6,7 +6,7 @@ import type {
   InstructionsRequest,
 } from "@featurevisor/types";
 
-import { suggestKey } from "../linter/diagnostics";
+import { suggestKey } from "../linter/suggestKey";
 import { PointerError, formatPointer, parsePointer } from "./pointer";
 import { isObject, notJson, own, show, typeName } from "./values";
 
@@ -29,6 +29,7 @@ export const ENTITY_TYPES: readonly EntityType[] = [
 
 type Field =
   | "string"
+  | "text"
   | "boolean"
   | "pointer"
   | "value"
@@ -36,6 +37,7 @@ type Field =
   | "context"
   | "types"
   | "patterns"
+  | "values"
   | "where";
 
 interface OperationSpec {
@@ -44,14 +46,24 @@ interface OperationSpec {
   optional?: boolean;
   fields?: Record<string, Field>;
   required?: string[];
+  /** Fields it takes exactly one of */
+  either?: string[];
   /** Whether it changes definitions */
   writes?: boolean;
 }
 
 export const OPERATIONS: Record<InstructionOp, OperationSpec> = {
   describe: {},
-  list: { fields: { type: "types", keys: "patterns", where: "where", values: "boolean" } },
-  read: { entity: ENTITY_TYPES, fields: { path: "pointer" } },
+  list: {
+    fields: {
+      type: "types",
+      keys: "patterns",
+      where: "where",
+      values: "values",
+      references: "boolean",
+    },
+  },
+  read: { entity: ENTITY_TYPES, fields: { path: "pointer", source: "boolean" } },
   references: { entity: ENTITY_TYPES },
   lint: { entity: ENTITY_TYPES, optional: true },
   test: {
@@ -62,11 +74,17 @@ export const OPERATIONS: Record<InstructionOp, OperationSpec> = {
     entity: ["feature", "variable"],
     fields: { context: "context", environment: "string", target: "string" },
   },
-  create: { entity: ENTITY_TYPES, fields: { value: "value" }, required: ["value"], writes: true },
+  datafile: { fields: { environment: "string", target: "string" } },
+  create: {
+    entity: ENTITY_TYPES,
+    fields: { value: "value", source: "text" },
+    either: ["value", "source"],
+    writes: true,
+  },
   replace: {
     entity: ENTITY_TYPES,
-    fields: { value: "value", ifMatch: "string" },
-    required: ["value"],
+    fields: { value: "value", source: "text", ifMatch: "string" },
+    either: ["value", "source"],
     writes: true,
   },
   update: {
@@ -106,7 +124,7 @@ const PATCH_FIELDS: Record<string, string[]> = {
 };
 const PATCH_OPS = Object.keys(PATCH_FIELDS);
 
-/** The kind and key an instruction names, if it names one */
+/** The kind and key an instruction names, if it names one. A Target it works in comes after them. */
 export function entityOf(instruction: object): { type: EntityType; key: string } | undefined {
   for (const type of ENTITY_TYPES) {
     const key = (instruction as Record<string, unknown>)[type];
@@ -201,6 +219,10 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
           problem(at, `"${name}" is a non-empty string, not ${typeName(value)}.`);
         }
         return;
+      case "text":
+        if (typeof value !== "string")
+          problem(at, `"${name}" is a file's text, not ${typeName(value)}.`);
+        return;
       case "boolean":
         if (typeof value !== "boolean")
           problem(at, `"${name}" is true or false, not ${typeName(value)}.`);
@@ -229,6 +251,15 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
         }
         return;
       }
+      case "values":
+        if (typeof value === "boolean") return;
+        if (!Array.isArray(value) || !value.length) {
+          return problem(
+            at,
+            `"values" is true, or a list of paths such as ["/description", "/archived"].`,
+          );
+        }
+        return Array.from(value).forEach((path, i) => pointer(path, [...at, i]));
       case "where":
         if (!isObject(value)) {
           return problem(
@@ -269,9 +300,13 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
       optional = allowed.length === 0,
       fields = {},
       required = [],
+      either = [],
     } = OPERATIONS[op as InstructionOp];
 
-    const named = ENTITY_TYPES.filter((type) => value[type] !== undefined);
+    const names = Object.keys(fields);
+
+    // a target may be a field, as where `evaluate` evaluates, rather than what is named
+    const named = ENTITY_TYPES.filter((type) => value[type] !== undefined && !names.includes(type));
     for (const type of named) {
       if (!allowed.includes(type)) {
         problem(
@@ -300,7 +335,6 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
       );
     }
 
-    const names = Object.keys(fields);
     for (const key of Object.keys(value)) {
       if (key !== "op" && !ENTITY_TYPES.includes(key as EntityType) && !names.includes(key)) {
         problem(
@@ -312,6 +346,13 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
     for (const [key, type] of Object.entries(fields)) {
       if (value[key] !== undefined) field(value[key], type, [...at, key]);
       else if (required.includes(key)) problem([...at, key], `"${op}" needs "${key}".`);
+    }
+    const given = either.filter((key) => value[key] !== undefined);
+    if (either.length && given.length !== 1) {
+      problem(
+        at,
+        `"${op}" needs ${either.map((key) => `"${key}"`).join(" or ")}${given.length ? ", not both" : ""}.`,
+      );
     }
   };
 

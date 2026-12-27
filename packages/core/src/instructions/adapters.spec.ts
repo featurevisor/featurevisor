@@ -113,6 +113,17 @@ describe("instructions with a datasource adapter that keeps no files", () => {
     expect(store.get("segment:all")).toEqual({ description: "All users", conditions: "*" });
   });
 
+  it("has no source to read or write", async () => {
+    for (const request of [
+      { op: "read", segment: "everyone", source: true },
+      { op: "create", segment: "all", source: 'conditions: "*"\n' },
+    ]) {
+      expect((await run(request)).errors).toMatchObject([
+        { code: "not_supported", message: expect.stringContaining("Use its value.") },
+      ]);
+    }
+  });
+
   it("lists the specs that fail", async () => {
     const assertions = [{ context: { userId: "user-1" }, expectedToMatch: false }];
     store.set("test:everyone.spec", { segment: "everyone", assertions });

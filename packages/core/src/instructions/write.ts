@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 
 import { InstructionError, messageOf } from "./errors";
-import { hashText } from "./files";
+import { hashText } from "./hash";
 
 /**
  * Writing a request's files. One request that writes runs at a time per project, from its first

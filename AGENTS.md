@@ -55,6 +55,9 @@ same way, through `npm test` or `node --no-maglev ../../node_modules/jest/bin/je
   nothing, live in packages/core/src/instructions, with their types in
   packages/types. `featurevisor execute` runs them, and they write files
   through packages/core/src/rewrite as promote does.
+- The CLI loads only the command it runs, from the loaders in
+  packages/core/src/cli/plugins.ts. Keep heavy imports, such as Zod and the
+  builder, out of modules every command loads.
 
 ## Contribution boundaries
 

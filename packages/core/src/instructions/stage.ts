@@ -1,17 +1,19 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import type { EntityType } from "@featurevisor/types";
+import type { EntityType, InstructionIssue } from "@featurevisor/types";
 import type { CustomParser } from "@featurevisor/parsers";
 import { isEntityKey } from "@featurevisor/expressions";
 
 import type { ProjectConfig } from "../config";
 import { AttributeNamespaceError } from "../datasource/attributeNamespaces";
+import { EntityParseError, describeParseError } from "../datasource/parseError";
+import { readWhenChanged, type FileStamp } from "../datasource/fileReads";
 import { Datasource } from "../datasource/datasource";
 import { FilesystemAdapter } from "../datasource/filesystemAdapter";
 import { isScenarioSpec } from "../datasource/testSpecs";
 import type { Dependencies } from "../dependencies";
-import { suggestKey } from "../linter/diagnostics";
+import { suggestKey } from "../linter/suggestKey";
 import { unifiedDiff } from "../rewrite/diff";
 import { BUILT_IN_PARSERS } from "../rewrite/lines";
 import {
@@ -23,10 +25,11 @@ import {
   plural,
   reference,
 } from "./errors";
-import { hashText, isFormatted, renderFile } from "./files";
+import { hashText } from "./hash";
+import { formatPointer } from "./pointer";
 import { ENTITY_TYPES } from "./request";
 import { stagedDatasource } from "./stagedDatasource";
-import { clone } from "./values";
+import { clone, isObject, notJson, typeName } from "./values";
 import type { FileWrite } from "./write";
 
 /**
@@ -50,8 +53,8 @@ interface State {
   formatted?: boolean;
   hash?: string;
   value?: unknown;
-  /** Why it could not be read */
-  error?: string;
+  /** What reading it threw */
+  error?: unknown;
   /** False when a change could not be merged into the file's lines, so it was written whole */
   merged?: boolean;
 }
@@ -95,12 +98,18 @@ export interface Definition {
 
 const id = (type: EntityType, key: string) => `${type}\0${key}`;
 
+/** A definition's file as it was last read, and its value once something asked for it */
+interface FileRead {
+  text: string;
+  hash: string;
+  value?: unknown;
+}
+
 /**
- * Parsed files, by path, kept as long as the datasource they came through. A caller that keeps
- * one between requests, as a server does, has a file parsed again only once it changes. A custom
- * parser may read more than the file it is given, so its results are never kept.
+ * Files read, by path, kept as long as the datasource they came through. A caller that keeps one
+ * between requests, as a server does, has a file read and parsed again only once it changes.
  */
-const parsedFiles = new WeakMap<Datasource, Map<string, { hash: string; value: unknown }>>();
+const filesRead = new WeakMap<Datasource, Map<string, FileRead & FileStamp>>();
 
 /** Whether two keys, in parts, name one file or directory that they spell with other capitals */
 function sharePlace(a: string[], b: string[]): boolean {
@@ -119,22 +128,18 @@ export class Stage {
   /** Where each renamed definition started, by its new identity */
   private renames = new Map<string, { type: EntityType; from: string }>();
   private staged?: Datasource;
+  /** Definitions that could not be read and were passed over, as warnings */
+  readonly unread = new Map<string, InstructionIssue>();
   /** What was worked out from the project as it is staged now */
   private derived = new Map<string, Promise<unknown>>();
-  private parsed?: Map<string, { hash: string; value: unknown }>;
+  private files: Map<string, FileRead & FileStamp>;
 
-  /** `owner` is the datasource the caller keeps, which one made for a Set is not */
-  constructor(
-    readonly deps: StageDependencies,
-    owner: Datasource = deps.datasource,
-  ) {
+  constructor(readonly deps: StageDependencies) {
     this.parser = deps.projectConfig.parser as CustomParser;
     // A custom adapter built on files keeps them where the filesystem adapter would
     this.fileBacked = deps.datasource.getAdapter() instanceof FilesystemAdapter;
-    if (BUILT_IN_PARSERS.has(this.parser)) {
-      if (!parsedFiles.has(owner)) parsedFiles.set(owner, new Map());
-      this.parsed = parsedFiles.get(owner);
-    }
+    this.files = filesRead.get(deps.datasource) ?? new Map();
+    filesRead.set(deps.datasource, this.files);
   }
 
   get config() {
@@ -232,19 +237,15 @@ export class Stage {
     const source: Source = { exists: false };
     if (this.fileBacked) {
       source.file = datasource.getEntitySourcePath(type, key);
-      if (listed && source.file && fs.existsSync(source.file)) {
-        const bytes = fs.readFileSync(source.file);
-        source.exists = true;
-        source.text = bytes.toString("utf8");
-        source.hash = hashText(bytes);
-      }
+      const read = listed && source.file ? this.readFile(source.file) : undefined;
+      if (read) Object.assign(source, { exists: true, text: read.text, hash: read.hash });
     } else if (listed) {
       source.exists = true;
       try {
         source.value = await datasource.readAuthoredEntity(type, key);
         source.hash = hashText(JSON.stringify(source.value));
       } catch (error) {
-        source.error = messageOf(error);
+        source.error = error;
       }
     }
     this.sources.set(id(type, key), source);
@@ -313,8 +314,11 @@ export class Stage {
     await this.checkSpelling(type, key, leaving);
   }
 
-  /** The definition's value, as the request has it so far */
-  async read(type: EntityType, key: string): Promise<unknown> {
+  /**
+   * The definition's value, as the request has it so far. One that cannot be read throws what the
+   * project's own datasource would, so lint and the builder say of it what they say on disk.
+   */
+  async load(type: EntityType, key: string): Promise<unknown> {
     const current = await this.current(type, key);
     if (!current) throw notFound(type, key);
     const { file, text, hash } = current;
@@ -322,32 +326,79 @@ export class Stage {
       try {
         current.value = this.parse(file!, text, hash!);
       } catch (error) {
-        current.error = messageOf(error);
+        current.error = new EntityParseError(file!, error, this.deps.rootDirectoryPath);
       }
     }
-    if (current.error !== undefined) {
-      throw new InstructionError(
-        "read_failed",
-        `${describe(type, key, true)} could not be read: ${current.error}`,
-        { ...reference(type, key), file: this.relative(file), details: { hash } },
-      );
-    }
+    if (current.error !== undefined) throw current.error;
     return clone(current.value);
   }
 
-  /** A file's value, parsed once for as long as the file stays the same */
+  /** The definition's value, or an error that says why it cannot be read, and where in its file */
+  async read(type: EntityType, key: string): Promise<unknown> {
+    let error: unknown;
+    try {
+      const value = await this.load(type, key);
+      if (value !== undefined && value !== null) return value;
+      error = "The file holds no value.";
+    } catch (thrown) {
+      if (thrown instanceof InstructionError) throw thrown;
+      error = thrown instanceof EntityParseError ? thrown.cause : thrown;
+    }
+    const { file, hash } = (await this.current(type, key))!;
+    const { message, ...position } = describeParseError(error);
+    throw new InstructionError(
+      "read_failed",
+      `${describe(type, key, true)} could not be read: ${message}`,
+      { ...reference(type, key), file: this.relative(file), ...position, details: { hash } },
+    );
+  }
+
+  /** Goes on without a definition that cannot be read. The response warns of it once. */
+  passOver(error: unknown, hint?: string) {
+    if (!(error instanceof InstructionError) || error.code !== "read_failed") throw error;
+    const { code, message, extra } = error;
+    this.unread.set(message, { code, message, ...extra, ...(hint ? { hint } : {}) });
+  }
+
+  /** The text of a definition's file, as the request has it so far */
+  async sourceOf(type: EntityType, key: string): Promise<string> {
+    this.expectFiles(type, key);
+    return (await this.current(type, key))!.text!;
+  }
+
+  /** A definition's file, or undefined when there is none any more */
+  private readFile(file: string): FileRead | undefined {
+    const before = this.files.get(file);
+    try {
+      const read = readWhenChanged<FileRead>(file, before, (bytes) => {
+        const hash = hashText(bytes);
+        return before?.hash === hash ? before : { text: bytes.toString("utf8"), hash };
+      });
+      this.files.set(file, read);
+      return read;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      this.files.delete(file);
+      return undefined;
+    }
+  }
+
+  /**
+   * A file's value, parsed once for as long as the file stays the same. A custom parser may read
+   * more than the file it is given, so its results are never kept.
+   */
   private parse(file: string, text: string, hash: string): unknown {
-    const known = this.parsed?.get(file);
-    if (known?.hash === hash) return known.value;
+    const known = BUILT_IN_PARSERS.has(this.parser) ? this.files.get(file) : undefined;
+    const same = known?.hash === hash;
+    if (same && known.value !== undefined) return known.value;
     const value = this.parser.parse(text, file);
-    if (value === undefined || value === null) throw new Error("The file holds no value.");
-    this.parsed?.set(file, { hash, value });
+    if (same) known.value = value;
     return value;
   }
 
   /**
    * Every definition of the given kinds that can be read, one at a time, as the request has them so
-   * far. An unreadable one is lint's to report. With `naming`, a definition whose file cannot hold
+   * far, passing over the others. With `naming`, a definition whose file cannot hold
    * that key is left out without being parsed: a built in format writes a key as it is, unless a
    * backslash escapes part of it.
    */
@@ -357,14 +408,15 @@ export class Stage {
   ): AsyncGenerator<Definition> {
     for (const type of types) {
       for (const key of await this.keys(type)) {
-        if (naming !== undefined && this.parsed) {
+        if (naming !== undefined && BUILT_IN_PARSERS.has(this.parser)) {
           const text = (await this.current(type, key))?.text;
           if (text !== undefined && !text.includes(naming) && !text.includes("\\")) continue;
         }
         let value: unknown;
         try {
           value = await this.read(type, key);
-        } catch {
+        } catch (error) {
+          this.passOver(error, naming && `It may name "${naming}", so check it by hand.`);
           continue;
         }
         yield { type, key, value };
@@ -381,6 +433,12 @@ export class Stage {
   /** The definition's hash, as the request has it so far */
   async hash(type: EntityType, key: string): Promise<string | undefined> {
     return (await this.current(type, key))?.hash;
+  }
+
+  /** Where a definition is kept, known without asking the adapter again once it has been read */
+  path(type: EntityType, key: string): string | undefined {
+    const { datasource } = this.deps;
+    return this.sources.get(id(type, key))?.file ?? datasource.getEntitySourcePath(type, key);
   }
 
   /** The definition's file, relative to the project */
@@ -419,31 +477,82 @@ export class Stage {
   ) {
     // a caller in Node may use one object twice, or leave a field undefined
     value = clone(value);
-    if (
-      (type === "test" || type === "scenario") &&
-      isScenarioSpec(value) !== (type === "scenario")
-    ) {
+    await this.checkSpec(type, key, value);
+    const written = this.fileBacked
+      ? await this.render(type, key, value, template)
+      : { value, hash: hashText(JSON.stringify(value)) };
+    this.stage(type, key, { ...written, deleted: false, instruction });
+  }
+
+  /** Stages the text of a definition's file, as it is given */
+  async writeSource(type: EntityType, key: string, text: string, instruction: number) {
+    this.expectFiles(type, key);
+    const file = (await this.source(type, key)).file!;
+    const invalid = (message: string, at: object = {}) =>
+      new InstructionError("invalid_value", message, {
+        ...reference(type, key),
+        file: this.relative(file),
+        ...at,
+      });
+    let value: unknown;
+    try {
+      value = this.parser.parse(text, file);
+    } catch (error) {
+      const { message, ...position } = describeParseError(error);
+      throw invalid(`The source of ${describe(type, key)} cannot be parsed: ${message}`, position);
+    }
+    if (!isObject(value)) {
+      throw invalid(
+        `The source of ${describe(type, key)} holds ${typeName(value)}, not an object.`,
+      );
+    }
+    const unfit = notJson(value);
+    if (unfit) {
+      throw invalid(`The source of ${describe(type, key)} holds a value that ${unfit.why}.`, {
+        path: formatPointer(unfit.path),
+      });
+    }
+    await this.checkSpec(type, key, value);
+    this.stage(type, key, {
+      file,
+      text,
+      value,
+      hash: hashText(text),
+      deleted: false,
+      instruction,
+    });
+  }
+
+  /** Requires definitions kept in files, to read or write one as text */
+  private expectFiles(type: EntityType, key: string) {
+    if (this.fileBacked) return;
+    throw new InstructionError(
+      "not_supported",
+      `This project's adapter does not keep definitions in files, so ${describe(type, key)} has no source. Use its value.`,
+      reference(type, key),
+    );
+  }
+
+  /** Tests and scenarios are told apart by their contents, and share their keys */
+  private async checkSpec(type: EntityType, key: string, value: unknown) {
+    if (type !== "test" && type !== "scenario") return;
+    if (isScenarioSpec(value) !== (type === "scenario")) {
       throw new InstructionError(
         "invalid_value",
         type === "scenario"
           ? `A scenario has root "checks" and no "feature", "segment", "variable" or "schema". Write a spec about one definition as a test.`
-          : `This value has root "checks", so it is a scenario. Write it as { "scenario": "${key}" }.`,
+          : `This value has root "checks", so it is a scenario. ${(await this.exists(type, key)) ? `Delete the test, then create it as { "scenario": "${key}" }, in one request` : `Write it as { "scenario": "${key}" }`}.`,
         reference(type, key),
       );
     }
-    const other = type === "test" ? "scenario" : type === "scenario" ? "test" : undefined;
-    if (other && (await this.exists(other, key))) {
+    const other = type === "test" ? "scenario" : "test";
+    if (await this.exists(other, key)) {
       throw new InstructionError(
         "already_exists",
         `${describe(other, key, true)} already uses this key, and tests and scenarios share their keys.`,
         reference(type, key),
       );
     }
-
-    const written = this.fileBacked
-      ? await this.render(type, key, value, template)
-      : { value, hash: hashText(JSON.stringify(value)) };
-    this.stage(type, key, { ...written, deleted: false, instruction });
   }
 
   /**
@@ -456,6 +565,7 @@ export class Stage {
     value: unknown,
     template = { type, key },
   ): Promise<State> {
+    const { isFormatted, renderFile } = require("./files") as typeof import("./files");
     const { config } = this;
     const file = (await this.source(type, key)).file!;
     const from = await this.current(template.type, template.key);

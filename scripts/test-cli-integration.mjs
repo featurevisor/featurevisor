@@ -915,6 +915,33 @@ function testInstructions() {
 
   fail(project, ["execute", "rollout.json"], /"code": ?"conflict"/);
 
+  // the file's own text takes the change back, and the datafile built says so
+  const undo = [
+    { op: "datafile", environment: "production", target: "checkout" },
+    { op: "replace", feature: "discount", source: original },
+    { op: "datafile", environment: "production", target: "checkout" },
+  ];
+  runJson(project, ["execute", JSON.stringify(undo)], ({ results: [changed, , undone] }) => {
+    const everyone = ({ datafile }) => datafile.features.discount.traffic[1].percentage;
+    assert.deepEqual([everyone(changed), everyone(undone)], [25000, 0]);
+    assert.notEqual(changed.datafile.revision, undone.datafile.revision);
+  });
+  assert.equal(readFileSync(discount, "utf8"), original, "the source was not written as given");
+  // a datafile is what `build` gives, every schema included when it is for no Target
+  for (const target of [undefined, "checkout"]) {
+    const selection = ["--environment=production", ...(target ? [`--target=${target}`] : [])];
+    const build = ["build", "--json", "--no-state-files", "--revision-from-hash", ...selection];
+    const datafile = JSON.stringify({ op: "datafile", environment: "production", target });
+    runJson(project, build, (built) => {
+      runJson(project, ["execute", datafile], ({ results }) => {
+        assert.deepEqual(results[0].datafile, built);
+      });
+    });
+  }
+  runJson(project, ["execute", "--dry-run", "rollout.json"], (response) => {
+    assert.equal(response.ok, true, "the hash a definition had is not its hash again");
+  });
+
   // specs run against the change, and stop it when they fail
   const enable = [{ op: "replace", path: "/rules/production/@1/percentage", value: 100 }];
   const guarded = [

@@ -28,7 +28,7 @@ export function stagedDatasource(stage: Stage): Datasource {
       return stage.exists(type, key);
     }
     readEntity<T>(type: EntityType, key: string) {
-      return stage.read(type, key) as Promise<T>;
+      return stage.load(type, key) as Promise<T>;
     }
     writeEntity<T>(): Promise<T> {
       return refuse("definitions");
@@ -37,13 +37,13 @@ export function stagedDatasource(stage: Stage): Datasource {
       return refuse("definitions");
     }
     getEntityPath(type: EntityType, key: string) {
-      return base.getEntitySourcePath(type, key) ?? key;
+      return stage.path(type, key) ?? key;
     }
     getTestSourcePath(key: string) {
-      return base.getTestSourcePath(key);
+      return stage.path("test", key) ?? key;
     }
     getScenarioSourcePath(key: string) {
-      return base.getScenarioSourcePath(key);
+      return stage.path("scenario", key) ?? key;
     }
     async readState(environment: string | false) {
       return clone(await base.readState(environment));

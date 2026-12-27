@@ -12,7 +12,7 @@ import {
   getCompatibilityCLIOptions,
   type CLIOptionDefinitions,
 } from "./options";
-import { commonPlugins, nonProjectPlugins, projectBasedPlugins } from "./plugins";
+import { commonCommands, nonProjectCommands, projectCommands } from "./plugins";
 import { suggestCLIName, suggestUnknownOptions, toDashedOptionName } from "./suggestions";
 
 export interface ParsedOptions {
@@ -185,22 +185,19 @@ export async function runCLI(runnerOptions: RunnerOptions) {
   }
 
   try {
-    if (projectConfig && datasource) {
-      for (const plugin of [...projectBasedPlugins, ...(projectConfig.plugins || [])]) {
-        registerPlugin(plugin);
-      }
-    } else {
-      for (const plugin of nonProjectPlugins) {
-        registerPlugin(plugin);
-      }
-      if (runnerOptions.includeProjectCommands) {
-        for (const plugin of projectBasedPlugins) {
-          registerPlugin(plugin);
-        }
-      }
+    const inProject = projectConfig && datasource;
+    const commands = {
+      ...(inProject ? {} : nonProjectCommands),
+      ...(inProject || runnerOptions.includeProjectCommands ? projectCommands : {}),
+      ...commonCommands,
+    };
+    // a run that starts with a command needs only that one, and the names of the others
+    const asked = Object.keys(commands).find((name) => name === args[0]);
+    for (const [name, load] of Object.entries(commands)) {
+      if (asked === undefined || asked === name) registerPlugin(load());
+      else registeredSubcommands.push(name);
     }
-
-    for (const plugin of commonPlugins) {
+    for (const plugin of (inProject && projectConfig.plugins) || []) {
       registerPlugin(plugin);
     }
 

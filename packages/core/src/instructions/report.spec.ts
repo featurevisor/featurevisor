@@ -1,4 +1,4 @@
-import type { Instruction, InstructionsResponse } from "@featurevisor/types";
+import type { Instruction, InstructionResult, InstructionsResponse } from "@featurevisor/types";
 
 import { formatReport } from "./report";
 
@@ -103,6 +103,61 @@ describe("the terminal report", () => {
         "    pattern_reference  target web /includeFeatures/0  Check the pattern.",
         "",
         "  Dry run: 2 files would be written. Run it without --dry-run to write them.",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("keeps to what a person can read of long results", () => {
+    const hash = "1";
+    const checkout = { segment: "nl", path: "/rules/production/@nl/conditions" };
+    const datafile = {
+      schemaVersion: "4",
+      revision: "aBc",
+      features: { checkout: {} },
+      segments: {},
+    };
+    const report = formatReport(
+      [
+        { op: "list", type: "feature", values: ["/archived"], references: true },
+        { op: "read", segment: "nl", source: true },
+        { op: "datafile", environment: "production" },
+      ],
+      response({
+        results: [
+          {
+            items: [
+              {
+                feature: "checkout",
+                hash,
+                values: { "/archived": true },
+                uses: [checkout],
+                usedBy: [],
+              },
+            ],
+          },
+          { segment: "nl", hash, file: "segments/nl.yml", source: "# Dutch\nconditions: nl\n" },
+          { datafile } as unknown as InstructionResult<"datafile">,
+        ],
+      }),
+    );
+    expect(report).toBe(
+      [
+        "",
+        "  ✓ list",
+        "      feature checkout  1  uses 1  used by 0",
+        "        {",
+        '          "/archived": true',
+        "        }",
+        "  ✓ read       segment nl",
+        "      hash 1  segments/nl.yml",
+        "      # Dutch",
+        "      conditions: nl",
+        "",
+        "  ✓ datafile",
+        "      revision aBc  features 1  global variables 0  segments 0  bytes 79",
+        "",
+        "  Done. Nothing changed.",
         "",
       ].join("\n"),
     );

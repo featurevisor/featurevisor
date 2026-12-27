@@ -1,9 +1,9 @@
 import { formatJson, parsers, type CustomParser } from "@featurevisor/parsers";
 
 /**
- * Text tools for the commands that rewrite definition files, fmt, migrate, convert and promote,
- * which load them only when they write. A rewrite merges its change into a file's own lines, so
- * every line the change does not touch stays exactly as written.
+ * Text tools for the commands that rewrite definition files, such as fmt, migrate, convert and
+ * promote. A rewrite merges its change into a file's own lines, so every line the change does not
+ * touch stays exactly as written.
  */
 
 /** For each line of `a`, its line in `b` when both are on the longest common subsequence */

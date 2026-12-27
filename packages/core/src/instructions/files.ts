@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import type { EntityType } from "@featurevisor/types";
 import { parsers, type CustomParser } from "@featurevisor/parsers";
 import {
@@ -21,11 +19,6 @@ import { getFormatExpressionOptions } from "../formatter/expressions";
 import { load, render } from "../rewrite/documents";
 import { lineEndings, yamlOptions } from "../rewrite/lines";
 import { isDate, isObject, jsonEqual, own } from "./values";
-
-/** The version of a file's bytes: the first 16 hexadecimal characters of their SHA-256 */
-export function hashText(text: string | Buffer): string {
-  return createHash("sha256").update(text).digest("hex").slice(0, 16);
-}
 
 export interface RenderedFile {
   text: string;

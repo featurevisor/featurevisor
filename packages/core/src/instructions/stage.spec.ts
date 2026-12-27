@@ -8,6 +8,7 @@ import { parsers } from "@featurevisor/parsers";
 
 import { getProjectConfig } from "../config/projectConfig";
 import { Datasource } from "../datasource";
+import { lintProject } from "../linter/lintProject";
 import { InstructionError } from "./errors";
 import { executeInstructions } from "./execute";
 import * as writing from "./write";
@@ -418,6 +419,100 @@ type: string
     expect(await description()).toBe("Theirs");
   });
 
+  it("parses each file once for a caller that keeps its datasource, with Sets as without", async () => {
+    for (const sets of [false, true]) {
+      if (sets) {
+        fs.mkdirSync(at("sets/web"), { recursive: true });
+        for (const directory of ["attributes", "features", "segments", "tests"]) {
+          fs.renameSync(at(directory), at(`sets/web/${directory}`));
+        }
+      }
+      config = { sets };
+      kept = new Datasource({ ...getProjectConfig(root), ...config }, root);
+      const parse = jest.spyOn(parsers.yml, "parse");
+      try {
+        const list = { op: "list", values: true };
+        const request = sets ? { set: "web", instructions: [list] } : list;
+        const first = await run(request);
+        expect(first.errors).toEqual([]);
+        const parsed = parse.mock.calls.length;
+        expect(parsed).toBeGreaterThan(0);
+        expect((await run(request)).results).toEqual(first.results);
+        expect(parse.mock.calls.length).toBe(parsed);
+      } finally {
+        parse.mockRestore();
+      }
+    }
+  });
+
+  it("works on beside a file it cannot read, and warns of it where that matters", async () => {
+    write("features/broken.yml", "description: 'open\nrules: countries.nl\n");
+    write("features/empty.yml", "");
+    // what lint says of it through instructions is what it says of it on disk
+    const projectConfig = getProjectConfig(root);
+    const datasource = new Datasource(projectConfig, root);
+    const deps = { rootDirectoryPath: root, projectConfig, datasource, options: {} };
+    const onDisk = await lintProject(deps, { json: true });
+    const linted = (await run({ op: "lint" })).results[0] as InstructionResult<"lint">;
+    expect(linted.errors.map(({ message }) => message)).toEqual(
+      onDisk.errors.map(({ message }) => message),
+    );
+
+    const description = replace("/description", "Country, as ISO 3166 has it");
+    const unrelated = await run({ op: "update", attribute: "country", patch: description });
+    expect(unrelated).toMatchObject({ ok: true, written: true });
+    expect(unrelated.warnings.map(({ code }) => code)).toEqual(["existing_errors"]);
+
+    const unread = {
+      code: "read_failed",
+      message: expect.stringContaining('Feature "broken" could not be read: '),
+      feature: "broken",
+      file: "features/broken.yml",
+      line: 3,
+      column: 1,
+    };
+    const listed = await run([
+      { op: "list", type: "segment", references: true },
+      { op: "list", type: "feature", values: true },
+    ]);
+    expect(listed.warnings).toEqual([
+      expect.objectContaining(unread),
+      expect.objectContaining({
+        message: 'Feature "empty" could not be read: The file holds no value.',
+      }),
+    ]);
+    const renamed = await run({ op: "rename", segment: "countries.nl", to: "countries.be" });
+    expect(renamed.ok).toBe(true);
+    expect(renamed.warnings).toContainEqual(
+      expect.objectContaining({
+        ...unread,
+        hint: 'It may name "countries.nl", so check it by hand.',
+      }),
+    );
+    expect(await problems({ op: "datafile" })).toEqual([
+      expect.stringMatching(
+        /^build_failed: .*features\/broken\.yml:3:1: .*\. Lint it to see why\.$/,
+      ),
+    ]);
+  });
+
+  it("takes a scenario nothing could read once it is corrected", async () => {
+    const scenario =
+      "description: Cart\nat: 90\ncontext:\n  userId: user-1\n\nchecks:\n  - feature: checkout\n    enabled: false\n";
+    write("tests/cart.spec.yml", `${scenario}zz: 'open\n`);
+    // until it can be read, it is listed as a test
+    const source = { source: scenario };
+    expect(await problems({ op: "replace", test: "cart", ...source })).toEqual([
+      'invalid_value: This value has root "checks", so it is a scenario. Delete the test, then create it as { "scenario": "cart" }, in one request.',
+    ]);
+    const repair = [
+      { op: "delete", test: "cart" },
+      { op: "create", scenario: "cart", ...source },
+    ];
+    expect((await run(repair)).errors).toEqual([]);
+    expect(read("tests/cart.spec.yml")).toBe(scenario);
+  });
+
   it("answers from the project as each instruction finds it, however often it is asked", async () => {
     const evaluate = {
       op: "evaluate",
@@ -540,6 +635,15 @@ type: string
     expect(await list({ "/archived": true })).toEqual(["plan"]);
     expect(await list({ "/archived": null })).toEqual(["country", "userId"]);
     expect(await list({ "/metadata/owner": null })).toEqual(["country", "plan", "userId"]);
+  });
+
+  it("describes with copies, which a caller may change", async () => {
+    kept = new Datasource(getProjectConfig(root), root);
+    const first = (await run({ op: "describe" })).results[0] as InstructionResult<"describe">;
+    const before = structuredClone(first);
+    first.ops.length = 0;
+    first.config.tags.push("changed");
+    expect((await run({ op: "describe" })).results[0]).toEqual(before);
   });
 
   it("describes the settings an author has to follow, without paths or code", async () => {

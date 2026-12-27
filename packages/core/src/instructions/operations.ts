@@ -10,19 +10,27 @@ import type {
 } from "@featurevisor/types";
 
 import type { ProjectConfig } from "../config";
-import { matchesFeaturePatterns, normalizeOptionValues } from "../targeting";
 import { InstructionError, describe, reference } from "./errors";
-import { evaluate } from "./evaluate";
-import { hashText } from "./files";
+import { hashText } from "./hash";
 import { PatchError, applyPatch } from "./patch";
 import { PointerError, getPointer, keyedPointer, readPointer } from "./pointer";
-import { matrixMentions, patternsMatching, referencesIn, renameReferences } from "./references";
 import { ENTITY_TYPES, OPS, entityOf } from "./request";
-import { test } from "./specs";
 import type { Stage } from "./stage";
-import { referenceOptions, usedBy, usesOf } from "./usages";
-import { brief, isObject, jsonEqual, notJson } from "./values";
-import { lintIssues, lintStaged } from "./validate";
+import { brief, clone, isObject, jsonEqual, notJson } from "./values";
+
+/**
+ * What only some operations need, loaded by the first that does: lint, the builder, the test runner
+ * and the reader of queries each take longer to load than most reads take to run.
+ */
+const modules = {
+  datafile: () => require("./datafile") as typeof import("./datafile"),
+  evaluate: () => require("./evaluate") as typeof import("./evaluate"),
+  references: () => require("./references") as typeof import("./references"),
+  specs: () => require("./specs") as typeof import("./specs"),
+  targeting: () => require("../targeting") as typeof import("../targeting"),
+  usages: () => require("./usages") as typeof import("./usages"),
+  validate: () => require("./validate") as typeof import("./validate"),
+};
 
 export interface OperationContext {
   stage: Stage;
@@ -88,12 +96,12 @@ export function describeProject(
   const settings = AUTHORING_SETTINGS.filter((name) => config[name] !== undefined);
   return {
     version: 1,
-    ops: OPS,
+    ops: [...OPS],
     sets,
     extension: parser.extension,
     atomic: fileBacked,
     config: Object.fromEntries(
-      settings.map((name) => [name, config[name]]),
+      settings.map((name) => [name, clone(config[name])]),
     ) as unknown as DescribedConfig,
   };
 }
@@ -105,6 +113,16 @@ function matchesWhere(value: unknown, where: Record<string, unknown>) {
     if (jsonEqual(found.value, expected)) return true;
     return Array.isArray(found.value) && found.value.some((item) => jsonEqual(item, expected));
   });
+}
+
+/** What each pointer finds in a value, without those that find nothing */
+function pick(value: unknown, pointers: string[]) {
+  return Object.fromEntries(
+    pointers.flatMap((pointer) => {
+      const found = readPointer(value, pointer);
+      return found.found ? [[pointer, found.value]] : [];
+    }),
+  );
 }
 
 async function written(stage: Stage, type: EntityType, key: string) {
@@ -129,60 +147,65 @@ const OPERATIONS: {
     };
   },
 
-  async list(instruction, { stage, warnings }) {
-    const kinds: readonly string[] =
-      instruction.type === undefined ? ENTITY_TYPES : normalizeOptionValues(instruction.type);
+  async list({ type: kinds, keys, where, values, references }, { stage }) {
+    const { matchesFeaturePatterns } = modules.targeting();
+    const graph = references ? await modules.usages().allReferences(stage) : undefined;
     const items: InstructionResult<"list">["items"] = [];
     for (const type of ENTITY_TYPES) {
-      if (!kinds.includes(type)) continue;
+      if (kinds !== undefined && ![kinds].flat().includes(type)) continue;
       for (const key of await stage.keys(type)) {
-        if (instruction.keys && !matchesFeaturePatterns(key, instruction.keys)) continue;
-        const hash = (await stage.hash(type, key)) ?? "";
-        if (!instruction.where && !instruction.values) {
-          items.push({ ...reference(type, key), hash });
-          continue;
-        }
+        if (keys && !matchesFeaturePatterns(key, keys)) continue;
         let value: unknown;
         try {
-          value = await stage.read(type, key);
+          if (where || values || references) value = await stage.read(type, key);
         } catch (error) {
-          if (!(error instanceof InstructionError) || error.code !== "read_failed") throw error;
-          warnings.push({ code: error.code, message: error.message, ...error.extra });
+          stage.passOver(error);
           continue;
         }
-        if (instruction.where && !matchesWhere(value, instruction.where)) continue;
-        items.push({ ...reference(type, key), hash, ...(instruction.values ? { value } : {}) });
+        if (where && !matchesWhere(value, where)) continue;
+        items.push({
+          ...reference(type, key),
+          hash: (await stage.hash(type, key)) ?? "",
+          ...(values === true ? { value } : {}),
+          ...(Array.isArray(values) ? { values: pick(value, values) } : {}),
+          ...graph?.(type, key),
+        });
       }
     }
     return { items };
   },
 
-  async read({ type, key, path }, { stage }) {
+  async read({ type, key, path, source }, { stage }) {
     await stage.expect(type, key);
-    let value = await stage.read(type, key);
-    if (path !== undefined) {
-      try {
-        value = getPointer(value, path);
-      } catch (error) {
-        if (!(error instanceof PointerError)) throw error;
+    let value: unknown;
+    try {
+      value = await stage.read(type, key);
+      if (path !== undefined) value = getPointer(value, path);
+    } catch (error) {
+      if (error instanceof PointerError) {
         throw new InstructionError("not_found", error.message, {
           ...reference(type, key),
           path: error.path,
         });
       }
+      // its text can be read all the same, to be corrected and given back
+      if (!source) throw error;
+      stage.passOver(error);
     }
     return {
       ...reference(type, key),
       hash: (await stage.hash(type, key))!,
       ...(stage.fileBacked ? { file: await stage.file(type, key) } : {}),
       ...(path !== undefined ? { path } : {}),
-      value,
+      ...(value !== undefined ? { value } : {}),
+      ...(source ? { source: await stage.sourceOf(type, key) } : {}),
     };
   },
 
   async references({ type, key }, { stage }) {
     // a misspelt key would otherwise answer that nothing uses it
     await stage.expect(type, key);
+    const { usedBy, usesOf } = modules.usages();
     return {
       ...reference(type, key),
       uses: await usesOf(stage, type, key),
@@ -192,6 +215,7 @@ const OPERATIONS: {
 
   async lint({ type, key }, { stage }) {
     if (type) await stage.expect(type, key);
+    const { lintIssues, lintStaged } = modules.validate();
     const { hasError, errors, warnings = [] } = await lintStaged(stage, type, key);
     return {
       valid: !hasError,
@@ -200,19 +224,23 @@ const OPERATIONS: {
     };
   },
 
-  test,
+  test: (instruction, context) => modules.specs().test(instruction, context),
 
-  evaluate,
+  evaluate: (instruction, context) => modules.evaluate().evaluate(instruction, context),
 
-  async create({ type, key, value }, { stage, index }) {
+  datafile: (instruction, context) => modules.datafile().datafile(instruction, context),
+
+  async create({ type, key, value, source }, { stage, index }) {
     await stage.expectFree(type, key);
-    await stage.write(type, key, value, index);
+    if (source === undefined) await stage.write(type, key, value, index);
+    else await stage.writeSource(type, key, source, index);
     return written(stage, type, key);
   },
 
-  async replace({ type, key, value, ifMatch }, { stage, index }) {
+  async replace({ type, key, value, source, ifMatch }, { stage, index }) {
     await stage.expect(type, key, ifMatch);
-    await stage.write(type, key, value, index);
+    if (source === undefined) await stage.write(type, key, value, index);
+    else await stage.writeSource(type, key, source, index);
     return written(stage, type, key);
   },
 
@@ -265,6 +293,9 @@ const OPERATIONS: {
       warnings.push({ code, message, ...about, ...(path ? { path } : {}), instruction: index });
     const updated: EntityReference[] = [];
     if (updateReferences !== false) {
+      const { matrixMentions, patternsMatching, referencesIn, renameReferences } =
+        modules.references();
+      const { referenceOptions } = modules.usages();
       const options = await referenceOptions(stage, type === "attribute" ? [key] : []);
       const renamed = { type, from: key, to };
       for await (const { type: kind, key: name, value } of stage.definitions(ENTITY_TYPES, key)) {

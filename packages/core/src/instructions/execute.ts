@@ -9,13 +9,12 @@ import type {
 
 import type { ProjectConfig } from "../config";
 import type { Datasource } from "../datasource";
-import { suggestKey } from "../linter/diagnostics";
+import { suggestKey } from "../linter/suggestKey";
 import { InstructionError, messageOf, reference } from "./errors";
 import { KINDS } from "../rewrite/files";
-import { describeProject, projectHash, runOperation } from "./operations";
+import { describeProject, projectHash, runOperation, type OperationContext } from "./operations";
 import { RequestError, isWrite, readRequest } from "./request";
 import { Stage, type StagedChange } from "./stage";
-import { validate } from "./validate";
 import { withLock, writeFiles } from "./write";
 
 export interface InstructionsDependencies {
@@ -116,6 +115,18 @@ async function writeThroughAdapter(
   }
 }
 
+/** The datasource of each Set, kept as long as the project's, so what one has read stays read */
+const setDatasources = new WeakMap<Datasource, Map<string, Datasource>>();
+
+function datasourceOf(project: Datasource, set: string | undefined): Datasource {
+  if (set === undefined) return project;
+  const kept = setDatasources.get(project) ?? new Map<string, Datasource>();
+  setDatasources.set(project, kept);
+  const datasource = kept.get(set) ?? project.forSet(set);
+  kept.set(set, datasource);
+  return datasource;
+}
+
 /** Runs a request that has been read, filling in its response */
 async function run(
   deps: InstructionsDependencies,
@@ -133,9 +144,9 @@ async function run(
       `The request works in Set "${set}", but it was run for Set "${options.set}". Name one of them.`,
     );
   }
-  const datasource = set === undefined ? deps.datasource : deps.datasource.forSet(set);
+  const datasource = datasourceOf(deps.datasource, set);
   const projectConfig = set === undefined ? deps.projectConfig : datasource.getConfig();
-  const stage = new Stage({ ...deps, projectConfig, datasource }, deps.datasource);
+  const stage = new Stage({ ...deps, projectConfig, datasource });
 
   if (sets && set === undefined) {
     if (request.ifMatch !== undefined || request.instructions.some(({ op }) => op !== "describe")) {
@@ -160,8 +171,23 @@ async function run(
     }
   }
 
-  for (const [index, instruction] of request.instructions.entries()) {
-    const context = { stage, index, warnings: response.warnings, set, sets };
+  try {
+    await runStaged(stage, request.instructions, { set, sets }, response);
+  } finally {
+    response.warnings.push(...stage.unread.values());
+  }
+  response.ok = response.errors.length === 0;
+}
+
+/** Runs instructions over the stage, and validates and writes what they change */
+async function runStaged(
+  stage: Stage,
+  instructions: Instruction[],
+  project: Pick<OperationContext, "set" | "sets">,
+  response: InstructionsResponse,
+) {
+  for (const [index, instruction] of instructions.entries()) {
+    const context = { ...project, stage, index, warnings: response.warnings };
     try {
       response.results.push(await runOperation(instruction, context));
     } catch (error) {
@@ -184,17 +210,18 @@ async function run(
     } as InstructionIssue);
   }
   if (changes.length) {
+    const { validate } = require("./validate") as typeof import("./validate");
     const { errors, warnings } = await validate(stage, changes);
-    response.errors.push(...errors, ...failedTests(request.instructions, response.results));
+    response.errors.push(...errors, ...failedTests(instructions, response.results));
     response.warnings.push(...warnings);
   }
 
   if (changes.length && !response.errors.length && !response.dryRun) {
     if (stage.fileBacked) {
       // a deletion never removes a definition directory, even one it empties
-      const keep = KINDS.map(([, setting]) => projectConfig[setting as keyof ProjectConfig]);
+      const keep = KINDS.map(([, setting]) => stage.config[setting as keyof ProjectConfig]);
       try {
-        writeFiles(deps.rootDirectoryPath, stage.writes(changes), keep as string[]);
+        writeFiles(stage.deps.rootDirectoryPath, stage.writes(changes), keep as string[]);
         response.written = true;
       } catch (error) {
         // a file that could not be put back stays changed
@@ -206,7 +233,6 @@ async function run(
       await writeThroughAdapter(stage, changes, response);
     }
   }
-  response.ok = response.errors.length === 0;
 }
 
 /**

@@ -5,7 +5,7 @@ import { execFileSync } from "child_process";
 import childProcess from "child_process";
 import { EventEmitter } from "events";
 import { PassThrough } from "stream";
-import type { CustomParser } from "@featurevisor/parsers";
+import { parsers, type CustomParser } from "@featurevisor/parsers";
 
 import { getProjectConfig } from "../config";
 import { buildDatafile } from "../builder";
@@ -242,6 +242,32 @@ describe("core: filesystemAdapter", () => {
     expect(fs.existsSync(path.join(root, "tests", "scenarios", "ready.spec.yml"))).toBe(true);
     await datasource.deleteScenario(key("checkout/ready"));
     await expect(datasource.scenarioExists(key("checkout/ready"))).resolves.toBe(false);
+  });
+
+  it("tells scenarios apart however their root is written, parsing only what may be one", async () => {
+    const root = createProject("module.exports = {};");
+    const parse = jest.spyOn(parsers.yml, "parse");
+    try {
+      const specs = {
+        plain: "checks:\n  - feature: checkout\n",
+        quoted: '"checks":\n  - feature: checkout\n',
+        escaped: '"\\u0063hecks":\n  - feature: checkout\n',
+        test: "feature: checkout\nassertions: []\n",
+        mention: "# checks the cart\nfeature: checkout\nassertions: []\n",
+      };
+      for (const [name, text] of Object.entries(specs)) {
+        writeFile(path.join(root, "tests", `${name}.yml`), text);
+      }
+      const datasource = new Datasource(getProjectConfig(root), root);
+      expect((await datasource.listScenarios()).sort()).toEqual(["escaped", "plain", "quoted"]);
+      expect((await datasource.listTests()).sort()).toEqual(["mention", "test"]);
+      expect(parse.mock.calls.map(([, file]) => path.basename(String(file), ".yml"))).not.toContain(
+        "test",
+      );
+    } finally {
+      parse.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("retains malformed and mixed specs for individual diagnostics", async () => {

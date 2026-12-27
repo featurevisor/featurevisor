@@ -1,4 +1,4 @@
-import type { DatafileContent } from "@featurevisor/types";
+import type { DatafileContent, SchemaKey } from "@featurevisor/types";
 
 import type { Dependencies } from "../dependencies";
 import { resolveTargets } from "../targeting";
@@ -17,6 +17,11 @@ export async function buildRuntimeDatafiles(
     environment: string | false;
     target?: string | string[];
     revision: string;
+    /** Give each datafile a hash of what it holds for a revision instead */
+    revisionFromHash?: boolean;
+    /** Schemas a datafile without a Target holds, which are otherwise left out of it */
+    includeSchemas?: SchemaKey[];
+    featurevisorVersion?: string;
     inflate?: number;
   },
 ): Promise<RuntimeDatafile[]> {
@@ -34,7 +39,10 @@ export async function buildRuntimeDatafiles(
       datasource,
       {
         revision: options.revision,
+        revisionFromHash: options.revisionFromHash,
         environment: options.environment,
+        includeSchemas: options.includeSchemas,
+        featurevisorVersion: options.featurevisorVersion,
         inflate: options.inflate,
       },
       existingState,
@@ -53,6 +61,8 @@ export async function buildRuntimeDatafiles(
         environment: options.environment,
         existingState,
         revision: options.revision,
+        revisionFromHash: options.revisionFromHash,
+        featurevisorVersion: options.featurevisorVersion,
         inflate: options.inflate,
       }),
     });

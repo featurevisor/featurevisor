@@ -73,15 +73,23 @@ const DETAILS: { [Op in InstructionOp]?: (result: InstructionResult<Op>) => stri
 
   list({ items }) {
     if (!items.length) return [dim("nothing matched")];
-    return items.map((item) => {
-      const line = `${named(item)}  ${dim(item.hash)}`;
-      return "value" in item ? `${line}\n${indent(json(item.value), "  ")}` : line;
+    return items.flatMap((item) => {
+      const found = item.value ?? item.values;
+      const { uses, usedBy } = item;
+      const counts = facts({
+        uses: uses && String(uses.length),
+        "used by": usedBy && String(usedBy.length),
+      });
+      return [
+        `${named(item)}  ${dim(item.hash)}${counts ? `  ${counts}` : ""}`,
+        ...(found === undefined ? [] : [indent(json(found), "  ")]),
+      ];
     });
   },
 
-  read: ({ hash, file, value }) => [
+  read: ({ hash, file, value, source }) => [
     `${facts({ hash })}${file ? `  ${dim(file)}` : ""}`,
-    json(value),
+    source ?? json(value),
   ],
 
   references({ uses, usedBy }) {
@@ -114,6 +122,20 @@ const DETAILS: { [Op in InstructionOp]?: (result: InstructionResult<Op>) => stri
       ...names.map(
         (name) => `  ${name} ${JSON.stringify(variables[name])}  ${because(why.variables[name])}`,
       ),
+    ];
+  },
+
+  datafile({ datafile }) {
+    const size = (entries: object | undefined) => String(Object.keys(entries ?? {}).length);
+    const { revision, features, segments, variables } = datafile;
+    return [
+      facts({
+        revision,
+        features: size(features),
+        "global variables": size(variables),
+        segments: size(segments),
+        bytes: String(Buffer.byteLength(JSON.stringify(datafile))),
+      }),
     ];
   },
 

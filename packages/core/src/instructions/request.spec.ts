@@ -19,7 +19,7 @@ describe("readRequest", () => {
     });
     // problems name the place in the request it stands for
     expect(problems({ op: "read", feature: "checkout", paht: "/rules" })).toEqual([
-      '/instructions/0/paht: "read" has no field "paht". It takes "path".',
+      '/instructions/0/paht: "read" has no field "paht". It takes "path", "source".',
     ]);
     // with "instructions" beside it, "op" is a misplaced field of a request
     expect(problems({ op: "describe", instructions: [{ op: "describe" }] })).toEqual([
@@ -62,6 +62,36 @@ describe("readRequest", () => {
         ],
       }).instructions,
     ).toHaveLength(5);
+  });
+
+  it("tells a Target an instruction works in from a definition it names", () => {
+    const instructions = [
+      { op: "evaluate", feature: "checkout", environment: "production", target: "web" },
+      { op: "datafile", target: "web" },
+    ];
+    expect(readRequest(instructions).instructions).toEqual(instructions);
+    expect(problems({ op: "evaluate", target: "web" })).toEqual([
+      '/instructions/0: "evaluate" names a definition by its kind, such as { "op": "evaluate", "feature": "checkout" }.',
+    ]);
+  });
+
+  it("takes a definition as a value or as source, and never both", () => {
+    const create = { op: "create", segment: "beta" };
+    expect(problems([create, { ...create, value: {}, source: "{}" }])).toEqual([
+      '/instructions/0: "create" needs "value" or "source".',
+      '/instructions/1: "create" needs "value" or "source", not both.',
+    ]);
+    // a file may be empty, and what it lacks is said of what it holds
+    expect(problems({ ...create, source: "" })).toEqual([]);
+    expect(
+      problems([
+        { ...create, source: {} },
+        { ...create, segment: "", value: {} },
+      ]),
+    ).toEqual([
+      '/instructions/0/source: "source" is a file\'s text, not an object.',
+      "/instructions/1/segment: A segment key is a non-empty string, not an empty string.",
+    ]);
   });
 
   it("names every problem, with a pointer into the request", () => {
@@ -147,8 +177,8 @@ describe("readRequest", () => {
     expect(
       problems([{ op: "toString" }, { op: "read", feature: "checkout", constructor: 1 }]),
     ).toEqual([
-      '/instructions/0/op: Unknown op "toString". The ops are describe, list, read, references, lint, test, evaluate, create, replace, update, delete, rename, copy.',
-      '/instructions/1/constructor: "read" has no field "constructor". It takes "path".',
+      '/instructions/0/op: Unknown op "toString". The ops are describe, list, read, references, lint, test, evaluate, datafile, create, replace, update, delete, rename, copy.',
+      '/instructions/1/constructor: "read" has no field "constructor". It takes "path", "source".',
     ]);
   });
 
@@ -164,7 +194,7 @@ describe("readRequest", () => {
     ]);
   });
 
-  it("knows thirteen ops, in the order describe lists them", () => {
+  it("knows fourteen ops, in the order describe lists them", () => {
     expect(OPS).toEqual([
       "describe",
       "list",
@@ -173,6 +203,7 @@ describe("readRequest", () => {
       "lint",
       "test",
       "evaluate",
+      "datafile",
       "create",
       "replace",
       "update",

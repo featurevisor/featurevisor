@@ -53,3 +53,30 @@ export async function usedBy(stage: Stage, type: EntityType, key: string) {
   }
   return unique(found);
 }
+
+/** The same for every definition at once, read in one pass */
+export function allReferences(stage: Stage) {
+  return stage.derive("references", async () => {
+    const options = await referenceOptions(stage);
+    const uses = new Map<string, ReferenceLocation[]>();
+    const usedBy = new Map<string, ReferenceLocation[]>();
+    const id = (type: EntityType, key: string) => `${type} ${key}`;
+    const add = (map: typeof uses, at: string, location: ReferenceLocation) => {
+      const locations = map.get(at);
+      if (locations) locations.push(location);
+      else map.set(at, [location]);
+    };
+    for await (const { type, key, value } of stage.definitions()) {
+      for (const each of referencesIn(type, value, options)) {
+        const path = keyedPointer(value, each.path);
+        add(uses, id(type, key), { ...reference(each.type, each.key), path });
+        if (each.type === type && each.key === key) continue;
+        add(usedBy, id(each.type, each.key), { ...reference(type, key), path });
+      }
+    }
+    return (type: EntityType, key: string) => ({
+      uses: unique(uses.get(id(type, key)) ?? []),
+      usedBy: unique(usedBy.get(id(type, key)) ?? []),
+    });
+  });
+}
