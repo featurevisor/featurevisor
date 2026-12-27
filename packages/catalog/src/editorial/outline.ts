@@ -120,7 +120,7 @@ export function readOutline(source: string, format: FileFormat): Outline {
     let end = lineEnd(at);
     for (let next = end + 1; next < source.length; next = lineEnd(next) + 1) {
       if (isBlank(next)) continue;
-      const isCloser = /^\s*[\]}]/.test(source.slice(next, lineEnd(next)));
+      const isCloser = /^\s*[\]}]/.test(withoutCaret(source.slice(next, lineEnd(next))));
       if (indentAt(next) <= column && !isCloser) break;
       end = lineEnd(next);
     }

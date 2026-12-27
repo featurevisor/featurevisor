@@ -32,8 +32,22 @@ describe("a new line in YAML", () => {
     ["  - conditions:‸", "  - conditions:\n      ‸"],
     // Another word of a list, which ends with one that says nothing
     ["  - all‸", "  - all\n  - ‸"],
-    ["  - all\n  - ‸", "  - all\n  ‸"],
+    ["tags:\n  - all\n  - ‸", "tags:\n  - all\n‸"],
+    ["tags:\n- all\n- ‸", "tags:\n- all\n‸"],
+    [
+      "  - key: a\n    tags:\n      - all\n\n      - ‸",
+      "  - key: a\n    tags:\n      - all\n\n    ‸",
+    ],
+    ["  - tags:\n      - all\n      - ‸", "  - tags:\n      - all\n    ‸"],
     ["a: 1‸ # b", "a: 1\n‸ # b"],
+    // Further in within brackets, whose other one goes on a line of its own
+    ["  enum: [‸]", "  enum: [\n    ‸\n  ]"],
+    ["  enum: [a, b‸]", "  enum: [a, b\n    ‸]"],
+    ["  enum: [a, b]‸", "  enum: [a, b]\n  ‸"],
+    ["  country in [‸", "  country in [\n    ‸"],
+    ["  and (‸)", "  and (\n    ‸\n  )"],
+    ["    'nl',‸", "    'nl',\n    ‸"],
+    ["a: b (c)‸", "a: b (c)\n‸"],
   ])("goes on from %j", (text, next) => {
     expect(press("Enter", text)).toBe(next);
   });

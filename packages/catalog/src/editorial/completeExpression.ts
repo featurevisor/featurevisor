@@ -1,5 +1,5 @@
 import type { Completion, CompletionItem } from "../completion";
-import { filterItems, matchLabel } from "../completion";
+import { filterItems, isBeside, matchLabel, readString } from "../completion";
 import type { CatalogIndex } from "../types";
 import {
   getChoices,
@@ -41,6 +41,11 @@ const VARIATION = /^feature\('([^']*)'\)\.variation$/;
 const LOGIC = ["and", "or", "not"];
 /** Something said already, with nothing that waits for more of it */
 const SAID = /[^\s(](?<!(?:^|[\s(])(?:and|or|not))\s*$/;
+/** Among the items of a list, which its bracket ends */
+const IN_LIST = /\[(?:[^\]']|'(?:[^'\\]|\\.)*')*$/;
+/** What stands after the caret on its line: something to compare with, or an operator to do it */
+const OPERAND = /^[ \t]*(?!(?:and|or)\b)[\w'[/]/;
+const COMPARES = /^[ \t]*(?:[=!<>]|(?!(?:and|or|not)\b)[a-z][A-Za-z]*\b)/;
 
 /** What an expression can name, and in a schema, the fields that it can read besides */
 export interface Names {
@@ -81,10 +86,17 @@ export function completeExpression(
   const { index, inputs, read } = project;
   if (!index) return null;
   const { entities } = index;
-  const finish = (items: CompletionItem[], typed: string, to = caret): Completion => ({
+  const finish = (
+    items: CompletionItem[],
+    typed: string,
+    to: number,
+    /** Something was said in full, so that nothing has to follow */
+    isSaid = false,
+  ): Completion => ({
     from: caret - typed.length,
     to,
-    ...filterItems(items, typed),
+    ...filterItems(items, typed, typed + source.slice(caret, to)),
+    ...(isSaid && !typed && to === caret && { isWhole: true }),
   });
 
   // Inside quotes: a key in a read, or a value that something is compared with
@@ -93,7 +105,7 @@ export function completeExpression(
     const start = before.lastIndexOf("'");
     const typed = before.slice(start + 1);
     const call = /(variable|feature|input)\($/.exec(before.slice(0, start));
-    const isClosed = source[caret] === "'";
+    const { end, isClosed } = readString(source, caret);
     if (call) {
       const kind = call[1] as "variable" | "feature" | "input";
       const items: Array<{ key: string; description?: string }> =
@@ -107,9 +119,11 @@ export function completeExpression(
             insert: isClosed ? key : `${key}')`,
             detail: description,
             kind: kind === "input" ? "value" : kind,
+            isPart: !isClosed,
           }),
         ),
         typed,
+        end,
       );
     }
     const compared = COMPARED.exec(before.slice(0, start));
@@ -121,11 +135,16 @@ export function completeExpression(
           label: text,
           insert: isClosed ? text : `${text}'`,
           kind: "value",
+          isPart: !isClosed,
         }),
       ),
       typed,
+      end,
     );
   }
+
+  // Within a name, all of it gives way to another
+  const wordEnd = caret + /^[\w./-]*/.exec(source.slice(caret))![0].length;
 
   // After a feature: its variation, or one of its variables
   const member = /feature\('([^']*)'\)\.([\w-]*)$/.exec(before);
@@ -137,16 +156,20 @@ export function completeExpression(
     ].map(
       (key): CompletionItem => ({ label: key, insert: `${key} `, kind: "variable", chain: true }),
     );
-    return finish(items, member[2]);
+    return finish(items, member[2], wordEnd);
   }
 
   const typed = NAME.exec(before)?.[0] ?? "";
-  // Within a name, all of it gives way to another
-  const to = typed ? caret + /^[\w./-]*/.exec(source.slice(caret))![0].length : caret;
+  if (!typed && isBeside(source, caret)) return null;
+  const after = source.slice(wordEnd);
   const rest = before.slice(0, before.length - typed.length);
   const compared = COMPARED.exec(rest);
   if (compared && !LOGIC.includes(compared[1]) && !LOGIC.includes(compared[2])) {
-    if (!takesNothing(compared[2])) return finish(getOperands(compared, typed, project), typed, to);
+    // What it is compared with is there already
+    if (wordEnd === caret && !typed && compared[3] === undefined && OPERAND.test(after))
+      return null;
+    if (!takesNothing(compared[2]))
+      return finish(getOperands(compared, typed, project), typed, wordEnd);
   }
   const subject = SUBJECT.exec(rest)?.[1];
   const isSegment = entities.segment.some(({ key }) => key === subject);
@@ -164,12 +187,16 @@ export function completeExpression(
   if (isCompared && (isAttribute || !isSegment)) {
     const isFeature = /^feature\('[^']*'\)$/.test(subject);
     // A feature by itself is whether it is on, and says it in full
-    if (isFeature) return finish(joins, typed, to);
+    if (isFeature) return finish(joins, typed, wordEnd, true);
     const kind = getValueKind(getSubject(subject, project));
-    return finish([...listOperators(kind, project), ...(isSegment ? joins : [])], typed, to);
+    if (wordEnd === caret && !typed && COMPARES.test(after)) return null;
+    const operators = listOperators(kind, project, OPERAND.test(after));
+    return finish([...operators, ...(isSegment ? joins : [])], typed, wordEnd, isSegment);
   }
   // Something was said in full, so more of it is joined on, once there is room for it
-  if (SAID.test(rest)) return /\s$/.test(rest) ? finish(joins, typed, to) : null;
+  if (SAID.test(rest)) {
+    return /\s$/.test(rest) && !IN_LIST.test(rest) ? finish(joins, typed, wordEnd, true) : null;
+  }
 
   // The parts of an object, once it is named
   const [parent, ...path] = typed.split(".");
@@ -232,6 +259,7 @@ export function completeExpression(
             kind: "attribute",
             icon: "attribute",
             chain: true,
+            isPart: !COMPARES.test(after),
           }),
         ),
       ...entities.segment
@@ -246,14 +274,25 @@ export function completeExpression(
           }),
         ),
       ...calls,
-      { label: "not", insert: "not ", detail: "the opposite", kind: "operator", chain: true },
+      {
+        label: "not",
+        insert: "not ",
+        detail: "the opposite",
+        kind: "operator",
+        chain: true,
+        isPart: true,
+      },
     ],
     typed,
-    to,
+    wordEnd,
   );
 }
 
-function listOperators(kind: ReturnType<typeof getValueKind>, project: Names): CompletionItem[] {
+function listOperators(
+  kind: ReturnType<typeof getValueKind>,
+  project: Names,
+  hasOperand: boolean,
+): CompletionItem[] {
   const seen = new Set<string>();
   return getOperators(kind, project.disallowed).flatMap((operator): CompletionItem[] => {
     const word = SYMBOLS[operator] ?? operator;
@@ -262,11 +301,13 @@ function listOperators(kind: ReturnType<typeof getValueKind>, project: Names): C
     seen.add(word);
     const { insert, cursor } = takesNothing(operator)
       ? { insert: word }
-      : takesList(operator)
-        ? { insert: `${word} []`, cursor: word.length + 2 }
-        : takesPattern(operator)
-          ? { insert: `${word} //`, cursor: word.length + 2 }
-          : { insert: `${word} ` };
+      : hasOperand
+        ? { insert: `${word} ` }
+        : takesList(operator)
+          ? { insert: `${word} []`, cursor: word.length + 2 }
+          : takesPattern(operator)
+            ? { insert: `${word} //`, cursor: word.length + 2 }
+            : { insert: `${word} ` };
     return [
       {
         label: word,
@@ -274,7 +315,7 @@ function listOperators(kind: ReturnType<typeof getValueKind>, project: Names): C
         cursor,
         detail: OPERATOR_HINTS[operator],
         kind: "operator",
-        chain: !takesNothing(operator),
+        chain: !takesNothing(operator) && !hasOperand,
       },
     ];
   });
@@ -371,12 +412,4 @@ function getValues([, subject, , list = ""]: RegExpExecArray, project: Names): u
       .split(",")
       .some((each) => each.trim() === write(value));
   return (known || []).filter((value) => isPlain(value) && !isListed(value));
-}
-
-/** Whether something particular follows where the caret is, so that it is offered unasked */
-export function expectsMore(source: string, caret: number) {
-  const before = source.slice(0, caret);
-  if (!SAID.test(before) || SUBJECT.test(before) || COMPARED.test(before)) return true;
-  // What was said can go on, though not in the middle of what already does
-  return /\s$/.test(before) && /^\s*($|\n|\))/.test(source.slice(caret));
 }

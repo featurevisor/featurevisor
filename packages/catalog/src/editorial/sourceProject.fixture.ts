@@ -53,6 +53,7 @@ export function createProject(
     index,
     read,
     owners: ["team-shire"],
+    values: { userId: ["user-1"] },
     config: {
       environments: ["staging", "production"],
       tags: ["all", "web", "yes"],

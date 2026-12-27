@@ -1,7 +1,7 @@
 import type { DescribedConfig } from "@featurevisor/types";
 
 import type { Definition } from "./client";
-import { completeSource, sourceExpectsMore } from "./completeSource";
+import { completeSource, isDashDoubled } from "./completeSource";
 import type { FileFormat } from "./outline";
 import { createProject } from "./sourceProject.fixture";
 
@@ -18,8 +18,11 @@ function open(
   };
   return {
     offer: (text: string) => (complete(text)?.items || []).map(({ label }) => label),
-    waits: (text: string) =>
-      sourceExpectsMore(text.replace("‸", ""), text.indexOf("‸"), format, project),
+    /** Whether something has to follow, and not only can */
+    waits(text: string) {
+      const completion = complete(text);
+      return Boolean(completion?.items.length) && !completion!.isWhole;
+    },
     isWhole: (text: string) => complete(text)?.isWhole,
     /** The file once something is chosen, with the caret where it is left */
     choose(text: string, label: string) {
@@ -36,6 +39,45 @@ function open(
 
 describe("completing a YAML file", () => {
   const { offer, choose, waits, isWhole } = open("feature");
+  const rule = "rules:\n  production:\n    - key: a\n      ";
+
+  it("offers what a word is before what only has its letters", () => {
+    // The parts of a condition, also while the first of them could be an expression
+    expect(offer(`${rule}conditions: and‸`)[0]).toBe("and:");
+    expect(choose(`${rule}conditions: and‸`, "and:")).toBe(
+      `${rule}conditions:\n        and:\n          - ‸`,
+    );
+    expect(offer(`${rule}conditions:\n        or‸`)[0]).toBe("or:");
+    const all = `${rule}conditions:\n        and:\n          - `;
+    expect(offer(`${all}or‸`)[0]).toBe("or:");
+    expect(choose(`${all}or‸`, "or:")).toBe(`${all}or:\n              - ‸`);
+    expect(offer(`${rule}conditions: countr‸`)[0]).toBe("country");
+  });
+
+  it("offers what conditions compare already, where a schema leaves it open", () => {
+    const compared = `${rule}conditions:\n        attribute: userId\n        operator: `;
+    expect(offer(`${compared}equals\n        value: ‸`)).toEqual(["user-1"]);
+    expect(offer(`${compared}in\n        value:\n          - ‸`)).toEqual(["user-1"]);
+  });
+
+  it("goes on within brackets, with a comma where one is missing", () => {
+    expect(offer("tags: [all\n  ‸]")).toEqual(["web", "yes"]);
+    expect(isWhole("tags: [all\n  ‸]")).toBe(true);
+    expect(choose("tags: [all\n  ‸]", "web")).toBe("tags: [all,\n  web‸]");
+    expect(choose("tags: [all, ‸]", "web")).toBe("tags: [all, web‸]");
+    expect(choose("tags: [all, ‸\ndescription: x", "web")).toBe("tags: [all, web‸\ndescription: x");
+  });
+
+  it("knows a dash that is one too many", () => {
+    const project = createProject("feature");
+    const isDoubled = (text: string) => isDashDoubled(text, text.length, project);
+    expect(isDoubled("tags:\n  - -")).toBe(true);
+    expect(isDoubled("rules:\n  production:\n    - -")).toBe(true);
+    expect(isDoubled("tags:\n  -")).toBe(false);
+    expect(isDoubled("tags:\n  - a -")).toBe(false);
+    // Nobody knows what this is, so it may well be a list of lists
+    expect(isDoubled("other:\n  - -")).toBe(false);
+  });
 
   it("offers the keys that are not there yet, with those it needs first", () => {
     expect(offer("‸")[0]).toBe("description, bucketBy, rules");
@@ -75,10 +117,10 @@ describe("completing a YAML file", () => {
   });
 
   it("offers values, in the quotes that are there", () => {
-    expect(offer("bucketBy: ‸")).toEqual(expect.arrayContaining(["country", "userId", "or"]));
+    expect(offer("bucketBy: ‸")).toEqual(expect.arrayContaining(["country", "userId", "or:"]));
     expect(choose("bucketBy: us‸", "userId")).toBe("bucketBy: userId‸");
     expect(choose("bucketBy: 'us‸'", "userId")).toBe("bucketBy: 'userId'‸");
-    expect(choose("bucketBy: ‸", "or")).toBe("bucketBy:\n  or:\n    - ‸");
+    expect(choose("bucketBy: ‸", "or:")).toBe("bucketBy:\n  or:\n    - ‸");
     expect(offer("archived: ‸")).toEqual(["true", "false"]);
   });
 
@@ -149,13 +191,13 @@ describe("completing other files", () => {
     const { offer, choose } = open("segment", "yml", { conditionExpressions: false });
     // A single one or a list of them, told apart by the dash
     const either = offer("conditions:\n  ‸");
-    expect(either).toEqual(expect.arrayContaining(["attribute", "- attribute"]));
+    expect(either).toEqual(expect.arrayContaining(["attribute:", "- attribute:"]));
     expect(new Set(either).size).toBe(either.length);
-    expect(choose("conditions:\n  ‸", "- attribute")).toBe("conditions:\n  - attribute: ‸");
+    expect(choose("conditions:\n  ‸", "- attribute:")).toBe("conditions:\n  - attribute: ‸");
     expect(offer("conditions:\n  - ‸")).toEqual(
-      expect.arrayContaining(["netherlands", "attribute", "and"]),
+      expect.arrayContaining(["netherlands", "attribute:", "and:"]),
     );
-    expect(choose("conditions:\n  - ‸", "attribute")).toBe("conditions:\n  - attribute: ‸");
+    expect(choose("conditions:\n  - ‸", "attribute:")).toBe("conditions:\n  - attribute: ‸");
     expect(offer("conditions:\n  - attribute: country\n    ‸")[0]).toBe("operator");
     expect(
       offer("conditions:\n  - attribute: country\n    operator: equals\n    value: ‸"),

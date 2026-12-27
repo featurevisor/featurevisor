@@ -1,7 +1,9 @@
 import * as React from "react";
 
 import {
+  isChosen,
   matchLabel,
+  takeItem,
   type Completion,
   type CompletionItem,
   type CompletionKind,
@@ -86,14 +88,14 @@ const COMPLETION_CLASSES: Record<CompletionKind, string> = {
   constant: TOKEN_CLASSES.constant,
 };
 
-/** Characters that open completions as they are typed: names, the start of a key, or a read */
-const OPENS_COMPLETIONS = /^[\w'.{*]$/;
+/**
+ * What is typed or deleted, on a phone's keyboard too, after which completions show. What is
+ * pasted, cut or undone is there as it was meant.
+ */
+const IS_TYPING = /^(?:insert(?:Text|CompositionText|LineBreak)|delete(?!By))/;
 
-/** Characters that open completions where the text waits for something (`expectsMore`) */
-const WAITS = /^[ ,([:"]$/;
-
-/** The list's width, wide enough for a namespaced key and what it is */
-const COMPLETIONS_WIDTH = 384;
+/** Keys that leave where the list is for */
+const MOVES_CARET = /^(?:Arrow(?:Left|Right)|Home|End|Page(?:Up|Down))$/;
 
 /** What an editor shows of its lines besides their text, by the number of each */
 export interface LineSlots {
@@ -159,7 +161,7 @@ const Line = React.memo(function Line(props: LineProps) {
     </>
   );
   return (
-    <div className={`relative ${props.after ? "flex" : ""}`}>
+    <div className={`relative scroll-mb-28 ${props.after ? "flex" : ""}`}>
       {props.number !== undefined && (
         <>
           {props.isCurrent && (
@@ -233,8 +235,14 @@ function Matched(props: { label: string; typed: string }) {
 
 /**
  * A plain text area over its own highlighted copy, so typing, selecting and the caret are the
- * browser's own while the text shows in colour. Completions open as names are typed, where the
- * text waits for something, or with Ctrl+Space, under where what they complete starts.
+ * browser's own while the text shows in colour.
+ *
+ * Completions show whenever something is typed or deleted that they have an answer to, under where
+ * what they complete starts. A press where something has to be said shows them too, and Ctrl+Space
+ * anywhere. Escape sends them away until something else is said. As they come unasked, they take
+ * no key from whoever is not using them: the first is chosen beforehand only where a word is
+ * begun or something has to follow, and otherwise Enter and Tab do what they do without a list.
+ * What Ctrl+Space shows was asked for, and has its first one chosen everywhere.
  */
 export function CodeEditor(props: {
   value: string;
@@ -243,13 +251,11 @@ export function CodeEditor(props: {
   label: string;
   highlight: (value: string) => CodeSegment[];
   complete?: (value: string, caret: number) => Completion | null;
-  /** Whether something particular has to follow where the caret is, so that it is offered */
-  expectsMore?: (value: string, caret: number) => boolean;
   /** Cmd+Enter, or Ctrl+Enter */
   onSubmit?: () => void;
   /** The editor is focused or typed in, first of all, so what completions need can load */
   onUse?: () => void;
-  /** Whether completions are showing, while which a query that does not parse waits to run */
+  /** Whether something is being completed, while which a query that does not parse waits to run */
   onCompleting?: (showing: boolean) => void;
   /** What is wrong in the text shown, each underlined where it is */
   errors?: Array<{ start: number; end: number }>;
@@ -261,8 +267,6 @@ export function CodeEditor(props: {
   numbered?: boolean;
   /** What its lines show besides. The same map as before says that nothing of it changed. */
   slots?: LineSlots;
-  /** The completions stand above the page, where what the editor is in would cut them off */
-  floats?: boolean;
   /** Its frame, and the size and room of its text */
   className?: string;
   textClassName?: string;
@@ -278,56 +282,53 @@ export function CodeEditor(props: {
   const boxRef = React.useRef<HTMLDivElement | null>(null);
   const ownRef = React.useRef<HTMLTextAreaElement | null>(null);
   const textareaRef = props.textareaRef ?? ownRef;
+  const drawnRef = React.useRef<HTMLPreElement | null>(null);
   const markerRef = React.useRef<HTMLSpanElement | null>(null);
   const listRef = React.useRef<HTMLUListElement | null>(null);
   const activeRef = React.useRef<HTMLLIElement | null>(null);
   const [caret, setCaret] = React.useState<number | null>(null);
-  const [open, setOpen] = React.useState(false);
+  // Whether completions show, or only those of something that has to be said
+  const [open, setOpen] = React.useState<boolean | "needed">(false);
+  // Where Escape sent them away from
+  const [dismissed, setDismissed] = React.useState<string>();
   // The item chosen of the list, once one is
   const [chosen, setChosen] = React.useState<number>();
-  const [position, setPosition] = React.useState<{ top: number; left: number } | null>(null);
   // Where the caret goes once a chosen completion is in the text
   const pendingCaret = React.useRef<number | null>(null);
   // Set while a completion goes in through the browser's editing, which reports it as typing
   const accepting = React.useRef(false);
   const listId = React.useId();
 
-  const completion = React.useMemo(
+  const found = React.useMemo(
     () => (open && caret !== null && complete ? complete(value, caret) : null),
     [open, caret, value, complete],
   );
-  const completedLine = completion ? lineAt(value, completion.from) : undefined;
-  const completedText =
-    completion && value.slice(value.lastIndexOf("\n", completion.from - 1) + 1, completion.from);
-  const items = completion?.items || [];
-  const showing = items.length > 0 && position !== null;
-  // Enter takes the first, unless what is typed is something whole already, which it then ends
-  const active = chosen === undefined ? (completion?.isWhole ? -1 : 0) : chosen;
-  React.useEffect(() => onCompleting?.(showing), [showing, onCompleting]);
   // What is written of the item so far, whose letters the list marks in each label
-  const written =
-    completion && caret !== null ? (completion.typed ?? value.slice(completion.from, caret)) : "";
+  const written = found && caret !== null ? (found.typed ?? value.slice(found.from, caret)) : "";
+  const place = found && `${found.from}${written && " a word"}`;
+  const hasFirst = found !== null && caret !== null && isChosen(found, value, caret);
+  const isWanted = place !== dismissed && (open !== "needed" || (hasFirst && !written));
+  const completion = isWanted ? found : null;
+  // The list stands under where the word starts, even where what is chosen takes the place of more
+  const wordStart = (caret ?? 0) - written.length;
+  const completedLine = completion ? lineAt(value, wordStart) : undefined;
+  const completedText =
+    completion && value.slice(value.lastIndexOf("\n", wordStart - 1) + 1, wordStart);
+  const items = completion?.items || [];
+  const showing = items.length > 0;
+  const active = chosen ?? (hasFirst ? 0 : -1);
+  // One that only says what else there is holds nothing up
+  const isCompleting = showing && (written !== "" || active !== -1);
+  React.useEffect(() => onCompleting?.(isCompleting), [isCompleting, onCompleting]);
+  React.useEffect(() => {
+    if (showing) setDismissed(undefined);
+  }, [showing]);
 
-  React.useLayoutEffect(() => {
-    const marker = markerRef.current;
-    const box = boxRef.current;
-    if (!completion || !marker || !box) {
-      setPosition(null);
-      return;
-    }
-    const at = marker.getBoundingClientRect();
-    const around = box.getBoundingClientRect();
-    const left = at.left - around.left - box.clientLeft;
-    setPosition({
-      top: at.bottom - around.top - box.clientTop,
-      left: Math.max(0, Math.min(left, box.clientWidth - COMPLETIONS_WIDTH - 8)),
-    });
-  }, [completion, value]);
-
-  // Placed by where the marker is seen, and again whenever that moves
+  // Above the page, where nothing the editor is in cuts it off. It is placed by where the marker is
+  // seen, with its labels under what is typed, and again whenever that moves.
   React.useLayoutEffect(() => {
     const list = listRef.current;
-    if (!props.floats || !showing || !list) return;
+    if (!showing || !list) return;
     list.showPopover?.();
     const place = () => {
       const { left, top, bottom } = markerRef.current!.getBoundingClientRect();
@@ -343,7 +344,7 @@ export function CodeEditor(props: {
       window.removeEventListener("scroll", place, { capture: true });
       window.removeEventListener("resize", place);
     };
-  }, [props.floats, showing, completion]);
+  }, [showing, completion]);
 
   React.useLayoutEffect(() => {
     const textarea = textareaRef.current;
@@ -352,6 +353,15 @@ export function CodeEditor(props: {
     setCaret(pendingCaret.current);
     pendingCaret.current = null;
   }, [value]);
+
+  // What is typed stays in sight, above what may float over the end of the page
+  const isTyped = React.useRef(false);
+  React.useLayoutEffect(() => {
+    if (!isTyped.current || !textareaRef.current) return;
+    isTyped.current = false;
+    const line = lineAt(value, textareaRef.current.selectionEnd);
+    drawnRef.current?.children[line - 1]?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [value, textareaRef]);
 
   React.useEffect(() => {
     activeRef.current?.scrollIntoView({ block: "nearest" });
@@ -365,26 +375,19 @@ export function CodeEditor(props: {
     const start = autoFocus === true ? value.length : autoFocus;
     textarea.setSelectionRange(start, start);
     // Where there is something to say first, it is offered right away
-    if (complete && start === value.length && props.expectsMore?.(value, start)) {
-      setCaret(start);
-      setOpen(true);
-    }
+    setCaret(start);
+    setOpen("needed");
     // Only as it opens, since where the caret goes from there is up to whoever types
   }, []);
 
   const accept = (item: CompletionItem) => {
     const textarea = textareaRef.current;
     if (!completion || !textarea) return;
-    let insert = item.insert;
-    let target = completion.from + (item.cursor ?? insert.length);
-    // A keyword's space is not doubled where one already follows, and the caret steps over it
-    if (item.cursor === undefined && insert.endsWith(" ") && value.charAt(completion.to) === " ") {
-      insert = insert.slice(0, -1);
-      target = completion.from + insert.length + 1;
-    }
+    const { text: insert, caret: target } = takeItem(value, completion, item);
     const next = value.slice(0, completion.from) + insert + value.slice(completion.to);
     setChosen(undefined);
-    setOpen(Boolean(item.chain));
+    // What has to follow it is offered as if it had been typed
+    setOpen(item.chain || "needed");
     if (next === value) {
       // Completing a word already written in full changes no text, so nothing later would move
       // the caret. It moves now, rather than at the next keystroke.
@@ -447,6 +450,7 @@ export function CodeEditor(props: {
       style={numbered ? ({ "--digits": digits } as React.CSSProperties) : undefined}
     >
       <pre
+        ref={drawnRef}
         aria-hidden="true"
         className={`${text} pointer-events-none text-text [&_button]:pointer-events-auto`}
       >
@@ -460,29 +464,29 @@ export function CodeEditor(props: {
           if (!accepting.current) {
             // Typing starts afresh: a caret a completion meant to place no longer applies
             pendingCaret.current = null;
-            const input = event.nativeEvent as InputEvent;
-            const isTyped = input.inputType === "insertText";
-            const end = event.target.selectionEnd ?? 0;
-            const char = isTyped ? event.target.value.charAt(end - 1) : "";
-            // A name, a quote or a read opens the list, and so does a space or bracket where
-            // the query waits for something particular, such as after WHERE or an operator
-            if (
-              OPENS_COMPLETIONS.test(char) ||
-              (WAITS.test(char) && props.expectsMore?.(event.target.value, end))
-            )
-              setOpen(true);
-            else if (!input.inputType?.startsWith("delete")) setOpen(false);
+            setOpen(IS_TYPING.test((event.nativeEvent as InputEvent).inputType));
             setChosen(undefined);
           }
+          isTyped.current = true;
           setCaret(caretOf(event.target));
           props.onChange(event.target.value);
         }}
         onSelect={(event) => setCaret(caretOf(event.currentTarget))}
-        onMouseDown={() => setOpen(false)}
+        onMouseDown={() => {
+          setOpen(false);
+          setChosen(undefined);
+          setDismissed(undefined);
+        }}
+        onClick={(event) => {
+          setCaret(caretOf(event.currentTarget));
+          setOpen("needed");
+        }}
         onFocus={props.onUse}
         onBlur={() => setOpen(false)}
         onKeyDown={(event) => {
           props.onUse?.();
+          // Keys that write one character out of several are not for the list
+          if (event.nativeEvent.isComposing) return;
           if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
             event.preventDefault();
             setOpen(false);
@@ -492,26 +496,34 @@ export function CodeEditor(props: {
           if (event.ctrlKey && event.key === " ") {
             event.preventDefault();
             setCaret(caretOf(event.currentTarget));
+            setDismissed(undefined);
             setOpen(true);
+            // It was asked for, so its first is there to be taken
+            setChosen(0);
             return;
           }
-          if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) setOpen(false);
+          // The caret goes elsewhere, and the list is not for there
+          const isUp = event.key === "ArrowUp" && active === -1;
+          if (MOVES_CARET.test(event.key) || (event.key.startsWith("Arrow") && !showing) || isUp)
+            return setOpen(false);
           if (!showing) return;
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             const last = items.length - 1;
             const next = event.key === "ArrowDown" ? active + 1 : active - 1;
             setChosen(next > last ? 0 : next < 0 ? last : next);
-          } else if (event.key === "Enter" && active === -1) {
-            setOpen(false);
-          } else if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
+          } else if (event.key === "Enter" || event.key === "Tab") {
+            // A word that is whole as it is can still be made longer with Tab, at its end
+            const isAtEnd = Boolean(written) && completion?.to === caret;
+            const taken = active === -1 && event.key === "Tab" && isAtEnd ? 0 : active;
+            if (taken === -1 || event.shiftKey) return setOpen(false);
             event.preventDefault();
-            accept(items[Math.max(0, Math.min(active, items.length - 1))]);
+            accept(items[Math.min(taken, items.length - 1)]);
           } else if (event.key === "Escape") {
             // Closes the list only, not a full view around the editor
             event.preventDefault();
             event.stopPropagation();
-            setOpen(false);
+            setDismissed(place ?? undefined);
           }
         }}
         spellCheck={false}
@@ -533,9 +545,9 @@ export function CodeEditor(props: {
           aria-label="Completions"
           // Keeps the caret in the text area while an item is clicked
           onMouseDown={(event) => event.preventDefault()}
-          popover={props.floats ? "manual" : undefined}
-          className={`${props.floats ? "fixed inset-auto m-0 max-w-[calc(100vw-1rem)] text-text" : "absolute z-30"} max-h-64 overflow-auto rounded-lg bg-elevated p-1 text-xs shadow-pop`}
-          style={{ ...(props.floats ? undefined : position), width: COMPLETIONS_WIDTH }}
+          popover="manual"
+          // Wide enough for a namespaced key and what it is
+          className="fixed inset-auto z-30 m-0 max-h-64 w-96 max-w-[calc(100vw-1rem)] overflow-auto rounded-lg bg-elevated p-1 text-xs text-text shadow-pop"
         >
           {items.map((item, index) => (
             <li
@@ -544,7 +556,10 @@ export function CodeEditor(props: {
               ref={index === active ? activeRef : undefined}
               role="option"
               aria-selected={index === active}
-              onMouseMove={() => index !== active && setChosen(index)}
+              // One that shows under a pointer at rest is not chosen by it
+              onMouseMove={({ movementX, movementY }) => {
+                if (index !== active && (movementX || movementY)) setChosen(index);
+              }}
               onClick={() => accept(item)}
               className={`flex cursor-pointer items-baseline gap-3 rounded px-2 py-1.5 ${index === active ? "bg-raised" : ""}`}
             >

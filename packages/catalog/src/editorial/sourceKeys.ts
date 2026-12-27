@@ -53,26 +53,38 @@ function startLine(source: string, start: number, end: number, format: FileForma
   const [lead, spaces, dashes] = LEAD.exec(line)!;
   const type = (text: string): Typed => ({ from: start, to: end, text: `\n${text}` });
 
-  if (format === "json") {
-    if (!/[[{]\s*$/.test(line)) return type(spaces);
-    const closer = /^\s*[\]}]/.exec(source.slice(end));
-    if (!closer || closer[0].includes("\n")) return type(spaces + INDENT);
-    const caret = start + 1 + spaces.length + INDENT.length;
+  /** Further in after a bracket that opens, whose other one goes on a line of its own */
+  const open = (column: string): Typed => {
+    const closer = /^[ \t]*[\]})]/.exec(source.slice(end));
+    if (!closer) return type(column + INDENT);
+    const caret = start + 1 + column.length + INDENT.length;
     return {
-      ...type(`${spaces}${INDENT}\n${spaces}`),
+      ...type(`${column}${INDENT}\n${column}`),
       to: end + closer[0].length - 1,
       select: [caret, caret],
     };
-  }
+  };
+
+  if (format === "json") return /[[{]\s*$/.test(line) ? open(spaces) : type(spaces);
 
   const said = line
     .slice(lead.length)
     .replace(/(?:^|\s)#.*$/, "")
     .trimEnd();
   const column = " ".repeat(lead.length);
+  if (/(?:^|[\s[{(])[[{(]$/.test(said)) return open(column);
+  // What is in brackets goes on further in than the key that it is of
+  if (/(?:^|:\s+)[[{][^\]}]*$/.test(said)) return type(column + INDENT);
   if (!said && dashes) {
-    // An item that says nothing ends its list
-    return { from: lineStart + spaces.length, to: end, text: "" };
+    // An item that says nothing ends its list, and what is next stands beside what the list is of
+    const owner = source
+      .slice(0, lineStart)
+      .split("\n")
+      .reverse()
+      .find((above) => above.trim() && /^ */.exec(above)![0].length < spaces.length);
+    const [all, before] = LEAD.exec(owner ?? "")!;
+    const next = all.length < spaces.length ? all.length : before.length;
+    return { from: lineStart, to: end, text: " ".repeat(next) };
   }
   if (/:$|(?:^|\s)[|>][-+\d]*$/.test(said)) return type(column + INDENT);
   if (!dashes) return type(spaces);

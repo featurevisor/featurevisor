@@ -176,6 +176,8 @@ const keys = {
   Escape: { code: "Escape", keyCode: 27 },
   Enter: { code: "Enter", keyCode: 13, text: "\r" },
   Tab: { code: "Tab", keyCode: 9 },
+  Backspace: { code: "Backspace", keyCode: 8 },
+  Space: { key: " ", code: "Space", keyCode: 32, text: " " },
   "/": { code: "Slash", keyCode: 191, text: "/" },
   f: { code: "KeyF", keyCode: 70, text: "f" },
   g: { code: "KeyG", keyCode: 71, text: "g" },
@@ -183,17 +185,17 @@ const keys = {
 };
 
 async function press(key) {
-  const { code, keyCode, text } = keys[key];
+  const { code, keyCode, text, key: name = key } = keys[key];
   await cdp.send("Input.dispatchKeyEvent", {
     type: text ? "keyDown" : "rawKeyDown",
-    key,
+    key: name,
     code,
     windowsVirtualKeyCode: keyCode,
     text,
   });
   await cdp.send("Input.dispatchKeyEvent", {
     type: "keyUp",
-    key,
+    key: name,
     code,
     windowsVirtualKeyCode: keyCode,
   });
@@ -2137,10 +2139,10 @@ async function runQueryEditor() {
     json(keys) +
     ".join() === [...document.querySelectorAll('table tbody tr')].map(row => row.innerText.split(/\\s/)[0]).join()";
   try {
-    // Completing a word written in full inside it changes no text. The caret still moves past the
-    // word, and typing elsewhere afterwards leaves the caret where the typing is.
+    // Completing from within a word replaces all of it and leaves the caret after it. Typing
+    // elsewhere afterwards leaves the caret where the typing is.
     const query = "FROM features SELECT key, owner, tags";
-    await open(query, 28);
+    await open(query.replace("owner", "ownr"), 28);
     await pressCtrlSpace();
     await waitFor(completions("owner"), "Completions for a word the caret is inside");
     await press("Tab");
@@ -2201,6 +2203,31 @@ async function runQueryEditor() {
     );
     await press("Escape");
     await waitFor("!!" + results + "?.closest('[inert]')", "It runs once the list closes");
+
+    // Deleting a letter offers what the word may have been, and Escape sends that away for as long
+    // as it is the same word
+    const isListed = "Boolean(document.querySelector('[role=option]'))";
+    const chosen = "document.querySelector('[role=option][aria-selected=true]')";
+    await open("FROM features", 13);
+    await press("Backspace");
+    await waitFor(chosen + "?.innerText.startsWith('features')", "Deleting offers it again");
+    await press("Escape");
+    await waitFor("!" + isListed);
+    await press("Backspace");
+    await waitFor(state("FROM featur", 11));
+    assert.equal(await evaluate(isListed), false, "Escape keeps the list away from its word");
+
+    // Where nothing has to follow, what could is shown without taking Enter from the text
+    await open("FROM segments", 13);
+    await cdp.send("Input.insertText", { text: " " });
+    await waitFor(completions("WHERE") + " && !" + chosen, "Clauses are shown, none chosen");
+    await press("Enter");
+    await waitFor(state("FROM segments \n", 15), "Enter is a new line");
+    await waitFor(completions("WHERE") + " && !" + chosen);
+    await press("ArrowDown");
+    await press("Enter");
+    await waitFor(state("FROM segments \nWHERE ", 21), "The arrows still reach it");
+    await waitFor("Boolean(" + chosen + ")", "and what has to follow is chosen");
 
     // A context offers the values the project's conditions compare, read from its datafiles
     await open("FROM features CONTEXT { plan: ", 30);
@@ -2291,7 +2318,7 @@ async function runQueryEditor() {
     );
     assert.deepEqual(errors, [], "Browser errors in the Query editor");
     console.log(
-      "PASS Query editor completions keep the caret where it belongs, open where the query waits, offer compared values, errors dim stale results, long results show in stages, and saved queries open",
+      "PASS Query editor completions keep the caret where it belongs, open where the query waits, offer compared values, come back as a letter is deleted, take no key where nothing has to follow, errors dim stale results, long results show in stages, and saved queries open",
     );
   } finally {
     unlisten();
@@ -2653,6 +2680,40 @@ async function runEditorial() {
     await waitFor("Boolean(" + field + ")");
     await click("[data-put-back=added]");
     await waitFor("!" + save + " && " + field + ".value === " + json(file20), "It is put back");
+
+    // Deleting a letter offers the word again, a new line what else the file can say, and Enter is
+    // only taken where something of it is chosen
+    const isChosen = "Boolean(document.querySelector('[role=option][aria-selected=true]'))";
+    await caretAfter("bucketBy: userId");
+    await press("Backspace");
+    await waitFor(options + "[0]?.startsWith('userId') && " + isChosen);
+    await press("Enter");
+    await waitFor("!" + save + " && " + field + ".value === " + json(file20));
+    await press("Enter");
+    await waitFor(options + ".length > 1 && !" + isChosen, "Keys are shown, none chosen");
+    await press("Enter");
+    await waitFor(field + ".value === " + json(file20.replace("userId\n", "userId\n\n\n")));
+    await press("Escape");
+    await waitFor("!document.querySelector('[role=option]')");
+    assert.ok(await evaluate("document.activeElement === " + field), "Escape sends only it away");
+    await press("Backspace");
+    await press("Backspace");
+    await waitFor("!" + save + " && " + field + ".value === " + json(file20));
+
+    // The dash that a completion brings, and one typed all the same, are one
+    await caretAfter("bucketBy: userId");
+    await press("Enter");
+    await type("variat");
+    await waitFor(options + "[0]?.startsWith('variations')");
+    await press("Enter");
+    await waitFor(field + ".value.includes('userId\\nvariations:\\n  - ')");
+    await type("-");
+    await press("Space");
+    await waitFor(
+      field + ".value === " + json(file20.replace("userId\n", "userId\nvariations:\n  - \n")),
+    );
+    await clickText("button", "Cancel");
+    await waitFor("!" + save + " && " + field + ".value === " + json(file20));
 
     // What is wrong is told at the end of its line, with the likely one a press away
     await caretAfter("bucketB");

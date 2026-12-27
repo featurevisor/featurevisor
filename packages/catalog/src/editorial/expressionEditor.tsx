@@ -4,7 +4,7 @@ import { compile, formatExpression } from "@featurevisor/expressions";
 import { CodeEditor } from "../components/codeEditor";
 import { toExpression } from "../components/trees";
 import { checkExpression, type Finding } from "./checkExpression";
-import { completeExpression, expectsMore, type Names } from "./completeExpression";
+import { completeExpression, type Names } from "./completeExpression";
 import type { WriteSettings } from "./conditionModel";
 import { highlightExpression } from "./highlightSource";
 import { equal, expandTree, isObject } from "./values";
@@ -110,13 +110,11 @@ export function ExpressionEditor(props: {
     <div className="edit-frame">
       <CodeEditor
         label="Conditions, as an expression"
-        floats
         autoFocus={props.caret ?? true}
         value={text}
         placeholder={props.placeholder}
         highlight={highlightExpression}
         complete={(source, caret) => completeExpression(source, caret, names)}
-        expectsMore={expectsMore}
         onCompleting={setCompleting}
         errors={isSettled ? findings : undefined}
         className=""

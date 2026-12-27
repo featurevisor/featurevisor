@@ -1,5 +1,6 @@
+import { takeItem } from "../completion";
 import type { CatalogIndex } from "../types";
-import { completeExpression, expectsMore } from "./completeExpression";
+import { completeExpression } from "./completeExpression";
 import type { Read } from "./schemas";
 
 const definitions: Record<string, Record<string, unknown>> = {
@@ -37,7 +38,8 @@ function accept(source: string) {
   const caret = source.indexOf("|");
   const text = source.replace("|", "");
   const completion = completeExpression(text, caret, { index, read })!;
-  return text.slice(0, completion.from) + completion.items[0].insert + text.slice(completion.to);
+  const taken = takeItem(text, completion, completion.items[0]);
+  return text.slice(0, taken.from) + taken.text + text.slice(taken.to);
 }
 
 describe("completing an expression", () => {
@@ -94,9 +96,41 @@ describe("completing an expression", () => {
   });
 });
 
-test("knows where something particular follows, so that it is offered unasked", () => {
-  expect(expectsMore("", 0)).toBe(true);
-  expect(expectsMore("country ", 8)).toBe(true);
-  expect(expectsMore("country == 'nl' and ", 20)).toBe(true);
-  expect(expectsMore("country == 'nl'", 15)).toBe(false);
+test("tells what has to follow from what only can", () => {
+  const has = (text: string) =>
+    completeExpression(text, text.length, { index, read })?.isWhole !== true;
+  expect(has("")).toBe(true);
+  expect(has("country ")).toBe(true);
+  expect(has("country == ")).toBe(true);
+  expect(has("country == 'nl' and ")).toBe(true);
+  expect(has("country == 'nl' ")).toBe(false);
+  expect(has("feature('checkout') ")).toBe(false);
+  expect(has("netherlands ")).toBe(false);
+});
+
+test("completes a word from anywhere within it", () => {
+  expect(offer("coun|ry == 'nl'")?.[0]).toBe("country");
+  expect(accept("coun|ry == 'nl'")).toBe("country == 'nl'");
+  expect(accept("country == 'n|' and netherlands")).toBe("country == 'nl' and netherlands");
+  expect(accept("feature('chec|out').variation == 'control'")).toBe(
+    "feature('checkout').variation == 'control'",
+  );
+  // The word itself is there too, which says that it is known
+  expect(offer("country s|tartsWith 'n'")).toEqual(["startsWith"]);
+  expect(offer("coun|try == 'nl'")?.[0]).toBe("country");
+  expect(offer("country == 'n|l'")).toEqual(["nl"]);
+});
+
+test("finds a text by what it says, before a name that only starts alike", () => {
+  expect(offer("country == n|")?.[0]).toBe("'nl'");
+  expect(offer("country == a|")).toEqual(["age", "account"]);
+  // A letter that was deleted, before names that have all of what is left somewhere
+  expect(accept("a|e > 18")).toBe("age > 18");
+});
+
+test("offers nothing that is there already or would run into it", () => {
+  expect(offer("country == 'nl'|")).toBeUndefined();
+  expect(offer("country | == 'nl'")).toBeUndefined();
+  expect(offer("country == | 'nl'")).toBeUndefined();
+  expect(offer("country in ['nl' |")).toBeUndefined();
 });

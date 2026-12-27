@@ -28,7 +28,7 @@ import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
 import type { CatalogIndex } from "../types";
 import type { Cell, Why } from "../query/engine";
-import { completeFql, expectsMore } from "../query/complete";
+import { completeFql } from "../query/complete";
 import { toCsv } from "../query/csv";
 import { FIRST_QUERY, examplesFor, type ExampleGroup, type ExampleSource } from "../query/examples";
 import { parseFql, projectOf, type FqlError, type FqlProject } from "../query/fql";
@@ -232,7 +232,6 @@ export function QueryPage() {
         onSubmit={() => run(draft)}
         highlight={highlight}
         complete={complete}
-        expectsMore={expectsMore}
         onUse={() => setEditorUsed(true)}
         onCompleting={setCompleting}
         errors={marked}

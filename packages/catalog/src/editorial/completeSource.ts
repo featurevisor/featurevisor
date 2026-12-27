@@ -1,14 +1,6 @@
 import { filterItems, type Completion, type CompletionItem } from "../completion";
-import {
-  completeFql,
-  expectsMore as queryExpectsMore,
-  type CompletionSource,
-} from "../query/complete";
-import {
-  completeExpression,
-  expectsMore as expressionExpectsMore,
-  type Names,
-} from "./completeExpression";
+import { completeFql, type CompletionSource } from "../query/complete";
+import { completeExpression, type Names } from "./completeExpression";
 import { followGrammar, getInputs, type Choice, type Grammar, type Shape } from "./grammar";
 import { findPlace, toOffset, toPosition, type FileFormat, type Place } from "./outline";
 import { equal, getAt, isObject } from "./values";
@@ -32,6 +24,8 @@ export function completeSource(
   if (!place || !shape) return null;
   const { scalar } = place;
   if (!shape.language || !scalar) return completePlace(source, place, shape, format);
+  // What starts a text on the lines below says nothing itself
+  if (scalar.style === "block" && !source.slice(scalar.start, caret).includes("\n")) return null;
 
   const at = toPosition(scalar, caret);
   const found = completeText(scalar.text, at, place, shape, project);
@@ -49,28 +43,6 @@ export function completeSource(
   );
 }
 
-/** Whether something particular is to be said where the caret is, so that it is offered unasked */
-export function sourceExpectsMore(
-  source: string,
-  caret: number,
-  format: FileFormat,
-  project: SourceProject,
-): boolean {
-  const place = findPlace(source, caret, format);
-  const shape = place && followGrammar(project.grammar, place.outline.value, place.path);
-  if (!place || !shape) return false;
-  const { scalar } = place;
-  if (shape.language && scalar?.text.trim()) {
-    const expects = shape.language === "fql" ? queryExpectsMore : expressionExpectsMore;
-    return expects(scalar.text, toPosition(scalar, caret));
-  }
-  if (place.typed) return false;
-  if (!place.isKey || place.quote) return true;
-  // A line with nothing on it may stay so, unless it is all there is of what it belongs to
-  const said = getAt(place.outline.value, place.path);
-  return isObject(said) && Object.keys(said).length === 0 && place.path.length > 0;
-}
-
 /** Conditions and questions are offered as where they are edited by themselves */
 function completeText(
   text: string,
@@ -81,11 +53,7 @@ function completeText(
 ): Completion | null {
   if (language === "fql") return completeFql(text, at, query);
   const inputs = getInputs(outline.value, path, names.read);
-  const found = completeExpression(text, at, { ...names, inputs });
-  const word = /[\w./-]+$/.exec(text.slice(0, at))?.[0];
-  const { segment = [], attribute = [] } = names.index?.entities || {};
-  const isName = [...segment, ...attribute].some(({ key }) => key === word);
-  return found && isName ? { ...found, isWhole: true } : found;
+  return completeExpression(text, at, { ...names, inputs });
 }
 
 /** Stands for the caret in what is about to be written */
@@ -215,12 +183,10 @@ function completePlace(
       items = values;
     } else if (beside === "key") {
       const below = createAt(place.owner + 2);
-      const inBelow = typed
-        ? []
-        : tellApart(
-            listKeys(shape, undefined, below),
-            shape.values ? [] : listItems(shape, [], createAt(place.owner + 4)),
-          );
+      const inBelow = tellApart(
+        withColons(listKeys(shape, undefined, below), shape),
+        shape.values ? [] : listItems(shape, [], createAt(place.owner + 4)),
+      );
       items = values;
       if (inBelow.length > 0) {
         // Said on the lines below, so that nothing is left behind the colon
@@ -234,16 +200,18 @@ function completePlace(
       const inList = beside === "nothing" ? listItems(shape, [], createAt(place.column + 2)) : [];
       items = [
         ...(inList.length > 0 && !shape.language ? [] : values),
-        ...tellApart(listKeys(shape, undefined, writer), inList),
+        ...tellApart(withColons(listKeys(shape, undefined, writer), shape), inList),
       ];
     }
   }
 
-  if (writer.isJson) {
-    // Between two things there is a comma, which is easily forgotten
+  let isAfter = false;
+  if (writer.isJson || isInline) {
+    // Between two things in brackets there is a comma, which is easily forgotten
     const before = source.slice(0, from);
-    const isAfter = !/(?:^|[[{,:])$/.test(before.trimEnd());
-    const isBefore = /^\s*[^\s\]},:]/.test(source.slice(to)) && !place.hasColon;
+    isAfter = !/(?:^|[[{,:])$/.test(before.trimEnd());
+    const next = (writer.isJson ? /^\s*[^\s\]},:]/ : /^[ \t]*[^\s\]},:#]/).test(source.slice(to));
+    const isBefore = next && !place.hasColon;
     if (isAfter) {
       const gap = before.slice(before.trimEnd().length);
       from -= gap.length;
@@ -252,18 +220,42 @@ function completePlace(
     if (isBefore) items = items.map((item) => ({ ...item, ...fill(`${unfill(item)},`) }));
   }
 
-  const found = filterItems(typed ? items.filter((item) => !isMany(item)) : items, typed);
-  // A key that is written in full still needs its colon, and what follows it
-  const whole = isKey && !place.hasColon && items.find(({ label }) => label === typed);
+  const word = source.slice(place.from, place.to);
+  const found = filterItems(word ? items.filter((item) => !isMany(item)) : items, typed, word);
   return {
     from,
     to: Math.max(from, to),
     typed,
     ...found,
-    ...(whole && { items: [whole, ...found.items] }),
-    // A number is one already, whatever else begins with it
-    isWhole: !whole && Boolean(found.isWhole || text?.isWhole || /^-?\d/.test(typed)),
+    // A number is one already, whatever else begins with it, and so is a key with its colon
+    isWhole: word
+      ? Boolean(found.isWhole || text?.isWhole || /^-?\d|:$/.test(typed))
+      : isAfter || mayBeLeft(place),
   };
+}
+
+/**
+ * Whether the dash that was just typed is one too many, as there was one already. Enter and
+ * completions bring their own, and who has not seen that types another one.
+ */
+export function isDashDoubled(source: string, caret: number, { grammar }: SourceProject) {
+  const line = source.slice(source.lastIndexOf("\n", caret - 1) + 1, caret);
+  if (!/^ *(?:- +)+-$/.test(line) || /^[^\n]*\S/.test(source.slice(caret))) return false;
+  const place = findPlace(source.slice(0, caret - 1) + source.slice(caret), caret - 1, "yml");
+  const shape = place && followGrammar(grammar, place.outline.value, place.path);
+  // A list within a list is rare, but there is such a thing
+  return Boolean(shape && !shape.items && (shape.keys || shape.values || shape.language));
+}
+
+/** Whether nothing has to be said where nothing is yet */
+function mayBeLeft({ outline, path, isKey, quote, beside }: Place) {
+  if (quote) return false;
+  const said = getAt(outline.value, path);
+  // An empty line, unless it is all there is of what it belongs to
+  if (isKey) return path.length === 0 || !isObject(said) || Object.keys(said).length > 0;
+  // One more of a list, which Enter ends
+  const list = getAt(outline.value, path.slice(0, -1));
+  return beside === "dash" && Array.isArray(list) && list.length > 1;
 }
 
 /** Where there can be one of something or a list of them, those that start a list show their dash */
@@ -271,6 +263,10 @@ const tellApart = (keys: CompletionItem[], items: CompletionItem[]): CompletionI
   ...keys,
   ...(keys.length > 0 ? items.map((item) => ({ ...item, label: `- ${item.label}` })) : items),
 ];
+
+/** Where there can be a word or an object, the keys of the object show their colon */
+const withColons = (keys: CompletionItem[], { values, language }: Shape): CompletionItem[] =>
+  values || language ? keys.map((item) => ({ ...item, label: `${item.label}:` })) : keys;
 
 /** Several keys at once are for where there is nothing yet, and not for who types one of them */
 const isMany = ({ label }: CompletionItem) => label.includes(", ");
@@ -299,7 +295,7 @@ function listItems(shape: Shape, others: unknown[], writer: Writer): CompletionI
   return [
     ...listValues(item, others, writer),
     ...listWhole(item, undefined, writer),
-    ...(writer.isJson ? [] : listKeys(item, undefined, writer, { isPart: true })),
+    ...(writer.isJson ? [] : withColons(listKeys(item, undefined, writer, { isPart: true }), item)),
   ].map((each) => ({ ...each, ...fill(writer.writeItem(unfill(each))) }));
 }
 
@@ -350,6 +346,8 @@ function listKeys(
           detail: inner.about || undefined,
           kind: shape.isNamed ? "attribute" : "key",
           chain: !place.hasColon,
+          // It still needs its colon, and what follows it
+          isPart: !place.hasColon,
         };
       }),
   ];

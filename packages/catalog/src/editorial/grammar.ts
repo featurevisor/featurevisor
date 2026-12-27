@@ -62,6 +62,8 @@ export type Grammar = (value: unknown) => Shape;
 /** What a grammar goes by: the project, and names that only its definitions have */
 export interface Vocabulary extends Project {
   owners: string[];
+  /** What the project's conditions compare each attribute with already */
+  values?: Record<string, unknown[]>;
 }
 
 const text =
@@ -170,6 +172,13 @@ export function fromSchema(schema: Schema | undefined, project: Project, more?: 
   };
 }
 
+/** Where a schema leaves it open, the values that conditions compare it with are likely again */
+function withUsed(schema: Schema | undefined, used: unknown[] = []): Schema | undefined {
+  const isOpen = !schema || ["string", "integer", "double"].includes(getValueKind(schema) ?? "");
+  const values = used.filter((value) => ["string", "number"].includes(typeof value));
+  return isOpen && values.length > 0 ? { suggestions: values, ...schema } : schema;
+}
+
 const TYPES: Array<[string, string]> = [
   ["string", "text"],
   ["boolean", "true or false"],
@@ -237,7 +246,8 @@ export function getGrammar(kind: Definition["kind"], key: string, vocabulary: Vo
         ...(isEveryone ? [{ value: "*", about: "everyone", kind: "operator" } as Choice] : []),
         ...(isInWords ? [] : refer(index, "segment")),
       ],
-      ...((!isInWords || typeof value === "object") && {
+      // A word by itself may yet become a key
+      ...((!isInWords || typeof value !== "string" || /^\w*$/.test(value)) && {
         items: condition,
         keys: condition(isObject(value) ? value : undefined).keys,
       }),
@@ -248,7 +258,10 @@ export function getGrammar(kind: Definition["kind"], key: string, vocabulary: Vo
     const said = isObject(value) ? value : {};
     const { subject, schema } = describeSubject(said, vocabulary);
     const operator = String(said.operator ?? "");
-    const operand = getOperandSchema(schema, operator, read);
+    const operand = withUsed(
+      getOperandSchema(schema, operator, read),
+      vocabulary.values?.[String(said.attribute)],
+    );
     const starts: Record<string, Grammar> = {
       attribute: oneOf("what is known of someone", names("attribute")),
       feature: oneOf("a feature that they have", names("feature")),

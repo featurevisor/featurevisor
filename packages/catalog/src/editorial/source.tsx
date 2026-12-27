@@ -6,7 +6,7 @@ import { isMac } from "../platform";
 import { useCompletionSource } from "../query/useCompletionSource";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { idOf, type Definition } from "./client";
-import { completeSource, sourceExpectsMore, type SourceProject } from "./completeSource";
+import { completeSource, isDashDoubled, type SourceProject } from "./completeSource";
 import { getText, type DefinitionFile, type Entry } from "./drafts";
 import { useSettled } from "./expressionEditor";
 import { getGrammar } from "./grammar";
@@ -48,6 +48,7 @@ function useSourceProject(definition: Definition, isUsed: boolean): SourceProjec
       config,
       read,
       owners: query.owners,
+      values: query.values,
     }),
     names: { index, read, values: query.values, disallowed: config?.disallowOperators },
     query,
@@ -126,13 +127,21 @@ function SourceEditor(props: { definition: Definition; entry: Entry; file: Defin
         if (event.key === "Escape") return field.blur();
         const metaKey = isMac() ? event.metaKey : event.ctrlKey;
         if (event.altKey || (isMac() ? event.ctrlKey : event.metaKey)) return;
-        const typed = pressKey(
-          { key: event.key, shiftKey: event.shiftKey, metaKey },
-          source,
-          field.selectionStart,
-          field.selectionEnd,
-          format ?? "yml",
-        );
+        const { selectionStart: start, selectionEnd: end } = field;
+        const isDoubled =
+          event.key === " " &&
+          start === end &&
+          format === "yml" &&
+          isDashDoubled(source, start, project);
+        const typed = isDoubled
+          ? { from: start - 1, to: start, text: "" }
+          : pressKey(
+              { key: event.key, shiftKey: event.shiftKey, metaKey },
+              source,
+              start,
+              end,
+              format ?? "yml",
+            );
         if (!typed) return;
         event.preventDefault();
         type(typed);
@@ -177,12 +186,10 @@ function SourceEditor(props: { definition: Definition; entry: Entry; file: Defin
           value={source}
           highlight={highlight}
           complete={format && ((text, caret) => completeSource(text, caret, format, project))}
-          expectsMore={format && ((text, caret) => sourceExpectsMore(text, caret, format, project))}
           onUse={() => setUsed(true)}
           onCompleting={setCompleting}
           errors={problems}
           numbered
-          floats
           slots={slots}
           textareaRef={textareaRef}
           className="card transition-shadow focus-within:ring-1 focus-within:ring-accent"
