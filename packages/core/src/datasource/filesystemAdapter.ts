@@ -136,6 +136,13 @@ interface TestSpecFile {
   result?: { value: unknown } | { error: unknown };
 }
 
+/**
+ * What Git says where no directory up to the root is a repository, or none up to where another file
+ * system begins, such as a volume of a container. Anything more than that is a failure.
+ */
+const NO_REPOSITORY =
+  /^fatal: not a git repository \(or any (of the parent directories\): \.git|parent up to mount point .+\)\nStopping at filesystem boundary \(GIT_DISCOVERY_ACROSS_FILESYSTEM not set\)\.)\s*$/;
+
 export class FilesystemAdapter extends Adapter {
   private parser: CustomParser;
   private testSpecCache = new Map<string, TestSpecFile & FileStamp>();
@@ -922,9 +929,7 @@ export class FilesystemAdapter extends Adapter {
         if (code !== 0) {
           if (
             code === 128 &&
-            (/^fatal: not a git repository \(or any of the parent directories\): \.git\s*$/.test(
-              diagnostic,
-            ) ||
+            (NO_REPOSITORY.test(diagnostic) ||
               /^fatal: your current branch '[^'\n]+' does not have any commits yet\s*$/.test(
                 diagnostic,
               ))

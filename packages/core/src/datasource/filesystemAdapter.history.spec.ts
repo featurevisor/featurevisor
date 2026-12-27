@@ -272,6 +272,7 @@ describe("core: streamed filesystem history", () => {
 
   it.each([
     "fatal: not a git repository (or any of the parent directories): .git\n",
+    "fatal: not a git repository (or any parent up to mount point /workspace)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n",
     "fatal: your current branch 'main' does not have any commits yet\n",
   ])("treats only an absent repository or unborn branch as empty: %s", async (diagnostic) => {
     const { child } = mockChild();
@@ -288,6 +289,8 @@ describe("core: streamed filesystem history", () => {
     "fatal: bad object HEAD\n",
     "fatal: detected dubious ownership in repository\n",
     "fatal: not a git repository (or any of the parent directories): .git\nfatal: additional error\n",
+    "fatal: not a git repository (or any parent up to mount point /workspace)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\nfatal: additional error\n",
+    "fatal: not a git repository: /workspace/.git/worktrees/gone\n",
   ])("does not hide Git permissions, corruption or extra diagnostics: %s", async (diagnostic) => {
     const { child } = mockChild();
     jest.spyOn(console, "error").mockImplementation(() => {});
