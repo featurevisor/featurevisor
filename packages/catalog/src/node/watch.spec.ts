@@ -16,6 +16,9 @@ jest.mock("fs", () => {
   };
 });
 
+const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+const runOn = (value: string) => Object.defineProperty(process, "platform", { ...platform, value });
+
 interface Registration {
   directory: string;
   recursive: boolean;
@@ -61,6 +64,8 @@ describe("Catalog input watching", () => {
   }
   beforeEach(() => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "catalog-watch-")));
+    // Where a tree can be watched as one, whatever this runs on
+    runOn("darwin");
     registrations = [];
     changed.mockClear();
     jest.mocked(fs.watch).mockReset();
@@ -70,6 +75,7 @@ describe("Catalog input watching", () => {
   afterEach(() => {
     stop?.();
     stop = undefined;
+    Object.defineProperty(process, "platform", platform);
     jest.restoreAllMocks();
     jest.useRealTimers();
     fs.rmSync(root, { recursive: true, force: true });
@@ -94,6 +100,31 @@ describe("Catalog input watching", () => {
     expect(active(path.join(root, "features")).recursive).toBe(true);
     expect(read).not.toHaveBeenCalled();
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("watches each directory by itself where the system cannot watch a tree", async () => {
+    runOn("linux");
+    const file = write("features/nested/deep/a.yml");
+    write("features/generated/ignored.yml");
+    fs.symlinkSync(path.join(root, "features"), path.join(root, "features/cycle"), "dir");
+    fakeNative();
+    stop = watchCatalogInputs(root, config(), ["features/generated"], changed);
+    const watched = () => {
+      const open = registrations.filter(({ close }) => !close.mock.calls.length);
+      expect(open.filter(({ recursive }) => recursive)).toEqual([]);
+      return open.map(({ directory }) => path.relative(root, directory)).sort();
+    };
+    expect(watched()).toEqual(["", "features", "features/nested", "features/nested/deep"]);
+    active(path.dirname(file)).event("change", "a.yml");
+    expect(received()).toEqual([file]);
+
+    fs.rmSync(path.join(root, "features/nested"), { recursive: true });
+    active(path.join(root, "features")).event("rename", "nested");
+    expect(watched()).toEqual(["", "features"]);
+    const next = write("features/new/deep/b.yml");
+    active(path.join(root, "features")).event("rename", "new");
+    await until(() => received().includes(next));
+    expect(watched()).toEqual(["", "features", "features/new", "features/new/deep"]);
   });
 
   it("reports every native content event without comparing size or timestamps", () => {

@@ -8,7 +8,11 @@ import { watchCatalogInputs } from "./watch";
 
 jest.setTimeout(20_000);
 
-describe("Catalog native filesystem watching", () => {
+/** Any system can watch directory by directory, as those do that cannot watch a tree */
+const PLATFORMS = [...new Set([process.platform, "linux"])];
+const own = Object.getOwnPropertyDescriptor(process, "platform")!;
+
+describe.each(PLATFORMS)("Catalog native filesystem watching, as on %s", (platform) => {
   let root: string;
   let deadline: number;
   let stop: (() => void) | undefined;
@@ -85,6 +89,7 @@ describe("Catalog native filesystem watching", () => {
 
   beforeEach(() => {
     expect(jest.isMockFunction(fs.watch)).toBe(false);
+    Object.defineProperty(process, "platform", { ...own, value: platform });
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "catalog-native-watch-")));
     deadline = Date.now() + 18_000;
     changed.mockClear();
@@ -97,6 +102,7 @@ describe("Catalog native filesystem watching", () => {
       expect(warn).not.toHaveBeenCalled();
     } finally {
       stop = undefined;
+      Object.defineProperty(process, "platform", own);
       events.removeAllListeners();
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -131,6 +137,24 @@ describe("Catalog native filesystem watching", () => {
     );
     expect(fs.readFileSync(replacement, "utf8")).toBe("updated content");
   });
+
+  it.each(["features/a.yml", "features/nested/deep/a.yml"])(
+    "observes an edit of %s after another file was moved over it",
+    async (name) => {
+      const file = write(name);
+      stop = watchCatalogInputs(root, config(), [], changed);
+      await waitForQuiet();
+      for (const content of ["two", "three"]) {
+        await expectChange("replacement", [file], () =>
+          fs.renameSync(write("replacement.yml", content), file),
+        );
+        await waitForQuiet();
+        await expectChange("edit in place", [file], () => fs.appendFileSync(file, " edited"));
+        await waitForQuiet();
+      }
+      expect(fs.readFileSync(file, "utf8")).toBe("three edited");
+    },
+  );
 
   it("reports files created inside an input before its watcher can be attached", async () => {
     stop = watchCatalogInputs(root, config(), [], changed);

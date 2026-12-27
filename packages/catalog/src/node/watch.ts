@@ -24,6 +24,13 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const getSignature = (stat: fs.Stats) =>
   `${stat.dev}:${stat.ino}:${stat.mode}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
 
+/**
+ * Whether the system watches a directory with all that is in it. Elsewhere, as on Linux, Node does
+ * so by watching each file, and hears nothing more of one that another file was moved over, which
+ * is how the editor, Git and many others save. So each directory is watched there instead.
+ */
+const canWatchTrees = () => process.platform === "darwin" || process.platform === "win32";
+
 /** Watch authored inputs, with metadata polling only when native watching fails. */
 export function watchCatalogInputs(
   rootDirectoryPath: string,
@@ -61,6 +68,7 @@ export function watchCatalogInputs(
       heard?: Set<string>;
     }
   >();
+  const watchesTrees = canWatchTrees();
   let stopped = false;
   let polling = false;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -231,7 +239,8 @@ export function watchCatalogInputs(
     }
     if (stopped || polling) return;
     try {
-      const watcher = fs.watch(directory, { recursive: target.recursive }, (event, filename) => {
+      const recursive = target.recursive && watchesTrees;
+      const watcher = fs.watch(directory, { recursive }, (event, filename) => {
         if (stopped || polling || watchers.get(directory)?.watcher !== watcher) return;
         const replaced = event === "rename" && directoryIdentity(directory) !== target.identity;
         const changedPath =
@@ -258,9 +267,27 @@ export function watchCatalogInputs(
       });
       if (recover && target.recursive && inputDirectoryIdentity(directory) === target.identity) {
         void scanNewDirectory(directory);
+      } else if (target.recursive && !watchesTrees) {
+        attachWithin(directory);
       }
     } catch (error) {
       usePolling(error);
+    }
+  }
+
+  /** Watches the directories in one as well, and those in them */
+  function attachWithin(directory: string) {
+    let children: fs.Dirent[] = [];
+    try {
+      children = fs.readdirSync(directory, { withFileTypes: true });
+    } catch {
+      // It is gone by now, which the one above it tells
+    }
+    for (const child of children) {
+      const entry = path.join(directory, child.name);
+      if (!child.isDirectory() || !shouldWatch(entry)) continue;
+      const identity = inputDirectoryIdentity(entry);
+      if (identity !== undefined) attach(entry, { recursive: true, identity }, false);
     }
   }
 
