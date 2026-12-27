@@ -655,7 +655,7 @@ async function runCase({ base, hash, sets, environments }, index) {
 
     await clickText("main a", "Tests");
     await waitFor(at(entity + "/tests"));
-    await waitFor("document.body.innerText.includes('2 matrix cases')");
+    await waitFor("document.body.innerText.includes('2 cases')");
     await click('a[aria-label^="Link to assertion "]');
     const permalink = await evaluate("location.href");
     assert.match(permalink, /assertion=/);
@@ -1678,7 +1678,7 @@ async function runLiveReload(hash) {
     const route = "/features/" + encode(featureKey) + "/tests?assertion=unknown";
     const suffix = hash ? "#" + route : route.slice(1) + "#main-content";
     await cdp.send("Page.navigate", { url: server.origin + base + suffix });
-    await waitFor("document.body.innerText.includes('2 matrix cases')");
+    await waitFor("document.body.innerText.includes('2 cases')");
     await until(
       () => sources.includes(server.origin + base + "__featurevisor_catalog_reload"),
       "Original live reload connection",
@@ -1696,7 +1696,7 @@ async function runLiveReload(hash) {
       "Live prefix migration retains route, query and fragment",
     );
     await waitFor(
-      "document.querySelector('meta[name=featurevisor-catalog-base]')?.content === '/after/catalog/' && document.body.innerText.includes('2 matrix cases')",
+      "document.querySelector('meta[name=featurevisor-catalog-base]')?.content === '/after/catalog/' && document.body.innerText.includes('2 cases')",
     );
     await until(
       () => sources.includes(server.origin + "/after/catalog/__featurevisor_catalog_reload"),
@@ -3078,6 +3078,17 @@ async function runEditorial() {
     assert.equal(read("variables", "methods.yml"), shared.replaceAll("cost", "price"));
     assert.match(read("schemas", "method.yml"), /^ {2}price:$/m);
 
+    // Deleting goes on from one property to the next, and at the end to what adds one
+    await evaluate("document.querySelector('" + named("More for key") + "').focus()");
+    for (const next of ["More for label", "More for price", "Add a property"]) {
+      await press("Backspace");
+      await waitFor(
+        "(document.activeElement.ariaLabel || document.activeElement.innerText) === " + json(next),
+        "Deleting goes on to " + next,
+      );
+    }
+    await clickText("button", "Cancel");
+
     // An override that changes a part is read as what it comes to, and changed there as well
     await cdp.send("Page.navigate", { url: origin + "/variables/methods/overrides" });
     await waitFor("Boolean(document.querySelector('[aria-label^=\"Show all of\"]'))");
@@ -3336,7 +3347,7 @@ async function runEditorial() {
       await type(typed);
       await press("Enter");
     }
-    await waitFor(has("2 assertions, 2 cases"));
+    await waitFor(has("1.1"));
     await waitFor("document.activeElement.role === 'combobox'", "It asks for another value");
     await type("de");
     await press("Enter");
@@ -3360,7 +3371,7 @@ async function runEditorial() {
     await waitFor(has("2 tests would fail"));
     await click(".save-bar [aria-expanded]");
     await waitFor(has("Assertion 1, at 40%"));
-    await clickText("button", "Expect all 2 of these instead");
+    await clickText("button", "Expect both instead");
     await waitFor(has("3 changes") + " && !" + has("would fail"));
     await key("z", command);
     await waitFor(has("1 change") + " && " + has("2 tests would fail"), "It is undone as one");

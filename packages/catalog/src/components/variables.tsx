@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 
 import { Breakable } from "./breaks";
-import { Badge, EntityKey } from "./ui";
+import { Badge, EntityKey, PERMALINK_CLASS } from "./ui";
 import { Icon } from "./icons";
 import { Editable, useEditorial } from "../editable";
 import { isNode, type Node } from "./schemaNodes";
@@ -93,7 +93,7 @@ export function VariablePermalink(props: { targetId: string; label?: string }) {
     <a
       href={`#${props.targetId}`}
       aria-label={props.label || "Link to this variable"}
-      className="inline-flex rounded p-1 text-faint opacity-0 transition-[opacity,color] hover:text-text focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-hover:opacity-100"
+      className={PERMALINK_CLASS}
     >
       <Icon name="link" className="h-3.5 w-3.5" />
     </a>

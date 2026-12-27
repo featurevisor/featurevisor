@@ -22,36 +22,37 @@ export function describeCheckCount(checks: number, cases: number, caseNoun: stri
     : plural(checks, "check");
 }
 
-export function TestReferences(props: {
+interface ReferencesOf {
   test: Test;
-  setKey?: string;
+  /** Only those to it, on its own page */
   entity?: { type: string; key: string };
-}) {
+}
+
+/** What a spec refers to besides what it is for, by definition */
+function groupReferences({ test, entity }: ReferencesOf) {
   const groups = new Map<string, Map<string, TestEntityReference>>();
-  for (const reference of getTestReferences(props.test)) {
-    if (
-      props.entity &&
-      (reference.type !== props.entity.type || reference.key !== props.entity.key)
-    )
-      continue;
+  for (const reference of getTestReferences(test)) {
+    if (entity && (reference.type !== entity.type || reference.key !== entity.key)) continue;
     const id = JSON.stringify([reference.type, reference.key]);
     const group = groups.get(id) || new Map<string, TestEntityReference>();
     // One check can refer to the same entity through both operands.
     group.set(JSON.stringify([reference.permalink, reference.reason]), reference);
     groups.set(id, group);
   }
-  if (!groups.size) return null;
   // A spec that simply belongs to its entity needs no explanation: on the entity's page
   // it is obvious, and on the spec's own page the header already names the entity.
-  if (
-    [...groups.values()].every((group) =>
-      [...group.values()].every(
-        (reference) => !reference.permalink && /own/i.test(reference.reason),
-      ),
-    )
-  ) {
-    return null;
-  }
+  return [...groups.values()].every((group) =>
+    [...group.values()].every((reference) => !reference.permalink && /own/i.test(reference.reason)),
+  )
+    ? undefined
+    : groups;
+}
+
+export const hasReferences = (of: ReferencesOf) => groupReferences(of) !== undefined;
+
+export function TestReferences(props: ReferencesOf & { setKey?: string }) {
+  const groups = groupReferences(props);
+  if (!groups) return null;
   return (
     <section className="space-y-3">
       <h3
@@ -89,6 +90,8 @@ function ReferenceRow(props: {
   const [first] = references;
   const checks = references.filter((reference) => reference.permalink);
   const isScenario = "scenario" in test;
+  const hasCases =
+    isScenario || (test.assertions as Array<{ matrix?: unknown }>).some(({ matrix }) => matrix);
   const testKey = test.key || (isScenario ? test.scenario : "");
 
   return (
@@ -120,7 +123,7 @@ function ReferenceRow(props: {
             {describeCheckCount(
               new Set(checks.map((reference) => reference.permalink)).size,
               new Set(checks.map((reference) => reference.caseLabel)).size,
-              isScenario ? "case" : "assertion",
+              hasCases ? "case" : "assertion",
             )}
             <Icon
               name="chevronDown"

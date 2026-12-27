@@ -71,7 +71,7 @@ function CopyEntityKeyButton(props: { entityKey: string }) {
       getText={() => props.entityKey}
       className={[
         "inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint outline-none transition-[color,background-color,opacity]",
-        "opacity-100 md:opacity-0 md:group-hover:opacity-100",
+        "opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100",
         "hover:bg-raised hover:text-text",
         "focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent",
       ].join(" ")}

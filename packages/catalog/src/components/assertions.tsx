@@ -15,7 +15,7 @@ import { CheckSentence, getCheckLogic } from "./checkSentence";
 import { Icon } from "./icons";
 import { NothingYet } from "./issueValues";
 import { useRowKeys } from "./rowKeys";
-import { LabelValueBadge, MarkdownContent } from "./ui";
+import { LabelValueBadge, MarkdownContent, PERMALINK_CLASS } from "./ui";
 import { ValueParts } from "./value";
 import { isEntries } from "./valueShape";
 
@@ -313,7 +313,7 @@ export function TestPermalink(props: {
       to={{ pathname: location.pathname, search: `?${search.toString()}` }}
       aria-label={`Link to ${props.kind} ${props.label}`}
       data-tip={`Link to this ${props.kind}`}
-      className="inline-flex rounded p-1 text-faint opacity-100 transition-[opacity,color] hover:text-text focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:opacity-0 md:group-hover:opacity-100"
+      className={PERMALINK_CLASS}
     >
       <Icon name="link" className="h-3.5 w-3.5" />
     </Link>

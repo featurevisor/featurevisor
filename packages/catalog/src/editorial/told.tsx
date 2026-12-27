@@ -181,7 +181,7 @@ export function Failures(props: { of: Definition; issues: InstructionIssue[] }) 
 
   return (
     <div className="px-4 pb-3 text-ui leading-5">
-      <div className="grid grid-cols-[1rem_fit-content(9rem)_minmax(0,1fr)_minmax(0,1fr)_1.5rem] gap-x-3">
+      <div className="grid grid-cols-[1rem_fit-content(9rem)_fit-content(45%)_minmax(0,1fr)_1.5rem] gap-x-3">
         {[...cases].map(([id, failures], index) => (
           <React.Fragment key={id}>
             <Icon
@@ -196,7 +196,7 @@ export function Failures(props: { of: Definition; issues: InstructionIssue[] }) 
             {failures.map((failure, position) => (
               <div
                 key={position}
-                className="group/failure col-span-4 col-start-2 grid grid-cols-subgrid rounded text-xs"
+                className="group/failure col-span-4 col-start-2 grid grid-cols-subgrid rounded text-xs leading-5"
               >
                 <span className="py-0.5 font-mono text-muted [overflow-wrap:anywhere]">
                   {failure.name}
@@ -207,11 +207,8 @@ export function Failures(props: { of: Definition; issues: InstructionIssue[] }) 
                       <span className="sr-only">expects </span>
                       {lines(failure.expects, failure.gets)}
                     </span>
-                    <span className="relative min-w-0 py-0.5">
-                      <span
-                        aria-hidden="true"
-                        className="absolute -left-3 -translate-x-1/2 text-faint"
-                      >
+                    <span className="relative min-w-0 py-0.5 pl-6">
+                      <span aria-hidden="true" className="absolute left-0 text-faint">
                         →
                       </span>
                       <span className="sr-only">, would get </span>
@@ -259,7 +256,8 @@ export function Failures(props: { of: Definition; issues: InstructionIssue[] }) 
             }}
             className={BUTTON_CLASS}
           >
-            {able.length > 1 ? `Expect all ${able.length} of these instead` : "Expect that instead"}
+            Expect {able.length > 2 ? `all ${able.length}` : able.length > 1 ? "both" : "that"}{" "}
+            instead
           </button>
         </div>
       )}

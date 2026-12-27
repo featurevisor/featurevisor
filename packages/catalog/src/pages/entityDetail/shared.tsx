@@ -5,6 +5,7 @@ import { decodeRouteSegment } from "../../entityTypes";
 import type { EntityDetail } from "../../types";
 import { Icon } from "../../components/icons";
 import { ConditionViewToggle, useConditionViews } from "../../components/trees";
+import { PERMALINK_CLASS } from "../../components/ui";
 
 export { slugifyFragment } from "../../components/variables";
 
@@ -14,7 +15,7 @@ export function RulePermalink(props: { targetId: string; label?: string }) {
     <Link
       to={{ pathname: location.pathname, search: location.search, hash: `#${props.targetId}` }}
       aria-label={props.label || "Link to this rule"}
-      className="inline-flex rounded p-1 text-faint opacity-0 transition-[opacity,color] hover:text-text focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-hover:opacity-100"
+      className={PERMALINK_CLASS}
     >
       <Icon name="link" className="h-3.5 w-3.5" />
     </Link>

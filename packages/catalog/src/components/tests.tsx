@@ -13,7 +13,7 @@ import { Editable, useDraft, useEditorial, type Path } from "../editable";
 import { AssertionContent, getAssertionElementId, TestPermalink } from "./assertions";
 import { Badge, EmptyState, EntityKey, LabelValueBadge, MarkdownContent, getLead } from "./ui";
 import { entityLabels, getEntityRoute } from "../entityTypes";
-import { TestReferences } from "./testNavigation";
+import { TestReferences, hasReferences } from "./testNavigation";
 import type { CatalogEntityType, EntityDetail, TestReportResult } from "../types";
 import {
   describeTestFailure,
@@ -183,14 +183,17 @@ function pluralize(count: number, noun: string) {
 
 const NO_CASES = "None until there is a value for each of these";
 
-/** Whether some of it is filled in from a matrix, so that every case has its own */
-function isFilledIn(value: unknown) {
-  return typeof value === "string" && value.includes("${{");
+/** What is filled in from a matrix, so that every case has its own */
+function getFilledIn(value: unknown) {
+  if (typeof value !== "string") return [];
+  return [...value.matchAll(/\${{(.+?)}}/g)].map(([, name]) => name.trim());
 }
+
+const isFilledIn = (value: unknown) => getFilledIn(value).length > 0;
 
 /**
  * One line describing a collapsed case: where it runs and what it expects.
- * Values filled in from the matrix are left out because the row already shows them.
+ * Values filled in from the matrix are left out, as the row shows them or its name says them.
  */
 export function getAssertionSummary(
   test: Test,
@@ -379,10 +382,33 @@ function TestSpec(props: TestSpecProps) {
   const references = (
     <TestReferences test={props.test} entity={props.entity} setKey={props.setKey} />
   );
-  // A scenario's own page starts with all it checks, unless its one case says that right there.
+  // The own page of a spec starts with all it checks, unless its one case says that right there.
   // Elsewhere the heading says whose spec it is.
-  const isOnItsOwn = "scenario" in props.test && !props.entity;
-  const leadsWithReferences = isOnItsOwn && items.length > 1;
+  const isOnItsOwn = !props.entity;
+  const leadsWithReferences = isOnItsOwn && items.length > 1 && hasReferences({ test: props.test });
+
+  const isMore = hasMatrix && assertions.length !== authoredCount;
+  // How many there are, but for what the heading over them has beside it already
+  const counts = [
+    !leadsWithReferences && assertionKind === "assertion" && pluralize(authoredCount, "assertion"),
+    isMore &&
+      !(leadsWithReferences && assertionKind === "case") &&
+      pluralize(assertions.length, "case"),
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const whatFor = subject && (
+    <p className="text-ui text-muted">
+      Tests {entityLabels[subject.type].singular.toLowerCase()}{" "}
+      <Link
+        to={getEntityRoute(subject.type, subject.key, props.setKey)}
+        className="font-mono text-ui text-primary hover:underline"
+      >
+        <EntityKey value={subject.key} />
+      </Link>
+    </p>
+  );
 
   const drawCase = ({ id, expanded, permalink, result, open }: (typeof items)[number]) => {
     const selected = props.selectedPermalink === permalink;
@@ -390,10 +416,14 @@ function TestSpec(props: TestSpecProps) {
     const bodyId = `${getAssertionElementId(permalink)}-body`;
     // A scenario is its one assertion, which is all that its file has
     const at = "scenario" in props.test ? [] : ["assertions", expanded.assertionIndex];
-    const matrixValues = Object.entries(expanded.matrixValues || {});
     const authored = props.test.assertions?.[expanded.assertionIndex];
+    // All but those that what it is called says already
+    const inName = getFilledIn(authored?.description);
+    const matrixValues = Object.entries(expanded.matrixValues || {}).filter(
+      ([name]) => !inName.includes(name),
+    );
     // What all cases of a matrix are called is said once, above them
-    const isToldAbove = Boolean(authored?.matrix) && !isFilledIn(authored?.description);
+    const isToldAbove = Boolean(authored?.matrix) && inName.length === 0;
     const description = isToldAbove ? undefined : assertion.description;
     // A one line description is what the case is called, a longer one follows the name
     const lead = getLead(description);
@@ -549,8 +579,8 @@ function TestSpec(props: TestSpecProps) {
   const drawShared = (index: number, at: Path) => {
     const { matrix, description, key } = props.test.assertions?.[index] ?? {};
     if (!matrix) return null;
-    // A scenario's own page has it at the top, and one that is filled in is read in each case
-    const isTold = !isOnItsOwn && (isEditorial || !isFilledIn(description));
+    // One that is filled in is read in each case
+    const isTold = isEditorial || !isFilledIn(description);
     const lead = getLead(description);
     const text = { kind: "text", at: [...at, "description"], label: "description" } as const;
     return (
@@ -597,7 +627,14 @@ function TestSpec(props: TestSpecProps) {
       {(hasHeader || items.length > 1) && (
         <header className="flex min-h-6 flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
-            {leadsWithReferences && <h2 className="section-title">Cases</h2>}
+            {leadsWithReferences && (
+              <h2 className="section-title">
+                {assertionKind === "case" ? "Cases" : "Assertions"}{" "}
+                <span className="ml-1 font-sans text-ui font-normal tabular-nums text-faint">
+                  {assertionKind === "case" ? items.length : authoredCount}
+                </span>
+              </h2>
+            )}
             {props.entity && (
               <h2 className="font-mono text-ui font-medium [overflow-wrap:anywhere]">
                 <EntityKey value={testKey} />
@@ -611,17 +648,7 @@ function TestSpec(props: TestSpecProps) {
                 Open<span className="sr-only"> {testKey}</span>
               </Link>
             )}
-            {subject && (
-              <p className="text-ui text-muted">
-                Tests {entityLabels[subject.type].singular.toLowerCase()}{" "}
-                <Link
-                  to={getEntityRoute(subject.type, subject.key, props.setKey)}
-                  className="font-mono text-ui text-primary hover:underline"
-                >
-                  <EntityKey value={subject.key} />
-                </Link>
-              </p>
-            )}
+            {!leadsWithReferences && whatFor}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {showScenarioName && (
@@ -646,21 +673,7 @@ function TestSpec(props: TestSpecProps) {
             )}
             {!report && props.reportSupplied && <Badge>{NOT_IN_REPORT}</Badge>}
             {props.test.promotable === false && <Badge>not promotable</Badge>}
-            {(assertionKind === "assertion" || hasMatrix) && (
-              <span className="ml-1 text-xs text-muted">
-                {[
-                  assertionKind === "assertion" && pluralize(authoredCount, "assertion"),
-                  hasMatrix &&
-                    pluralize(
-                      assertions.length,
-                      // Among others, that have none, they are cases like those
-                      assertions.every((each) => each.matrixValues) ? "matrix case" : "case",
-                    ),
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-              </span>
-            )}
+            {counts && <span className="ml-1 text-xs text-muted">{counts}</span>}
             {items.length > 1 && (
               <button
                 type="button"
@@ -713,7 +726,10 @@ function TestSpec(props: TestSpecProps) {
   );
   return leadsWithReferences ? (
     <div className="space-y-10">
-      {references}
+      <div className="space-y-6">
+        {whatFor}
+        {references}
+      </div>
       {spec}
     </div>
   ) : (

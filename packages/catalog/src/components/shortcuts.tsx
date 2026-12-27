@@ -25,7 +25,7 @@ function isTyping(target: EventTarget | null) {
 const getGeneral = (): Array<{ label: string; keys: string[] }> => [
   { label: "Search, or run a command", keys: getSearchKeys() },
   { label: "The next and the previous row of a list", keys: ["j", "k"] },
-  { label: "The next and the previous tab", keys: ["←", "→"] },
+  { label: "The previous and the next tab", keys: ["←", "→"] },
   { label: "Collapse or expand the sidebar", keys: ["["] },
   { label: "This list", keys: ["?"] },
 ];

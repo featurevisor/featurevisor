@@ -1,7 +1,7 @@
 import type { Path } from "../editable";
 import { getFormat, readOutline, type Outline, type Token } from "./outline";
 import type { Typed } from "./sourceKeys";
-import { equal, getAt, isObject, type Value } from "./values";
+import { equal, getAt, identityOf, isObject, type Value } from "./values";
 
 /** What a file says beside its values, which its own page has as well */
 export interface Comment {
@@ -9,8 +9,9 @@ export interface Comment {
   /** Where it begins in the file, and the first line of it as it is there */
   start: number;
   line: string;
-  /** The part of it that it is about, where that is not all of it */
-  beside?: string;
+  /** The part of it that it is about, where that is not all of it, and what that is called */
+  beside?: Path;
+  part?: string;
 }
 
 /** Lists of a definition whose items each have a row on its page */
@@ -105,7 +106,7 @@ export function listComments(source: string, tokens: Token[]): Array<Comment & {
     const text = toWords(block.map(({ start, end }) => source.slice(start, end)));
     const line = source.slice(token.start, token.end).trimEnd();
     if (!at || !text) continue;
-    found.push({ at, text, start: token.start, line, ...(beside && { beside: beside.join(".") }) });
+    found.push({ at, text, start: token.start, line, ...(beside && { beside }) });
   }
   return found;
 }
@@ -121,6 +122,15 @@ export function startComment(source: string, { tokens }: Outline, at: Path): Typ
   if (room.trim() !== "") return undefined;
   const text = `${room}# `;
   return { from, to: from, text: `${text}\n`, select: [from + text.length, from + text.length] };
+}
+
+/** What a part of a row is called beside what is said of it, which for one of a list is its value */
+function callPart(row: Value, path: Path) {
+  const last = path[path.length - 1];
+  if (typeof last !== "number") return String(last);
+  const list = path[path.length - 2];
+  const item = getAt(row, path);
+  return identityOf(item, list) ?? (isObject(item) ? `${list} ${last + 1}` : String(item));
 }
 
 interface Text {
@@ -142,7 +152,9 @@ export function getComments(file: Text, path: string | undefined): Map<unknown, 
     readOutline(file.source, "yml").tokens,
   )) {
     const about = getAt(file.value, at);
-    if (isObject(about)) found.set(about, [...(found.get(about) ?? []), comment]);
+    if (!isObject(about)) continue;
+    const part = comment.beside && callPart(about, comment.beside);
+    found.set(about, [...(found.get(about) ?? []), { ...comment, part }]);
   }
   return found;
 }

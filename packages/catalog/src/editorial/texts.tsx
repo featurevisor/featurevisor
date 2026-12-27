@@ -41,16 +41,16 @@ function CommentsOf(props: { at: Path; comments: Map<unknown, Comment[]>; classN
   const { definition, value, original } = useField<Value>(at);
   const goToSource = useGoToSource();
   const found = comments.get(value) ?? comments.get(original);
-  return found?.map(({ text, start, line, beside }) => (
+  return found?.map(({ text, start, line, beside, part }) => (
     <button
       key={start}
       type="button"
-      data-tip={`A comment ${beside ? `beside ${beside} ` : ""}in its file\nPress to go to it`}
+      data-tip={`A comment ${beside ? `beside ${beside.join(".")} ` : ""}in its file\nPress to go to it`}
       onClick={() => goToSource(definition, `${start} ${line}`)}
       className={`${className} block max-w-full cursor-pointer rounded-sm text-left text-xs leading-5 text-faint outline-none transition-colors [overflow-wrap:anywhere] hover:text-muted focus-visible:ring-2 focus-visible:ring-accent`}
     >
       <span className="line-clamp-3">
-        <span className="font-mono">#</span> {text}
+        <span className="font-mono">{part && `${part} `}#</span> {text}
       </span>
     </button>
   ));

@@ -88,7 +88,7 @@ describe("Catalog test cases", () => {
       render({
         key: "features.allocation",
         feature: "allocation",
-        assertions: [{ matrix: { at: [0, 50] }, at: "${{ at }}", description }],
+        assertions: [{ matrix: { at: [0, 50], country: ["nl"] }, at: "${{ at }}", description }],
       } as unknown as Test);
     const shared = describe("One in ten");
     expect(shared.match(/One in ten/g)).toHaveLength(1);
@@ -98,6 +98,37 @@ describe("Catalog test cases", () => {
     expect(own).toContain("At 0%");
     expect(own).toContain("At 50%");
     expect(own).not.toContain("${{");
+    // Its name has the first of its values, so only the other one stands beside it
+    expect(own.replace(/<[^>]+>/g, " ")).toMatch(/1\.2\s+At 50%\s+country\s+nl\s/);
+  });
+
+  it("says what a scenario is about on its own page, above the cases of its matrix", () => {
+    const [assertion] = scenario([0, 50]).assertions!;
+    const html = render({
+      ...scenario([0, 50]),
+      assertions: [{ ...assertion, description: "One of both" }],
+    } as Test);
+    expect(html.match(/One of both/g)).toHaveLength(1);
+    expect(html.indexOf("What it checks")).toBeLessThan(html.indexOf(">Cases "));
+    expect(html.indexOf(">Cases ")).toBeLessThan(html.indexOf("One of both"));
+  });
+
+  it("begins the page of a spec with what it is for and all else that it checks", () => {
+    const check = { variable: "limit", operator: "greaterThan", value: 3 };
+    const html = render({
+      key: "variables.total",
+      variable: "total",
+      assertions: [{ matrix: { country: ["nl", "be"] }, checks: [check] }, { checks: [check] }],
+    } as unknown as Test);
+    const order = ["Tests variable", "What it checks", ">Assertions ", "Expand all"];
+    const found = order.map((each) => html.indexOf(each));
+    expect(found).toEqual([...found].sort((a, b) => a - b));
+    expect(found).not.toContain(-1);
+    // The heading has the count of what it is over, and the other one is across from it
+    expect(html).toMatch(/>Assertions <span[^>]*>2</);
+    expect(html).toContain(">3 cases<");
+    expect(html).not.toContain("2 assertions");
+    expect(html).toContain("3 checks across 3 cases");
   });
 
   it("collapses larger specs to one line per case without repeating matrix values", () => {

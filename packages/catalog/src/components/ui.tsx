@@ -345,6 +345,10 @@ export function OverviewChipLink(props: { to: string; title?: string; children: 
   );
 }
 
+/** The way to one of a list by itself, which comes with it, and is there where nothing points */
+export const PERMALINK_CLASS =
+  "inline-flex rounded p-1 text-faint opacity-0 outline-none transition-[opacity,color] hover:text-text focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent group-hover:opacity-100 pointer-coarse:opacity-100";
+
 /** A link in a sentence, which its colour alone would not tell from the words around it */
 export const SENTENCE_LINK_CLASS =
   "text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary";

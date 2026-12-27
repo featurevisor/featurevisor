@@ -3,7 +3,7 @@ import { readOutline } from "./outline";
 
 const list = (source: string) =>
   listComments(source, readOutline(source, "yml").tokens).map(
-    ({ at, beside, text }) => `${at.join(".")}${beside ? ` (${beside})` : ""}: ${text}`,
+    ({ at, beside, text }) => `${at.join(".")}${beside ? ` (${beside.join(".")})` : ""}: ${text}`,
   );
 
 const FEATURE = `# What the shop looks like
@@ -110,6 +110,20 @@ describe("getComments", () => {
       },
     ]);
     expect(getComments(file, "features/homepage.yml")).toBe(getComments(file, "features/x.yml"));
+    const matrix = { country: ["dk", "se"], at: [{ from: 1 }] };
+    const test = {
+      source:
+        "assertions:\n  - matrix:\n      country:\n        - dk\n        - se # Sweden\n" +
+        "      at: # Of all\n        - from: 1 # The first\n",
+      value: { assertions: [{ matrix }] },
+    };
+    const said = getComments(test, "tests/x.spec.yml").get(test.value.assertions[0]);
+    // By its value in a list and by its name elsewhere, as the line of the file has it
+    expect(said?.map(({ part, text }) => `${part} # ${text}`)).toEqual([
+      "se # Sweden",
+      "at # Of all",
+      "from # The first",
+    ]);
     expect(getComments({ source: "{}", value: {} }, "features/homepage.json").size).toBe(0);
   });
 

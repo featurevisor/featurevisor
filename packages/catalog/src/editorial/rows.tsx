@@ -2,7 +2,7 @@ import * as React from "react";
 
 import { getOverridden } from "../components/changes";
 import { useOptionalCatalog } from "../context/CatalogContext";
-import { getLastKey, isMac } from "../platform";
+import { isMac } from "../platform";
 import type { Listed, Path, Places } from "../editable";
 import { getInheritedFrom } from "../environmentInheritance";
 import { useCatalogIndex } from "../useCatalogIndex";
@@ -144,7 +144,6 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
     shift: nesting?.shift,
   });
   const remove = () => {
-    goOnNearby();
     list.update((now) => {
       const left = (now as unknown[]).filter((_, position) => position !== index);
       return left.length > 0 || staysEmpty(listAt) ? left : undefined;
@@ -404,40 +403,6 @@ function useNesting(at: Path, what: Places["row"]["what"], items: unknown[]) {
   };
 }
 
-/** A row's own menu, which comes after what is in it but is not that of a row in it */
-const getMenu = (row: Element | null | undefined) =>
-  [...(row?.querySelectorAll<HTMLElement>("[aria-haspopup=menu]") || [])]
-    .filter((menu) => menu.closest("[data-row]") === row)
-    .pop();
-
-/**
- * Before the row that has the keyboard is gone: the one that takes its place has it next, or
- * the one before it, or else what puts it back, or the row it was in
- */
-function goOnNearby() {
-  if (getLastKey() === undefined) return;
-  const row = document.activeElement?.closest("[data-row]");
-  if (!row) return;
-  const list = row.parentElement;
-  const getRows = () => [...(list?.children || [])].filter((each) => each.matches("[data-row]"));
-  const index = getRows().indexOf(row);
-  const around: Element[] = [];
-  for (let each = list; each; each = each.parentElement) around.push(each);
-  // Once the page is without it, which no frame has to be drawn for
-  setTimeout(() => {
-    const rows = list?.isConnected ? getRows() : [];
-    const left = around.filter((each) => each.isConnected);
-    // What puts all of them back stands beside the list, though no further off than its section
-    const section = left[0]?.closest("section, [data-row]");
-    const next =
-      getMenu(rows[index] ?? rows[index - 1]) ??
-      section?.querySelector<HTMLElement>("[data-put-all-back]") ??
-      getMenu(left[0]?.closest("[data-row]")) ??
-      document.getElementById("main-content");
-    next?.focus();
-  });
-}
-
 /** Another way to say what an override gives: whole, or by what it changes of what there is */
 function getOverrideSayings(
   item: Value,
@@ -617,7 +582,6 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
           tone: "danger",
           keys: REMOVE_KEYS,
           run: () => {
-            goOnNearby();
             drafts.change(field.definition, (value) =>
               isVariable ? removeNamed(value, what, name) : withoutVariations(value, [name]),
             );
@@ -749,7 +713,7 @@ export function AddControl(props: Places["add"]) {
     >
       <Add {...props} />
       {names.length > 0 ? (
-        <button type="button" data-put-all-back="" onClick={putBack} className={ADD_CLASS}>
+        <button type="button" onClick={putBack} className={ADD_CLASS}>
           <EditIcon name="undo" className="h-3.5 w-3.5" />
           Put back {names.length === 1 ? names[0] || "the one it had" : `all ${names.length}`}
         </button>
