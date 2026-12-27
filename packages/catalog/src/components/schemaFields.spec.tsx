@@ -14,12 +14,16 @@ function render(element: React.ReactElement) {
 
 /** The text of an element, with tags and runs of space collapsed, as a person reads it. */
 function text(html: string) {
-  return html
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    html
+      // Where a long name may break is no space
+      .replace(/<wbr\s*\/?>/g, "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&quot;/g, '"')
+      .replace(/&#x27;/g, "'")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 const profileForm = {
@@ -70,7 +74,7 @@ describe("a schema's structure on its Overview", () => {
     const fields = text(render(<SchemaFields schema={profileForm} />));
 
     expect(fields).toContain(
-      "displayName string required Display name 2 to 40 characters placeholder Ada Lovelace examples Ada, Grace",
+      "displayName string required Display name 2 to 40 characters placeholder Ada Lovelace examples Ada Grace",
     );
     expect(fields).toContain("bio string About you up to 500 characters input textarea");
     expect(fields).not.toContain("—");
@@ -80,7 +84,7 @@ describe("a schema's structure on its Overview", () => {
     const fields = text(render(<SchemaFields schema={profileForm} />));
 
     expect(fields).toContain(
-      "country string required Country GB United Kingdom flag gb BE Belgium hidden",
+      "country string required Country value title flag hidden GB United Kingdom gb BE Belgium true",
     );
     // `order` lists displayName and country first, then the rest come as written.
     expect(fields.indexOf("displayName string")).toBeLessThan(fields.indexOf("country string"));
@@ -118,7 +122,7 @@ describe("a schema's structure on its Overview", () => {
     const fields = text(render(<SchemaFields schema={schema} />));
 
     expect(fields).toContain("at least variable minimumOrderTotal a multiple of 5");
-    expect(fields).toContain("below attribute topRate above 0");
+    expect(fields).toContain("above 0 below attribute topRate");
     expect(fields).toContain("up to attribute limits.name characters a version");
     expect(fields).toContain("one of variable documentKinds by field country");
     expect(fields).toContain("city string required with street");
@@ -203,6 +207,33 @@ describe("a schema's structure on its Overview", () => {
     expect(fields.indexOf("guests")).toBeLessThan(fields.indexOf("Changes under"));
   });
 
+  test("a limit that is read says what goes while there is nothing to read", () => {
+    const fields = text(
+      render(
+        <SchemaFields
+          schema={{
+            type: "object",
+            properties: {
+              seats: {
+                type: "integer",
+                minimum: 1,
+                maximum: { attribute: "seatLimit", ifMissing: "skip" },
+              },
+              guests: {
+                type: "array",
+                items: { type: "string" },
+                minItems: { variable: "fewest", ifMissing: { value: 2 } },
+              },
+            },
+          }}
+        />,
+      ),
+    );
+
+    expect(fields).toContain("at least 1 at most attribute seatLimit , if there is one");
+    expect(fields).toContain("at least variable fewest items, or else 2");
+  });
+
   test("says which fields are left out, and how one reads what people enter", () => {
     const fields = text(
       render(
@@ -220,7 +251,7 @@ describe("a schema's structure on its Overview", () => {
     );
 
     expect(fields).toContain(
-      "at least 2 characters left out until a mutation includes it white space around it ignored",
+      "at least 2 characters white space around it ignored left out until a mutation includes it",
     );
     expect(fields).toContain("empty counts as entered");
     expect(fields.match(/left out|white space|empty counts/g)).toHaveLength(3);
@@ -265,7 +296,7 @@ describe("a schema's structure on its Overview", () => {
     };
 
     expect(text(render(<SchemaChoices schema={plan} />))).toBe(
-      "free Free price 0 pro Pro price 12 tone blue",
+      "value title price tone free Free 0 pro Pro 12 blue",
     );
   });
 

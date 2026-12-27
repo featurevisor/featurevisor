@@ -23,7 +23,7 @@ import {
 import { getMetadataFields, getOwnerSchema } from "./metadataFields";
 import { getChoices, getFirstValue, type Schema } from "./schemas";
 import { getDisabledActions } from "./settings";
-import { getLimitActions } from "./structure";
+import { getLimitActions } from "./structureParts";
 import {
   openAt,
   useChange,

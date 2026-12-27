@@ -1,6 +1,14 @@
-import { carryInto, carryIntoTest, changeExpected, expectReshaped } from "./carry";
+import {
+  carryInto,
+  carryIntoSchema,
+  carryIntoTest,
+  changeExpected,
+  expectReshaped,
+  type Follow,
+} from "./carry";
+import { carryField } from "./fieldNames";
 import { renameKey } from "./references";
-import { renameProperty, toType, withRequired } from "./reshape";
+import { inItems, inProperty, renameProperty, toType, withRequired } from "./reshape";
 import type { Value } from "./values";
 
 const schemas: Record<string, Value> = {
@@ -145,5 +153,57 @@ describe("what tests expect of what changes", () => {
     const matrix = { variable: "limit", assertions: [{ expectedValue: "${{ limit }}" }] };
     expect(changeExpected(list, expected).assertions).toEqual([{ expectedValue: 5 }]);
     expect(changeExpected(matrix, expected)).toEqual(matrix);
+  });
+
+  test("a field by another name is that in what its schema's tests validate", () => {
+    const own = {
+      schema: "checkout",
+      assertions: [
+        {
+          value: { address: { land: "nl" }, total: 5 },
+          expectedIssues: [{ path: ["address", "land"], code: "enum" }, { code: "refine" }],
+          expectedConstraints: [{ path: ["items", 0, "land"], required: true }],
+        },
+      ],
+    };
+    const inAddress = inProperty("address", renameProperty("land", "country"));
+    const [first] = carryIntoTest(own, {}, "checkout", inAddress, read, true).assertions as Value[];
+    expect(first).toEqual({
+      value: { address: { country: "nl" }, total: 5 },
+      expectedIssues: [{ path: ["address", "country"], code: "enum" }, { code: "refine" }],
+      expectedConstraints: [{ path: ["items", 0, "land"], required: true }],
+    });
+    const inItem = inProperty("items", inItems(renameProperty("land", "country")));
+    const [other] = carryIntoTest(own, {}, "checkout", inItem, read, true).assertions as Value[];
+    expect(other.expectedConstraints).toEqual([{ path: ["items", 0, "country"], required: true }]);
+    // What is wrong there may be wrong on purpose, so another type changes nothing
+    expect(carryIntoTest(own, {}, "checkout", inItem, read)).toBe(own);
+  });
+
+  test("and in what other schemas say of it, whichever way they lead there", () => {
+    const schemas: Record<string, Value> = {
+      place: { type: "object", properties: { address: { schema: "address" } } },
+    };
+    const readSchema = (_: string, key: string) => schemas[key];
+    const follow: Follow = (root, base = []) => carryField(root, base, "land", "country");
+    const checkout = {
+      type: "object",
+      properties: { from: { schema: "place" }, to: { schema: "address" } },
+      messages: { to: { land: { required: "Where to?" } } },
+      issues: [
+        { key: "same", conditions: "input('to.land') == input('from.address.land')", path: "to" },
+      ],
+    };
+    expect(carryIntoSchema(checkout, "address", follow, readSchema)).toEqual({
+      ...checkout,
+      messages: { to: { country: { required: "Where to?" } } },
+      issues: [
+        {
+          key: "same",
+          conditions: "input('to.country') == input('from.address.country')",
+          path: "to",
+        },
+      ],
+    });
   });
 });

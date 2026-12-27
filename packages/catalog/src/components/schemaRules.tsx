@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 
 import { getEntityRoute } from "../entityTypes";
+import { ValueParts, WORD_CLASS } from "./value";
 import { describeRead, isNode, READ_KEYWORDS, readParts, type Node } from "./schemaNodes";
 
 /**
@@ -206,11 +207,10 @@ function ReadText(props: { read: unknown }) {
   );
 }
 
+type ReadKeyword = (typeof READ_KEYWORDS)[number];
+
 /** What each keyword asks with what it reads, as `range` words a written one: `at least variable minimumOrderTotal`. */
-const READ_RULES: Record<
-  (typeof READ_KEYWORDS)[number],
-  (read: React.ReactNode) => React.ReactNode
-> = {
+const READ_RULES: Record<ReadKeyword, (read: React.ReactNode) => React.ReactNode> = {
   minimum: (read) => <>at least {read}</>,
   maximum: (read) => <>at most {read}</>,
   exclusiveMinimum: (read) => <>above {read}</>,
@@ -222,6 +222,23 @@ const READ_RULES: Record<
   enum: (read) => <>one of {read}</>,
 };
 
+/** A keyword's rule where it reads its value, with what goes while there is nothing to read */
+function readRule(keyword: ReadKeyword, read: unknown): React.ReactNode {
+  if (!isNode(read) || !describeRead(read)) return undefined;
+  const { ifMissing } = read;
+  return (
+    <>
+      {READ_RULES[keyword](<ReadText read={read} />)}
+      {ifMissing === "skip" && ", if there is one"}
+      {isNode(ifMissing) && (
+        <>
+          , or else <Name>{formatValue(ifMissing.value)}</Name>
+        </>
+      )}
+    </>
+  );
+}
+
 /** What each `format` asks of text, as a person reads it. */
 const FORMAT_RULES: Record<string, string> = {
   date: "a date",
@@ -232,16 +249,26 @@ const FORMAT_RULES: Record<string, string> = {
 /** A node's rules as a person reads them, rather than as keywords. */
 export function rulesOf(node: Node): React.ReactNode[] {
   const rules: React.ReactNode[] = [];
-  const length = range(node.minLength, node.maxLength, "character");
-  if (length) rules.push(length);
-  const bounds = range(node.minimum, node.maximum);
-  if (bounds) rules.push(bounds);
-  for (const keyword of READ_KEYWORDS) {
-    if (describeRead(node[keyword]))
-      rules.push(READ_RULES[keyword](<ReadText read={node[keyword]} />));
+  /** Two bounds as one range, or each by itself where either is read from elsewhere */
+  const bounds = (low: ReadKeyword, high: ReadKeyword, unit?: string) => {
+    const areRead = [low, high].some((keyword) => describeRead(node[keyword]));
+    if (!areRead) return rules.push(...[range(node[low], node[high], unit)].filter(Boolean));
+    for (const keyword of [low, high]) {
+      const [min, max] = keyword === low ? [node[low]] : [undefined, node[high]];
+      const rule = readRule(keyword, node[keyword]) ?? range(min, max, unit);
+      if (rule) rules.push(rule);
+    }
+  };
+  bounds("minLength", "maxLength", "character");
+  bounds("minimum", "maximum");
+  for (const [keyword, word] of [
+    ["exclusiveMinimum", "above"],
+    ["exclusiveMaximum", "below"],
+  ] as const) {
+    const bound = node[keyword];
+    const rule = typeof bound === "number" ? `${word} ${bound}` : readRule(keyword, bound);
+    if (rule) rules.push(rule);
   }
-  if (typeof node.exclusiveMinimum === "number") rules.push(`above ${node.exclusiveMinimum}`);
-  if (typeof node.exclusiveMaximum === "number") rules.push(`below ${node.exclusiveMaximum}`);
   if (typeof node.multipleOf === "number") rules.push(`a multiple of ${node.multipleOf}`);
   if (typeof node.pattern === "string") {
     rules.push(
@@ -252,8 +279,7 @@ export function rulesOf(node: Node): React.ReactNode[] {
   }
   const format = typeof node.format === "string" ? FORMAT_RULES[node.format] : undefined;
   if (format) rules.push(format);
-  const count = range(node.minItems, node.maxItems, "item");
-  if (count) rules.push(count);
+  bounds("minItems", "maxItems", "item");
   if (node.uniqueItems === true) rules.push("no item twice");
   if ("const" in node && !isChoiceList(node)) {
     rules.push(
@@ -263,9 +289,9 @@ export function rulesOf(node: Node): React.ReactNode[] {
     );
   }
   // How a form reads the field: only what differs from the usual, an empty input that counts as missing.
-  if (node.excluded === true) rules.push("left out until a mutation includes it");
   if (node.trim === true) rules.push("white space around it ignored");
   if (node.blank === "value") rules.push("empty counts as entered");
+  if (node.excluded === true) rules.push("left out until a mutation includes it");
   // The fields it lists say so themselves. One listed elsewhere has nowhere else to say it.
   if (isNode(node.dependentRequired)) {
     const own = isNode(node.properties) ? node.properties : {};
@@ -280,6 +306,9 @@ export function rulesOf(node: Node): React.ReactNode[] {
       }
     }
   }
+  // What it can be, which are chips after its rules where they are written in place, comes last
+  const choices = readRule("enum", node.enum);
+  if (choices) rules.push(choices);
   if (node.additionalProperties === true) rules.push("any other keys too");
   // Without `properties` or `additionalProperties`, an object holds flat values only.
   if (node.type === "object" && !isNode(node.properties) && node.additionalProperties === undefined)
@@ -303,26 +332,42 @@ export function RuleList(props: { rules: React.ReactNode[] }) {
   );
 }
 
-export function ChoiceChips(props: { choices: Choice[] }) {
+/**
+ * Whether choices are read in rows, which is once any of them says more than what it is called or
+ * could. Until then they are words in a line, each with its title.
+ */
+export const areRows = (choices: Choice[], hasVocabulary = false) =>
+  hasVocabulary || choices.some(({ fields }) => fields.length > 0);
+
+/** The choices of a value, as its editor has them as well: see `ChoicesInput` */
+export function Choices(props: { choices: Choice[]; hasVocabulary?: boolean }) {
+  const { choices } = props;
+  if (areRows(choices, props.hasVocabulary)) {
+    const rows = choices.map(({ value, title, fields }) => ({
+      value,
+      ...(title === undefined ? {} : { title }),
+      ...Object.fromEntries(fields),
+    }));
+    return (
+      <div className="@container min-w-0">
+        <ValueParts value={rows} />
+      </div>
+    );
+  }
   return (
-    <ul className="flex flex-wrap gap-1">
-      {props.choices.map((choice, index) => (
-        <li
-          key={index}
-          className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 rounded bg-raised px-1.5 py-0.5 text-xs leading-5"
-        >
-          <code className="font-mono text-xs text-text">{formatValue(choice.value)}</code>
-          {choice.title && <span className="text-muted">{choice.title}</span>}
-          {choice.fields.map(([name, value]) => (
-            <span key={name} className="text-faint">
-              {value === true ? name : `${name} ${formatValue(value)}`}
-            </span>
-          ))}
+    <ul className={CHOICES_CLASS}>
+      {choices.map((choice, index) => (
+        <li key={index} className={CHOICE_CLASS}>
+          <span className="[overflow-wrap:anywhere]">{formatValue(choice.value)}</span>
+          {choice.title && <span className="font-sans text-muted">{choice.title}</span>}
         </li>
       ))}
     </ul>
   );
 }
+
+export const CHOICES_CLASS = "flex min-w-0 max-w-full flex-wrap items-center gap-x-1";
+export const CHOICE_CLASS = `${WORD_CLASS} flex-wrap items-baseline gap-x-1.5`;
 
 /** A `oneOf`'s branches, each with its type and rules. */
 export function Branches(props: { branches: Node[]; setKey?: string }) {
@@ -360,7 +405,7 @@ export function AllowedValues(props: { node: Node; setKey?: string }) {
     <div className="space-y-1.5">
       {forms && <Branches branches={forms} setKey={props.setKey} />}
       <RuleList rules={rules} />
-      {choices && <ChoiceChips choices={choices} />}
+      {choices && <Choices choices={choices} />}
     </div>
   );
 }

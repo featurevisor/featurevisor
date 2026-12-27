@@ -42,7 +42,7 @@ import {
   valueOf,
 } from "./state";
 import { getMutatedSchema } from "./places";
-import { carryInto, carryIntoTest, expectReshaped } from "./carry";
+import { carryInto, carryIntoSchema, carryIntoTest, expectReshaped, type Follow } from "./carry";
 import {
   changeSchema,
   inItems,
@@ -427,7 +427,7 @@ export function useSchemaChange(at: Path, read: Read) {
   const file = useField<Value>([]);
   const { index } = useCatalogIndex(setKey);
   const expect = useExpecting();
-  return (schema: Schema, reshape?: Reshape, step?: string) => {
+  return (schema: Schema, reshape?: Reshape, step?: string, follow?: Follow) => {
     const { definition } = file;
     file.update((now) => changeSchema(now, at, schema, reshape ?? KEEP, read), step);
     if (detail.type !== "schema") {
@@ -448,13 +448,20 @@ export function useSchemaChange(at: Path, read: Read) {
       ),
     ].filter(({ kind, key }) => kind !== "schema" || key !== definition.key);
     const now = (kind: Definition["kind"], key: string) => valueOf(drafts.get({ kind, key, set }));
-    const withTests = findTests(others, setKey).then((tests) => [...others, ...tests]);
+    const withTests = findTests([definition, ...others], setKey).then((tests) => [
+      ...others,
+      ...tests,
+    ]);
     void drafts.follow(definition, withTests, (value, { kind }) => {
-      if (kind === "schema") return value;
+      if (kind === "schema") {
+        return follow ? carryIntoSchema(value, definition.key, follow, now) : value;
+      }
       if (kind !== "test") return carryInto(value, definition.key, reshape, now);
       const subject = subjectOf({ kind, key: "", set }, value);
       const file = now(subject.kind, subject.key);
-      return file ? carryIntoTest(value, file, definition.key, reshape, now) : value;
+      return file
+        ? carryIntoTest(value, file, definition.key, reshape, now, Boolean(follow))
+        : value;
     });
   };
 }

@@ -281,7 +281,7 @@ export function ResetButton(props: {
 }
 
 /** One of a list, typed over as what it is. Emptied, it is one less. */
-function Word(props: {
+export function Word(props: {
   label: string;
   value: unknown;
   kind: string;
@@ -324,6 +324,23 @@ function Word(props: {
     />
   );
 }
+
+/** Takes a word out, from its corner, where it is over neither its own letters nor the next one's */
+export const RemoveWord = (props: { label: string; onRemove: () => void }) => (
+  <button
+    type="button"
+    aria-label={`Remove ${props.label}`}
+    onClick={props.onRemove}
+    {...ASIDE}
+    className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-faint outline-none hover:text-text focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:-my-2.5 pointer-coarse:h-10 pointer-coarse:w-10 pointer-fine:absolute pointer-fine:-right-2 pointer-fine:-top-2 pointer-fine:z-10 pointer-fine:h-4 pointer-fine:w-4 pointer-fine:rounded-full pointer-fine:bg-elevated pointer-fine:opacity-0 pointer-fine:shadow-pop pointer-fine:before:absolute pointer-fine:before:-inset-1 pointer-fine:before:content-[''] pointer-fine:group-hover/word:opacity-100"
+  >
+    <Icon name="close" className="h-3 w-3" />
+  </button>
+);
+
+/** Around a word that is typed in and dragged */
+export const TYPED_WORD_CLASS =
+  "group/word pointer-coarse:pr-0 focus-within:ring-1 focus-within:ring-accent";
 
 /**
  * Words, numbers and the like in a row. Each can be typed over or dragged to another place, and one
@@ -391,7 +408,7 @@ export function PlainList(props: {
           isSame={isChoice(others, items[index])}
           canMove={items.length > 1}
           onMove={(from, to) => onChange(moveItem(items, from, to))}
-          className={`group/word ${WORD_CLASS} pointer-coarse:pr-0 focus-within:ring-1 focus-within:ring-accent`}
+          className={`${WORD_CLASS} ${TYPED_WORD_CLASS}`}
         >
           {offered ? (
             <span className="min-w-0 [overflow-wrap:anywhere]">{texts[index]}</span>
@@ -406,16 +423,10 @@ export function PlainList(props: {
               onRemove={() => onChange(items.filter((_, at) => at !== index))}
             />
           )}
-          <button
-            type="button"
-            aria-label={`Remove ${texts[index]}`}
-            onClick={() => onChange(items.filter((_, position) => position !== index))}
-            {...ASIDE}
-            // On its corner, over neither its own letters nor those of the next
-            className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-faint outline-none hover:text-text focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:-my-2.5 pointer-coarse:h-10 pointer-coarse:w-10 pointer-fine:absolute pointer-fine:-right-2 pointer-fine:-top-2 pointer-fine:z-10 pointer-fine:h-4 pointer-fine:w-4 pointer-fine:rounded-full pointer-fine:bg-elevated pointer-fine:opacity-0 pointer-fine:shadow-pop pointer-fine:before:absolute pointer-fine:before:-inset-1 pointer-fine:before:content-[''] pointer-fine:group-hover/word:opacity-100"
-          >
-            <Icon name="close" className="h-3 w-3" />
-          </button>
+          <RemoveWord
+            label={texts[index]}
+            onRemove={() => onChange(items.filter((_, position) => position !== index))}
+          />
         </SortableWord>
       ))}
       {offered ? (

@@ -40,9 +40,9 @@ const CHOICES: Rule = { key: "enum", label: "Choices", words: [""], initial: [] 
 const RULES: Record<string, Rule[]> = {
   string: [
     CHOICES,
-    { key: "pattern", label: "Pattern", words: ["matches"], initial: "" },
     { key: "minLength", label: "Shortest", words: ["at least", "characters"], initial: 1 },
     { key: "maxLength", label: "Longest", words: ["up to", "characters"], initial: 100 },
+    { key: "pattern", label: "Pattern", words: ["matches"], initial: "" },
     { key: "format", label: "Format", words: [""], initial: "date-time", options: FORMATS },
     {
       key: "trim",
@@ -118,6 +118,8 @@ export function getWords({ key, label, words }: Rule, schema: Schema): [string, 
   const isRange = range?.every((each) => typeof schema[each] === "number");
   if (isRange && key === range![0]) return [""];
   if (isRange) return ["to", words?.[1]];
+  // Read from elsewhere, choices are told in a sentence too
+  if (key === "enum" && isObject(schema.enum)) return ["one of"];
   return words ?? [label[0].toLowerCase() + label.slice(1)];
 }
 
@@ -213,7 +215,7 @@ function getChoiceList(schema: Schema, root: Schema, read: Read): Schema {
   });
 }
 
-function getChoiceSchema(schema: Schema, root: Schema, read: Read): Schema {
+export function getChoiceSchema(schema: Schema, root: Schema, read: Read): Schema {
   const own = resolveSchema((schema.optionSchema ?? root.optionSchema) as Schema, read);
   return { type: "object", properties: { title: STRING, ...propertiesOf(own) } };
 }
@@ -255,6 +257,28 @@ function getAnnotationsSchema(schema: Schema, root: Schema, read: Read): Schema 
     },
   };
 }
+
+/** What is wrong with a value, for each word that a message goes by */
+export const MESSAGES: Record<string, string> = {
+  required: "Nothing was filled in",
+  type: "Not of its type",
+  enum: "None of its choices",
+  const: "Not what it has to be",
+  pattern: "Does not match its pattern",
+  minLength: "Too short",
+  maxLength: "Too long",
+  format: "Not in its format",
+  minimum: "Too low",
+  maximum: "Too high",
+  exclusiveMinimum: "Too low, or exactly the least",
+  exclusiveMaximum: "Too high, or exactly the most",
+  multipleOf: "Not in its steps",
+  minItems: "Too few items",
+  maxItems: "Too many items",
+  uniqueItems: "An item is there twice",
+  dependentRequired: "Something that goes with it is missing",
+  additionalProperties: "Something it has no place for",
+};
 
 /** What each type can be told it lacks, by the names a message goes by */
 const CODES: Record<string, string[]> = {

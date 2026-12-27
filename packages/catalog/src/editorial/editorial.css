@@ -220,11 +220,11 @@ html {
   [data-part="item"]:hover:not(:has([data-part="item"]:hover)) > [data-own] > .with-part,
   [data-part="item"]:hover:not(:has([data-part="item"]:hover))
     > [data-own]
-    > [data-adder]
+    > :is([data-adder], [data-line])
     .with-part,
   [data-own]:focus-within .with-part,
   [data-deep]:hover:not(:has([data-deep]:hover)) > * > [data-adder] > .with-part,
-  .with-part:is(:focus-visible, [aria-expanded="true"]) {
+  .with-part:is(:focus-visible, [aria-expanded="true"], :has([aria-expanded="true"])) {
     opacity: 1;
   }
 

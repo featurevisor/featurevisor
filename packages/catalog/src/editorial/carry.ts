@@ -1,3 +1,4 @@
+import { walkSchemaNodes } from "../components/schemaNodes";
 import {
   changeSchema,
   inItems,
@@ -120,6 +121,67 @@ export const expectReshaped = (name: string | undefined, reshape: Reshape): Expe
     : { variables: (sets) => reshapeChanges(sets, reshape, [name]) as Value };
 };
 
+/**
+ * A test of a schema with what it validates, and which fields it says something of, as those are
+ * now called. What is wrong with a value there may be wrong on purpose, so nothing else is changed.
+ */
+function carryIntoInput(test: Value, reshape: Reshape): Value {
+  /** Where a field is by now, or nothing where it is gone */
+  const follow = (path: unknown): unknown[] | undefined => {
+    if (!Array.isArray(path)) return undefined;
+    const at = path.map((part) => (typeof part === "number" ? `[${part}]` : String(part)));
+    return reshape({ at, value: undefined })?.at.map((part) => {
+      const index = /^\[(\d+)\]$/.exec(part);
+      return index ? Number(index[1]) : part;
+    });
+  };
+  const inAssertion = (assertion: unknown): unknown => {
+    if (!isObject(assertion)) return assertion;
+    let next = assertion;
+    if (isObject(assertion.value) || Array.isArray(assertion.value)) {
+      next = { ...next, value: reshapeWhole(reshape, assertion.value) };
+    }
+    for (const name of ["expectedIssues", "expectedConstraints", "expectedExcluded"]) {
+      const said = assertion[name];
+      if (!Array.isArray(said)) continue;
+      const left = said.flatMap((each): unknown[] => {
+        const isPath = Array.isArray(each);
+        if (!isPath && (!isObject(each) || each.path === undefined)) return [each];
+        const path = follow(isPath ? each : each.path);
+        return path ? [isPath ? path : { ...each, path }] : [];
+      });
+      // One that is about nothing else is left for whoever wrote it
+      if (left.length > 0 || said.length === 0) next = { ...next, [name]: left };
+    }
+    return next;
+  };
+  return Array.isArray(test.assertions)
+    ? { ...test, assertions: test.assertions.map(inAssertion) }
+    : test;
+}
+
+/** What a name says elsewhere in a schema, from the place that what has it is at: see `carryField` */
+export type Follow = (root: Schema, base?: Path) => Schema;
+
+/** Everywhere in a schema that another one is named, also by way of others */
+function listUses(schema: Schema, key: string, read: Read, passed: string[] = []): Path[] {
+  const uses: Path[] = [];
+  walkSchemaNodes(schema, (node, _field, _card, at) => {
+    if (typeof node.schema !== "string") return;
+    if (node.schema === key) uses.push(at);
+    else if (!passed.includes(node.schema)) {
+      const named = read("schema", node.schema) as Schema | undefined;
+      const inner = named ? listUses(named, key, read, [...passed, node.schema]) : [];
+      uses.push(...inner.map((path) => [...at, ...path]));
+    }
+  });
+  return uses;
+}
+
+/** Another schema with its own messages, mutations and conditions about a field as that is now called */
+export const carryIntoSchema = (file: Schema, key: string, follow: Follow, read: Read): Schema =>
+  listUses(file, key, read).reduce((now, base) => follow(now, base), file);
+
 /** The same of all in a definition that goes by a schema */
 export function carryIntoTest(
   test: Value,
@@ -127,7 +189,13 @@ export function carryIntoTest(
   key: string,
   reshape: Reshape,
   read: Read,
+  /** Only something is called otherwise or gone, which is so for whatever is validated as well */
+  isNaming = false,
 ): Value {
+  if (test.schema !== undefined) {
+    const inside = test.schema === key ? reshape : reshapeWithin(subject, key, reshape, read);
+    return isNaming && inside ? carryIntoInput(test, inside) : test;
+  }
   return listCarried(subject, key, reshape, read).reduce(
     (now, { at: [, name], schema, reshape: inside }) =>
       changeExpected(
