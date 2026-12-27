@@ -16,8 +16,13 @@ export interface UncommittedFile {
   definition?: { kind: EntityType; key: string; set?: string };
   /** What was called that before it was renamed */
   previousKey?: string;
-  /** Of what is in it by now. A commit names it, so that nothing goes in that nobody has seen. */
+  /**
+   * Of all that makes it this change: what is in it by now, what it is a change of, and what Git has
+   * staged of it. Whatever is done with it names this, so that nothing is done that nobody has seen.
+   */
   hash: string;
+  /** Git has something of it staged that is neither in the last commit nor in the file */
+  isStagedApart?: boolean;
   /** In Git's own format, with where in the definition each part of it is */
   diff: string;
   /** What follows from it for users */
@@ -27,16 +32,23 @@ export interface UncommittedFile {
 export interface RepositoryState {
   /** The branch that a commit would be on. Without one nothing can be committed. */
   branch?: string;
+  /** The last commit. A new repository has none. */
+  head?: string;
   /** Where the branch is pushed to, in a repository that has such a place */
   remote?: {
     name: string;
     /** Whether the branch is there already, as far as is known here */
     isPushed: boolean;
+    /**
+     * The remote that what others do comes from, which is another one where somebody works in a fork.
+     * Nothing where none has the branch.
+     */
+    from?: string;
     /** How many commits it has that are not there */
     unpushed: number;
     /** What the latest of them say in their first line, as a push takes all of them along */
     messages: string[];
-    /** How many are there and not here, as of when Git asked last */
+    /** How many are there to pull and not here, as of when Git asked last */
     unpulled: number;
   };
   /** Why nothing can be committed as things are */
@@ -44,6 +56,8 @@ export interface RepositoryState {
   files: UncommittedFile[];
   /** What else has changed in the project, and is no definition */
   others: string[];
+  /** Definitions that are as the last commit has them, while Git has something else of them staged */
+  stagedApart: string[];
 }
 
 export interface RepositoryBranch {
@@ -52,8 +66,15 @@ export interface RepositoryBranch {
   remote?: string;
 }
 
-/** One of these at a time */
+/** One thing to do at a time */
 export interface RepositoryRequest {
+  /** What whoever asks calls this, which is how it is stopped */
+  id?: string;
+  /**
+   * Which branch and which commit whoever asks has seen. With others by now nothing is done. It goes
+   * along with a commit, a discard, a push and a pull.
+   */
+  on?: Pick<RepositoryState, "branch" | "head">;
   commit?: { message: string; files: Array<Pick<UncommittedFile, "file" | "hash">> };
   /** Puts a file back as the last commit has it */
   discard?: Pick<UncommittedFile, "file" | "hash">;
@@ -67,14 +88,14 @@ export interface RepositoryRequest {
     /** Removes the one that was made here, which is how making it is taken back */
     remove?: string;
   };
-  /** Pushes this branch, which has to be the one that is checked out, to one of the same name */
+  /** Pushes the branch as it was seen to this remote, to one of the same name */
   push?: string;
-  /** Takes what the one of the same name has into this branch, which has to be checked out too */
+  /** Takes what this remote has on the branch of the same name */
   pull?: string;
   /** Takes back what was done here, by the `undo` that was answered for it */
   undo?: string;
-  /** Ends whatever is being done, such as a hook that waits for something */
-  stop?: true;
+  /** Ends what was asked for by this id, such as where a hook waits for something */
+  stop?: string;
 }
 
 export interface RepositoryResponse {
@@ -86,10 +107,14 @@ export interface RepositoryResponse {
   version?: string;
   /** The hash of the commit that was made */
   committed?: string;
+  /** Where no commit was made, which of its files a hook changed as it was tried */
+  rewritten?: string[];
   /** How many commits there were to pull */
   pulled?: number;
   /** What to ask for to take back what was done */
   undo?: string;
+  /** What there is to know of how it was done, such as that a hook changed a file on the way */
+  note?: string;
   error?: {
     message: string;
     /** What Git and the hooks of the repository had to say */

@@ -67,6 +67,17 @@ test("equal goes by what is said, not by the order it is said in", () => {
   const inOrder = { properties: { name: {}, email: {} } };
   expect(equal(inOrder, { properties: { email: {}, name: {} } })).toBe(false);
   expect(equal(null, {})).toBe(false);
+  // and for changes that are made one after another in the same place, but not in two places
+  const [whole, part, other] = [{ hero: { cta: 1 } }, { "hero.cta": 2 }, { title: "Hi" }];
+  for (const name of ["mutate", "variables"]) {
+    const [first, last] = [
+      { ...whole, ...part },
+      { ...part, ...whole },
+    ];
+    expect(equal({ [name]: first }, { [name]: last })).toBe(false);
+    expect(equal({ [name]: { ...other, ...part } }, { [name]: { ...part, ...other } })).toBe(true);
+    expect(equal({ named: first }, { named: last })).toBe(true);
+  }
 });
 
 test("getAt has nothing where the way ends early", () => {

@@ -6,7 +6,7 @@ import { BUTTON_CLASS } from "../components/ui";
 import { useOptionalCatalog, useRevision } from "../context/CatalogContext";
 import type { Editorial, Places } from "../editable";
 import type { CatalogEntityType, EntityDetail } from "../types";
-import { idOf } from "./client";
+import { idOf, type Definition } from "./client";
 import { openCreate } from "./wanted";
 import { ActionsControl, KeyControl } from "./header";
 import {
@@ -22,7 +22,24 @@ import {
 } from "./state";
 import { TextControl } from "./texts";
 
-type Datafiles = Map<string | null, DatafileContent>;
+/** The datafiles with what is unsaved, or without any what it is that is wrong */
+interface Built {
+  datafiles?: Map<string | null, DatafileContent>;
+  wrong?: Definition;
+}
+
+/** How long after a change they are built again */
+const BUILD_DELAY = 250;
+
+/** Each once, whichever sets it is in */
+const toNamed = (definitions: Definition[]) => [
+  ...new Map(
+    definitions.map(({ kind, key }) => [
+      `${kind}:${key}`,
+      { type: kind as CatalogEntityType, key },
+    ]),
+  ).values(),
+];
 
 /** Saved queries have no page of their own, so what the Query page shows of one stands for it */
 const toDetail = (key: string): EntityDetail => ({
@@ -101,44 +118,51 @@ export const useUnsaved: Editorial["useUnsaved"] = (environments, setKey) => {
   // Where environments are sets of their own, each of them has a datafile without any
   const sets = lanes ? environments.map((environment) => environment ?? undefined) : [setKey];
   const entries = sets.flatMap((set) => drafts.getBuilt(set));
+  const undecided = sets.flatMap((set) => drafts.getUndecided(set));
   const key = JSON.stringify([
     revision,
     environments,
     sets,
     entries.map(({ definition, draft }) => [idOf(definition), draft!.text?.source, draft!.value]),
   ]);
-  const [built, setBuilt] = React.useState<{ key: string; datafiles?: Datafiles }>();
+  const [built, setBuilt] = React.useState<{ key: string } & Built>();
   const isAsked = environments.length > 0 && entries.length > 0;
+  const isFirst = built === undefined;
 
   React.useEffect(() => {
     if (!isAsked) return setBuilt(undefined);
     let active = true;
-    const answers = lanes
-      ? Promise.all(sets.map((set) => drafts.build(set, [null]))).then((all) => {
-          const own = all.flatMap((datafiles) => datafiles?.get(null) ?? []);
-          return own.length < all.length
-            ? undefined
-            : new Map(environments.map((environment, index) => [environment, own[index]]));
-        })
-      : drafts.build(setKey, environments);
-    void answers.then((datafiles) => {
-      if (active) setBuilt({ key, datafiles });
-    });
+    const build = async (): Promise<Built> => {
+      if (!lanes) return drafts.build(setKey, environments);
+      const all = await Promise.all(sets.map((set) => drafts.build(set, [null])));
+      const wrong = all.find(({ datafiles }) => !datafiles);
+      if (wrong) return wrong;
+      return {
+        datafiles: new Map(
+          environments.map((environment, index) => [environment, all[index].datafiles!.get(null)!]),
+        ),
+      };
+    };
+    // Someone may be typing in another window
+    const timer = setTimeout(
+      () =>
+        void build().then((next) => {
+          if (active) setBuilt({ key, ...next });
+        }),
+      isFirst ? 0 : BUILD_DELAY,
+    );
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [key, isAsked]);
 
-  if (!isAsked) return undefined;
-  const definitions = new Map(
-    entries.map(({ definition: { kind, key } }) => [
-      `${kind}:${key}`,
-      { type: kind as CatalogEntityType, key },
-    ]),
-  );
+  if (environments.length === 0 || entries.length + undecided.length === 0) return undefined;
   return {
-    datafiles: built?.datafiles,
-    isReady: built?.key === key,
-    definitions: [...definitions.values()],
+    datafiles: isAsked ? built?.datafiles : undefined,
+    isReady: !isAsked || built?.key === key,
+    definitions: toNamed(entries.map(({ definition }) => definition)),
+    wrong: built?.wrong && toNamed([built.wrong])[0],
+    undecided: toNamed(undecided.map(({ definition }) => definition)),
   };
 };

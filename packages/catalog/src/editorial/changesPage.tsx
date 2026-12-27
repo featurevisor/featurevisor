@@ -1,5 +1,9 @@
 import * as React from "react";
-import type { InstructionIssue, LintInstructionResult } from "@featurevisor/types";
+import type {
+  InstructionIssue,
+  LintInstructionResult,
+  ReferencesResult,
+} from "@featurevisor/types";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 
 import { Icon, KindIcon } from "../components/icons";
@@ -17,7 +21,7 @@ import { getLastKey, isMac } from "../platform";
 import type { RepositoryState, UncommittedFile } from "../repository";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { BranchPicker, NextStep, PullButton, StopButton } from "./branch";
-import { definitionOf, execute, idOf, type Definition } from "./client";
+import { definitionOf, execute, idOf, refer, type Definition } from "./client";
 import { useOffer } from "./commands";
 import { Diff, readDiff } from "./diff";
 import { PLAIN_HINTS } from "./drafts";
@@ -26,6 +30,7 @@ import { ICON_BUTTON_CLASS, WITH_ROW_CLASS } from "./parts";
 import { committing, useCommitting, useRepository } from "./repository";
 import { CHANGES_ROUTE, getRoute } from "./routes";
 import { drafts, getLanes, useDrafted } from "./state";
+import { useIsSlow } from "./SaveBar";
 import { Elsewhere, Reach, Told, Way, WAY_CLASS } from "./told";
 import { plural } from "./values";
 
@@ -87,10 +92,10 @@ export function Uncommitted() {
           },
         ]
       : []),
-    ...(remote?.isPushed
+    ...(remote?.from !== undefined
       ? [
           {
-            label: `Pull ${unpulled > 0 ? plural(unpulled, "commit") : "what is new"} from ${remote.name}`,
+            label: `Pull ${unpulled > 0 ? plural(unpulled, "commit") : "what is new"} from ${remote.from}`,
             icon,
             run: () => {
               navigate(CHANGES_ROUTE);
@@ -153,28 +158,87 @@ function sortOut(problems: Problem[], files: UncommittedFile[]) {
   return { byFile, elsewhere };
 }
 
-/** What is wrong with the project as its files are, by set, which is looked at after they are shown */
-function useProblems(files: UncommittedFile[]) {
-  const { manifest } = useCatalog();
-  const sets = getLanes(manifest) ?? (manifest.sets ? manifest.setKeys : [undefined]);
-  const asked = JSON.stringify([sets, files.map(({ file, hash }) => [file, hash])]);
-  const [problems, setProblems] = React.useState<Problem[]>([]);
+/** What an answer was given to, and it, or nothing where there was none */
+interface Answered<T> {
+  to: string;
+  answer?: T;
+}
+
+/** Asks again each time that the question is another one, and keeps the last answer until then */
+function useAnswer<T>(question: string, ask: () => Promise<T>) {
+  const [last, setLast] = React.useState<Answered<T>>();
   React.useEffect(() => {
     let isActive = true;
-    const all = sets.map(async (set) => {
-      const { results } = await execute({ set, instructions: [{ op: "lint" }] });
-      const { errors = [] } = (results[0] as LintInstructionResult | undefined) ?? {};
-      return errors.map((issue) => ({ issue, set }));
-    });
-    Promise.all(all).then(
-      (found) => isActive && setProblems(found.flat()),
-      () => undefined,
+    ask().then(
+      (answer) => isActive && setLast({ to: question, answer }),
+      () => isActive && setLast({ to: question }),
     );
     return () => {
       isActive = false;
     };
-  }, [asked]);
-  return problems;
+  }, [question]);
+  return { answer: last?.answer, isAsking: last?.to !== question };
+}
+
+const NO_PROBLEMS: Problem[] = [];
+
+/**
+ * What is wrong with the project as its files are, by set, which is looked at after they are shown.
+ * It is of all of them, whichever of them go into the commit.
+ */
+function useProblems(files: UncommittedFile[]) {
+  const { manifest } = useCatalog();
+  const sets = getLanes(manifest) ?? (manifest.sets ? manifest.setKeys : [undefined]);
+  const question = JSON.stringify([sets, files.map(({ file, hash }) => [file, hash])]);
+  const { answer, isAsking } = useAnswer(question, async () => {
+    const all = sets.map(async (set) => {
+      const { results, errors: refused } = await execute({ set, instructions: [{ op: "lint" }] });
+      const result = results[0] as LintInstructionResult | undefined;
+      if (!result) throw new Error(refused[0]?.message);
+      return result.errors.map((issue) => ({ issue, set }));
+    });
+    return (await Promise.all(all)).flat();
+  });
+  return { problems: answer ?? NO_PROBLEMS, isAsking, isUnknown: !isAsking && !answer };
+}
+
+/**
+ * Of the files that are left out and have a new name, which of those that go in go by it. The commit
+ * would be wrong without them, while nothing is wrong with the files as they are.
+ */
+function useNeeded(files: UncommittedFile[], left: ReadonlySet<string>) {
+  const omitted = files.filter(
+    ({ file, change, definition }) =>
+      left.has(file) && ["create", "rename"].includes(change) && definition,
+  );
+  const question = JSON.stringify([
+    omitted.map(({ file }) => file),
+    omitted.length > 0 && files.map(({ file, hash }) => [file, hash]),
+  ]);
+  const { answer } = useAnswer(question, async () => {
+    const needed = new Map<string, UncommittedFile[]>();
+    for (const set of new Set(omitted.map(({ definition }) => definition!.set))) {
+      const ofSet = omitted.filter(({ definition }) => definition!.set === set);
+      const { results } = await execute({
+        set,
+        instructions: ofSet.map(({ definition }) => ({ op: "references", ...refer(definition!) })),
+      });
+      (results as ReferencesResult[]).forEach(({ usedBy }, index) => {
+        for (const id of new Set(usedBy.map((user) => idOf(definitionOf(user, set)!)))) {
+          needed.set(id, [...(needed.get(id) ?? []), ofSet[index]]);
+        }
+      });
+    }
+    return needed;
+  });
+  return React.useMemo(() => {
+    const byUser = [...(answer ?? [])].map(([id, all]): [string, UncommittedFile[]] => [
+      id,
+      // Until the next answer is here some may be chosen by now
+      all.filter(({ file }) => left.has(file)),
+    ]);
+    return new Map(byUser);
+  }, [answer, left]);
 }
 
 /** Lines of a diff that are shown before the rest is asked for */
@@ -190,9 +254,13 @@ const FileChange = React.memo(function FileChange(props: {
   file: UncommittedFile;
   isIn: boolean;
   isOpenAtFirst: boolean;
+  /** It came or changed since the commit was begun */
+  isArrived: boolean;
   problems: InstructionIssue[];
+  /** New files that it goes by, and that are left out */
+  needs: UncommittedFile[];
 }) {
-  const { file, isIn, problems } = props;
+  const { file, isIn, isArrived, problems, needs } = props;
   const { definition, change, diff } = file;
   const [isOpen, setOpen] = React.useState(props.isOpenAtFirst && isIn);
   const bodyId = React.useId();
@@ -202,6 +270,11 @@ const FileChange = React.memo(function FileChange(props: {
   const [added, removed] = [count("+"), count("-")];
   const hints = file.hints.filter(({ code }) => !PLAIN_HINTS.includes(code));
   const kind = definition?.kind === "scenario" ? "test" : definition?.kind;
+
+  function toggle() {
+    committing.begin();
+    setOpen(!isOpen);
+  }
 
   async function discard() {
     const listButtons = () => [...document.querySelectorAll<HTMLElement>("[data-discards]")];
@@ -225,7 +298,7 @@ const FileChange = React.memo(function FileChange(props: {
       <header
         className="group/row flex min-h-11 items-center gap-1 pr-1"
         onClick={({ target }) => {
-          if (!(target as Element).closest("a, button")) setOpen(!isOpen);
+          if (!(target as Element).closest("a, button")) toggle();
         }}
       >
         <button
@@ -268,6 +341,7 @@ const FileChange = React.memo(function FileChange(props: {
               {change === "rename" && <span className="font-mono">{file.previousKey}</span>}
             </span>
           )}
+          {isArrived && <span className="text-warning">changed since you started</span>}
         </div>
         <button
           type="button"
@@ -285,7 +359,7 @@ const FileChange = React.memo(function FileChange(props: {
             aria-expanded={isOpen}
             aria-controls={bodyId}
             aria-label={`${isOpen ? "Hide" : "Show"} what changed, ${added} added and ${removed} removed lines`}
-            onClick={() => setOpen(!isOpen)}
+            onClick={toggle}
             className="flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 text-xs tabular-nums outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:h-10"
           >
             {added > 0 && <span className="text-success">+{added}</span>}
@@ -297,6 +371,30 @@ const FileChange = React.memo(function FileChange(props: {
           </button>
         )}
       </header>
+      {file.isStagedApart && (
+        <Told tone="text-warning">
+          Git has something else of it staged, which is not shown here. A commit takes the file as
+          it is here instead.
+        </Told>
+      )}
+      {isIn && needs.length > 0 && (
+        <Told tone="text-warning">
+          It needs {joinWords(needs.map(({ definition }) => definition!.key))}, which{" "}
+          {needs.length === 1 ? "is" : "are"} new and left out.{" "}
+          <button
+            type="button"
+            onClick={() =>
+              committing.choose(
+                needs.map((need) => need.file),
+                true,
+              )
+            }
+            className="cursor-pointer rounded-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            Commit {needs.length === 1 ? "it" : "them"} too
+          </button>
+        </Told>
+      )}
       {/* What is wrong is told folded or not */}
       {isIn &&
         problems.map((issue, index) => (
@@ -330,12 +428,14 @@ function Unsaved() {
   const definitions = drafted.map(({ definition }) => definition);
 
   async function save() {
-    if (await drafts.save(definitions)) return;
+    const left = await drafts.save(definitions);
+    if (left.length === 0) return;
     // What keeps it from being saved is told on its page
-    const wrong = drafted.find(
-      ({ definition }) => drafts.get(definition)?.lastCheck?.problems.length,
-    );
-    const { kind, key, set } = (wrong ?? drafted[0]).definition;
+    const isWrong = (definition: Definition) => {
+      const { conflicts, lastCheck } = drafts.get(definition) ?? {};
+      return conflicts !== undefined || Boolean(lastCheck?.problems.length);
+    };
+    const { kind, key, set } = left.find(isWrong) ?? left[0];
     navigate(getRoute(kind, key, manifest.sets ? set : undefined));
   }
   const latest = React.useRef(save);
@@ -373,7 +473,7 @@ function describeCommitted({ branch, remote }: RepositoryState) {
   if (branch === undefined) return "No branch is checked out. Choose one before you go on.";
   const tell = (count: number) => `${plural(count, "commit")} ${count === 1 ? "is" : "are"}`;
   if (remote && remote.unpulled > 0) {
-    return `${tell(remote.unpulled)} on ${remote.name} and not here yet.`;
+    return `${tell(remote.unpulled)} on ${remote.from} and not here yet.`;
   }
   if (remote && remote.unpushed > 0) return `${tell(remote.unpushed)} not on ${remote.name} yet.`;
   return "What you save from here on goes on this branch.";
@@ -398,10 +498,12 @@ function Unpushed({ state: { remote } }: { state: RepositoryState }) {
 }
 
 export function ChangesPage() {
-  const { state, isKnown, unread, left, busy } = useCommitting();
+  const { state, isKnown, unread, left, arrived, busy } = useCommitting();
   useGoOn(busy);
   const files = state?.files ?? NO_FILES;
-  const problems = useProblems(files);
+  const { problems, isAsking, isUnknown } = useProblems(files);
+  const isChecking = useIsSlow(isAsking);
+  const needed = useNeeded(files, left);
   const { byFile, elsewhere } = React.useMemo(() => sortOut(problems, files), [problems, files]);
   useDocumentTitle("Uncommitted changes");
 
@@ -434,6 +536,14 @@ export function ChangesPage() {
         }
       />
       <div className="page-x max-w-[64rem] pb-5">
+        {unread !== undefined && (
+          <p role="status" className="mb-5 flex gap-2.5 text-ui leading-5 text-text">
+            <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              This may not be how things are any more. {unread}
+            </span>
+          </p>
+        )}
         <Unsaved />
         {files.length > 1 && (
           <button
@@ -449,7 +559,12 @@ export function ChangesPage() {
             className="mb-2 flex h-8 cursor-pointer items-center gap-3 rounded-md pl-[1.0625rem] pr-2 text-ui text-muted outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:h-10"
           >
             <CheckBox checked={isAll} />
-            {isAll === true ? countKinds(files) : `${chosen.length} of ${files.length} chosen`}
+            <span>
+              {isAll === true ? countKinds(files) : `${chosen.length} of ${files.length} chosen`}
+              {arrived.size > 0 && (
+                <span className="text-warning">, {arrived.size} changed since you started</span>
+              )}
+            </span>
           </button>
         )}
         <div className="space-y-3">
@@ -458,11 +573,22 @@ export function ChangesPage() {
               key={file.file}
               file={file}
               isIn={!left.has(file.file)}
+              isArrived={arrived.has(file.file)}
+              needs={(file.definition && needed.get(idOf(file.definition))) ?? NO_FILES}
               isOpenAtFirst={index < MOST_OPEN && file.change !== "delete"}
               problems={(file.definition && byFile.get(idOf(file.definition))) ?? NONE}
             />
           ))}
         </div>
+        {files.length > 0 && (isUnknown || isChecking || chosen.length < files.length) && (
+          <p role="status" className="mt-3 px-1 text-xs leading-5 text-muted">
+            {isUnknown
+              ? "The files could not be checked for mistakes."
+              : isChecking
+                ? "Checking the files for mistakes"
+                : "Mistakes are looked for in all files as they are, also in what you leave out."}
+          </p>
+        )}
         {elsewhere.length > 0 && files.length > 0 && (
           <div className="card mt-5 pt-3">
             <h2 className="px-4 pb-2 text-ui font-medium text-text">Elsewhere in the project</h2>
@@ -497,6 +623,14 @@ export function ChangesPage() {
             </>
           }
         />
+      )}
+      {state.stagedApart.length > 0 && (
+        <p className="page-x pb-5 text-ui leading-5 text-muted [overflow-wrap:anywhere]">
+          Git has something staged of {joinWords(state.stagedApart.slice(0, 4))}
+          {state.stagedApart.length > 4 && ` and ${state.stagedApart.length - 4} more`} that is not
+          in {state.stagedApart.length === 1 ? "the file itself" : "the files themselves"}, so it is
+          not shown here. Look at it with Git.
+        </p>
       )}
       {state.others.length > 0 && (
         <p className="page-x pb-10 text-ui leading-5 text-muted [overflow-wrap:anywhere]">

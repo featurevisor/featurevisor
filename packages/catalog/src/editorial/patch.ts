@@ -16,7 +16,7 @@ export function createPatch(before: unknown, after: unknown): PatchOperation[] {
     if (equal(from, to, property)) return;
     if (isObject(from) && isObject(to)) {
       // A patch says nothing of the order of keys, so where it matters they are written anew
-      if (isOrdered(property) && !keepsOrder(from, to)) replace(tokens, to);
+      if (!keepsOrder(from, to) && isOrdered(property, Object.keys(to))) replace(tokens, to);
       else visitObject(from, to, tokens);
     } else if (Array.isArray(from) && Array.isArray(to)) visitList(from, to, tokens, property);
     else replace(tokens, to);

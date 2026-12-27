@@ -10,7 +10,7 @@ import { useOptionalCatalog, useRevision } from "../context/CatalogContext";
 import { EditableWhen, type Editorial } from "../editable";
 import { ENVIRONMENT_FIELDS } from "../environmentSets";
 import type { CatalogEntityType, CatalogManifest, EntityDetail } from "../types";
-import { execute, idOf, type Definition } from "./client";
+import { execute, getProject, idOf, type Definition } from "./client";
 import { createDrafts, type Drafts, type Entry } from "./drafts";
 import { followNames } from "./follow";
 import { getCounterpart } from "./lists";
@@ -29,14 +29,6 @@ import {
   type Path,
   type Value,
 } from "./values";
-
-function getProject() {
-  return (
-    document
-      .querySelector('meta[name="featurevisor-catalog-editorial"]')
-      ?.getAttribute("content") || undefined
-  );
-}
 
 /** Where drafts are kept, unless the browser is told to keep nothing, which it says by throwing */
 function getStorage() {

@@ -4,7 +4,15 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -3611,6 +3619,11 @@ async function runEditorial() {
     await press("Enter");
     await waitFor("document.activeElement.ariaLabel === 'Description'");
     await type("It went well");
+    // What comes while it is written is not in it by itself
+    writeFileSync(file("attributes", "region.yml"), "type: string\ndescription: Part of it\n");
+    await waitFor(has("1 of 3 chosen") + " && " + has("changed since you started"));
+    rmSync(file("attributes", "region.yml"));
+    await waitFor(has("1 of 2 chosen"));
     await commit("Commit 1 file");
     await waitFor(has("Committed 1 file as ") + " && " + has("1 uncommitted"));
     assert.equal(git("log", "-1", "--pretty=%B"), "ABC-1: Reach more of them\n\nIt went well");
@@ -3676,13 +3689,14 @@ async function runEditorial() {
     // Whoever stops the server ends a hook that waits as well, and with it what Git holds on to
     writeFileSync(hook, "#!/bin/sh\nsleep 60\n", { mode: 0o755 });
     await commit("Commit 1 file");
-    const lock = file(".git", "index.lock");
-    await until(async () => existsSync(lock), "Git is at work");
+    const left = () =>
+      readdirSync(file(".git")).filter((name) => /index|lock/.test(name) && name !== "index");
+    await until(async () => left().length > 0, "Git is at work");
     await until(async () => await evaluate(has("Committing")), "It says so");
     const closed = once(running, "exit");
     running.kill("SIGINT");
     await closed;
-    assert.equal(existsSync(lock), false);
+    assert.deepEqual(left(), []);
   } catch (error) {
     throw new Error(error.message + "\n" + output, { cause: error });
   } finally {

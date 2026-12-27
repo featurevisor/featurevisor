@@ -9,6 +9,7 @@ import { EmptyShell } from "./components/shell";
 import { PageSkeleton } from "./components/ui";
 import type { Editorial } from "./editable";
 import { setPromotionOrder } from "./environmentOrder";
+import { EDITORIAL_MARK } from "./served";
 import { applyTheme, watchSystemTheme } from "./theme";
 import type { CatalogManifest } from "./types";
 import "@fontsource-variable/inter/wght.css";
@@ -27,7 +28,7 @@ let editorial: Editorial | undefined;
 
 /** What edits, which only the server of `catalog --editorial` has and says so. Without it, or
  * should it not arrive, everything here is for reading. */
-const editing = document.querySelector('meta[name="featurevisor-catalog-editorial"]')
+const editing = document.querySelector(`meta[name="${EDITORIAL_MARK}"]`)
   ? import("./editorial/index")
       .then((module) => {
         editorial = module.editorial;

@@ -4,6 +4,8 @@ import http from "http";
 import * as path from "path";
 import { Worker } from "worker_threads";
 
+import { EDITORIAL_MARK, PROJECT_HEADER } from "../served";
+
 export interface CatalogServerSettings {
   outputDirectoryPath: string;
   port: number;
@@ -131,17 +133,25 @@ function injectCatalogLiveReloadClient(html: string) {
   return `${html}${script}`;
 }
 
+const identifyProject = ({ rootDirectoryPath }: CatalogEditorialSettings) =>
+  createHash("sha256").update(rootDirectoryPath).digest("hex").slice(0, 12);
+
 /**
  * Tells the page that it can edit, and which project, since another one may have been served from
  * the same address and left unsaved changes in the browser.
  */
-function markEditorial(html: string, { rootDirectoryPath }: CatalogEditorialSettings) {
-  const id = createHash("sha256").update(rootDirectoryPath).digest("hex").slice(0, 12);
+function markEditorial(html: string, editorial: CatalogEditorialSettings) {
   return html.replace(
     /<head\b[^>]*>/i,
-    (head) => `${head}<meta name="featurevisor-catalog-editorial" content="${id}">`,
+    (head) => `${head}<meta name="${EDITORIAL_MARK}" content="${identifyProject(editorial)}">`,
   );
 }
+
+/** Said to a page that was left open from another project, in the form of either handler */
+const OTHER_PROJECT = {
+  code: "conflict",
+  message: "Another project is open here by now, so nothing was done. Load the page again.",
+};
 
 export function isPathWithinDirectory(directoryPath: string, candidatePath: string) {
   const relativePath = path.relative(directoryPath, candidatePath);
@@ -305,6 +315,14 @@ export async function startCatalogServer(
       response.write("\n");
       liveReloadClients.add(response);
       request.on("close", () => liveReloadClients.delete(response));
+      return;
+    }
+
+    const project = request.headers[PROJECT_HEADER];
+    if (editorial && project && project !== identifyProject(editorial)) {
+      request.resume();
+      response.writeHead(409, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ ok: false, errors: [OTHER_PROJECT], error: OTHER_PROJECT }));
       return;
     }
 

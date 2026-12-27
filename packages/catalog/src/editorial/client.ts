@@ -9,6 +9,7 @@ import type {
 
 import { getCatalogBasePath } from "../basePath";
 import type { RepositoryBranch, RepositoryRequest, RepositoryResponse } from "../repository";
+import { EDITORIAL_MARK, PROJECT_HEADER } from "../served";
 import { inPlainWords } from "./plainWords";
 
 /** A definition, in the set it is in where the project has sets */
@@ -23,72 +24,78 @@ export type Execute = (request: InstructionsRequest) => Promise<InstructionsResp
 /** How long a request may take, far beyond any that is still being worked on */
 const PATIENCE = 60_000;
 
-const listeners = new Set<() => void>();
+/** The project that this page is of, as another one may be served from its address by now */
+export function getProject(): string | undefined {
+  if (typeof document === "undefined") return undefined;
+  const mark = document.querySelector(`meta[name="${EDITORIAL_MARK}"]`);
+  return mark?.getAttribute("content") || undefined;
+}
 
-/** Has something done each time that files of the project were written from here */
-export function onWritten(listener: () => void) {
+/** Asks the server about that project and no other, or with a body for something to be done in it */
+async function ask<T>(address: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const headers = { "Content-Type": "application/json", [PROJECT_HEADER]: getProject() ?? "" };
+  const answer = await fetch(`${getCatalogBasePath()}${address}`, {
+    headers,
+    signal,
+    ...(body !== undefined && { method: "POST", body: JSON.stringify(body) }),
+  });
+  return answer.json();
+}
+
+type Listener = (files: string[]) => void;
+const listeners = new Set<Listener>();
+
+/** Has something done each time that files of the project were written from here, told which */
+export function onWritten(listener: Listener) {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
 
 /** Runs instructions on the server this page came from */
 export const execute: Execute = async (request) => {
-  const response: InstructionsResponse | undefined = await fetch(
-    `${getCatalogBasePath()}instructions`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request),
-      signal: AbortSignal.timeout(PATIENCE),
-    },
-  )
-    .then((answer) => answer.json())
-    .catch(() => undefined);
+  const response = await ask<InstructionsResponse>(
+    "instructions",
+    request,
+    AbortSignal.timeout(PATIENCE),
+  ).catch(() => undefined);
   // Something else may be running at its address by now
   if (!Array.isArray(response?.errors)) {
     throw new Error("The Catalog’s server does not answer. Is it still running?");
   }
-  if (response.written) listeners.forEach((listener) => listener());
+  if (response.written) {
+    const files = response.changes.flatMap(({ file }) => file ?? []);
+    listeners.forEach((listener) => listener(files));
+  }
   const { errors, ...rest } = response;
-  return { ...rest, errors: errors.filter(isFirstAt).map(inPlainWords) };
+  return { ...rest, errors: pickFirsts(errors).map(inPlainWords) };
 };
 
 /**
  * What the repository of the project has that is not committed, or the same after something was asked
  * of it. That takes as long as its hooks do.
  */
-export async function askRepository(request?: RepositoryRequest): Promise<RepositoryResponse> {
-  const answer = await fetch(
-    `${getCatalogBasePath()}repository`,
-    request && {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request),
-    },
-  );
-  return answer.json();
-}
+export const askRepository = (request?: RepositoryRequest) =>
+  ask<RepositoryResponse>("repository", request);
 
 /** Every branch that the repository of the project has, here or on a remote */
 export async function readBranches(): Promise<RepositoryBranch[]> {
-  const answer = await fetch(`${getCatalogBasePath()}repository?branches`);
-  return ((await answer.json()) as RepositoryResponse).branches ?? [];
+  return (await ask<RepositoryResponse>("repository?branches")).branches ?? [];
 }
 
 /** What a file of the project said as of a commit, or why that is not known */
-export async function readVersion(commit: string, file: string): Promise<RepositoryResponse> {
-  const asked = new URLSearchParams({ commit, file });
-  const answer = await fetch(`${getCatalogBasePath()}repository?${asked}`);
-  return (await answer.json()) as RepositoryResponse;
-}
+export const readVersion = (commit: string, file: string) =>
+  ask<RepositoryResponse>(`repository?${new URLSearchParams({ commit, file })}`);
 
 /** One place is told one thing at a time, as what is written there next may settle the others */
-function isFirstAt(issue: InstructionIssue, index: number, issues: InstructionIssue[]) {
-  const toPlace = (each: InstructionIssue) => JSON.stringify([each.path, definitionOf(each)]);
-  return (
-    issue.path === undefined ||
-    issues.findIndex((other) => toPlace(other) === toPlace(issue)) === index
-  );
+function pickFirsts(issues: InstructionIssue[]): InstructionIssue[] {
+  const places = new Set<string>();
+  return issues.filter((issue) => {
+    if (issue.path === undefined) return true;
+    const place = JSON.stringify([issue.path, definitionOf(issue)]);
+    if (places.has(place)) return false;
+    places.add(place);
+    return true;
+  });
 }
 
 /** How an instruction names a definition, such as `{ feature: "checkout" }` */

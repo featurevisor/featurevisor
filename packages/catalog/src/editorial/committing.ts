@@ -21,6 +21,11 @@ export interface Committing {
   unread?: string;
   /** Files that are to be left out of the commit */
   left: ReadonlySet<string>;
+  /**
+   * Those of them that came or changed since the commit was begun, with nobody having seen it. They
+   * go in once they are chosen.
+   */
+  arrived: ReadonlySet<string>;
   /** What was typed, in place of what is suggested */
   subject?: string;
   body: string;
@@ -28,6 +33,9 @@ export interface Committing {
   busy?: "commit" | "discard" | "branch" | "push" | "pull";
   error?: RepositoryResponse["error"];
 }
+
+/** What is said of how it was done goes after what was done */
+const withNote = (text: string, note?: string) => (note ? `${text}. ${note}` : text);
 
 type Ask = (request?: RepositoryRequest) => Promise<RepositoryResponse>;
 type Say = (notice: Notice | undefined) => void;
@@ -38,47 +46,111 @@ const NOBODY = "The Catalog’s server does not answer. Is it still running?";
 const identify = (state: RepositoryState | undefined) =>
   JSON.stringify([
     state?.branch,
+    state?.head,
     state?.blocked,
     state?.remote,
     state?.files.map(({ file, hash }) => [file, hash]),
+    state?.stagedApart,
   ]);
 
-export function createCommitting(ask: Ask, say: Say) {
-  let now: Committing = { isKnown: false, left: new Set(), body: "" };
+export function createCommitting(
+  ask: Ask,
+  say: Say,
+  /** Tells what this page asks for from what others do */
+  visit = Math.random().toString(36).slice(2),
+) {
+  let now: Committing = { isKnown: false, left: new Set(), arrived: new Set(), body: "" };
+  /**
+   * What each file was as somebody saw it, from when they began to make a commit of them. Until then
+   * whatever there is goes in, and from then on nothing does by itself that is not like that.
+   */
+  let seen: Map<string, string> | undefined;
+  /** Files that were written from here, or by a hook of this commit, which is known of them */
+  const own = new Set<string>();
+  /** What is asked for right now, as the server is told to stop it */
+  let current: string | undefined;
+  let requests = 0;
   const listeners = new Set<() => void>();
-  /** An answer is older than what is known once something else was asked after it */
+  /** An answer is older than what is known once something was done after it was asked for */
   let asked = 0;
+  let reading: Promise<void> | undefined;
+  /** Whether something may have changed since that began */
+  let isBehind = false;
 
   function put(change: Partial<Committing>) {
     now = { ...now, ...change };
     listeners.forEach((listener) => listener());
   }
 
+  /** From now on nothing goes into the commit that nobody has seen */
+  function begin() {
+    seen ??= new Map(now.state?.files.map(({ file, hash }) => [file, hash]));
+  }
+
   function take(state: RepositoryState | undefined) {
     const files = state?.files.map(({ file }) => file) ?? [];
+    // With nothing left of what was looked at, whatever comes is for another commit
+    if (files.length === 0) seen = undefined;
+    const isNew = new Set<string>();
+    for (const { file, hash } of state?.files ?? []) {
+      if (!seen || seen.get(file) === hash) continue;
+      // Of one that was left out on purpose it makes no difference
+      if (now.left.has(file) && !now.arrived.has(file)) continue;
+      if (own.has(file)) seen.set(file, hash);
+      else isNew.add(file);
+    }
+    const { branch } = now.state ?? {};
+    const isElsewhere = seen && !now.busy && state && now.state && state.branch !== branch;
     put({
       state,
       isKnown: true,
       unread: undefined,
       // What went wrong is about how it was
       ...(identify(state) !== identify(now.state) && { error: undefined }),
-      // One that is there again was changed anew
-      left: new Set([...now.left].filter((file) => files.includes(file))),
+      ...(isElsewhere && {
+        error: {
+          message: `${state.branch ?? "No branch"} is checked out by now, and not ${branch ?? "none"} any more. What you wrote and chose is still here.`,
+        },
+      }),
+      // One that is there again was changed anew, and one that is as it was seen goes in again
+      left: new Set(
+        [...[...now.left].filter((file) => !now.arrived.has(file)), ...isNew].filter((file) =>
+          files.includes(file),
+        ),
+      ),
+      arrived: isNew,
     });
   }
 
-  /** Asks for something to be done, after which the repository is another one */
+  /**
+   * Asks for something to be done where the repository is as it is shown, after which it is another
+   * one
+   */
   async function act(busy: Committing["busy"], request: RepositoryRequest) {
     asked++;
+    current = `${visit}-${++requests}`;
+    const { branch, head } = now.state ?? {};
     put({ busy, error: undefined });
-    const answer = await ask(request).catch(
+    const answer = await ask({ id: current, on: { branch, head }, ...request }).catch(
       (): RepositoryResponse => ({
         error: { message: NOBODY },
       }),
     );
+    answer.rewritten?.forEach((file) => own.add(file));
     if (answer.repository) take(answer.repository);
     put({ busy: undefined, error: answer.error });
+    // It may have been done without a word of how that left it, or something else was meanwhile
+    if (!answer.repository || isBehind) void store.refresh();
     return answer;
+  }
+
+  async function read() {
+    const order = asked;
+    const answer = await ask().catch(() => undefined);
+    if (!answer || order !== asked) return;
+    if (answer.error) return put({ isKnown: true, unread: answer.error.message });
+    take(answer.repository);
+    own.clear();
   }
 
   const nextChange = () =>
@@ -113,24 +185,46 @@ export function createCommitting(ask: Ask, say: Say) {
 
     getSubject: () => now.subject ?? suggestMessage(store.getChosen()),
 
-    async refresh() {
-      // It says itself what there is by then
-      if (now.busy) return;
-      const order = ++asked;
-      const answer = await ask().catch(() => undefined);
-      if (!answer || order !== asked) return;
-      if (answer.error) put({ isKnown: true, unread: answer.error.message });
-      else take(answer.repository);
+    /** One at a time, and once more where it is asked for meanwhile, as each reads every file */
+    refresh(): Promise<void> {
+      isBehind = true;
+      reading ??= (async () => {
+        // Whatever is being done says itself what there is by then
+        while (isBehind && !now.busy) {
+          isBehind = false;
+          await read();
+        }
+      })().finally(() => (reading = undefined));
+      return reading;
     },
 
-    /** Leaves files out, or takes them in again */
+    /** Leaves files out, or takes them in as they are now */
     choose(files: string[], isIn: boolean) {
-      const left = new Set(now.left);
-      files.forEach((file) => (isIn ? left.delete(file) : left.add(file)));
-      put({ left });
+      begin();
+      const [left, arrived] = [new Set(now.left), new Set(now.arrived)];
+      for (const { file, hash } of now.state?.files ?? []) {
+        if (!files.includes(file)) continue;
+        arrived.delete(file);
+        if (!isIn) left.add(file);
+        else {
+          left.delete(file);
+          seen!.set(file, hash);
+        }
+      }
+      put({ left, arrived });
     },
 
-    type: (text: Partial<Pick<Committing, "subject" | "body">>) => put(text),
+    type(text: Partial<Pick<Committing, "subject" | "body">>) {
+      begin();
+      put(text);
+    },
+    /** Somebody is looking at what there is */
+    begin,
+    /** Files were written from here, which nobody has to be told, nor is what was read before that */
+    expect(files: string[]) {
+      asked++;
+      files.forEach((file) => own.add(file));
+    },
     forgetError: () => put({ error: undefined }),
 
     async commit() {
@@ -138,18 +232,27 @@ export function createCommitting(ask: Ask, say: Say) {
       const subject = store.getSubject().trim();
       if (now.busy || now.state?.blocked || chosen.length === 0 || !subject) return false;
       const { subject: typed, body, left } = now;
-      const { committed, undo } = await act("commit", {
+      const { committed, undo, note } = await act("commit", {
         commit: {
           message: [subject, body.trim()].filter(Boolean).join("\n\n"),
           files: chosen.map(({ file, hash }) => ({ file, hash })),
         },
       });
       if (!committed) return false;
-      put({ subject: undefined, body: "" });
+      seen = undefined;
+      put({ subject: undefined, body: "", arrived: new Set() });
       say({
-        text: `Committed ${plural(chosen.length, "file")} as ${committed.slice(0, 7)}`,
+        text: withNote(
+          `Committed ${plural(chosen.length, "file")} as ${committed.slice(0, 7)}`,
+          note,
+        ),
         // As it was, to go on from there
-        undo: () => takeBack({ undo }, () => put({ subject: typed, body, left })),
+        undo: () =>
+          takeBack({ undo }, () => {
+            seen = undefined;
+            begin();
+            put({ subject: typed, body, left, arrived: new Set() });
+          }),
       });
       return true;
     },
@@ -157,14 +260,16 @@ export function createCommitting(ask: Ask, say: Say) {
     /** Puts a file back as the last commit has it */
     async discard({ file, hash, change, definition }: UncommittedFile) {
       if (now.busy) return false;
-      const { error, undo } = await act("discard", { discard: { file, hash } });
+      const { error, undo, note } = await act("discard", { discard: { file, hash } });
       if (error) return false;
       const name = definition?.key ?? file;
       say({
-        text:
+        text: withNote(
           change === "create"
             ? `Discarded ${name}, which was new`
             : `Discarded what changed in ${name}`,
+          note,
+        ),
         undo: () => takeBack({ undo }),
       });
       return true;
@@ -187,33 +292,33 @@ export function createCommitting(ask: Ask, say: Say) {
     },
 
     async push() {
-      const { branch, remote } = now.state ?? {};
-      if (now.busy || !branch || !remote) return false;
-      const { error } = await act("push", { push: branch });
+      const { remote } = now.state ?? {};
+      if (now.busy || !remote) return false;
+      const { error } = await act("push", { push: remote.name });
       if (error) return false;
       say({ text: `Pushed ${plural(remote.unpushed, "commit")} to ${remote.name}` });
       return true;
     },
 
     async pull() {
-      const { branch, remote } = now.state ?? {};
-      if (now.busy || !branch || !remote) return false;
-      const { error, pulled = 0, undo } = await act("pull", { pull: branch });
+      const { from } = now.state?.remote ?? {};
+      if (now.busy || from === undefined) return false;
+      const { error, pulled = 0, undo } = await act("pull", { pull: from });
       if (error) return false;
       say(
         pulled > 0
           ? {
-              text: `Pulled ${plural(pulled, "commit")} from ${remote.name}`,
+              text: `Pulled ${plural(pulled, "commit")} from ${from}`,
               undo: () => takeBack({ undo }),
             }
-          : { text: `Nothing new on ${remote.name}` },
+          : { text: `Nothing new on ${from}` },
       );
       return true;
     },
 
     /** Ends what is being done, which is then answered as such */
     async stop() {
-      await ask({ stop: true }).catch(() => undefined);
+      if (now.busy && current) await ask({ stop: current }).catch(() => undefined);
     },
   };
   return store;

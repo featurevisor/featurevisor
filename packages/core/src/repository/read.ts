@@ -13,7 +13,7 @@ import { plural } from "../instructions/errors";
 import { hashText } from "../instructions/hash";
 import { placeOf } from "../instructions/place";
 import { unifiedDiff } from "../rewrite/diff";
-import type { Git } from "./git";
+import type { Git, GitAnswer } from "./git";
 import { readRemote } from "./remote";
 
 /** What the repository has, along with what it takes to commit it */
@@ -23,8 +23,6 @@ export interface Repository {
   gitDirectory: string;
   /** By file of the state, all the paths that a commit of it is about, as Git is given them */
   paths: Map<string, string[]>;
-  /** Those of these paths that Git does not know of yet */
-  untracked: Set<string>;
   /** By file of the state, what the last commit has and what there is now, from the project's root */
   versions: Map<string, { before?: Version; after?: Version }>;
 }
@@ -39,7 +37,9 @@ interface Changed {
   file: string;
   /** What the last commit has there */
   blob?: string;
-  isUntracked?: boolean;
+  /** What Git has staged there, where that is not what the last commit has */
+  staged?: string;
+  isStagedApart?: boolean;
   isConflicted?: boolean;
 }
 
@@ -55,11 +55,16 @@ const KINDS: EntityType[] = [
 ];
 
 /** For Git, a path from the root of the repository with nothing in it that stands for others */
-const literal = (file: string) => `:(top,literal)${file}`;
+export const literal = (file: string) => `:(top,literal)${file}`;
+
+/** Why Git could not tell what was asked of it, which is never the same as that there is nothing */
+export const unreadable = (what: string, { said, stopped }: GitAnswer) =>
+  new Error(`Git could not read ${what}${stopped ? `, as ${stopped}` : ""}. ${said}`.trim());
 
 /** The status of some of the project, as `git status --porcelain=v2 -z` prints it */
 function parseStatus(output: string) {
   let branch: string | undefined;
+  let head: string | undefined;
   const changed = new Map<string, Changed>();
   const add = (file: string, more: Omit<Changed, "file">) =>
     changed.set(file, { ...changed.get(file), ...more, file });
@@ -67,33 +72,52 @@ function parseStatus(output: string) {
     if (record.startsWith("# branch.head ")) {
       const name = record.slice("# branch.head ".length);
       if (name !== "(detached)") branch = name;
-    } else if (record[0] === "?") add(record.slice(2), { isUntracked: true });
-    else if (record[0] === "1" || record[0] === "u") {
+    } else if (record.startsWith("# branch.oid ")) {
+      const commit = record.slice("# branch.oid ".length);
+      if (commit !== "(initial)") head = commit;
+    } else if (record[0] === "?") {
+      const file = record.slice(2);
+      // That it is gone is staged, and it is there again
+      const { staged } = changed.get(file) ?? {};
+      add(file, { ...(staged !== undefined && { isStagedApart: true }) });
+    } else if (record[0] === "1" || record[0] === "u") {
       // What says something of the file stands before it, and only the file may have spaces
       const isConflicted = record[0] === "u";
       const fields = record.split(" ");
       const blob = fields[isConflicted ? 8 : 6];
+      const [ofIndex, ofFile] = fields[1];
+      const isStaged = !isConflicted && ofIndex !== ".";
       add(fields.slice(isConflicted ? 10 : 8).join(" "), {
         ...(!/^0+$/.test(blob) && { blob }),
+        ...(isStaged && { staged: `${fields[4]} ${fields[7]}` }),
+        ...(isStaged && ofFile !== "." && { isStagedApart: true }),
         ...(isConflicted && { isConflicted }),
       });
     }
   }
-  return { branch, changed };
+  return { branch, head, changed };
 }
 
-/** What Git has by these names, all of it asked for at once */
-async function readBlobs(git: Git, blobs: string[]): Promise<Map<string, string>> {
+/**
+ * What Git has by these names, all of it asked for at once. It is all there or it throws, as a file
+ * whose last version is not known must not be taken for a new one.
+ */
+export async function readBlobs(git: Git, blobs: string[]): Promise<Map<string, string>> {
   const texts = new Map<string, string>();
   if (blobs.length === 0) return texts;
-  const { output } = await git(["cat-file", "--batch"], { input: `${blobs.join("\n")}\n` });
+  const answer = await git(["cat-file", "--batch"], { input: `${blobs.join("\n")}\n` });
+  const { output } = answer;
   let at = 0;
   for (const blob of blobs) {
     const end = output.indexOf(10, at);
-    const size = Number(output.subarray(at, end).toString().split(" ")[2]);
-    if (end === -1 || !Number.isInteger(size)) break;
-    texts.set(blob, output.subarray(end + 1, end + 1 + size).toString("utf8"));
-    at = end + size + 2;
+    const [name, type, size] = output.subarray(at, Math.max(at, end)).toString().split(" ");
+    const until = end + 1 + Number(size);
+    if (name !== blob || type !== "blob" || output[until] !== 10) break;
+    texts.set(blob, output.subarray(end + 1, until).toString("utf8"));
+    at = until + 1;
+  }
+  if (!answer.ok || texts.size < new Set(blobs).size || at !== output.length) {
+    throw unreadable("what the last commit has", answer);
   }
   return texts;
 }
@@ -155,8 +179,20 @@ const UNDERWAY: Array<[string, string]> = [
 export const findUnderway = (gitDirectory: string) =>
   UNDERWAY.find(([name]) => fs.existsSync(path.join(gitDirectory, name)))?.[1];
 
+/** What a merge or a rebase that is not finished goes on to, by its commit */
+export function readUnderway(gitDirectory: string, isRebase: boolean): string | undefined {
+  for (const name of isRebase ? ["rebase-merge/onto", "rebase-apply/onto"] : ["MERGE_HEAD"]) {
+    try {
+      return fs.readFileSync(path.join(gitDirectory, name), "utf8").trim();
+    } catch {
+      // It is not that
+    }
+  }
+  return undefined;
+}
+
 /** Windows line endings are how a file is checked out, and no change of it */
-const unixLines = (text: string) => text.replace(/\r\n/g, "\n");
+export const unixLines = (text: string) => text.replace(/\r\n/g, "\n");
 
 /** How much of the longer one of two texts the other has as well, from 0 to 1 */
 function getLikeness(one: string, other: string) {
@@ -223,7 +259,7 @@ const FILES_AT_ONCE = 20;
 
 /**
  * What of the project is not committed. Nothing where the project is in no repository, or keeps its
- * definitions somewhere else than in files.
+ * definitions somewhere else than in files. Where Git cannot tell, it throws.
  */
 export async function readRepository(
   git: Git,
@@ -237,7 +273,11 @@ export async function readRepository(
     "--show-prefix",
     "--absolute-git-dir",
   ]);
-  if (!located.ok) return undefined;
+  if (!located.ok) {
+    // Without Git there is nothing said, and none of its repositories
+    if (!located.said || /not a git repository/i.test(located.said)) return undefined;
+    throw unreadable("the repository", located);
+  }
   const [, prefix, gitDirectory] = located.output.toString("utf8").split("\n");
 
   // Paths go through the project's own as Git has it, as that may lead there by a symbolic link
@@ -272,8 +312,10 @@ export async function readRepository(
     status("all", own),
     status("normal", [prefix]),
   ]);
-  if (!ofDefinitions.ok) return undefined;
-  const { branch, changed } = parseStatus(ofDefinitions.output.toString("utf8"));
+  for (const status of [ofDefinitions, ofProject]) {
+    if (!status.ok) throw unreadable("what is not committed", status);
+  }
+  const { branch, head, changed } = parseStatus(ofDefinitions.output.toString("utf8"));
 
   const identify = createIdentify(config);
   const isWithin = (file: string, directory: string) => `${file}/`.startsWith(`${directory}/`);
@@ -289,9 +331,10 @@ export async function readRepository(
 
   const [blobs, remote] = await Promise.all([
     readBlobs(git, [...new Set([...changed.values()].flatMap(({ blob }) => blob ?? []))]),
-    branch === undefined ? undefined : readRemote(git, branch),
+    branch === undefined ? undefined : readRemote(git, branch, head),
   ]);
   const found: Found[] = [];
+  const stagedApart: string[] = [];
   for (const each of changed.values()) {
     const file = toDisk(each.file);
     const definition = identify(file);
@@ -306,6 +349,7 @@ export async function readRepository(
         ? before === text
         : unixLines(before) === unixLines(text);
     if (!isSame) found.push({ ...each, definition, before, after: text });
+    else if (each.isStagedApart) stagedApart.push(toProject(each.file));
   }
 
   const parse = (text: string | undefined, file: string): unknown => {
@@ -354,7 +398,15 @@ export async function readRepository(
             definition.kind === "test" && isScenarioSpec(is ?? was) ? "scenario" : definition.kind,
         },
       }),
-      hash: after === undefined ? "" : hashText(after),
+      hash: hashText(
+        JSON.stringify([
+          ...(previous ? [previous.file, previous.blob, previous.staged] : []),
+          each.blob,
+          each.staged,
+          after === undefined ? null : hashText(after),
+        ]),
+      ),
+      ...((each.isStagedApart || previous?.isStagedApart) && { isStagedApart: true }),
       diff:
         before !== undefined && after !== undefined && unixLines(before) === unixLines(after)
           ? ""
@@ -382,16 +434,15 @@ export async function readRepository(
   return {
     state: {
       ...(branch !== undefined && { branch }),
+      ...(head !== undefined && { head }),
       ...(remote && { remote }),
       ...(blocked !== undefined && { blocked }),
       files,
       others,
+      stagedApart,
     },
     gitDirectory,
     paths,
-    untracked: new Set(
-      [...changed.values()].filter(({ isUntracked }) => isUntracked).map(({ file }) => file),
-    ),
     versions,
   };
 }

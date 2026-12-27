@@ -1,6 +1,7 @@
 import { expandConditions, visitConditionLocations } from "@featurevisor/expressions";
 import type { Conditions } from "@featurevisor/types";
 
+import { isOrdered as areOrdered } from "../components/changes";
 import { isPlain, needsQuotes, readJson } from "../components/valueShape";
 import { getInheritedFrom, type InheritEnvironments } from "../environmentInheritance";
 
@@ -20,8 +21,13 @@ export const has = (value: object, key: string) => Object.prototype.hasOwnProper
 export const getOwn = <Each>(value: Record<string, Each>, key: string): Each | undefined =>
   has(value, key) ? value[key] : undefined;
 
-/** The properties of a schema, which forms show in the order they are written */
-export const isOrdered = (key: string | undefined) => key === "properties";
+/**
+ * Whether the order of keys says something, by the property that has them. Forms show the properties
+ * of a schema in theirs, and changes of a value are made one after another, which makes a difference
+ * where two of them are about one place.
+ */
+export const isOrdered = (name: string | undefined, keys: string[]) =>
+  name === "properties" || ((name === "mutate" || name === "variables") && areOrdered(keys));
 
 /** Whether two values say the same. The order of an object's keys says nothing, mostly. */
 export function equal(left: unknown, right: unknown, name?: string): boolean {
@@ -39,11 +45,8 @@ export function equal(left: unknown, right: unknown, name?: string): boolean {
   const others = Object.keys(right);
   return (
     keys.length === others.length &&
-    keys.every(
-      (key, index) =>
-        (isOrdered(name) ? others[index] === key : has(right, key)) &&
-        equal(left[key], right[key], key),
-    )
+    keys.every((key) => has(right, key) && equal(left[key], right[key], key)) &&
+    (keys.every((key, index) => others[index] === key) || !isOrdered(name, keys))
   );
 }
 

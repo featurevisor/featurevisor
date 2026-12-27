@@ -4,6 +4,7 @@ import * as path from "node:path";
 import type { AddressInfo } from "node:net";
 import * as http from "node:http";
 
+import { PROJECT_HEADER } from "../served";
 import { createCatalogPlugin, serveCatalog, type CatalogRuntime } from ".";
 import { startCatalogServer } from "./server";
 
@@ -64,8 +65,8 @@ describe("a Catalog that edits", () => {
     created.mockRestore();
     close = handle.close;
     const { port } = server.address() as AddressInfo;
-    return async (address: string, method = "GET") => {
-      const response = await fetch(`http://127.0.0.1:${port}${address}`, { method });
+    return async (address: string, method = "GET", headers?: Record<string, string>) => {
+      const response = await fetch(`http://127.0.0.1:${port}${address}`, { method, headers });
       return { status: response.status, body: await response.text() };
     };
   }
@@ -88,6 +89,19 @@ describe("a Catalog that edits", () => {
     await close();
     close = async () => undefined;
     expect(fs.existsSync(path.join(root, "closed"))).toBe(true);
+  });
+
+  test("does nothing for a page of another project", async () => {
+    const ask = await serve(true);
+    const own = getMark((await ask("/")).body)!;
+    for (const address of ["/instructions", "/repository"]) {
+      expect((await ask(address, "POST", { [PROJECT_HEADER]: own })).body).toContain(root);
+      const { status, body } = await ask(address, "POST", { [PROJECT_HEADER]: "another" });
+      expect(status).toBe(409);
+      const { message } = JSON.parse(body).error;
+      expect(message).toMatch(/^Another project is open here/);
+      expect(JSON.parse(body).errors).toMatchObject([{ message }]);
+    }
   });
 
   test("does so under a path of its own", async () => {

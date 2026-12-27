@@ -57,6 +57,9 @@ export async function switchBranch(
   return refuse(`${stays}, as ${answer.stopped ?? `Git did not switch to ${name}`}.`, answer);
 }
 
-/** Removes a branch that has nothing of its own */
-export const removeBranch = (git: Git, name: string) =>
-  git(["branch", "--delete", "--", name], { writes: true });
+/** Removes a branch that was made here, while nothing came of it */
+export async function removeBranch(git: Git, made: { name: string; commit?: string }) {
+  const { name, commit } = made;
+  if (commit === undefined || (await readCommit(git, `refs/heads/${name}`)) !== commit) return;
+  await git(["branch", "--delete", "--", name], { writes: true });
+}

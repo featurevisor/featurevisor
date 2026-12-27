@@ -1,3 +1,4 @@
+import { isOrdered as areOrdered } from "../components/changes";
 import {
   equal,
   getOwn,
@@ -19,7 +20,12 @@ export interface Conflict {
   line?: number;
   mine: unknown;
   theirs: unknown;
+  /** Both stay, as each was added to the same place, and it is to be said which of them goes first */
+  isOrder?: boolean;
 }
+
+/** Lists of which the first that matches counts, or whose items are done one after another */
+const IN_TURN = ["rules", "force", "overrides", "variableOverrides", "mutations"];
 
 /**
  * The value with what was changed on both sides since `base`, as Git merges a file, but by what a
@@ -36,6 +42,8 @@ export function merge(base: unknown, mine: unknown, theirs: unknown, prefer: Sid
     theirs: unknown,
     path: string[],
     name?: string,
+    /** The property of the object that this is in, as rules can be by environment */
+    holder?: string,
   ): unknown {
     if (equal(mine, base, name)) return theirs;
     if (equal(theirs, base, name) || equal(mine, theirs, name)) return mine;
@@ -43,7 +51,7 @@ export function merge(base: unknown, mine: unknown, theirs: unknown, prefer: Sid
       return visitObject(isObject(base) ? base : {}, mine, theirs, path, name);
     }
     if (Array.isArray(mine) && Array.isArray(theirs)) {
-      return visitList(Array.isArray(base) ? base : [], mine, theirs, path, name);
+      return visitList(Array.isArray(base) ? base : [], mine, theirs, path, name, holder);
     }
     conflicts.push({ path, mine, theirs });
     return prefer === "mine" ? mine : theirs;
@@ -56,17 +64,24 @@ export function merge(base: unknown, mine: unknown, theirs: unknown, prefer: Sid
     path: string[],
     name?: string,
   ): Value {
+    const all = Object.keys({ ...base, ...mine, ...theirs });
     const keys = order(
       Object.keys(base),
       Object.keys(mine),
       Object.keys(theirs),
-      isOrdered(name) && { path, mine, theirs },
+      isOrdered(name, all) && { path, mine, theirs },
+      (own, others) =>
+        name !== "properties" &&
+        isOrdered(name, [...own, ...others]) && {
+          mine: pick(mine, own),
+          theirs: pick(theirs, others),
+        },
     );
     return Object.fromEntries(
       keys
         .map((key) => {
           const [was, own, other] = [base, mine, theirs].map((value) => getOwn(value, key));
-          return [key, visit(was, own, other, [...path, key], key)] as const;
+          return [key, visit(was, own, other, [...path, key], key, name)] as const;
         })
         .filter(([, value]) => value !== undefined),
     );
@@ -78,6 +93,7 @@ export function merge(base: unknown, mine: unknown, theirs: unknown, prefer: Sid
     theirs: unknown[],
     path: string[],
     name?: string,
+    holder?: string,
   ) {
     // Every item gets an id that it has on each side, whatever it became there
     const ids = base.map((_, index) => `base ${index}`);
@@ -97,7 +113,19 @@ export function merge(base: unknown, mine: unknown, theirs: unknown, prefer: Sid
       );
       if (other !== -1) mineIds[index] = theirIds[other];
     });
-    return order(ids, mineIds, theirIds, { path, mine, theirs })
+    const isInTurn = [name, holder].some((each) => each !== undefined && IN_TURN.includes(each));
+    return order(ids, mineIds, theirIds, { path, mine, theirs }, (own, others) => {
+      const added = [
+        mine.filter((_, index) => own.includes(mineIds[index])),
+        theirs.filter((_, index) => others.includes(theirIds[index])),
+      ];
+      const isTold = () =>
+        name === "mutate" &&
+        areOrdered(added.flat().flatMap((each) => (isObject(each) ? Object.keys(each) : [])));
+      if (!isInTurn && !isTold()) return false;
+      const [one, other] = added.map((items) => (items.length === 1 ? items[0] : items));
+      return { mine: one, theirs: other };
+    })
       .map((id) => {
         const was = base[ids.indexOf(id)];
         const own = mine[mineIds.indexOf(id)];
@@ -109,14 +137,26 @@ export function merge(base: unknown, mine: unknown, theirs: unknown, prefer: Sid
   }
 
   /** What there is on either side, in the order of whoever changed it, where that matters */
-  function order(base: string[], mine: string[], theirs: string[], conflict: Conflict | false) {
+  function order(
+    base: string[],
+    mine: string[],
+    theirs: string[],
+    conflict: Conflict | false,
+    /** What both added to one place, where it makes a difference which of it goes first */
+    findAdded: (mine: string[], theirs: string[]) => Pick<Conflict, "mine" | "theirs"> | false,
+  ) {
     const movedMine = isMoved(base, mine);
-    const [first, second] = movedMine ? [mine, theirs] : [theirs, mine];
+    let [first, second] = movedMine ? [mine, theirs] : [theirs, mine];
     if (conflict && movedMine && isMoved(base, theirs) && isMoved(mine, theirs)) {
       conflicts.push(conflict);
-      if (prefer === "theirs") return weave(theirs, mine);
+      if (prefer === "theirs") [first, second] = [theirs, mine];
     }
-    return weave(first, second);
+    const others = listAdded(base, theirs, mine);
+    for (const [place, own] of listAdded(base, mine, theirs)) {
+      const added = conflict && others.has(place) && findAdded(own, others.get(place)!);
+      if (added) conflicts.push({ path: conflict.path, ...added, isOrder: true });
+    }
+    return weave(first, second, first === (prefer === "mine" ? mine : theirs));
   }
 
   return { value: visit(base, mine, theirs, []), conflicts };
@@ -128,11 +168,31 @@ function isMoved(from: string[], to: string[]) {
   return from.filter((id) => to.includes(id)).some((id, index) => kept[index] !== id);
 }
 
-/** The first, with what only the second has put after what it follows there */
-function weave(first: string[], second: string[]) {
+/** What only one side has and is new, by the last one before it that both have */
+function listAdded(base: string[], ids: string[], others: string[]) {
+  const added = new Map<string | undefined, string[]>();
+  let place: string | undefined;
+  for (const id of ids) {
+    if (others.includes(id)) place = id;
+    else if (!base.includes(id)) added.set(place, [...(added.get(place) ?? []), id]);
+  }
+  return added;
+}
+
+const pick = (value: Value, keys: string[]) =>
+  Object.fromEntries(keys.map((key) => [key, value[key]]));
+
+/**
+ * The first, with what only the second has put after what it follows there. Where only the first has
+ * something in the same place it goes before that, or after it.
+ */
+function weave(first: string[], second: string[], isAfter: boolean) {
   const result = [...first];
   second.forEach((id, index) => {
-    if (!result.includes(id)) result.splice(result.indexOf(second[index - 1]) + 1, 0, id);
+    if (result.includes(id)) return;
+    let at = result.indexOf(second[index - 1]) + 1;
+    while (isAfter && at < result.length && !second.includes(result[at])) at++;
+    result.splice(at, 0, id);
   });
   return result;
 }

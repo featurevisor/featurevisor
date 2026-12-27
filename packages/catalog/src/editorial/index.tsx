@@ -44,8 +44,8 @@ function Provider(props: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     // Another window of the same Catalog saved something, or changed what is to be saved
-    window.addEventListener("storage", drafts.restore);
-    return () => window.removeEventListener("storage", drafts.restore);
+    window.addEventListener("storage", drafts.hear);
+    return () => window.removeEventListener("storage", drafts.hear);
   }, []);
 
   return <ConfigProvider>{props.children}</ConfigProvider>;

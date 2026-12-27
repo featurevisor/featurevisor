@@ -23,7 +23,10 @@ export function useRepository(revision: unknown) {
       last = Date.now();
       void committing.refresh();
     };
-    const stop = onWritten(() => void committing.refresh());
+    const stop = onWritten((files) => {
+      committing.expect(files);
+      void committing.refresh();
+    });
     window.addEventListener("focus", onBack);
     document.addEventListener("visibilitychange", onBack);
     return () => {

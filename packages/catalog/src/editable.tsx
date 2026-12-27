@@ -191,12 +191,25 @@ export interface Editorial {
   useUnsaved: (environments: Array<string | null>, setKey?: string) => Unsaved | undefined;
 }
 
+interface Named {
+  type: CatalogEntityType;
+  key: string;
+}
+
 export interface Unsaved {
-  /** By environment as they are asked for, and nothing where there is a problem with them */
+  /**
+   * By environment as they are asked for, and nothing where there is a problem with them. The last
+   * ones stay until the next are here.
+   */
   datafiles?: Map<string | null, DatafileContent>;
+  /** Whether they are of what is unsaved right now */
   isReady: boolean;
-  /** What is unsaved */
-  definitions: Array<{ type: CatalogEntityType; key: string }>;
+  /** What is unsaved in them */
+  definitions: Named[];
+  /** What there is a problem with */
+  wrong?: Named;
+  /** What is unsaved and not in them, as its file changed as well */
+  undecided: Named[];
 }
 
 interface Children {

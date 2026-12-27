@@ -45,7 +45,7 @@ describe("the repository of a project", () => {
     fs.writeFileSync(file, ["#!/bin/sh", ...lines, ""].join("\n"), { mode: 0o755 });
   };
 
-  const ask = async (request?: RepositoryRequest): Promise<RepositoryResponse> => {
+  const send = async (request?: RepositoryRequest): Promise<RepositoryResponse> => {
     const { port } = server.address() as AddressInfo;
     const response = await fetch(
       `http://127.0.0.1:${port}/`,
@@ -57,16 +57,25 @@ describe("the repository of a project", () => {
     );
     return response.json() as Promise<RepositoryResponse>;
   };
-  const read = async () => (await ask()).repository!;
+  const read = async () => (await send()).repository!;
+  /** What is checked out, as whoever asks for something has seen it */
+  const look = async () => {
+    const { branch, head } = (await read()) ?? {};
+    return { branch, head };
+  };
+  /** Asks for something where the repository is right now */
+  const ask = async (request: RepositoryRequest) => send({ on: await look(), ...request });
   const askBranches = async () => {
     const { port } = server.address() as AddressInfo;
     const answer = await fetch(`http://127.0.0.1:${port}/?branches`);
     return ((await answer.json()) as RepositoryResponse).branches!;
   };
   /** Commits these files as they are now, or all there are */
-  const commit = async (message: string, only?: string[]) => {
-    const { files } = await read();
-    return ask({
+  const commit = async (message: string, only?: string[], id?: string) => {
+    const { branch, head, files } = await read();
+    return send({
+      id,
+      on: { branch, head },
       commit: { message, files: files.filter(({ file }) => !only || only.includes(file)) },
     });
   };
@@ -113,7 +122,7 @@ describe("the repository of a project", () => {
   it("says nothing of a project that is in none", async () => {
     await start();
     fs.rmSync(path.join(directory, ".git"), { recursive: true, force: true });
-    expect(await ask()).toEqual({});
+    expect(await send()).toEqual({});
     expect((await ask({ commit: { message: "One", files: [] } })).error?.message).toMatch(
       /not in a Git repository/,
     );
@@ -121,7 +130,8 @@ describe("the repository of a project", () => {
 
   it("says what each file is, how it changed and what follows", async () => {
     await startWithCommit();
-    expect(await read()).toEqual({ branch: "main", files: [], others: [] });
+    const head = git("rev-parse", "HEAD").trim();
+    expect(await read()).toEqual({ branch: "main", head, files: [], others: [], stagedApart: [] });
 
     write("features/checkout.yml", FEATURE.replace("percentage: 5", "percentage: 2"));
     write("segments/countries/netherlands.yml", 'conditions: "*"\n');
@@ -170,6 +180,36 @@ describe("the repository of a project", () => {
     expect(status()).toEqual(["M  attributes/country.yml", "A  package.json"]);
   });
 
+  it("commits what is as long as before and was written in the same second", async () => {
+    await startWithCommit();
+    git("config", "core.trustctime", "false");
+    const file = path.join(root, "features/checkout.yml");
+    const second = Math.floor(Date.now() / 1000) - 60;
+    fs.utimesSync(file, second, second);
+    git("add", "--all");
+    const text = fs.readFileSync(file, "utf8").replace("Checkout", "CHECKOUT");
+    write("features/checkout.yml", text);
+    for (const each of [file, path.join(root, ".git/index")]) fs.utimesSync(each, second, second);
+    expect((await commit("Shout")).error).toBeUndefined();
+    expect(git("show", "HEAD:features/checkout.yml")).toBe(text);
+  });
+
+  it("commits and takes back nothing while another Git is at work", async () => {
+    await startWithCommit();
+    write("attributes/country.yml", `${ATTRIBUTE}archived: true\n`);
+    const lock = path.join(root, ".git/index.lock");
+    fs.writeFileSync(lock, "");
+    expect((await commit("Archive country")).error?.message).toMatch(/another Git is at work/);
+    expect(git("log", "--oneline").trim().split("\n")).toHaveLength(1);
+    fs.rmSync(lock);
+    const { undo } = await commit("Archive country");
+    fs.writeFileSync(lock, "");
+    expect((await ask({ undo })).error?.message).toMatch(/^The commit stays/);
+    fs.rmSync(lock);
+    expect((await ask({ undo })).error).toBeUndefined();
+    expect(status()).toEqual([" M attributes/country.yml"]);
+  });
+
   it("commits a file whole, also where only a part of it was staged", async () => {
     await startWithCommit();
     write("attributes/country.yml", "description: Land\ntype: string\n");
@@ -184,9 +224,9 @@ describe("the repository of a project", () => {
     await start();
     write("attributes/country.yml", ATTRIBUTE);
     write("attributes/city.yml", ATTRIBUTE);
-    const { committed, repository } = await commit("First", ["attributes/country.yml"]);
+    const { undo, repository } = await commit("First", ["attributes/country.yml"]);
     expect(Object.keys(repository!.files)).toHaveLength(2);
-    const back = await ask({ undo: committed! });
+    const back = await ask({ undo });
     expect(back.error).toBeUndefined();
     expect(back.repository!.files).toHaveLength(3);
     expect(status()).toEqual([
@@ -243,12 +283,51 @@ describe("the repository of a project", () => {
     ]);
     // The number of an issue is no comment, whatever is set up for messages that are typed in Git
     git("config", "commit.cleanup", "strip");
-    const { committed } = await commit("#12 Add payment");
+    const { undo } = await commit("#12 Add payment");
     expect(git("log", "-1", "--format=%s").trim()).toBe("#12 Add payment");
     expect(git("show", "HEAD:features/payment.yml")).toMatch(/^description: Payment/);
     expect(status()).toEqual([]);
-    await ask({ undo: committed! });
+    await ask({ undo });
     expect(status()).toEqual(["?? features/payment.yml", "?? made.txt"]);
+  });
+
+  it("says what a hook changed though it refused it, so that it can be tried again", async () => {
+    await startWithCommit();
+    write("features/payment.yml", FEATURE);
+    write("features/checkout.yml", FEATURE.replace("percentage: 5", "percentage: 10"));
+    // As one that formats does
+    hook("pre-commit", [
+      "grep -q Payment features/payment.yml && exit 0",
+      "sed 's/Checkout/Payment/' features/payment.yml > formatted",
+      "mv formatted features/payment.yml",
+      "exit 1",
+    ]);
+    const refused = await commit("Add payment");
+    expect(refused.committed).toBeUndefined();
+    expect(refused.rewritten).toEqual(["features/payment.yml"]);
+    expect(refused.error!.message).toMatch(/A hook changed payment.yml on the way, and the next/);
+    expect((await commit("Add payment")).committed).toBeDefined();
+    expect(git("show", "HEAD:features/payment.yml")).toMatch(/^description: Payment/);
+  });
+
+  it("leaves to others what they staged of what a hook takes along", async () => {
+    await startWithCommit();
+    write("notes.txt", "one\n");
+    write("other.txt", "one\n");
+    git("add", "--all");
+    git("commit", "--quiet", "--message=Notes");
+    write("notes.txt", "staged\n");
+    git("add", "notes.txt");
+    write("notes.txt", "later\n");
+    write("other.txt", "later\n");
+    write("features/checkout.yml", FEATURE.replace("percentage: 5", "percentage: 10"));
+    hook("pre-commit", ["git add --update"]);
+    const { undo, note } = await commit("Reach more");
+    expect(note).toBe("A hook changed notes.txt and other.txt on the way.");
+    expect([git("show", ":notes.txt"), status()]).toEqual(["staged\n", ["MM notes.txt"]]);
+    await ask({ undo });
+    expect(git("show", ":notes.txt")).toBe("staged\n");
+    expect(status()).toEqual([" M features/checkout.yml", "MM notes.txt", " M other.txt"]);
   });
 
   it("does not wait for what a hook leaves running", async () => {
@@ -416,14 +495,18 @@ describe("the repository of a project", () => {
   it("pushes a branch to one of the same name, and says where Git does not", async () => {
     await startWithCommit();
     expect(await read()).not.toHaveProperty("remote");
-    expect((await ask({ push: "main" })).error?.message).toMatch(/no remote/);
+    expect((await ask({ push: "origin" })).error?.message).toMatch(/not pushed to origin/);
     const remote = path.join(directory, "remote.git");
     git("init", "--quiet", "--bare", "--initial-branch=main", remote);
     git("remote", "add", "origin", remote);
     const at = (branch: string) => git("--git-dir", remote, "rev-parse", branch).trim();
     const known = { name: "origin", isPushed: false, unpushed: 0, unpulled: 0, messages: [] };
     expect((await read()).remote).toEqual({ ...known, unpushed: 1, messages: ["First"] });
-    expect((await ask({ push: "main" })).repository!.remote).toEqual({ ...known, isPushed: true });
+    expect((await ask({ push: "origin" })).repository!.remote).toEqual({
+      ...known,
+      isPushed: true,
+      from: "origin",
+    });
     git("fetch", "--quiet");
 
     // It follows main, as it does where whoever made it has Git set up so, and is not pushed there
@@ -435,8 +518,7 @@ describe("the repository of a project", () => {
       messages: ["Add city"],
     });
     const first = at("main");
-    expect((await ask({ push: "main" })).error?.message).toMatch(/not checked out any more/);
-    expect((await ask({ push: "city" })).error).toBeUndefined();
+    expect((await ask({ push: "origin" })).error).toBeUndefined();
     expect([at("main"), at("city")]).toEqual([first, git("rev-parse", "HEAD").trim()]);
 
     // Somebody else was there in the meantime
@@ -445,22 +527,25 @@ describe("the repository of a project", () => {
     git("update-ref", "refs/remotes/origin/city", "HEAD");
     write("attributes/city.yml", ATTRIBUTE.replace("Country", "City"));
     await commit("Describe city");
-    const { error, repository } = await ask({ push: "city" });
+    const { error, repository } = await ask({ push: "origin" });
     expect(error).toEqual({ message: expect.stringMatching(/a commit on city that is not here/) });
     expect(repository!.remote).toMatchObject({ isPushed: true, unpulled: 1 });
     git("remote", "set-url", "origin", path.join(directory, "gone.git"));
-    expect((await ask({ push: "city" })).error).toEqual({
+    expect((await ask({ push: "origin" })).error).toEqual({
       message: "Nothing was pushed, as Git or origin did not take it.",
       output: expect.stringMatching(/gone\.git/),
     });
   });
 
-  /** Stops what is being done once its hook runs */
-  const stopOnce = async (asked: Promise<RepositoryResponse>) => {
+  const waitForHook = async () => {
     while (!fs.existsSync(path.join(root, "started"))) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    await ask({ stop: true });
+  };
+  /** Stops what is being done once its hook runs */
+  const stopOnce = async (asked: Promise<RepositoryResponse>) => {
+    await waitForHook();
+    await send({ stop: "slow" });
     remove("started");
     return asked;
   };
@@ -488,11 +573,11 @@ describe("the repository of a project", () => {
     await startWithCommit();
     const push = shareWithOthers();
     const log = () => git("log", "--format=%s").trim().split("\n");
-    expect(await ask({ pull: "main" })).toMatchObject({ pulled: 0 });
+    expect(await ask({ pull: "origin" })).toMatchObject({ pulled: 0 });
 
     push("attributes/city.yml", ATTRIBUTE);
     write("features/checkout.yml", FEATURE.replace("percentage: 5", "percentage: 10"));
-    const { pulled, undo, repository } = await ask({ pull: "main" });
+    const { pulled, undo, repository } = await ask({ pull: "origin" });
     expect(pulled).toBe(1);
     expect(repository!.files).toHaveLength(1);
     expect(log()[0]).toBe("attributes/city.yml");
@@ -502,18 +587,18 @@ describe("the repository of a project", () => {
 
     // Along with a commit of its own
     await commit("Reach more");
-    expect((await ask({ pull: "main" })).error).toBeUndefined();
+    expect((await ask({ pull: "origin" })).error).toBeUndefined();
     expect(log().slice(0, 2)).toEqual(["Merge branch 'main' of origin", "Reach more"]);
-    await ask({ push: "main" });
+    await ask({ push: "origin" });
 
     push("features/checkout.yml", FEATURE.replace("Checkout", "Theirs"));
     write("features/checkout.yml", FEATURE.replace("Checkout", "Ours"));
     const head = git("rev-parse", "HEAD");
-    expect((await ask({ pull: "main" })).error?.message).toMatch(
+    expect((await ask({ pull: "origin" })).error?.message).toMatch(
       /checkout\.yml changed on origin too/,
     );
     await commit("Call it ours");
-    const refused = await ask({ pull: "main" });
+    const refused = await ask({ pull: "origin" });
     expect(refused.error?.message).toMatch(/both sides changed the same lines/);
     expect(refused.repository).toMatchObject({ files: [], remote: { unpulled: 1, unpushed: 1 } });
     expect(refused.repository).not.toHaveProperty("blocked");
@@ -531,7 +616,7 @@ describe("the repository of a project", () => {
 
     // Neither of these is about lines that both changed
     hook("pre-merge-commit", ["echo tests failed", "exit 1"]);
-    const refused = await ask({ pull: "main" });
+    const refused = await ask({ pull: "origin" });
     expect(refused.error).toMatchObject({
       message: "Nothing was pulled, as Git or one of its hooks did not take it.",
       output: expect.stringContaining("tests failed"),
@@ -543,14 +628,14 @@ describe("the repository of a project", () => {
     // It is left behind by one that was settled long ago
     git("update-ref", "REBASE_HEAD", "HEAD");
     more(20);
-    expect((await ask({ pull: "main" })).error?.message).toMatch(/pulling rebases here/);
+    expect((await ask({ pull: "origin" })).error?.message).toMatch(/pulling rebases here/);
     expect(await listChanges()).toEqual({ "features/checkout.yml": "update" });
     git("config", "pull.rebase", "false");
 
     // All of it is here by the time that this one runs
     hook("post-merge", ["touch started", "sleep 30"]);
     const before = git("rev-parse", "HEAD");
-    const { pulled, undo, error } = await stopOnce(ask({ pull: "main" }));
+    const { pulled, undo, error } = await stopOnce(ask({ id: "slow", pull: "origin" }));
     expect([pulled, error]).toEqual([1, undefined]);
     expect(git("rev-parse", "HEAD")).not.toBe(before);
     expect((await ask({ undo })).repository).not.toHaveProperty("blocked");
@@ -569,7 +654,8 @@ describe("the repository of a project", () => {
     }
     jest.resetModules();
     const { committed, undo, repository } = await committing;
-    expect([committed, undo]).toEqual(Array(2).fill(git("rev-parse", "HEAD").trim()));
+    expect(committed).toBe(git("rev-parse", "HEAD").trim());
+    expect(undo).toBeDefined();
     expect(repository).toBeUndefined();
   });
 
@@ -614,7 +700,7 @@ describe("the repository of a project", () => {
     await startWithCommit();
     hook("pre-commit", ["echo waiting", "touch started", "sleep 30"]);
     write("attributes/city.yml", ATTRIBUTE);
-    expect((await stopOnce(commit("Add city"))).error).toEqual({
+    expect((await stopOnce(commit("Add city", undefined, "slow"))).error).toEqual({
       message: "Nothing was committed, as it was stopped.",
       output: "waiting",
     });
@@ -623,7 +709,9 @@ describe("the repository of a project", () => {
     // The commit is made by the time that this one runs
     hook("pre-commit", []);
     hook("post-commit", ["touch started", "sleep 30"]);
-    expect((await stopOnce(commit("Add city"))).committed).toBe(git("rev-parse", "HEAD").trim());
+    expect((await stopOnce(commit("Add city", undefined, "slow"))).committed).toBe(
+      git("rev-parse", "HEAD").trim(),
+    );
   });
 
   it("knows the branches that are only on a remote", async () => {
@@ -663,19 +751,19 @@ describe("the repository of a project", () => {
     write("features/checkout.yml", FEATURE.replace("percentage: 5", "percentage: 10"));
     write("attributes/city.yml", ATTRIBUTE);
     const before = status();
-    const { committed, repository } = await commit("Roll out");
+    const { undo, repository } = await commit("Roll out");
     expect(repository).toMatchObject({ remote: { unpushed: 1 }, files: [] });
-    expect((await ask({ undo: committed! })).repository!.files).toHaveLength(2);
+    expect((await ask({ undo })).repository!.files).toHaveLength(2);
     expect(status()).toEqual(before);
     expect((await ask({ undo: git("rev-parse", "HEAD").trim() })).error?.message).toMatch(
       /done here/,
     );
 
-    const { committed: second } = await commit("Roll out", ["attributes/city.yml"]);
-    const { committed: third } = await commit("Roll out more");
-    expect((await ask({ undo: second! })).error?.message).toMatch(/newer commit/);
+    const { undo: second } = await commit("Roll out", ["attributes/city.yml"]);
+    const { undo: third } = await commit("Roll out more");
+    expect((await ask({ undo: second })).error?.message).toMatch(/newer commit/);
     git("push", "--quiet");
-    expect((await ask({ undo: third! })).error?.message).toMatch(/pushed/);
+    expect((await ask({ undo: third })).error?.message).toMatch(/pushed/);
   });
 
   it("knows a project within a repository, reached by a link", async () => {
@@ -708,6 +796,204 @@ describe("the repository of a project", () => {
     expect(others).toEqual(["sets/notes.yml"]);
   });
 
+  it("does nothing where something else is checked out or committed than was seen", async () => {
+    await startWithCommit();
+    const share = shareWithOthers();
+    git("branch", "other");
+    write("attributes/city.yml", ATTRIBUTE);
+    const { branch, head, files } = await read();
+    const on = { branch, head };
+    const wanted: RepositoryRequest[] = [
+      { commit: { message: "Add city", files } },
+      { discard: files[0] },
+      { push: "origin" },
+      { pull: "origin" },
+      { branch: { name: "city", isNew: true } },
+    ];
+    git("switch", "--quiet", "other");
+    for (const each of wanted) {
+      const { error, repository } = await send({ on, ...each });
+      expect(error?.message).toMatch(/^Nothing was done, as other is checked out by now/);
+      expect(repository).toMatchObject({ branch: "other", files: [{}] });
+    }
+    git("switch", "--quiet", "main");
+    git("commit", "--quiet", "--allow-empty", "--message=More");
+    for (const each of wanted) {
+      const { error } = await send({ on, ...each });
+      expect(error?.message).toMatch(/^Nothing was done, as main is at another commit by now/);
+    }
+    expect(await askBranches()).toHaveLength(2);
+
+    // What was done on one branch is not taken back on another
+    const { undo: commits } = await commit("Add city");
+    write("attributes/country.yml", FEATURE);
+    const { undo: discards } = await ask({ discard: (await read()).files[0] });
+    share("attributes/town.yml", ATTRIBUTE);
+    const { undo: pulls } = await ask({ pull: "origin" });
+    git("switch", "--quiet", "-c", "third");
+    for (const undo of [commits, discards, pulls]) {
+      expect((await send({ undo })).error?.message).toMatch(
+        /not checked out any more|another branch/,
+      );
+    }
+    git("switch", "--quiet", "main");
+    expect((await send({ undo: pulls })).error).toBeUndefined();
+    expect((await send({ undo: commits })).error).toBeUndefined();
+    expect((await send({ undo: discards })).error).toBeUndefined();
+    expect(await listChanges()).toEqual({
+      "attributes/city.yml": "create",
+      "attributes/country.yml": "update",
+    });
+  });
+
+  it("keeps what only Git has staged", async () => {
+    await startWithCommit();
+    const [staged, edited] = [10, 20].map((percentage) =>
+      FEATURE.replace("percentage: 5", `percentage: ${percentage}`),
+    );
+    const show = () => git("show", ":features/checkout.yml");
+    write("features/checkout.yml", staged);
+    git("add", "features/checkout.yml");
+    // Neither the last commit nor the file has it
+    write("features/checkout.yml", FEATURE);
+    expect(await read()).toMatchObject({ files: [], stagedApart: ["features/checkout.yml"] });
+    write("features/checkout.yml", edited);
+    const { files, stagedApart } = await read();
+    expect(stagedApart).toEqual([]);
+    expect(files).toMatchObject([{ change: "update", isStagedApart: true }]);
+    expect((await ask({ discard: files[0] })).error?.message).toMatch(/staged that is neither/);
+    expect([show(), status()]).toEqual([staged, ["MM features/checkout.yml"]]);
+
+    // Taking a commit back brings back what was staged before it, and nothing that was staged since
+    const { undo } = await commit("Reach more");
+    expect(status()).toEqual([]);
+    await ask({ undo });
+    expect([show(), status()]).toEqual([staged, ["MM features/checkout.yml"]]);
+    const { undo: again } = await commit("Reach more");
+    write("features/checkout.yml", staged.replace("Checkout", "Paying"));
+    git("add", "features/checkout.yml");
+    await ask({ undo: again });
+    expect(show()).toBe(staged.replace("Checkout", "Paying"));
+
+    // One that was only announced is not there yet, rather than there with nothing in it
+    write("features/payment.yml", FEATURE);
+    git("add", "--intent-to-add", "features/payment.yml");
+    const { undo: first } = await commit("Add payment", ["features/payment.yml"]);
+    await ask({ undo: first });
+    expect(status()).toContain("?? features/payment.yml");
+    remove("features/payment.yml");
+
+    // As it does where a file is put back that was staged as it is
+    const { undo: discarded } = await ask({ discard: (await read()).files[0] });
+    expect(status()).toEqual([]);
+    await ask({ undo: discarded });
+    expect(status()).toEqual(["M  features/checkout.yml"]);
+  });
+
+  it("never takes what it cannot read for something that is not there", async () => {
+    await startWithCommit();
+    write("features/checkout.yml", FEATURE.replace("percentage: 5", "percentage: 10"));
+    write("attributes/country.yml", ATTRIBUTE.replace("Country", "Land"));
+    const { branch, head, files } = await read();
+    const blob = git("rev-parse", "HEAD:features/checkout.yml").trim();
+    const object = path.join(root, ".git/objects", blob.slice(0, 2), blob.slice(2));
+    fs.renameSync(object, path.join(root, ".git/object"));
+    const { error, repository } = await send();
+    expect(error?.message).toMatch(/^Git could not read what the last commit has/);
+    expect(repository).toBeUndefined();
+    const discarded = await send({ on: { branch, head }, discard: files[1] });
+    expect(discarded.error?.message).toMatch(/^Git could not read/);
+    expect(status()).toHaveLength(2);
+
+    fs.renameSync(path.join(root, ".git/object"), object);
+    fs.writeFileSync(path.join(root, ".git/index"), "This is none");
+    expect((await send()).error?.message).toMatch(/^Git could not read what is not committed/);
+  });
+
+  it("commits what was seen, whatever becomes of the files meanwhile", async () => {
+    await startWithCommit();
+    const seen = FEATURE.replace("percentage: 5", "percentage: 10");
+    write("features/checkout.yml", seen);
+    hook("pre-commit", ["sed -i.bak s/10/100/ features/checkout.yml", "rm features/*.bak"]);
+    const { committed, note } = await commit("Reach more");
+    expect(committed).toBeDefined();
+    expect(note).toBeUndefined();
+    expect(git("show", "HEAD:features/checkout.yml")).toBe(seen);
+    expect(status()).toEqual([" M features/checkout.yml"]);
+
+    // A hook may have a say in it, as one that formats does, which is told
+    hook("pre-commit", ["echo '# Formatted' >> features/checkout.yml", "git add features"]);
+    expect(await commit("Reach all")).toMatchObject({
+      committed: expect.any(String),
+      note: "A hook changed checkout.yml on the way.",
+      repository: { files: [] },
+    });
+    expect(git("show", "HEAD:features/checkout.yml")).toContain("# Formatted");
+    expect(status()).toEqual([]);
+
+    // Somebody else commits while a hook of this one runs, and what they did stays
+    hook("pre-commit", ['[ -n "$OTHER" ] && exit 0', "touch started", "sleep 1"]);
+    write("features/checkout.yml", FEATURE);
+    const committing = commit("Reach few");
+    await waitForHook();
+    write("attributes/city.yml", ATTRIBUTE);
+    execFileSync("git", ["add", "attributes/city.yml"], { cwd: root });
+    execFileSync("git", ["commit", "--quiet", "--message=Theirs", "attributes/city.yml"], {
+      cwd: root,
+      env: { ...process.env, OTHER: "yes" },
+    });
+    const { error } = await committing;
+    expect(error?.message).toMatch(/^Nothing was committed|just now, so nothing was committed/);
+    expect(git("log", "-1", "--format=%s").trim()).toBe("Theirs");
+    expect(git("ls-files", "attributes").trim().split("\n")).toHaveLength(2);
+    remove("started");
+    expect(status()).toEqual([" M features/checkout.yml"]);
+  });
+
+  it("stops what it is told to, and nothing else", async () => {
+    await startWithCommit();
+    hook("pre-commit", ["touch started", "sleep 1"]);
+    write("attributes/city.yml", ATTRIBUTE);
+    write("attributes/town.yml", ATTRIBUTE);
+    const files = (await read()).files;
+    const first = commit("Add city", ["attributes/city.yml"], "first");
+    await waitForHook();
+    const second = send({
+      id: "second",
+      on: await look(),
+      discard: files.find(({ file }) => file === "attributes/town.yml")!,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await send({ stop: "unknown" });
+    await send({ stop: "second" });
+    expect((await first).committed).toBeDefined();
+    expect((await second).error?.message).toMatch(/stopped before its turn/);
+    remove("started");
+    expect(status()).toEqual(["?? attributes/town.yml"]);
+  });
+
+  it("pulls from where others push to, and pushes to a fork", async () => {
+    await startWithCommit();
+    const push = shareWithOthers();
+    const fork = path.join(directory, "fork.git");
+    git("clone", "--quiet", "--bare", root, fork);
+    git("remote", "rename", "origin", "upstream");
+    git("remote", "add", "origin", fork);
+    git("fetch", "--quiet", "--all");
+    git("branch", "--quiet", "--set-upstream-to=upstream/main");
+    git("config", "remote.pushDefault", "origin");
+    push("attributes/town.yml", ATTRIBUTE);
+    write("attributes/city.yml", ATTRIBUTE);
+    await commit("Add city");
+    expect((await read()).remote).toMatchObject({ name: "origin", from: "upstream", unpushed: 1 });
+    expect((await ask({ pull: "origin" })).error?.message).toMatch(/does not come from origin/);
+    expect(await ask({ pull: "upstream" })).toMatchObject({ pulled: 1 });
+    expect((await ask({ push: "upstream" })).error?.message).toMatch(/not pushed to upstream/);
+    expect((await ask({ push: "origin" })).repository!.remote).toMatchObject({ unpushed: 0 });
+    expect(git("--git-dir", fork, "rev-parse", "main")).toBe(git("rev-parse", "HEAD"));
+    expect(git("config", "branch.main.remote").trim()).toBe("upstream");
+  });
+
   it("answers only this machine, and only what it knows", async () => {
     await startWithCommit();
     const { port } = server.address() as AddressInfo;
@@ -718,7 +1004,8 @@ describe("the repository of a project", () => {
     expect(await post(undo, { ...json, Origin: "https://example.com" })).toBe(403);
     expect(await post(undo, { "Content-Type": "text/plain" })).toBe(415);
     expect(await post("{}", json)).toBe(400);
-    expect(await post('{"commit":{"message":"One","files":["a"]}}', json)).toBe(400);
+    expect(await post('{"on":{},"commit":{"message":"One","files":["a"]}}', json)).toBe(400);
+    expect(await post('{"commit":{"message":"One","files":[]}}', json)).toBe(400);
     expect(await post(undo, json)).toBe(200);
   });
 });

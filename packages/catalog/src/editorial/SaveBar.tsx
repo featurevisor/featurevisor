@@ -224,9 +224,9 @@ export function SaveBar() {
 
   const save = React.useCallback(async (which: Definition[]) => {
     const goOnTyping = finishTyping();
-    const saved = await drafts.save(which);
+    const left = await drafts.save(which);
     const isTyping = goOnTyping();
-    if (saved) return setOpen(false);
+    if (left.length === 0) return setOpen(false);
     if (!isTyping && goToMark(findMark())) return;
     setOpen(true);
     // It may be about one that is not on the page, which is at the end of the review
@@ -581,7 +581,11 @@ const isShort = (value: unknown) =>
   (["string", "number", "boolean"].includes(typeof value) && String(value).length <= 20);
 
 /** What is different where both changed the same, as far as there is room to say */
-function tellConflict({ path, line, mine, theirs }: Conflict): string {
+function tellConflict({ path, line, mine, theirs, isOrder }: Conflict): string {
+  if (isOrder) {
+    const [own, other] = [mine, theirs].map((added) => identityOf(added, undefined));
+    return `The file got ${other ?? "something new"} where you added ${own ?? "something"}. Which goes first?`;
+  }
   if (line !== undefined) return `Line ${line} was changed in the file as well`;
   const name = path[path.length - 1];
   if (name === undefined) return "The file is gone, and what you changed is not saved";
@@ -613,8 +617,8 @@ function Sides({ conflicts }: { conflicts: Conflict[] }) {
     );
   return (
     <div className="w-[min(44rem,calc(100vw-1.5rem))] space-y-4 overflow-y-auto overscroll-contain border-b border-border px-4 pb-4 pt-3">
-      {conflicts.map(({ path, line, mine, theirs }) => (
-        <div key={line ?? path.join("/")}>
+      {conflicts.map(({ path, line, mine, theirs }, index) => (
+        <div key={index}>
           {/* The bar says which line it is, where there is one */}
           {(line === undefined || conflicts.length > 1) && (
             <h2 className="mb-2 font-mono text-xs leading-5 text-muted">
@@ -648,33 +652,43 @@ const isToldInALine = ([{ path, line, mine, theirs }, ...others]: Conflict[]) =>
 function Conflicting(props: { entry: Entry }) {
   const { definition, conflicts = [], missing } = props.entry;
   const [first, ...others] = conflicts;
+  // Where that is all there is to say, both of them stay
+  const isOrder = conflicts.every((conflict) => conflict.isOrder);
   return (
     <div role="alert" className="flex flex-1 flex-wrap items-center gap-2 pl-1 text-ui text-text">
-      <Icon name="warning" className="h-4 w-4 text-warning" />
-      <span
-        data-tip={!missing && isToldInALine(conflicts) ? tellPath(first.path) : undefined}
-        className="mr-auto min-w-0 pr-2 [overflow-wrap:anywhere]"
-      >
-        {tellConflict(first)}
-        {others.length > 0 && `, and ${others.length} more`}
+      <span className="mr-auto flex min-w-0 items-start gap-2 pr-2">
+        <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+        <span
+          data-tip={!missing && isToldInALine(conflicts) ? tellPath(first.path) : undefined}
+          className="min-w-0 leading-5 [overflow-wrap:anywhere]"
+        >
+          {tellConflict(first)}
+          {others.length > 0 && `, and ${others.length} more`}
+        </span>
       </span>
       <button
         type="button"
-        data-tip={missing ? undefined : "What else you changed stays"}
+        data-tip={
+          missing ? undefined : isOrder ? "Yours goes after it" : "What else you changed stays"
+        }
         onClick={() => void drafts.resolve(definition, false)}
         className={BUTTON_CLASS}
       >
-        {missing ? "Discard" : "Use the file"}
+        {missing ? "Discard" : isOrder ? "The file’s" : "Use the file"}
       </button>
       <button
         type="button"
         data-tip={
-          missing ? "Writes the file again, as it is here" : "What else changed in the file stays"
+          missing
+            ? "Writes the file again, as it is here"
+            : isOrder
+              ? "What is in the file goes after it"
+              : "What else changed in the file stays"
         }
         onClick={() => void drafts.resolve(definition, true)}
         className={BUTTON_CLASS}
       >
-        {missing ? "Put it back" : "Keep mine"}
+        {missing ? "Put it back" : isOrder ? "Mine" : "Keep mine"}
       </button>
     </div>
   );
@@ -791,8 +805,10 @@ function Others(props: {
   onSaveAll: () => void;
 }) {
   const needed = new Set(props.needed.map(idOf));
-  const getProblem = ({ lastCheck }: Entry) =>
-    (lastCheck?.problems[0] || lastCheck?.elsewhere[0])?.message;
+  const getProblem = ({ conflicts, lastCheck }: Entry) =>
+    conflicts
+      ? tellConflict(conflicts[0])
+      : (lastCheck?.problems[0] || lastCheck?.elsewhere[0])?.message;
   const rankOf = (entry: Entry) =>
     getProblem(entry) ? 0 : needed.has(idOf(entry.definition)) ? 1 : 2;
   const others = [...props.others].sort((left, right) => rankOf(left) - rankOf(right));

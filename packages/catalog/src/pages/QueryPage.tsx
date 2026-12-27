@@ -797,7 +797,26 @@ function Summary(props: { result: Result; name?: string }) {
   );
 }
 
-/** What unsaved changes there are, and what becomes of the answers with them */
+/** The way to a definition with something unsaved in it, and how many more there are */
+function UnsavedNames({ of, setKey }: { of: Unsaved["definitions"]; setKey?: string }) {
+  const [first, ...others] = of;
+  return (
+    <>
+      <Link
+        to={getEntityRoute(first.type, first.key, setKey)}
+        className="rounded-sm font-mono text-text underline decoration-line underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        {first.key}
+      </Link>
+      {others.length > 0 && ` and ${others.length} more`}
+    </>
+  );
+}
+
+/**
+ * What unsaved changes there are, and what becomes of the answers with them. Until that is known,
+ * and where there is a problem with them, it says that the answers are those of what is saved.
+ */
 function WithUnsaved(props: {
   unsaved: Unsaved;
   changed?: number;
@@ -806,25 +825,37 @@ function WithUnsaved(props: {
   children?: React.ReactNode;
 }) {
   const { unsaved, changed = 0, setKey } = props;
-  const { definitions, datafiles, isReady } = unsaved;
-  const [first, ...others] = definitions;
-  if (!isReady) return null;
+  const { definitions, datafiles, isReady, wrong, undecided } = unsaved;
+  const names = <UnsavedNames of={definitions} setKey={setKey} />;
   return (
     <p role="status" className="text-xs text-muted">
-      {datafiles ? "With" : "Without"} what is unsaved in{" "}
-      <Link
-        to={getEntityRoute(first.type, first.key, setKey)}
-        className="rounded-sm font-mono text-text underline decoration-line underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent"
-      >
-        {first.key}
-      </Link>
-      {others.length > 0 && ` and ${others.length} more`}
-      {!datafiles
-        ? ", as there is a problem with it."
-        : changed === 0
-          ? ", which changes none of these answers."
-          : `, which changes ${changed === 1 ? "one answer" : `${changed.toLocaleString()} answers`}. `}
-      {changed > 0 && props.children}
+      {definitions.length === 0 ? (
+        "These are the saved values."
+      ) : datafiles ? (
+        <>
+          With what is unsaved in {names}
+          {!isReady
+            ? ", as it was before the last change."
+            : changed === 0
+              ? ", which changes none of these answers."
+              : `, which changes ${changed === 1 ? "one answer" : `${changed.toLocaleString()} answers`}. `}
+          {isReady && changed > 0 && props.children}
+        </>
+      ) : isReady ? (
+        <>
+          These are the saved values, as there is a problem with what is unsaved in{" "}
+          {wrong ? <UnsavedNames of={[wrong]} setKey={setKey} /> : names}.
+        </>
+      ) : (
+        <>These are the saved values, until they are here with what is unsaved in {names}.</>
+      )}
+      {undecided.length > 0 && (
+        <>
+          {" "}
+          What is unsaved in <UnsavedNames of={undecided} setKey={setKey} /> is not in them, as{" "}
+          {undecided.length === 1 ? "its file" : "their files"} changed as well.
+        </>
+      )}
     </p>
   );
 }

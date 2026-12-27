@@ -132,7 +132,7 @@ export function NextStep({ isPrimary }: { isPrimary?: boolean }) {
         doing="Pulling"
         isBusy={busy === "pull"}
         count={remote.unpulled}
-        tip={`From ${remote.name}`}
+        tip={`From ${remote.from}/${branch}`}
         isPrimary={isPrimary}
         onClick={() => void committing.pull()}
       />
@@ -146,7 +146,7 @@ export function NextStep({ isPrimary }: { isPrimary?: boolean }) {
         isBusy={busy === "push"}
         count={remote.unpushed}
         // The page lists them once there is nothing else on it
-        tip={isPrimary ? `To ${remote.name}` : tellMessages(remote.messages, remote.unpushed)}
+        tip={`To ${remote.name}/${branch}${isPrimary ? "" : `: ${tellMessages(remote.messages, remote.unpushed)}`}`}
         isPrimary={isPrimary}
         onClick={() => void committing.push()}
       />
@@ -173,14 +173,14 @@ export function NextStep({ isPrimary }: { isPrimary?: boolean }) {
 /** Where there is nothing else to do, looks whether others pushed anything, as Git has to be asked */
 export function PullButton() {
   const { state, busy } = useCommitting();
-  const { remote } = state ?? {};
-  if (!remote?.isPushed || remote.unpulled + remote.unpushed > 0) return null;
+  const { branch, remote } = state ?? {};
+  if (remote?.from === undefined || remote.unpulled + remote.unpushed > 0) return null;
   return (
     <StepButton
       verb="Pull"
       doing="Pulling"
       isBusy={busy === "pull"}
-      tip={`What is new on ${remote.name}`}
+      tip={`What is new on ${remote.from}/${branch}`}
       onClick={() => void committing.pull()}
     />
   );

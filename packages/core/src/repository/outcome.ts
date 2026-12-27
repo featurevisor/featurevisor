@@ -3,7 +3,10 @@ import type { RepositoryResponse } from "@featurevisor/catalog";
 import type { Git, GitAnswer } from "./git";
 
 /** What came of something that was asked of the repository */
-export type Outcome = Pick<RepositoryResponse, "committed" | "pulled" | "undo" | "error">;
+export type Outcome = Pick<
+  RepositoryResponse,
+  "committed" | "rewritten" | "pulled" | "undo" | "note" | "error"
+>;
 
 /** What a hook prints may be more than anybody reads, and its last words say what went wrong */
 const MOST_SAID = 8000;

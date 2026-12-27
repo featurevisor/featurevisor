@@ -159,6 +159,20 @@ describe("createPatch", () => {
     ]);
   });
 
+  test("writes changes anew once those of one place are in another order", () => {
+    const [append, replace, title] = [{ "tags:append": "new" }, { tags: ["old"] }, { title: "Hi" }];
+    const before = { mutate: { ...append, ...replace, ...title } };
+    expect(patch(before, { mutate: { ...replace, ...append, ...title } })).toEqual([
+      { op: "replace", path: "/mutate", value: { ...replace, ...append, ...title } },
+    ]);
+    // Which it takes to see it at all
+    const after = createPatch(before, { mutate: { ...replace, ...append, ...title } });
+    expect(Object.keys((applyPatch(before, after) as typeof before).mutate)[0]).toBe("tags");
+    expect(
+      patch({ mutate: { ...title, ...replace } }, { mutate: { ...replace, ...title } }),
+    ).toEqual([]);
+  });
+
   test("goes by position where items have no names", () => {
     const before = [
       { attribute: "country", value: "nl" },

@@ -22,7 +22,7 @@ import {
 import { merge, type Conflict, type Side } from "./merge";
 import { mergeLines } from "./mergeLines";
 import { createPatch } from "./patch";
-import { equal, type Value } from "./values";
+import { equal, isObject, type Value } from "./values";
 
 /** A definition's file, as it was read */
 export interface DefinitionFile {
@@ -71,7 +71,7 @@ export interface Check {
   /** The file it would leave */
   text?: FileText;
   /** Other drafts that it is only right with, such as of an attribute that a rule goes by */
-  needs?: Definition[];
+  needs?: Array<Pick<Entry, "definition" | "draft">>;
 }
 
 export interface Entry {
@@ -96,9 +96,19 @@ export interface Entry {
   future: Step[];
 }
 
+/** A draft that is being saved */
+interface Submitted {
+  definition: Definition;
+  /** As it was when that was asked for */
+  asked: Draft;
+  /** The same, on top of what somebody else wrote just before */
+  draft: Draft;
+}
+
 /** What was written of one set, and what puts it back */
 interface Saved {
   set?: string;
+  definitions: Definition[];
   paths: string[];
   undo: Instruction[];
 }
@@ -112,6 +122,13 @@ interface Asked {
 }
 
 const isDrafted = ({ draft }: Entry) => draft !== undefined;
+
+const isBuilt = ({ definition: { kind, set } }: Entry, ofSet: string | undefined) =>
+  set === ofSet && BUILT.includes(kind);
+
+/** Some definitions as a sentence names them, the first of them by name */
+const tellKeys = ([{ key, set }, ...others]: Definition[]) =>
+  `${key}${set ? ` in ${set}` : ""}${others.length > 0 ? ` and ${others.length} more` : ""}`;
 
 /** Whether they were changed in one step: see `follow` */
 const isFollowed = (entry: Entry, other: Entry) =>
@@ -152,7 +169,38 @@ export interface Notice {
 }
 
 /** Of `localStorage`, what drafts are kept with */
-export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+
+/**
+ * A draft as it is kept, each by itself, so that a page only ever writes over what it is about.
+ * That one is not there says nothing, as another page may have been the last to write it.
+ */
+interface Kept {
+  version: 1;
+  /** Another one each time that it is written, by which a page knows its own */
+  revision: string;
+  definition: Definition;
+  draft: Draft;
+}
+
+/** What is kept, unless it is something else, such as what another version of this wrote */
+function readKept(text: string | null | undefined): Kept | undefined {
+  try {
+    const kept = JSON.parse(text ?? "null") as Kept | null;
+    const { version, definition, draft } = kept ?? {};
+    const isFile = ({ value, source, hash }: DefinitionFile) =>
+      isObject(value) && typeof source === "string" && typeof hash === "string";
+    return version === 1 &&
+      typeof definition!.kind === "string" &&
+      typeof definition!.key === "string" &&
+      isObject(draft!.value) &&
+      isFile(draft!.base)
+      ? kept!
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Whether it is about what an override only takes over from the default as it changes another part
@@ -179,8 +227,8 @@ const FILE_WARNINGS = ["file_rewritten", "alias_written_out"];
 const CHECK_DELAY = 250;
 /** Changes of one step that come this close are taken back together */
 const STEP_TIME = 1200;
-/** Other drafts that are tried one by one with a draft that is wrong by itself, the last ones first */
-const MOST_TRIED = 5;
+/** How often it is looked at which other drafts one is only right with, as each is a request */
+const MOST_LOOKS = 16;
 /** Steps kept to go back to */
 const MOST_STEPS = 200;
 
@@ -197,7 +245,8 @@ export function createDrafts(options: {
   project?: string;
 }) {
   const { execute = executeOnServer, storage } = options;
-  const storageKey = `featurevisor-catalog:drafts:${options.project || ""}`;
+  const prefix = `featurevisor-catalog:draft:${options.project || ""}:`;
+  const visit = Math.random().toString(36).slice(2);
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -258,7 +307,7 @@ export function createDrafts(options: {
       ...(changed ? {} : { lastCheck: undefined, conflicts: undefined }),
       ...change,
     });
-    keep();
+    keep(definition);
     // With nothing of its own left, those it was looked at with are looked at without it
     const next = changed ? definition : getGroup(definition)[0]?.definition;
     if (next) checkSoon(next);
@@ -342,46 +391,67 @@ export function createDrafts(options: {
     );
   }
 
-  /** Whether what is kept is older than what is here, as there is no room or no leave to keep it */
-  let isBehind = false;
+  const toStorageKey = (id: string) => prefix + encodeURIComponent(id);
+  /** The revision of what is kept that each draft here is, or was before it was changed */
+  const known = new Map<string, string>();
+  /** Drafts of which something older is kept, as there is no room or no leave to keep them */
+  const unkept = new Set<string>();
+  let revisions = 0;
 
-  function keep() {
-    const kept = [...entries.values()]
-      .filter(isDrafted)
-      .map(({ definition, draft }) => ({ definition, draft }));
-    const wasBehind = isBehind;
+  /** Keeps a draft for the next visit, or no longer once there is none */
+  function keep(definition: Definition) {
+    const id = idOf(definition);
+    const at = toStorageKey(id);
+    const draft = entries.get(id)?.draft;
+    const wasFragile = unkept.size > 0;
+    unkept.delete(id);
     try {
-      if (kept.length > 0) storage!.setItem(storageKey, JSON.stringify(kept));
-      else storage?.removeItem(storageKey);
-      isBehind = false;
+      if (draft) {
+        const revision = `${visit}-${++revisions}`;
+        const kept: Kept = { version: 1, revision, definition, draft };
+        storage!.setItem(at, JSON.stringify(kept));
+        known.set(id, revision);
+      } else {
+        // What another page changed since is not over with this
+        if (known.has(id) && readKept(storage?.getItem(at))?.revision === known.get(id)) {
+          storage!.removeItem(at);
+        }
+        known.delete(id);
+      }
     } catch {
-      isBehind = true;
+      if (draft) unkept.add(id);
     }
-    if (isBehind !== wasBehind) emit();
+    if (unkept.size > 0 !== wasFragile) emit();
   }
 
-  /** Takes up what was left unsaved, by an earlier visit or in another window */
+  /** Takes up a draft that an earlier visit left, or that another page has by now */
+  function takeUp({ definition, draft, revision }: Kept) {
+    const id = idOf(definition);
+    const entry = entries.get(id);
+    // What is here is newer than what there was room to keep
+    if (unkept.has(id) || entry?.saving) return;
+    known.set(id, revision);
+    if (equal(entry?.draft, draft)) return;
+    // Nobody changed anything where it is this very one on a file that was read there first
+    if (entry?.draft && equal(putOnto(entry.draft, draft.base).draft, draft)) {
+      return void read(definition).catch(() => undefined);
+    }
+    put(definition, { draft, check: undefined, past: [], future: [] });
+    read(definition)
+      .then(() => check(definition))
+      .catch(() => undefined);
+  }
+
+  /** Takes up what was left unsaved by an earlier visit */
   function restore() {
-    if (isBehind) return;
-    let kept: Array<{ definition: Definition; draft: Draft }> = [];
     try {
-      kept = JSON.parse(storage?.getItem(storageKey) || "[]");
-    } catch {
-      return;
-    }
-    const ids = new Set(kept.map(({ definition }) => idOf(definition)));
-    for (const [id, entry] of entries) {
-      if (entry.draft && !ids.has(id)) {
-        put(entry.definition, { draft: undefined, check: undefined, past: [], future: [] });
+      const keys = Array.from({ length: storage?.length ?? 0 }, (_, index) => storage!.key(index));
+      for (const key of keys) {
+        const kept = key?.startsWith(prefix) ? readKept(storage!.getItem(key)) : undefined;
+        if (kept) takeUp(kept);
       }
-    }
-    for (const { definition, draft } of kept) {
-      const entry = entries.get(idOf(definition));
-      if (equal(entry?.draft, draft)) continue;
-      put(definition, { draft, check: undefined, past: [], future: [] });
-      read(definition)
-        .then(() => check(definition))
-        .catch(() => undefined);
+    } catch {
+      // The browser keeps nothing
     }
   }
 
@@ -441,15 +511,20 @@ export function createDrafts(options: {
     }
   }
 
+  /** Definitions that were read while they were being saved, which the answer to that was not yet in */
+  const late = new Map<string, Definition>();
+
   /** Reads a definition's file, and puts what was changed on top when it is another one by now */
-  async function read(definition: Definition): Promise<void> {
+  async function read(definition: Definition, isToSave = false): Promise<void> {
     const id = idOf(definition);
     const before = { file: entries.get(id)?.file, refreshes };
     const result = await fetchFile(definition);
     const entry = entries.get(id);
+    // What it says may be what is being saved, on which what was changed since is no other change
+    if (entry?.saving && !isToSave) return void late.set(id, definition);
     // Saved, read again or changed meanwhile, so this may be how it was before that
     const isLate = entry ? entry.file !== before.file : refreshes !== before.refreshes;
-    if (isLate && entry?.file?.hash !== result?.hash) return read(definition);
+    if (isLate && entry?.file?.hash !== result?.hash) return read(definition, isToSave);
     if (!result) {
       // It may come back, as when branches are switched back and forth. Until then it is asked
       // what is to become of a draft, which has nothing to be saved to.
@@ -567,19 +642,10 @@ export function createDrafts(options: {
         if (getErrors(withThem).length === 0) [needs, response] = [followers, withThem];
       }
       if (wrong.size > 0 && needs.length === 0 && others.length > 0 && !group.some(isOld)) {
-        // It may go by what is unsaved elsewhere. If so, it takes one of them, or else all.
-        const together = await lookAt(others);
-        const isRight = getErrors(together).length === 0;
-        if (!getErrors(together).some((issue) => wrong.has(sayIssue(issue)))) {
-          if (isRight) [needs, response] = [others, together];
-          for (const other of others.length > 1 ? others.slice(-MOST_TRIED).reverse() : []) {
-            if (group.some(isOld)) return;
-            const withOne = await lookAt([other]);
-            if (getErrors(withOne).length > 0) continue;
-            [needs, response] = [[other], withOne];
-            break;
-          }
-        }
+        const found = await findNeeded(others, wrong, async (some) =>
+          group.some(isOld) ? undefined : await lookAt(some),
+        );
+        if (found) [needs, response] = found;
       }
     } catch {
       return;
@@ -606,7 +672,7 @@ export function createDrafts(options: {
         ...sortIssues(errors, definition, group),
         // Told once, with the first of them
         failures: index === 0 ? failures : [],
-        ...(index === 0 && needs.length > 0 && { needs: needs.map((need) => need.definition) }),
+        ...(index === 0 && needs.length > 0 && { needs }),
         hints: [
           ...(change?.hints || []).filter(({ code }) => !PLAIN_HINTS.includes(code)),
           ...response.warnings.filter(
@@ -633,12 +699,55 @@ export function createDrafts(options: {
           ? { draft: { ...draft, value, text: { source: result!.source!, value } } }
           : undefined),
       });
-      if (typed) keep();
+      if (typed) keep(definition);
       if (change?.previousHash && change.previousHash !== draft.base.hash) await read(definition);
     }
   }
 
-  // What is wrong with files as they are, asked once for each of their texts
+  /**
+   * Of other drafts, those that something is wrong without, and what is looked at with them. It is
+   * right with all of them, and then with fewer and fewer. Where that takes too long to tell it is
+   * left to whoever saves, as what is saved along has to be what is needed.
+   */
+  async function findNeeded(
+    others: Entry[],
+    wrong: Set<string>,
+    look: (some: Entry[]) => Promise<InstructionsResponse | undefined>,
+  ): Promise<[Entry[], InstructionsResponse] | undefined> {
+    let needs = others;
+    let response = await look(needs);
+    if (!response) return undefined;
+    const errors = getErrors(response);
+    if (errors.some((issue) => wrong.has(sayIssue(issue)))) return undefined;
+    if (errors.length > 0) {
+      // Something is wrong with some of them as well, which it may not be about
+      needs = others.filter((other) => !errors.some((issue) => isAbout(issue, other.definition)));
+      response = needs.length > 0 ? await look(needs) : undefined;
+      if (!response || getErrors(response).length > 0) return undefined;
+    }
+    let looks = 0;
+    for (let size = Math.ceil(needs.length / 2); needs.length > 1; size = Math.ceil(size / 2)) {
+      for (let at = 0; at < needs.length && needs.length > size; ) {
+        if (++looks > MOST_LOOKS) return undefined;
+        const fewer = [...needs.slice(0, at), ...needs.slice(at + size)];
+        const without = await look(fewer);
+        if (!without) return undefined;
+        if (getErrors(without).length > 0) at += size;
+        else [needs, response] = [fewer, without];
+      }
+      if (size === 1) break;
+    }
+    return [needs, response];
+  }
+
+  /** Whether what it was last found to need is what there is of that now */
+  const isLookedAt = ({ check }: Entry) =>
+    check !== undefined &&
+    (check.needs ?? []).every(
+      ({ definition, draft }) => entries.get(idOf(definition))?.draft === draft,
+    );
+
+  // What is wrong with files as they are, asked once for each of their texts while nothing changes
   const askedOld = new Map<string, Promise<string[]>>();
 
   /** Which problems the files of a group have by themselves, asked only once there are any */
@@ -714,14 +823,14 @@ export function createDrafts(options: {
     /** Every definition with something to save */
     getDrafted: () => drafted,
     /** Whether leaving the page would lose what is unsaved, as the browser could not keep it */
-    isFragile: () => isBehind && drafted.length > 0,
+    isFragile: () => unkept.size > 0,
     /** What is unsaved of a definition and its specs, or of a spec and what it is for */
     getGroup: (definition: Definition) => getGroup(definition).map((entry) => entry.definition),
     /** Of others, what is saved along with these, as they would be wrong without it */
     getNeeded(definitions: Definition[]): Definition[] {
       const ids = new Set(definitions.map(idOf));
-      const needs = definitions.flatMap(
-        (definition) => entries.get(idOf(definition))?.lastCheck?.needs || [],
+      const needs = definitions.flatMap((definition) =>
+        (entries.get(idOf(definition))?.lastCheck?.needs || []).map((need) => need.definition),
       );
       return needs.filter((need) => {
         if (ids.has(idOf(need)) || !entries.get(idOf(need))?.draft) return false;
@@ -750,6 +859,7 @@ export function createDrafts(options: {
     /** Something in the project changed, which may be a file that is open or drafted */
     refresh() {
       refreshes++;
+      askedOld.clear();
       for (const [id, entry] of entries) {
         if (entry.draft || entry.past.length > 0 || watched.get(id))
           read(entry.definition).catch(() => undefined);
@@ -966,63 +1076,38 @@ export function createDrafts(options: {
       rebase(definition, keepMine ? "mine" : "theirs");
     },
 
-    /** Saves drafts, all of a set or none of it. Whether everything could be saved. */
-    async save(definitions: Definition[]): Promise<boolean> {
-      const wanted = [...store.getNeeded(definitions), ...definitions];
-      const drafts = wanted
-        .map((definition) => entries.get(idOf(definition))!)
-        .filter((entry) => entry?.draft && !entry.conflicts && !entry.saving);
-      if (drafts.length === 0) return false;
-      const sets = [...new Set(drafts.map(({ definition }) => definition.set))];
-      const saved: Saved[] = [];
-      let problem: string | undefined;
-
-      // Known already where each was looked at as it is now, and otherwise asked once it is saved
-      const failures = drafts.every(({ check }) => check)
-        ? drafts.flatMap(({ check, definition: { set } }) =>
-            check!.failures.map((issue) => ({ issue, set })),
-          )
-        : undefined;
-
-      drafts.forEach(({ definition }) => put(definition, { saving: true }));
-      try {
-        for (const set of sets) {
-          const ofSet = drafts.filter(({ definition }) => definition.set === set);
-          const result = await saveSet(ofSet.map(({ definition }) => definition));
-          if (result) saved.push(result);
-        }
-      } catch (error) {
-        problem = (error as Error).message;
-      } finally {
-        drafts.forEach(({ definition }) => put(definition, { saving: false }));
-      }
-
-      const paths = saved.flatMap((each) => each.paths);
-      const text = paths.length === 1 ? `Saved ${paths[0]}` : `Saved ${paths.length} files`;
-      if (paths.length === 0) {
-        if (problem) setNotice({ text: problem, tone: "danger" });
-      } else {
-        const said: Notice = {
-          ...(problem ? { text: `${text}. ${problem}`, tone: "danger" } : { text }),
-          failures,
-          undo: async () => {
-            let isBack = true;
-            for (const { set, undo } of saved)
-              isBack = (await store.run(undo, { set })).ok && isBack;
-            if (isBack)
-              drafts.forEach(({ definition }) => put(definition, { past: [], future: [] }));
-            store.refresh();
-          },
-        };
-        setNotice(said);
-        if (!failures) void tellFailing(said, drafts);
-      }
-      return saved.length === sets.length;
+    /**
+     * Saves drafts, all of a set or none of it, once whatever is being saved is. It gives those that
+     * are not saved, what keeps them from it first.
+     */
+    save(definitions: Definition[]): Promise<Definition[]> {
+      const clicked = new Map(
+        definitions.flatMap((each) => {
+          const draft = entries.get(idOf(each))?.draft;
+          return draft ? [[idOf(each), draft] as const] : [];
+        }),
+      );
+      const own = definitions.filter((each) => clicked.has(idOf(each)));
+      const last = steps;
+      // At once where nothing is in the way, as things may change even while that is waited for
+      const run = () => saveNow(own, clicked, last);
+      const asked = lastSave ? lastSave.then(run) : run();
+      const isOver: Promise<void> = asked
+        .then(
+          () => undefined,
+          () => undefined,
+        )
+        .then(() => {
+          if (lastSave === isOver) lastSave = undefined;
+        });
+      lastSave = isOver;
+      return asked;
     },
 
     /**
      * The datafiles of a set for some environments as they would be with all that is unsaved in it,
-     * by which who gets what is known before it is. Nothing where they cannot be built like that.
+     * by which who gets what is known before it is. None where it could not be saved, and then what
+     * it is that is wrong, where that is known.
      */
     async build(set: string | undefined, environments: Array<string | null>) {
       const changes = store
@@ -1037,17 +1122,24 @@ export function createDrafts(options: {
         instructions: [...changes, ...datafiles],
       }).catch(() => undefined);
       const built = (response?.results || []).slice(changes.length) as DatafileResult[];
-      return built.length < environments.length
-        ? undefined
-        : new Map(environments.map((environment, index) => [environment, built[index].datafile]));
+      const [problem] = response?.errors ?? [];
+      if (!response || problem || built.length < environments.length) {
+        return { wrong: problem && definitionOf(problem, set) };
+      }
+      return {
+        datafiles: new Map(
+          environments.map((environment, index) => [environment, built[index].datafile]),
+        ),
+      };
     },
 
     /** What is unsaved of a set that its datafiles are built from */
     getBuilt: (set: string | undefined) =>
-      drafted.filter(
-        ({ definition, conflicts }) =>
-          definition.set === set && !conflicts && BUILT.includes(definition.kind),
-      ),
+      drafted.filter((entry) => !entry.conflicts && isBuilt(entry, set)),
+
+    /** What is not among that, as it is not known yet what is to become of it */
+    getUndecided: (set: string | undefined) =>
+      drafted.filter((entry) => entry.conflicts && isBuilt(entry, set)),
 
     /**
      * Runs instructions that are not about a draft, such as those that create or rename. What went
@@ -1076,65 +1168,221 @@ export function createDrafts(options: {
       }
       return response;
     },
-    restore,
+    /**
+     * What another page of the same Catalog keeps by now, as the browser tells it. A draft is over
+     * once the page that has it saved or left it, and never as nothing is found of it.
+     */
+    hear({ key, newValue, oldValue }: Pick<StorageEvent, "key" | "newValue" | "oldValue">) {
+      // All of it was cleared, which what is still here is not
+      if (key === null) return drafted.forEach(({ definition }) => keep(definition));
+      if (!key.startsWith(prefix)) return;
+      const next = readKept(newValue);
+      if (next) return takeUp(next);
+      const before = newValue === null ? readKept(oldValue) : undefined;
+      if (!before) return;
+      const id = idOf(before.definition);
+      if (known.get(id) !== before.revision || unkept.has(id) || entries.get(id)?.saving) return;
+      known.delete(id);
+      put(before.definition, {
+        draft: undefined,
+        check: undefined,
+        lastCheck: undefined,
+        conflicts: undefined,
+        past: [],
+        future: [],
+      });
+    },
   };
 
+  let lastSave: Promise<void> | undefined;
+
+  /** Saves them as they were at the click, which what comes after a certain step is not part of */
+  async function saveNow(
+    definitions: Definition[],
+    clicked: ReadonlyMap<string, Draft>,
+    last: number,
+  ): Promise<Definition[]> {
+    const draftOf = (definition: Definition) => entries.get(idOf(definition))?.draft;
+    // What it takes along is what it needs as things are now, and nothing where that is not known
+    const isKnown = (definition: Definition) => {
+      const entry = entries.get(idOf(definition));
+      return !entry?.draft || !entry.lastCheck?.needs || isLookedAt(entry);
+    };
+    const unknown = definitions.filter((definition) => !isKnown(definition));
+    if (unknown.length > 0) await Promise.all(unknown.map(check));
+    const needed = store
+      .getNeeded(definitions.filter(isKnown))
+      .filter((need) => !clicked.has(idOf(need)));
+    const wanted = [...needed, ...definitions].filter(draftOf);
+    if (wanted.length === 0) return [];
+    const isConflicted = (definition: Definition) =>
+      entries.get(idOf(definition))!.conflicts !== undefined;
+    const conflicted = wanted.filter(isConflicted);
+    if (conflicted.length > 0) {
+      if (wanted.length > 1) {
+        setNotice({
+          text: `Nothing was saved, as ${tellKeys(conflicted)} changed in the project as well. Choose there which it is to be.`,
+          tone: "danger",
+        });
+      }
+      return [...conflicted, ...wanted.filter((definition) => !isConflicted(definition))];
+    }
+
+    const drafts = wanted.map((definition) => entries.get(idOf(definition))!);
+    const saved: Saved[] = [];
+    const left: Definition[] = [];
+    let problem: string | undefined;
+
+    // Known already where each was looked at as it is now, and otherwise asked once it is saved
+    const failures = drafts.every(({ check }) => check)
+      ? drafts.flatMap(({ check, definition: { set } }) =>
+          check!.failures.map((issue) => ({ issue, set })),
+        )
+      : undefined;
+
+    drafts.forEach(({ definition }) => put(definition, { saving: true }));
+    for (const set of new Set(wanted.map((definition) => definition.set))) {
+      const ofSet = drafts.filter(({ definition }) => definition.set === set);
+      // Once nobody answers there is nobody to ask for the next one
+      const result =
+        problem === undefined
+          ? await saveSet(
+              ofSet.map(({ definition, draft }) => {
+                // On what else was saved or read of its file since
+                const first = clicked.get(idOf(definition)) ?? draft!;
+                const { base } = draft!;
+                const asked = first.base === base ? first : putOnto(first, base, "mine").draft;
+                return { definition, asked, draft: asked };
+              }),
+            ).catch((error: Error) => void (problem = error.message))
+          : undefined;
+      if (result) saved.push(result);
+      else left.push(...ofSet.map(({ definition }) => definition));
+    }
+    drafts.forEach(({ definition }) => {
+      if (entries.has(idOf(definition))) put(definition, { saving: false });
+    });
+    const again = [...late.values()];
+    late.clear();
+    again.forEach((definition) => read(definition).catch(() => undefined));
+
+    const paths = saved.flatMap((each) => each.paths);
+    const text = paths.length === 1 ? `Saved ${paths[0]}` : `Saved ${paths.length} files`;
+    if (paths.length === 0) {
+      if (problem) setNotice({ text: problem, tone: "danger" });
+      return left;
+    }
+    const why = problem ?? (left.length > 0 ? `Not ${tellKeys(left)}` : undefined);
+    const said: Notice = {
+      ...(why ? { text: `${text}. ${why}`, tone: "danger" } : { text }),
+      failures,
+      undo: async () => {
+        // What was changed after the click stays
+        const isSince = ({ order }: Step) => order > last;
+        for (const { set, undo, definitions } of saved) {
+          if (!(await store.run(undo, { set })).ok) continue;
+          // There is nothing before it to go back to any more, only what was changed after it
+          for (const definition of definitions) {
+            const { past, future } = entries.get(idOf(definition)) ?? {};
+            if (!past || !future) continue;
+            put(definition, { past: past.filter(isSince), future: future.filter(isSince) });
+            // Which stays, also where that is the same place, as nobody else changed it there
+            read(definition).then(
+              () => rebase(definition, "mine"),
+              () => undefined,
+            );
+          }
+        }
+        store.refresh();
+      },
+    };
+    setNotice(said);
+    if (!failures) {
+      const isSaved = ({ definition }: Entry) => !left.includes(definition);
+      void tellFailing(said, drafts.filter(isSaved));
+    }
+    return left;
+  }
+
   /** Writes the drafts of one set, and says how to put its files back as they were */
-  async function saveSet(definitions: Definition[], retry = true): Promise<Saved | undefined> {
-    const { set } = definitions[0];
-    const drafts = definitions
-      .map((definition) => entries.get(idOf(definition))!)
-      .filter(isDrafted);
-    // By now the file may say the same without it, or something else in the same place
-    if (drafts.some(({ conflicts }) => conflicts)) return undefined;
-    if (drafts.length === 0) return { set, paths: [], undo: [] };
-    const instructions = drafts.flatMap(({ definition, draft }) => [
-      ...toInstructions(definition, draft!, draft!.base.hash),
+  async function saveSet(all: Submitted[], retry = true): Promise<Saved | undefined> {
+    const { set } = all[0].definition;
+    const writes = all.map(({ definition, draft }) =>
+      toInstructions(definition, draft, draft.base.hash),
+    );
+    const instructions = all.flatMap(({ definition }, index) => [
+      ...writes[index],
       readOf(definition),
     ]);
     const response = await execute({ set, instructions });
     if (!response.ok) {
-      if (retry && response.errors.some((issue) => issue.code === "conflict")) {
-        // Someone else was faster. Their change goes first, and this one on top.
-        await Promise.all(definitions.map(read));
-        return saveSet(definitions, false);
+      if (!response.errors.some((issue) => issue.code === "conflict")) {
+        tell(
+          all.flatMap(({ definition }) => entries.get(idOf(definition)) ?? []),
+          response,
+        );
+        return undefined;
       }
-      tell(drafts, response);
+      // Someone else was faster. Their change goes first, and on top what was to be saved, without
+      // what was changed since that was asked for.
+      const found = retry ? await Promise.all(all.map((each) => fetchFile(each.definition))) : [];
+      const onTop = found.flatMap((result, index): Submitted[] => {
+        const { definition, asked } = all[index];
+        const put = result && putOnto(asked, toFile(result, asked.base));
+        return put && put.conflicts.length === 0 ? [{ definition, asked, draft: put.draft }] : [];
+      });
+      if (onTop.length === all.length) return saveSet(onTop, false);
+      await Promise.all(all.map(({ definition }) => read(definition, true)));
       return undefined;
     }
     const files = response.results
       .filter((_, index) => instructions[index].op === "read")
       .map((result) => toFile(result as ReadResult));
-    drafts.forEach(({ definition, draft }, index) => {
-      const file = files[index];
-      const { draft: now, past } = entries.get(idOf(definition))!;
-      const savedAt = Date.now();
-      // Going further back than what was saved is a change of what is now the file
-      const isOfDraft = ({ base }: Step) => base.hash === draft!.base.hash;
-      put(definition, {
-        file,
-        past: past.map((step) => (isOfDraft(step) ? { ...step, base: file } : step)),
-      });
-      // What was typed while it was on its way is one as well
-      const typed = now?.text?.source === draft!.text?.source ? undefined : now?.text;
-      if (now && (typed || !equal(now.value, draft!.value))) {
-        const next = { base: file, value: now.value, ...(typed && { text: typed }) };
-        setDraft(definition, next, { savedAt });
-      } else setDraft(definition, undefined, { savedAt });
-    });
+    all.forEach((submitted, index) => settleSaved(submitted, files[index]));
+    const written = all.flatMap(({ definition, draft }, index) =>
+      writes[index].length > 0 ? [{ definition, draft, file: files[index] }] : [],
+    );
     return {
       set,
-      paths: files.map(({ path }, index) => path || drafts[index].definition.key),
-      undo: drafts.map(
-        ({ definition, draft }, index) =>
+      definitions: written.map(({ definition }) => definition),
+      paths: written.map(({ definition, file }) => file.path || definition.key),
+      undo: written.map(
+        ({ definition, draft, file }) =>
           ({
             op: "replace",
             ...refer(definition),
-            source: draft!.base.source,
-            ifMatch: files[index].hash,
+            source: draft.base.source,
+            ifMatch: file.hash,
           }) as Instruction,
       ),
     };
+  }
+
+  /** What is left of a draft once it is saved: what was changed since, and the ways back and forth */
+  function settleSaved({ definition, asked, draft }: Submitted, file: DefinitionFile) {
+    const entry = entries.get(idOf(definition));
+    if (!entry) return;
+    // Where a whole file was typed, going back from it is to the text there was
+    const before = asked.text && { source: asked.base.source, value: asked.base.value };
+    /** On the file as it is by now, along with what somebody else wrote in it just before */
+    const onto = ({ value, text = before }: Draft): Draft => {
+      const isTyped = text?.source !== asked.text?.source;
+      const own = { base: asked.base, value, ...(isTyped && { text }) };
+      return {
+        ...(draft === asked ? own : putOnto(own, draft.base, "mine").draft),
+        base: file,
+      };
+    };
+    // Going further back than what was saved is a change of what is now the file
+    const move = (step: Step): Step =>
+      step.base.hash === asked.base.hash ? { ...onto(step), order: step.order } : step;
+    put(definition, { file, past: entry.past.map(move), future: entry.future.map(move) });
+
+    // Without any it was taken back meanwhile, to what the file does not say any more
+    const now = entry.draft ?? { base: asked.base, value: asked.base.value };
+    const next = onto(now);
+    const isSame = !next.text && equal(now.value, asked.value);
+    setDraft(definition, isSame ? undefined : next, { savedAt: Date.now() });
   }
 
   /** Says of what was saved before it was looked at which of its tests fail, while that is news */
