@@ -37,6 +37,9 @@ describe("core: diff review hints", () => {
     ]);
     const described = [{ ...variations[0], description: "Now described" }, variations[1]];
     expect(codes(feature({ variations }), feature({ variations: described }))).toEqual([]);
+    // nobody has one to switch from while there are none, though everyone loses theirs with them
+    expect(codes(feature({}), feature({ variations }))).toEqual([]);
+    expect(codes(feature({ variations }), feature({}))).toEqual(["variations_changed"]);
   });
 
   it("says when a rule goes down, but not up, and when its allocation restarts", () => {

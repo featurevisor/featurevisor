@@ -246,7 +246,9 @@ export function describeHints(
           record(variation) ? [variation.value, variation.weight] : variation,
         )
       : [];
-  if (!isDeepStrictEqual(weights(before.variations), weights(after.variations))) {
+  const were = weights(before.variations);
+  // The first variations of a feature allocate nobody again, as nobody has one yet
+  if (were.length > 0 && !isDeepStrictEqual(were, weights(after.variations))) {
     hints.push({
       code: "variations_changed",
       message:
