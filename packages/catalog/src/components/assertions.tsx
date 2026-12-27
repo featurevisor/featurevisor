@@ -22,7 +22,7 @@ import { isEntries } from "./valueShape";
 type Assertion = Record<string, unknown>;
 
 /** Where the checks of an assertion are, for a link to each */
-export interface CheckLinks {
+interface CheckLinks {
   testKey: string;
   assertionLabel: string;
   selectedPermalink?: string;

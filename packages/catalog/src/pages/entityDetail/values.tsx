@@ -4,11 +4,12 @@ import { Link } from "react-router-dom";
 import { Editable } from "../../editable";
 import { CompactValue, DifferenceLines } from "../../components/compactValue";
 import { fitsCell } from "../../components/valuePieces";
+import { toDifference } from "../../components/changes";
 import { getMutationEntries } from "../../components/mutationPath";
 import { useMissing } from "../../components/mutations";
 import { EntityKey, OverviewSection } from "../../components/ui";
 import { ValueView } from "../../components/value";
-import { getDifferences, readMutation, type Difference } from "../../components/valueShape";
+import { getDifferences, type Difference } from "../../components/valueShape";
 import {
   getInheritedFrom,
   type InheritEnvironments,
@@ -213,7 +214,7 @@ function getOverrideDifferences(
 ): Difference[] | undefined {
   if (row.mutate !== undefined) {
     return getMutationEntries(row.mutate).map(([key, value]) => ({
-      ...readMutation(key, value),
+      ...toDifference([key, value]),
       missing: getMissing(key),
     }));
   }

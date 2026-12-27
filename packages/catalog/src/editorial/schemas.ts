@@ -10,7 +10,7 @@ export type Schema = Value;
 export type Read = (kind: Definition["kind"], key: string) => Value | undefined;
 
 /** What a value is, as far as choosing what to compare or type it with goes */
-export type ValueKind =
+type ValueKind =
   | "string"
   | "semver"
   | "date"
@@ -35,6 +35,15 @@ export const shapeOf = (schema: Schema | undefined, value: unknown): Schema | un
 
 /** Schemas may refer to one another, though never in a circle that lint lets through */
 const MOST_REFERENCES = 10;
+
+/** What the project has of a variable, or of one that a feature has of its own */
+export function getVariableSchema(read: Read, variable: string, feature?: string) {
+  const own =
+    feature === undefined
+      ? read("variable", variable)
+      : (read("feature", feature)?.variablesSchema as Value | undefined)?.[variable];
+  return isObject(own) ? (own as Schema) : undefined;
+}
 
 /** What a source of a composed variable is, which has text that is JSON read already */
 function getSourceSchema(source: unknown, read: Read): Schema | undefined {

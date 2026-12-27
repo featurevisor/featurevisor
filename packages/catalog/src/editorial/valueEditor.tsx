@@ -24,7 +24,7 @@ import {
   partOf,
   ROW_CLASS,
   ROWS_CLASS,
-  TABLE_HEAD_CLASS,
+  TableHead,
   TABLE_ROW_CLASS,
   TableFrame,
   useMost,
@@ -79,7 +79,7 @@ import {
 } from "./schemas";
 import { Grip, useSortable, type Shift } from "./sortable";
 import { putInside, putOutside } from "./tree";
-import { NameInput } from "./texts";
+import { Renamable } from "./texts";
 import {
   BooleanInput,
   ChoiceInput,
@@ -95,9 +95,9 @@ import {
   ResetButton,
   toBoolean,
 } from "./valueInputs";
-import { changeAt, getOwn, getText, has, isObject, omit, type Value } from "./values";
+import { changeAt, getOwn, getText, has, isObject, omit, type Value, renameKey } from "./values";
 
-export interface ValueInputProps {
+interface ValueInputProps {
   label: string;
   schema: Schema | undefined;
   value: unknown;
@@ -599,10 +599,6 @@ function Rows(
   );
 }
 
-/** The same object with another name for one of its values, which stays where it is */
-const renameKey = (value: Value, from: string, to: string): Value =>
-  Object.fromEntries(Object.entries(value).map(([key, each]) => [key === from ? to : key, each]));
-
 /** A name that was given rather than one a schema has, which can be another */
 function PartName(props: {
   name: string;
@@ -610,40 +606,18 @@ function PartName(props: {
   taken: string[];
   onRename?: (name: string) => void;
 }) {
-  const { name, onRename } = props;
-  const [isNaming, setNaming] = React.useState(false);
-  if (!onRename) {
-    return (
-      <span data-tip={props.tip}>
+  const { name, tip, taken, onRename } = props;
+  return (
+    <Renamable
+      {...{ name, taken, onRename }}
+      label="Its name"
+      data-tip="Rename"
+      className="[overflow-wrap:anywhere]"
+    >
+      <span data-tip={onRename ? undefined : tip}>
         <Breakable name={name} />
       </span>
-    );
-  }
-  if (isNaming) {
-    return (
-      <NameInput
-        label="Its name"
-        value={name}
-        taken={props.taken}
-        onDone={(next) => {
-          setNaming(false);
-          if (next) onRename(next);
-        }}
-        className="text-text"
-      />
-    );
-  }
-  return (
-    <button
-      type="button"
-      data-tip="Rename"
-      data-renames=""
-      aria-label={`Rename ${name}`}
-      onClick={() => setNaming(true)}
-      className={`${INLINE_BUTTON_CLASS} [overflow-wrap:anywhere]`}
-    >
-      <Breakable name={name} />
-    </button>
+    </Renamable>
   );
 }
 
@@ -1125,20 +1099,7 @@ function TableInput(props: ValueInputProps & { shape: TableShape }) {
         isPinned={isBrief(names ?? everything.map((item) => item[columns[0]]))}
         isOuter={props.isOuter}
       >
-        <div role="row" className={TABLE_HEAD_CLASS}>
-          {names && (
-            <span role="columnheader" aria-label="Name" className={getCellClass(false, true)} />
-          )}
-          {columns.map((column, position) => (
-            <span
-              key={column}
-              role="columnheader"
-              data-tip={describe(own[column])}
-              className={getCellClass(numeric[position], !names && position === 0)}
-            >
-              {column}
-            </span>
-          ))}
+        <TableHead {...{ columns, names, numeric }} tip={(column) => describe(own[column])}>
           {canAddColumn && (
             // Over a first column that stays in view, which reaches as far as this
             <span className="relative z-[3] -my-1 -ml-6 self-center">
@@ -1170,7 +1131,7 @@ function TableInput(props: ValueInputProps & { shape: TableShape }) {
               </Picker>
             </span>
           )}
-        </div>
+        </TableHead>
         <TableRows
           innerRef={ref}
           goTo={goTo}
@@ -1250,16 +1211,14 @@ interface TableRowsProps {
   depth: number;
   /** Puts one after the item that these are in */
   onLift?: (index: number) => void;
-  innerRef?: React.Ref<HTMLDivElement>;
-  goTo?: (index: number) => void;
+  innerRef: React.Ref<HTMLDivElement>;
+  goTo: (index: number) => void;
   base?: Base;
 }
 
 function TableRows(props: TableRowsProps) {
-  const { items, onChange, onLift, table, depth } = props;
+  const { items, onChange, onLift, table, depth, goTo } = props;
   const { nest } = table;
-  const [ownRef, goToOwn] = useNextItem<HTMLDivElement>();
-  const goTo = props.goTo ?? goToOwn;
   const set = (next: Value[], focused?: number) => {
     onChange(next);
     if (focused !== undefined) goTo(focused);
@@ -1278,11 +1237,7 @@ function TableRows(props: TableRowsProps) {
             by < 0 ? onLift!(from) : onChange(putInside(items, nest, from, to)),
         };
   return (
-    <div
-      ref={props.innerRef ?? ownRef}
-      role="rowgroup"
-      className="col-span-full grid grid-cols-subgrid"
-    >
+    <div ref={props.innerRef} role="rowgroup" className="col-span-full grid grid-cols-subgrid">
       {items.map((item, index) => {
         const name = table.names?.[index];
         const canGo = name === undefined || !table.canStay?.(name);

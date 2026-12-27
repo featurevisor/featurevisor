@@ -13,6 +13,7 @@ import { useSettled } from "./expressionEditor";
 import { getGrammar } from "./grammar";
 import { highlightSource } from "./highlightSource";
 import { diffLines, putLinesBack, type LineChange } from "./lineDiff";
+import { SAVED } from "./marks";
 import { getFormat, readOutline } from "./outline";
 import { Problems } from "./parts";
 import { SourceChanges } from "./sourceChanges";
@@ -246,9 +247,6 @@ function SourceEditor(props: { definition: Definition; entry: Entry; file: Defin
     </div>
   );
 }
-
-/** As long as `change-saved` takes */
-const SAVED = 1100;
 
 /** The lines that were just saved, for as long as that is news */
 function useSavedLines(changes: LineChange[], savedAt: number | undefined) {

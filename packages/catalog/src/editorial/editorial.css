@@ -238,7 +238,6 @@ html {
     .with-part,
   [data-own]:focus-within .with-part,
   section:is(:hover, :focus-within) > .part-title > .with-part,
-  [data-deep]:hover:not(:has([data-deep]:hover)) > * > [data-adder] > .with-part,
   .with-part:is(:focus-visible, [aria-expanded="true"], :has([aria-expanded="true"])) {
     opacity: 1;
   }

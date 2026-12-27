@@ -27,7 +27,7 @@ import {
  */
 
 /** As a reader chose to see values with parts: laid out, or as the JSON an application gets */
-export type ValueLook = "parts" | "json";
+type ValueLook = "parts" | "json";
 
 export const useValueLook = createViewChoice<ValueLook>(["parts", "json"], () => ({
   storageKey: "featurevisor-catalog:values",
@@ -50,8 +50,8 @@ export const WIDE_CLASS = "min-w-0 @max-xl:[grid-column:-3/-1] @max-xl:pl-3";
  * With room for hardly one of the two, such as in half of a comparison on a phone, a value is below
  * its name whatever it is
  */
-export const TIGHT_NAME_CLASS = "@max-3xs:[grid-column:-3/-1]";
-export const TIGHT_CLASS = "min-w-0 @max-3xs:[grid-column:-3/-1] @max-3xs:pl-3";
+const TIGHT_NAME_CLASS = "@max-3xs:[grid-column:-3/-1]";
+const TIGHT_CLASS = "min-w-0 @max-3xs:[grid-column:-3/-1] @max-3xs:pl-3";
 export const ITEMS_CLASS =
   "grid min-w-0 grid-cols-[auto_fit-content(40%)_minmax(0,1fr)] @max-md:grid-cols-[auto_fit-content(50%)_minmax(0,1fr)] pr-20 text-xs leading-6";
 export const ITEM_CLASS =
@@ -136,7 +136,7 @@ export const isBase = (base: Base | undefined, value: unknown) =>
   base !== undefined && isSame(base.value, value);
 
 /** What there is without a value, in as many words as a tooltip needs */
-export function tellBase(base: Base | undefined, value: unknown): string | undefined {
+function tellBase(base: Base | undefined, value: unknown): string | undefined {
   if (!base || base.value === undefined) return undefined;
   if (isBase(base, value)) return `The same ${base.when}`;
   const [first, ...rest] = base.when;
@@ -150,7 +150,7 @@ export const tellBrief = (value: unknown) =>
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
 
 /** Text, a number and the like, as an application gets it */
-export function PlainValue(props: { value: unknown; isQuiet?: boolean; base?: Base }) {
+function PlainValue(props: { value: unknown; isQuiet?: boolean; base?: Base }) {
   const { value, isQuiet, base } = props;
   const isBare = typeof value === "string" && !needsQuotes(value);
   const isTime = isBare && TIME.test(value);
@@ -176,7 +176,7 @@ function Nothing(props: { value: unknown }) {
 }
 
 /** Whether the values of a list are read one below another, being sentences rather than words */
-export const areLines = (items: unknown[]) =>
+const areLines = (items: unknown[]) =>
   items.some((item) => typeof item === "string" && (item.length > 40 || item.includes("\n")));
 
 export const getWordsClass = (items: unknown[]) =>
@@ -365,6 +365,35 @@ export const getCellClass = (isNumber: boolean, isFirst = false) =>
 export const isBrief = (names: unknown[]) =>
   names.every((name) => name === undefined || String(name).length <= 18);
 
+/** What each column of a table is of, after the names that its lines go by where they have any */
+export function TableHead(props: {
+  columns: string[];
+  names?: string[];
+  numeric: boolean[];
+  tip?: (column: string) => string | undefined;
+  children?: React.ReactNode;
+}) {
+  const { columns, names, numeric } = props;
+  return (
+    <div role="row" className={TABLE_HEAD_CLASS}>
+      {names && (
+        <span role="columnheader" aria-label="Name" className={getCellClass(false, true)} />
+      )}
+      {columns.map((column, position) => (
+        <span
+          key={column}
+          role="columnheader"
+          data-tip={props.tip?.(column)}
+          className={getCellClass(numeric[position], !names && position === 0)}
+        >
+          {column}
+        </span>
+      ))}
+      {props.children}
+    </div>
+  );
+}
+
 function Table(props: { value: unknown; shape: TableShape; isOuter?: boolean; base?: Base }) {
   const { shape } = props;
   const { columns, names, nest } = shape;
@@ -413,20 +442,7 @@ function Table(props: { value: unknown; shape: TableShape; isOuter?: boolean; ba
       isPinned={isBrief(names ?? everything.map((row) => row[columns[0]]))}
       isOuter={props.isOuter}
     >
-      <div role="row" className={TABLE_HEAD_CLASS}>
-        {names && (
-          <span role="columnheader" aria-label="Name" className={getCellClass(false, true)} />
-        )}
-        {columns.map((column, position) => (
-          <span
-            key={column}
-            role="columnheader"
-            className={getCellClass(numeric[position], !names && position === 0)}
-          >
-            {column}
-          </span>
-        ))}
-      </div>
+      <TableHead {...{ columns, names, numeric }} />
       {draw(rows, 0, props.base)}
       {more && <div className="col-span-full border-t border-border pt-1">{more}</div>}
     </TableFrame>
@@ -489,7 +505,7 @@ const WRITTEN_CLASS =
   "whitespace-pre-wrap font-mono text-xs leading-5 text-text [overflow-wrap:anywhere]";
 
 /** Text that is read at a glance, and needs no box to tell where it ends */
-export const isShort = (text: string) => text.length <= 120 && !text.includes("\n");
+const isShort = (text: string) => text.length <= 120 && !text.includes("\n");
 
 /** A value in full: long text and what has parts in a box of its own, and anything else as it is */
 export function ValueView(props: {

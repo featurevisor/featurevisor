@@ -18,8 +18,8 @@ function mapEntries(
   };
 }
 
-/** The same object with one of its keys called something else, in its old place */
-export function renameKey(value: unknown, from: string, to: string | undefined): unknown {
+/** The same object where the keys of one, and of its parts, start with another name or are gone */
+export function renameRoot(value: unknown, from: string, to: string | undefined): unknown {
   if (!isObject(value)) return value;
   return Object.fromEntries(
     Object.entries(value).flatMap(([key, item]) => {
@@ -58,7 +58,7 @@ export function mapSets(
 }
 
 const mapVariables = (value: Value, from: string, to: string | undefined) =>
-  mapSets(value, (_, sets) => renameKey(sets, from, to) as Value);
+  mapSets(value, (_, sets) => renameRoot(sets, from, to) as Value);
 
 /** What a feature gives a variation in, by its value */
 function mapVariation(value: Value, from: string, to: string | undefined): Value {
@@ -69,7 +69,7 @@ function mapVariation(value: Value, from: string, to: string | undefined): Value
       else next.variation = to;
     }
     if (isObject(next.variationWeights) && from in next.variationWeights) {
-      const weights = renameKey(next.variationWeights, from, to) as Value;
+      const weights = renameRoot(next.variationWeights, from, to) as Value;
       if (to === undefined || Object.keys(weights).length === 0) delete next.variationWeights;
       else next.variationWeights = weights;
     }

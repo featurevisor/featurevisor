@@ -20,7 +20,7 @@ import type { Entry, Notice, Problem } from "./drafts";
 import type { Conflict } from "./merge";
 import { settle, usePressElsewhere } from "./parts";
 import { createPatch, fromPointer } from "./patch";
-import { findMark, getTabOf, goToMark, waitForMark } from "./problems";
+import { findMark, getTabOf, goToMark, toPlace, waitForMark } from "./problems";
 import { getRoot } from "./references";
 import { useCommitting } from "./repository";
 import { CHANGES_ROUTE, getRoute } from "./routes";
@@ -35,7 +35,7 @@ import {
   useNotice,
   useOpened,
 } from "./state";
-import { equal, identityOf, isObject, plural, withoutName, type Value } from "./values";
+import { equal, getAt, identityOf, isObject, plural, withoutName, type Value } from "./values";
 
 /** How long it says what was done, which is how long it can be taken back from there */
 const NOTICE_TIME = 7000;
@@ -104,12 +104,8 @@ const isSameItem = (one: unknown, other: unknown) =>
 
 /** What a pointer that names items leads to */
 function find(value: unknown, pointer: string) {
-  return fromPointer(pointer).reduce<unknown>((each, token, index, tokens) => {
-    if (!Array.isArray(each)) return isObject(each) ? each[token] : undefined;
-    return token[0] === "@"
-      ? each.find((item) => identityOf(item, tokens[index - 1]) === token.slice(1))
-      : each[Number(token)];
-  }, value);
+  const place = toPlace(value, pointer);
+  return place && getAt(value, place);
 }
 
 /** What a value is of that can be told whole or by its changes: a variable of a row, or an override */
@@ -372,136 +368,133 @@ export function SaveBar() {
     <>
       <Aloud text={present ? aloud : ""} />
       {present && (
-        <div className="pointer-events-none sticky bottom-0 z-30 -mb-16 flex justify-center px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6">
-          <section
-            ref={barRef}
-            aria-label="Unsaved changes"
-            data-apart=""
-            data-open={!leaving}
-            onPointerDownCapture={noteInside}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && open) {
-                event.stopPropagation();
-                setOpen(false);
-              }
-            }}
-            className="save-bar pointer-events-auto flex max-h-[70vh] w-max max-w-full flex-col sm:min-w-[26rem] overflow-hidden rounded-xl bg-elevated shadow-pop"
-          >
-            {conflicting && !isToldInALine(conflicting.conflicts!) && (
-              <Sides conflicts={conflicting.conflicts!} />
-            )}
-            {open && entries.length > 0 && !conflicting && (
-              <Review
-                entries={entries}
-                others={others}
-                needed={needed}
-                onSaveAll={() => save(drafted.map(({ definition }) => definition))}
-                // It would stand over what it leads to
-                onLeave={() => setOpen(false)}
-              />
-            )}
-            {isFragile && entries.length > 0 && (
-              <p className="border-b border-border px-4 py-2 text-xs leading-5 text-warning">
-                Your browser has no room to keep these, so save them before you leave
-              </p>
-            )}
-            {/* On a phone, what is wrong takes a line of its own rather than lose its words */}
-            <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 py-2 pl-3 pr-2">
-              {isSaying ? (
-                <Said onDismiss={() => drafts.setNotice(undefined)} />
-              ) : conflicting ? (
-                <Conflicting entry={conflicting} />
-              ) : (
-                <>
+        <Bar
+          barRef={barRef}
+          aria-label="Unsaved changes"
+          data-open={!leaving}
+          onPointerDownCapture={noteInside}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && open) {
+              event.stopPropagation();
+              setOpen(false);
+            }
+          }}
+          className="w-max sm:min-w-[26rem]"
+        >
+          {conflicting && !isToldInALine(conflicting.conflicts!) && (
+            <Sides conflicts={conflicting.conflicts!} />
+          )}
+          {open && entries.length > 0 && !conflicting && (
+            <Review
+              entries={entries}
+              others={others}
+              needed={needed}
+              onSaveAll={() => save(drafted.map(({ definition }) => definition))}
+              // It would stand over what it leads to
+              onLeave={() => setOpen(false)}
+            />
+          )}
+          {isFragile && entries.length > 0 && (
+            <p className="border-b border-border px-4 py-2 text-xs leading-5 text-warning">
+              Your browser has no room to keep these, so save them before you leave
+            </p>
+          )}
+          {/* On a phone, what is wrong takes a line of its own rather than lose its words */}
+          <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 py-2 pl-3 pr-2">
+            {isSaying ? (
+              <Said onDismiss={() => drafts.setNotice(undefined)} />
+            ) : conflicting ? (
+              <Conflicting entry={conflicting} />
+            ) : (
+              <>
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setOpen(!open)}
+                  className="flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-ui text-text outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <Icon
+                    name="chevronRight"
+                    className={`h-3.5 w-3.5 text-faint transition-transform ${open ? "rotate-90" : "-rotate-90"}`}
+                  />
+                  <span className="whitespace-nowrap tabular-nums">{told.changes}</span>
+                </button>
+                {firstProblem ? (
                   <button
                     type="button"
-                    aria-expanded={open}
-                    onClick={() => setOpen(!open)}
-                    className="flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-ui text-text outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
+                    data-tip={open ? undefined : toPlainMessage(firstProblem.message)}
+                    onClick={() => goToMark(findMark()) || setOpen(true)}
+                    className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-danger outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
                   >
-                    <Icon
-                      name="chevronRight"
-                      className={`h-3.5 w-3.5 text-faint transition-transform ${open ? "rotate-90" : "-rotate-90"}`}
-                    />
-                    <span className="whitespace-nowrap tabular-nums">{told.changes}</span>
+                    <Icon name="warning" className="h-3.5 w-3.5" />
+                    {told.wrong}
                   </button>
-                  {firstProblem ? (
+                ) : (
+                  failures.length + hints.length > 0 && (
                     <button
                       type="button"
-                      data-tip={open ? undefined : toPlainMessage(firstProblem.message)}
-                      onClick={() => goToMark(findMark()) || setOpen(true)}
-                      className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-danger outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
+                      data-tip={
+                        open
+                          ? undefined
+                          : failures.length > 0
+                            ? "They would fail once this is saved"
+                            : hints[0]
+                      }
+                      onClick={() => setOpen(true)}
+                      className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-warning outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <Icon name="warning" className="h-3.5 w-3.5" />
                       {told.wrong}
                     </button>
-                  ) : (
-                    failures.length + hints.length > 0 && (
-                      <button
-                        type="button"
-                        data-tip={
-                          open
-                            ? undefined
-                            : failures.length > 0
-                              ? "They would fail once this is saved"
-                              : hints[0]
-                        }
-                        onClick={() => setOpen(true)}
-                        className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-warning outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
-                      >
-                        <Icon name="warning" className="h-3.5 w-3.5" />
-                        {told.wrong}
-                      </button>
-                    )
-                  )}
-                  <span className="ml-auto flex items-center gap-1.5 sm:pl-4">
-                    {/* With a keyboard it is a key away, and one button less to read */}
-                    <button
-                      type="button"
-                      aria-label="Undo"
-                      disabled={saving}
-                      onClick={() => drafts.undo(getOpened())}
-                      className="flex h-8 w-9 cursor-pointer items-center justify-center rounded-md text-muted outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent pointer-fine:hidden"
+                  )
+                )}
+                <span className="ml-auto flex items-center gap-1.5 sm:pl-4">
+                  {/* With a keyboard it is a key away, and one button less to read */}
+                  <button
+                    type="button"
+                    aria-label="Undo"
+                    disabled={saving}
+                    onClick={() => drafts.undo(getOpened())}
+                    className="flex h-8 w-9 cursor-pointer items-center justify-center rounded-md text-muted outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent pointer-fine:hidden"
+                  >
+                    <EditIcon name="undo" className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => drafts.cancel(definitions)}
+                    className={QUIET_CLASS}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    data-saves=""
+                    aria-busy={saving}
+                    data-tip={
+                      firstProblem
+                        ? "Nothing is written while there is a problem"
+                        : needed.length > 0
+                          ? `Only right along with ${joinWords(needed.map(({ key }) => key))}`
+                          : undefined
+                    }
+                    onClick={() => void save(definitions)}
+                    // What is wrong is what to press first, so this does not stand out from it
+                    className={firstProblem ? `${BUTTON_CLASS} gap-2` : PRIMARY_CLASS}
+                  >
+                    {isSlow ? "Saving" : needed.length > 0 ? `Save ${saveCount}` : "Save"}
+                    <kbd
+                      aria-hidden="true"
+                      className="font-sans text-xs font-normal opacity-85 pointer-coarse:hidden"
                     >
-                      <EditIcon name="undo" className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => drafts.cancel(definitions)}
-                      className={QUIET_CLASS}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      data-saves=""
-                      aria-busy={saving}
-                      data-tip={
-                        firstProblem
-                          ? "Nothing is written while there is a problem"
-                          : needed.length > 0
-                            ? `Only right along with ${joinWords(needed.map(({ key }) => key))}`
-                            : undefined
-                      }
-                      onClick={() => void save(definitions)}
-                      // What is wrong is what to press first, so this does not stand out from it
-                      className={firstProblem ? `${BUTTON_CLASS} gap-2` : PRIMARY_CLASS}
-                    >
-                      {isSlow ? "Saving" : needed.length > 0 ? `Save ${saveCount}` : "Save"}
-                      <kbd
-                        aria-hidden="true"
-                        className="font-sans text-xs font-normal opacity-85 pointer-coarse:hidden"
-                      >
-                        {isMac() ? "⌘S" : "Ctrl S"}
-                      </kbd>
-                    </button>
-                  </span>
-                </>
-              )}
-            </div>
-          </section>
-        </div>
+                      {isMac() ? "⌘S" : "Ctrl S"}
+                    </kbd>
+                  </button>
+                </span>
+              </>
+            )}
+          </div>
+        </Bar>
       )}
     </>
   );
@@ -694,6 +687,23 @@ function Sides({ conflicts }: { conflicts: Conflict[] }) {
           </dl>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Stands at the bottom of a page, over what is there, with what is to be done about its changes */
+export function Bar(
+  props: React.ComponentProps<"section"> & { barRef: React.Ref<HTMLElement>; className: string },
+) {
+  const { barRef, className, ...section } = props;
+  return (
+    <div className="pointer-events-none sticky bottom-0 z-30 -mb-16 flex justify-center px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6">
+      <section
+        ref={barRef}
+        data-apart=""
+        {...section}
+        className={`save-bar pointer-events-auto flex max-h-[70vh] max-w-full flex-col overflow-hidden rounded-xl bg-elevated shadow-pop ${className}`}
+      />
     </div>
   );
 }

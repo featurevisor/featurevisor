@@ -2,7 +2,7 @@ import { prefersStill } from "../platform";
 import type { Definition } from "./client";
 import { findFirst } from "./parts";
 import { fromPointer } from "./patch";
-import { identityOf, type Path } from "./values";
+import { identityOf, SPLIT_LISTS, type Path } from "./values";
 
 /** Which tab of its page shows what is at a place of a definition, by the part of the path it has */
 const TABS: Partial<Record<Definition["kind"], Record<string, string>>> = {
@@ -17,16 +17,13 @@ const TABS: Partial<Record<Definition["kind"], Record<string, string>>> = {
   schema: { mutations: "mutations", issues: "issues" },
 };
 
-/** Lists that have a tab of their own for each environment they are split by */
-const SPLIT = ["rules", "force", "overrides"];
-
 /** The tab, below its page, that shows what is at a place of a definition. The first has the rest. */
 export function getTabOf(kind: Definition["kind"], pointer: string | undefined): string {
   const [part, environment] = fromPointer(pointer || "");
   const tab = TABS[kind]?.[part];
   if (!tab) return "";
   // One of a list, by its place or its name, is within one that is not split
-  const isSplit = SPLIT.includes(part) && environment && !/^(\d+|@.*)$/.test(environment);
+  const isSplit = SPLIT_LISTS.includes(part) && environment && !/^(\d+|@.*)$/.test(environment);
   return isSplit ? `/${tab}/${encodeURIComponent(environment)}` : `/${tab}`;
 }
 

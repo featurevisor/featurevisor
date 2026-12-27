@@ -23,7 +23,7 @@ export function parsePercentage(typed: string): number | undefined {
 }
 
 /** A number of percent that can be typed over */
-export function PercentageInput(props: {
+function PercentageInput(props: {
   label: string;
   value: number;
   onChange: (value: number) => void;

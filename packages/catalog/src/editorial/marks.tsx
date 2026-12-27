@@ -25,7 +25,7 @@ export type Marked = Pick<Field, "changed" | "added" | "problems"> &
   Partial<Pick<Field, "savedAt" | "putBack">>;
 
 /** As long as `change-saved` takes */
-const SAVED = 1100;
+export const SAVED = 1100;
 
 /** Whether what was marked is so no longer because it was saved, for as long as that is news */
 function useJustSaved(isMarked: boolean, savedAt: number | undefined) {

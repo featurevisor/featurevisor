@@ -30,7 +30,7 @@ import { isObject, type Value } from "./values";
  */
 
 /** What becomes of something that is pasted, where it has a place */
-export interface Taken {
+interface Taken {
   /** What it is called, after “Paste” */
   label: string;
   detail?: string;

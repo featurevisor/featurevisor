@@ -98,7 +98,7 @@ export function branchesOf(node: Node): Node[] | undefined {
 }
 
 /** One choice: its value, the title it shows and what else its vocabulary gives it. */
-export interface Choice {
+interface Choice {
   value: unknown;
   title?: string;
   fields: [string, unknown][];

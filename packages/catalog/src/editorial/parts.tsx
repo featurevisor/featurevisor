@@ -207,7 +207,6 @@ export interface Action {
   detail?: string;
   icon?: React.ReactNode;
   tone?: "danger";
-  disabled?: boolean;
   /** The keys that do the same to what is pointed at */
   keys?: string;
   /** What a file calls it, which finds it as well */
@@ -343,13 +342,12 @@ export function ActionMenu(props: {
                 data-item={action.label}
                 data-word={action.word}
                 data-inner={action.actions && ""}
-                disabled={action.disabled}
                 onClick={() => {
                   if (action.actions) return setInner(action);
                   floating.layer.onClose(true);
                   action.run?.();
                 }}
-                className={`${MENU_ITEM_CLASS} disabled:pointer-events-none disabled:opacity-60 ${
+                className={`${MENU_ITEM_CLASS} ${
                   action.tone === "danger" ? "hover:!text-danger focus:!text-danger" : ""
                 }`}
               >
@@ -1092,10 +1090,6 @@ export function openInPlace(event: React.MouseEvent, open: () => void) {
     if (control.textContent?.includes(pressed.text.trim())) control.click();
   }
 }
-
-/** Around whatever is being typed into, so that a field looks the same everywhere */
-export const FIELD_CLASS =
-  "rounded-md bg-surface ring-1 ring-edge transition-shadow focus-within:ring-accent";
 
 /** What is wrong, right under what it is about */
 export function Problems(props: { field: Pick<Field, "problems"> }) {

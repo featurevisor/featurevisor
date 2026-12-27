@@ -9,8 +9,9 @@ import {
   resolveSchema,
   type Read,
   type Schema,
+  getVariableSchema,
 } from "./schemas";
-import { getAt, isObject, omit, type Path, type Value } from "./values";
+import { getAt, isObject, omit, type Path, type Value, getText } from "./values";
 
 /**
  * Limits that are read as a value is checked, such as `at least variable minimumOrderTotal`: from
@@ -117,11 +118,8 @@ export function getSourceSchema(source: Value, read: Read): Schema | undefined {
     return resolveSchema(read("attribute", name) as Schema | undefined, read);
   }
   if (typeof source.variable !== "string") return undefined;
-  const own =
-    typeof source.feature === "string"
-      ? (read("feature", source.feature)?.variablesSchema as Value | undefined)?.[source.variable]
-      : read("variable", source.variable);
-  return resolveSchema(own as Schema | undefined, read);
+  const own = getVariableSchema(read, source.variable, getText(source.feature));
+  return resolveSchema(own, read);
 }
 
 /**

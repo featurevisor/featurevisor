@@ -1,11 +1,13 @@
 import type { Completion, CompletionItem } from "../completion";
 import { filterItems, isBeside, matchLabel, readString } from "../completion";
 import type { CatalogIndex } from "../types";
+import { listDays, SOON } from "./moments";
 import {
   getChoices,
   getOperators,
   getPropertySchema,
   getValueKind,
+  getVariableSchema,
   listProperties,
   OPERATOR_HINTS,
   resolveSchema,
@@ -60,7 +62,7 @@ export interface Names {
 }
 
 /** Whether something is there to go by, for conditions of its own or of others */
-export const isOffered =
+const isOffered =
   (type: string, self: Names["self"]) =>
   ({ key, archived }: { key: string; archived?: boolean }) =>
     !archived && !(self?.type === type && self.key === key);
@@ -71,11 +73,11 @@ function getSubject(text: string, { read, inputs }: Names): Schema | undefined {
   if (call?.[1] === "input") return inputs?.[call[2]];
   const [key, ...path] = (call ? (call[3] ?? "") : text).split(".");
   if (call?.[1] === "variable") {
-    const root = read("variable", call[2]) as Schema | undefined;
+    const root = getVariableSchema(read, call[2]);
     return getPropertySchema(root, call[3] ? [key, ...path] : [], read);
   }
   const root = call
-    ? (read("feature", call[2])?.variablesSchema as Record<string, Schema> | undefined)?.[key]
+    ? getVariableSchema(read, key, call[2])
     : (read("attribute", key) as Schema | undefined);
   return getPropertySchema(root, path, read);
 }
@@ -380,19 +382,11 @@ function getOperands(compared: RegExpExecArray, typed: string, project: Names): 
 }
 
 /** Days that are likely meant, as the file writes them */
-function listDates(schema: Schema | undefined): CompletionItem[] {
-  const DAY = 24 * 60 * 60 * 1000;
-  return [
-    ["today", 0],
-    ["tomorrow", 1],
-    ["in a week", 7],
-    ["in 30 days", 30],
-  ].map(([detail, days]) => {
-    const day = new Date(Date.now() + Number(days) * DAY).toISOString().slice(0, 10);
-    const text = quote(schema?.format === "date" ? day : `${day}T00:00:00Z`);
-    return { label: text, insert: text, detail: String(detail), kind: "value" };
+const listDates = (schema: Schema | undefined) =>
+  listDays(SOON, schema?.format === "date").map(({ value, about }): CompletionItem => {
+    const text = quote(value);
+    return { label: text, insert: text, detail: about, kind: "value" };
   });
-}
 
 /** Of a list, it is its items that are compared */
 const getItemSchema = (schema: Schema | undefined, read: Read) =>

@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
-import { getSettings, type Setting } from "./changes";
+import { getSettings, toDifference, type Setting } from "./changes";
 import { CompactValue, DifferenceLines } from "./compactValue";
 import { fitsCell } from "./valuePieces";
 import { Badge } from "./ui";
@@ -12,7 +12,7 @@ import { Icon } from "./icons";
 import { ConditionViewToggle, SharedConditionView, useConditionViews } from "./trees";
 import { useScrollToHash } from "./scrollToHash";
 import { getSettingId, Settings, useSettings } from "./settings";
-import { isSame, readMutation } from "./valueShape";
+import { isSame } from "./valueShape";
 import { Editable, useEditorial, type Path } from "../editable";
 
 type VariationRecord = Record<string, unknown>;
@@ -280,7 +280,7 @@ function SettingBrief(props: { setting: Setting; defaultValue: unknown }) {
         </span>
       )}
       <DifferenceLines
-        differences={changes.map(({ path, value }) => readMutation(path, value))}
+        differences={changes.map(({ path, value }) => toDifference([path, value]))}
         most={MOST_CHANGES}
       />
       {overrides.length > 0 && (

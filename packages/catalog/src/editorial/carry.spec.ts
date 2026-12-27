@@ -7,7 +7,7 @@ import {
   type Follow,
 } from "./carry";
 import { carryField } from "./fieldNames";
-import { renameKey } from "./references";
+import { renameRoot } from "./references";
 import { inItems, inProperty, renameProperty, toType, withRequired } from "./reshape";
 import type { Value } from "./values";
 
@@ -107,7 +107,7 @@ describe("what tests expect of what changes", () => {
     ],
   };
   const rename = (to: string | undefined) => (sets: Value) =>
-    renameKey(sets, "colour", to) as Value;
+    renameRoot(sets, "colour", to) as Value;
 
   test("goes by another name, and only what is of its feature", () => {
     const [first, second] = changeExpected(spec, {

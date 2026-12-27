@@ -1,4 +1,4 @@
-import { removeNamed, renameKey, renameNamed } from "./references";
+import { removeNamed, renameRoot, renameNamed } from "./references";
 
 const feature = {
   variablesSchema: { title: { type: "string" }, titles: { type: "array" } },
@@ -47,7 +47,7 @@ describe("renaming", () => {
   test("a key keeps its place, and one that only starts the same stays", () => {
     expect(
       Object.keys(
-        renameKey({ "a.b": 1, ab: 2, "a[0]": 3, "a:append": 4 }, "a", "z") as Record<
+        renameRoot({ "a.b": 1, ab: 2, "a[0]": 3, "a:append": 4 }, "a", "z") as Record<
           string,
           unknown
         >,

@@ -35,7 +35,7 @@ import {
 } from "./clipboard";
 import { AddEntry, getSchemaOf, insert, startEntry, useOverridden } from "./entries";
 import { Setter } from "./ownVariables";
-import { removeNamed, renameKey } from "./references";
+import { removeNamed, renameRoot } from "./references";
 import {
   drafts,
   openAt,
@@ -677,7 +677,7 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
             );
             if (isVariable) {
               expect(field.definition, {
-                variables: (sets) => renameKey(sets, name, undefined) as Value,
+                variables: (sets) => renameRoot(sets, name, undefined) as Value,
               });
             }
           },

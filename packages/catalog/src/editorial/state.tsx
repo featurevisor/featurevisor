@@ -28,6 +28,7 @@ import {
   withOwnEntry,
   type Path,
   type Value,
+  SPLIT_LISTS,
 } from "./values";
 
 /** Where drafts are kept, unless the browser is told to keep nothing, which it says by throwing */
@@ -173,7 +174,7 @@ export function useReader(set: string | undefined): Read {
 }
 
 /** The definition a page is about */
-export interface Shown {
+interface Shown {
   detail: EntityDetail;
   setKey?: string;
 }
@@ -448,9 +449,6 @@ export function useRead() {
   };
 }
 
-/** The lists that each environment has one of */
-const BY_ENVIRONMENT = ["rules", "force", "overrides"];
-
 /**
  * What a place is of, as in "of germany in production", for whoever goes by the names of controls
  * alone. There is one for each row on a page, and they look alike to anyone who cannot see it.
@@ -461,7 +459,7 @@ export function useWhose(at: Path): string {
   const depth = at.map((part) => typeof part).lastIndexOf("number") + 1;
   const row = depth > 0 ? (read(at.slice(0, depth)) as Value | undefined) : undefined;
   const name = row?.key ?? row?.value;
-  const isIn = BY_ENVIRONMENT.includes(String(list)) && typeof environment === "string";
+  const isIn = SPLIT_LISTS.includes(String(list)) && typeof environment === "string";
   return [
     depth > 0 && ` of ${typeof name === "string" ? name : `number ${Number(at[depth - 1]) + 1}`}`,
     isIn && ` in ${environment}`,

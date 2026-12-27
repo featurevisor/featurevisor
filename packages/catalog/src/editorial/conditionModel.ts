@@ -32,7 +32,7 @@ export interface LeafNode {
   isNew?: boolean;
 }
 
-export type GroupOperator = "and" | "or" | "not";
+type GroupOperator = "and" | "or" | "not";
 
 /** Whether something was written as an expression, a list or a tree, which it is kept as */
 type Form = "expression" | "list" | "tree";

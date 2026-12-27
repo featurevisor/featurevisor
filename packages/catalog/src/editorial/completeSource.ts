@@ -335,7 +335,7 @@ function listKeys(
   const names = [...missing, ...Object.keys(keys).filter((key) => !missing.includes(key))];
   const isNew = others.length === 0 && !place.hasColon && !place.isPart;
   return [
-    ...(isNew ? listWhole(shape, said, writer).filter(() => !writer.isJson) : []),
+    ...(isNew && !writer.isJson ? listWhole(shape, said, writer) : []),
     ...names
       .filter((key) => !others.includes(key))
       .map((key): CompletionItem => {

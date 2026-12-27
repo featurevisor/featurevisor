@@ -157,11 +157,8 @@ const MOST_DIFFERENCES = 3;
  */
 export function Failures(props: { of: Definition; issues: InstructionIssue[] }) {
   const { of, issues } = props;
-  const tests = [
-    ...new Map(
-      issues.map((issue) => readFailure(of, issue).test).map((each) => [idOf(each), each]),
-    ).values(),
-  ];
+  const all = issues.map((issue) => readFailure(of, issue));
+  const tests = [...new Map(all.map(({ test }) => [idOf(test), test])).values()];
   useEntries(tests);
   // They were checked without their files being here
   React.useEffect(() => {
@@ -170,7 +167,6 @@ export function Failures(props: { of: Definition; issues: InstructionIssue[] }) 
   }, [tests.map(idOf).join("\n")]);
   if (issues.length === 0) return null;
 
-  const all = issues.map((issue) => readFailure(of, issue));
   const able = all.filter(({ canExpect }) => canExpect);
   const cases = new Map<string, Failure[]>();
   for (const each of all) {

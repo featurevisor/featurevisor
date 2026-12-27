@@ -2,7 +2,7 @@ import { pairItems } from "./merge";
 import { getAt, identityOf, isRenamed, nameOf, type Path } from "./values";
 
 /** An item that a list no longer has */
-export interface Gone {
+interface Gone {
   /** Its place in the file */
   from: number;
   /** The place it had among those that are left, which is the length of the list for the last */

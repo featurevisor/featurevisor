@@ -1,6 +1,7 @@
 import type { DescribedConfig } from "@featurevisor/types";
 
 import type { CatalogIndex } from "../types";
+import type { Option } from "./parts";
 import type { Read, Schema } from "./schemas";
 import { isObject, type Value } from "./values";
 
@@ -34,8 +35,23 @@ export const oneOfTags = (tags: string[] | undefined): Schema | undefined => {
   return schema && { ...schema, missing: NO_SUCH.tags };
 };
 
-export const keysOf = (index: CatalogIndex | null, type: keyof CatalogIndex["entities"]) =>
+type Kind = keyof CatalogIndex["entities"];
+
+export const keysOf = (index: CatalogIndex | null, type: Kind) =>
   (index?.entities[type] || []).filter(({ archived }) => !archived).map(({ key }) => key);
+
+/** The same of a few kinds, to choose from */
+export const listEntities = (index: CatalogIndex | null, ...kinds: Kind[]): Option[] =>
+  kinds.flatMap((kind) =>
+    (index?.entities[kind] || [])
+      .filter(({ archived }) => !archived)
+      .map(({ key, description }) => ({
+        value: `${kind}:${key}`,
+        label: key,
+        detail: description,
+        kind,
+      })),
+  );
 
 /** Only what there is anything to choose from, or to say of */
 export const compact = (properties: Record<string, Schema | undefined>) =>

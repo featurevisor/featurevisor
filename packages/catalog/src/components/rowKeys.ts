@@ -3,7 +3,7 @@ import * as React from "react";
 import { useEditorial } from "../editable";
 
 /** The rows of a list, and the number that each has for as long as it is there */
-export interface Rows {
+interface Rows {
   items: unknown[];
   keys: number[];
   /** What the next one that is new gets */

@@ -7,8 +7,8 @@ import { useCatalogIndex } from "../useCatalogIndex";
 import { ADD_CLASS, EditArea, INLINE_BUTTON_CLASS, Picker, type Option } from "./parts";
 import { useField, useOpened, useShown } from "./state";
 import { getFreeName } from "./names";
-import { NameInput } from "./texts";
-import { omit } from "./values";
+import { Renamable } from "./texts";
+import { omit, renameKey } from "./values";
 import { RemoveButton } from "./valueInputs";
 
 /** Another variable by its key, or what each property is read from */
@@ -85,7 +85,6 @@ export function CompositionInput(props: {
 }) {
   const { value, onChange } = props;
   const { index } = useCatalogIndex(props.setKey);
-  const [naming, setNaming] = React.useState<string>();
   const sources = getSources(index, props.own);
 
   if (typeof value === "string") {
@@ -107,31 +106,14 @@ export function CompositionInput(props: {
           className="group/row grid min-h-6 min-w-0 grid-cols-[minmax(4rem,1fr)_minmax(0,2fr)_1.5rem] items-start gap-x-4 font-mono text-xs leading-6 text-text"
         >
           <span className="min-w-0">
-            {naming === name ? (
-              <NameInput
-                label="Name of the property"
-                value={name}
-                taken={names}
-                onDone={(next) => {
-                  setNaming(undefined);
-                  if (!next) return;
-                  onChange(
-                    Object.fromEntries(
-                      names.map((each) => [each === name ? next : each, value[each]]),
-                    ),
-                  );
-                }}
-              />
-            ) : (
-              <button
-                type="button"
-                aria-label={`Rename ${name}`}
-                onClick={() => setNaming(name)}
-                className={INLINE_BUTTON_CLASS}
-              >
-                <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
-              </button>
-            )}
+            <Renamable
+              label="Name of the property"
+              name={name}
+              taken={names}
+              onRename={(next) => onChange(renameKey(value, name, next) as Composition)}
+            >
+              <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+            </Renamable>
           </span>
           <span className="min-w-0">
             <SourcePicker

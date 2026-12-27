@@ -159,7 +159,7 @@ export function getIdentity(items: unknown[]): string | undefined {
 }
 
 /** What an object is called among others, or the text of anything plain */
-function getName(value: unknown): string {
+export function getName(value: unknown): string {
   if (typeof value === "string") return value;
   if (!isEntries(value)) return JSON.stringify(value);
   const name = NAMES.find((each) => value[each] !== undefined && isPlain(value[each]));
@@ -237,31 +237,6 @@ export function getDifferences(value: unknown, other: unknown, path: string[] = 
   }
   // Only the order is another, or how often one is there
   return differences.length > 0 ? differences : whole;
-}
-
-const OPERATION = /:(append|prepend|appendUnique|removeValue|after|before|remove)$/;
-
-/** The same for a change that is made to a value, such as `items[key=card].fee` or `tags:append` */
-export function readMutation(key: string, value: unknown): Difference {
-  const operation = OPERATION.exec(key)?.[1];
-  const path = key
-    .replace(OPERATION, "")
-    .split(/\.(?![^[]*\])|(?=\[)/)
-    .filter(Boolean)
-    .map((part) => part.replace(/^\[[^=\]]+=(.*)\]$/, "$1"));
-  switch (operation) {
-    case undefined:
-      return { path, value };
-    case "removeValue":
-      return { path, without: [getName(value)] };
-    case "remove":
-      return { path: path.slice(0, -1), without: path.slice(-1) };
-    case "after":
-    case "before":
-      return { path: path.slice(0, -1), with: [getName(value)] };
-    default:
-      return { path, with: [getName(value)] };
-  }
 }
 
 /** With more digits than a number can hold, which would come to be another one */

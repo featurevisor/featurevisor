@@ -57,6 +57,7 @@ import {
   takesPattern,
   type Read,
   type Schema,
+  getVariableSchema,
 } from "./schemas";
 import { Grip, useSortable } from "./sortable";
 import {
@@ -78,6 +79,7 @@ import { ValueInput } from "./valueEditor";
 import { PlainList } from "./valueInputs";
 import { isExpression } from "./names";
 import { openCreate } from "./wanted";
+import { listEntities } from "./shapes";
 
 /** What every part of an editor needs to know of the project */
 interface Project {
@@ -92,7 +94,7 @@ interface Project {
 }
 
 /** What a schema's own conditions can read besides: the fields of the value it is about */
-export type Inputs = Record<string, Schema>;
+type Inputs = Record<string, Schema>;
 
 /** The fields that conditions at a place can read, which only those within a schema can */
 export function useInputs(at: Path): Inputs | undefined {
@@ -110,7 +112,7 @@ export function useInputs(at: Path): Inputs | undefined {
   );
 }
 
-export interface ConditionsPlace {
+interface ConditionsPlace {
   at: Path;
   /** Whether it has to say who, so that without any condition it is everyone */
   everyone?: boolean;
@@ -211,7 +213,7 @@ function useConditionSettings(at: Path) {
   return { config, inputs, settings };
 }
 
-export function ConditionsEditor(props: {
+function ConditionsEditor(props: {
   at: Path;
   field: Field;
   everyone?: boolean;
@@ -583,16 +585,7 @@ export function getSubjects(index: CatalogIndex | null, inputs?: Inputs): Option
   if (!index) return [];
   let options = subjectLists.get(index);
   if (!options) {
-    options = SUBJECT_KINDS.flatMap((kind) =>
-      index.entities[kind]
-        .filter((entity) => !entity.archived)
-        .map(({ key, description }) => ({
-          value: `${kind}:${key}`,
-          label: key,
-          detail: description,
-          kind,
-        })),
-    );
+    options = listEntities(index, ...SUBJECT_KINDS);
     subjectLists.set(index, options);
   }
   return options;
@@ -689,7 +682,7 @@ function describeSubject(value: string | Value, project: Project) {
     const path = Array.isArray(value.path) ? value.path.map(String) : toParts(value.path);
     const feature = typeof value.feature === "string" ? value.feature : undefined;
     const root = feature
-      ? (read("feature", feature)?.variablesSchema as Record<string, Schema>)?.[value.variable]
+      ? getVariableSchema(read, value.variable, feature)
       : ((read("variable", value.variable) ??
           getKnownSchema(project, "variable", value.variable)) as Schema);
     return {

@@ -279,7 +279,6 @@ export function CodeEditor(props: {
   const text = `${EDITOR_TEXT} ${props.textClassName || "px-4 py-3 text-ui leading-6"} ${
     numbered ? "pl-[calc(2.25rem+var(--digits)*1ch)]" : ""
   }`;
-  const boxRef = React.useRef<HTMLDivElement | null>(null);
   const ownRef = React.useRef<HTMLTextAreaElement | null>(null);
   const textareaRef = props.textareaRef ?? ownRef;
   const drawnRef = React.useRef<HTMLPreElement | null>(null);
@@ -450,7 +449,6 @@ export function CodeEditor(props: {
 
   return (
     <div
-      ref={boxRef}
       data-code=""
       className={`group/code relative ${props.className ?? "card transition-colors focus-within:border-accent"}`}
       style={numbered ? ({ "--digits": digits } as React.CSSProperties) : undefined}

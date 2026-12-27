@@ -117,13 +117,20 @@ function isEmpty(value: Value) {
   return Object.keys(value).length === 0;
 }
 
+/** The same object with one of its values under another name, in its old place */
+export const renameKey = (value: Value, from: string, to: string): Value =>
+  Object.fromEntries(Object.entries(value).map(([key, each]) => [key === from ? to : key, each]));
+
 /** An object without some of its properties */
 export function omit(value: Value, ...keys: string[]): Value {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
 }
 
-/** What has a list for each environment, which one that inherits takes from another */
-const BY_ENVIRONMENT = ["rules", "force", "expose", "overrides", "mutations", "issues"];
+/** The lists that a page has one of for each environment, on tabs of their own */
+export const SPLIT_LISTS = ["rules", "force", "overrides"];
+
+/** All that can be split by environment, which one that inherits takes from another */
+const BY_ENVIRONMENT = [...SPLIT_LISTS, "expose", "mutations", "issues"];
 
 /**
  * The definition with a list of its own for the environment a path is in, when it takes the list

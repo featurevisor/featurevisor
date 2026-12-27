@@ -12,6 +12,12 @@ type Parts = Record<string, unknown>;
 export const splitPath = (path: string) =>
   path.split(/\.(?![^[]*\])|(?=\[)|(?=:[a-zA-Z]+$)/).filter(Boolean);
 
+/** The same without the operation at its end, such as `append`, which comes by itself */
+export function readPath(path: string): [parts: string[], operation?: string] {
+  const parts = splitPath(path);
+  return parts[parts.length - 1]?.startsWith(":") ? [parts, parts.pop()!.slice(1)] : [parts];
+}
+
 export const joinPath = (parts: string[]) =>
   parts.reduce((path, part) => path + (path && !/^[[:]/.test(part) ? "." : "") + part, "");
 
@@ -42,12 +48,11 @@ export function getPlace(value: unknown, path: string): unknown {
   }, value);
 }
 
-const ADDS = [":append", ":prepend", ":appendUnique"];
+const ADDS = ["append", "prepend", "appendUnique"];
 
 /** What is not there of the way a change goes, where that has it do nothing */
 export function findMissing(value: unknown, path: string): string | undefined {
-  const parts = splitPath(path);
-  const operation = /^:/.test(parts[parts.length - 1] ?? "") ? parts.pop() : undefined;
+  const [parts, operation] = readPath(path);
   let current = value;
   for (const [index, part] of parts.entries()) {
     const isLast = index === parts.length - 1;
@@ -73,7 +78,7 @@ export function findMissing(value: unknown, path: string): string | undefined {
 
 /** Whether a change can bring in a place that others then change, as one that adds an item does */
 function adds(path: string, value: unknown) {
-  const operation = /:([a-zA-Z]+)$/.exec(path)?.[1];
+  const [, operation] = readPath(path);
   if (operation === "remove" || operation === "removeValue") return false;
   return operation !== undefined || !isPlain(value);
 }

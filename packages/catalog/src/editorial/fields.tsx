@@ -33,13 +33,12 @@ import {
   INLINE_BUTTON_CLASS,
   INLINE_FIELD_CLASS,
   Picker,
-  REMOVE_KEYS,
   TypedText,
   type Action,
 } from "./parts";
 import { getReadActions } from "./reads";
 import { getRuleSchema, listRules, MESSAGES, VOCABULARIES } from "./rules";
-import type { Read, Schema } from "./schemas";
+import type { Schema } from "./schemas";
 import { Grip, useSortable } from "./sortable";
 import {
   adding,
@@ -48,14 +47,12 @@ import {
   getForms,
   getInside,
   getItemsPart,
-  getOtherType,
   getPartActions,
   getRuleActions,
   idOf,
   listOwnRules,
   lower,
   NAMING,
-  PROPERTIES,
   RuleInput,
   Rules,
   SharedContext,
@@ -64,41 +61,30 @@ import {
   toReadId,
   TypeCell,
   type Inner,
-  type OnChange,
   type PartProps,
   Description,
   useDescription,
+  type SchemaEditorProps,
+  useSchemaEditor,
+  useAddRule,
+  NewProperty,
+  getMenuActions,
+  RequiredSwitch,
+  withForm,
 } from "./structureParts";
-import { NameInput } from "./texts";
+import { Renamable, NameInput } from "./texts";
 import { ValueInput } from "./valueEditor";
 import { RemoveButton } from "./valueInputs";
 import { changeAt, equal, getAt, has, isObject, omit, type Path, type Value } from "./values";
-import { getItems } from "./variables";
 
 /**
  * A schema that forms go by, changed as the card of fields it is read as: every field on its line
  * with its title first, and all that is said of it, in words, where a page says it.
  */
-export function FieldsEditor(props: {
-  schema: Schema;
-  was: Schema | undefined;
-  onChange: OnChange;
-  ofForms: boolean;
-  read: Read;
-  setKey?: string;
-  /** The rule that was only just added, or `properties` for naming the first one */
-  startWith?: string;
-  /** Picks the type of all of it */
-  type: React.ReactNode;
-}) {
-  const { schema, was, onChange, ofForms, read, setKey, startWith } = props;
-  const items = getItems(schema);
+export function FieldsEditor(props: SchemaEditorProps) {
+  const { schema, onChange } = props;
+  const { shared, items, nameFirst } = useSchemaEditor(props);
   const isObjects = (items ?? schema).type === "object";
-  const addProperty = adding(items ? ["items"] : []);
-  const [next, setNext] = React.useState(
-    startWith === PROPERTIES ? addProperty : startWith && idOf([], startWith),
-  );
-  const shared = { root: schema, was, ofForms, read, setKey, next, setNext };
   const changes = React.useMemo(() => collectChanges(schema), [schema]);
   const own: PartProps = { at: [], schema, onChange };
   const holder = items && isObjects ? getItemsPart(own, items) : own;
@@ -119,11 +105,11 @@ export function FieldsEditor(props: {
           )}
           <div className="flex flex-wrap items-center gap-x-1 border-t border-border px-2.5 py-1.5">
             {isObjects && (
-              <AddButton onMouseDown={stayNaming} onClick={() => setNext(addProperty)}>
+              <AddButton onMouseDown={stayNaming} onClick={nameFirst}>
                 Add a property
               </AddButton>
             )}
-            <SayMenu {...own} isRoot scopes={scopes} label="Say more of its values" hasWords />
+            <SayMenu {...own} isRoot scopes={scopes} label="Say more of its values" />
             {(isObjects || items) && <span className="ml-auto pr-1.5">{props.type}</span>}
           </div>
         </div>
@@ -491,9 +477,8 @@ const TEXT: Schema = { type: "string" };
 function SayMenu(
   props: Scoped & {
     label: string;
-    /** All of the schema, which has its own ways of adding a property */
+    /** All of the schema, which has its own ways of adding a property, and room to say what this is */
     isRoot?: boolean;
-    hasWords?: boolean;
     actions?: Array<Action | false | undefined>;
   },
 ) {
@@ -502,26 +487,18 @@ function SayMenu(
   const said = getAnnotations(schema);
   const details = nullableOf(schema) ?? schema;
   const isAnything = schema.type === ANYTHING.type;
-  const add = (key: string, initial: unknown, inItems?: boolean) => {
-    setNext(idOf(inItems ? [...at, "items"] : at, key));
-    onChange(
-      inItems
-        ? { ...schema, items: { ...(schema.items as Schema), [key]: initial } }
-        : { ...schema, [key]: initial },
-    );
-  };
+  const add = useAddRule(props);
   const annotate = (name: string, initial: unknown) => {
     setNext(idOf(at, name === "title" ? name : `annotations/${name}`));
     // Words are waited for, and anything else is something to begin with
     if (initial !== "") onChange(withAnnotations(schema, { ...said, [name]: initial }));
   };
-  const isSaidApart = ({ label }: Action) => !/^(Each item: )?(annotations|messages)$/i.test(label);
   const rules = isAnything
     ? []
     : (isRoot
         ? getRuleActions(schema, root, true, add)
         : getPartActions(schema, root, true, add)
-      ).filter(isSaidApart);
+      ).filter(({ word }) => word !== "annotations" && word !== "messages");
   const all = (getRuleSchema("annotations", schema, root, read)?.properties ?? {}) as Record<
     string,
     Schema
@@ -569,7 +546,7 @@ function SayMenu(
       },
   ];
   if (actions.filter(Boolean).length === 0) return null;
-  return props.hasWords ? (
+  return isRoot ? (
     <ActionMenu label={props.label} className={ADD_CLASS} actions={actions}>
       <Icon name="plus" className="h-3.5 w-3.5" />
       Add a rule or a text
@@ -589,7 +566,7 @@ function SayMenu(
 /** The fields of an object, and those that each of its forms has besides */
 function Fields(props: Scoped & { isNested?: boolean }) {
   const { at, schema, onChange, scopes, isNested } = props;
-  const { next, setNext } = React.useContext(SharedContext);
+  const { next } = React.useContext(SharedContext);
   const { named, names, other, forms, add } = getInside(props);
   const variants = variantsOf(schema);
   const key = variants?.key;
@@ -601,15 +578,7 @@ function Fields(props: Scoped & { isNested?: boolean }) {
   ];
   const nameNew = (after?: string) => (
     <div className={`${getFieldClass(isNested)} font-mono text-ui`}>
-      <NameInput
-        label={NAMING}
-        value=""
-        taken={names}
-        onDone={(name) => {
-          setNext(name ? idOf([...at, "properties", name], "type") : undefined);
-          if (name) add(name, after);
-        }}
-      />
+      <NewProperty {...{ at, after, add }} taken={names} />
     </div>
   );
   return (
@@ -696,7 +665,7 @@ function putFirst(named: Inner[], key: string, { at, schema, onChange }: PartPro
 
 /** What a form of an object is, above the fields that it has by itself */
 function FormLabel(props: Inner & Scoped & { isNested?: boolean }) {
-  const { at, name, schema, onRemove } = props;
+  const { at, name, schema } = props;
   const { setNext } = React.useContext(SharedContext);
   return (
     <div
@@ -717,9 +686,7 @@ function FormLabel(props: Inner & Scoped & { isNested?: boolean }) {
           label={`More for “${name}”`}
           align="right"
           className={`with-part ${ICON_BUTTON_CLASS}`}
-          actions={[
-            onRemove && { label: "Delete", tone: "danger", keys: REMOVE_KEYS, run: onRemove },
-          ]}
+          actions={[getMenuActions(props, setNext).remove]}
         />
       </span>
     </div>
@@ -744,11 +711,12 @@ function Field(
     },
 ) {
   const { at, schema, onChange, name, scopes, isNested, chooses } = props;
-  const { onMove, onRename, onRequire, onRemove, onRequireWith, requiredWith = [] } = props;
+  const { onMove, onRename, onRequire, onRequireWith, requiredWith = [] } = props;
   const siblings = (props.taken ?? []).filter((each) => each !== name);
   const { next, setNext } = React.useContext(SharedContext);
   const changes = React.useContext(ChangesContext);
-  const [isNaming, setNaming] = React.useState(false);
+  const naming = React.useState(false);
+  const { addAfter, require, remove } = getMenuActions(props, setNext);
   // Only once another is there, unless it always is
   const isWith = !props.isRequired && (requiredWith.length > 0 || next === idOf(at, "with"));
   const { item, grip } = useSortable({ label: name, onMove: onMove ?? (() => undefined) });
@@ -799,32 +767,21 @@ function Field(
         <span
           className={`${FIELD_NAME_CLASS} pointer-coarse:max-sm:pr-18 ${onRename ? "" : "!font-sans"}`}
         >
-          {isNaming ? (
-            <NameInput
-              label={NAMING}
-              value={name}
-              taken={props.taken}
-              onDone={(to) => {
-                setNaming(false);
-                if (to) onRename!(to);
-              }}
-            />
-          ) : onRename ? (
-            <button
-              type="button"
-              data-set=""
-              data-renames=""
-              aria-label={`Rename ${name}`}
-              onClick={() => setNaming(true)}
-              className={INLINE_BUTTON_CLASS}
-            >
+          <Renamable
+            {...{ name, onRename, naming }}
+            label={NAMING}
+            taken={props.taken}
+            data-set=""
+            data-renames=""
+          >
+            {onRename ? (
               <span>
                 <Breakable name={name} />
               </span>
-            </button>
-          ) : (
-            name
-          )}
+            ) : (
+              name
+            )}
+          </Renamable>
         </span>
         <span data-line="" className={FIELD_TYPE_CLASS}>
           <span className="inline-flex text-xs">
@@ -874,16 +831,7 @@ function Field(
               </Picker>
             </span>
           ) : onRequire ? (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={Boolean(props.isRequired)}
-              aria-label={`${name} is required`}
-              onClick={() => onRequire(!props.isRequired)}
-              className={`${INLINE_BUTTON_CLASS} text-xs text-faint ${props.isRequired ? "" : "with-part"}`}
-            >
-              {props.isRequired ? "required" : "optional"}
-            </button>
+            <RequiredSwitch {...props} className="text-xs" />
           ) : (
             props.isRequired && <span className="text-xs text-faint">required</span>
           )}
@@ -905,8 +853,7 @@ function Field(
               },
               forms && {
                 label: "Another form",
-                run: () =>
-                  onChange({ ...schema, oneOf: [...forms, { type: getOtherType(schema, forms) }] }),
+                run: () => onChange(withForm(schema, forms)),
               },
             ]}
           />
@@ -914,16 +861,10 @@ function Field(
             label={`More for ${name}`}
             className={`with-part ${ICON_BUTTON_CLASS}`}
             actions={[
-              onRename && { label: "Rename", run: () => setNaming(true) },
+              onRename && { label: "Rename", run: () => naming[1](true) },
               !isAnything && describeIt,
-              onRename && {
-                label: "Add a property after it",
-                run: () => setNext(adding(at.slice(0, -2), name)),
-              },
-              onRequire && {
-                label: props.isRequired ? "Make it optional" : "Make it required",
-                run: () => onRequire(!props.isRequired),
-              },
+              addAfter,
+              require,
               onRequireWith &&
                 !props.isRequired &&
                 requiredWith.length === 0 &&
@@ -938,7 +879,7 @@ function Field(
                     (place, key) => setNext(toReadId(place, key)),
                     (place, key) => setNext(toMissingId(place, key)),
                   )),
-              onRemove && { label: "Delete", tone: "danger", keys: REMOVE_KEYS, run: onRemove },
+              remove,
             ]}
           />
         </span>

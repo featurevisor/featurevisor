@@ -6,15 +6,14 @@ import { getUnsaidNames, IssueValueLine, NothingYet } from "../components/issueV
 import { RULE_CHANGES_CLASS } from "../components/ruleChanges";
 import type { Places } from "../editable";
 import { useInputs } from "./conditions";
-import { ADD_CLASS, EditArea, ICON_BUTTON_CLASS, INLINE_BUTTON_CLASS, openInPlace } from "./parts";
+import { ADD_CLASS, EditArea, ICON_BUTTON_CLASS, openInPlace } from "./parts";
 import { ReadInput } from "./readInput";
 import { ANY_VALUE, getSource } from "./reads";
-import { renameKey } from "./references";
 import { useField, useOpened, useRead, useReader } from "./state";
-import { NameInput } from "./texts";
+import { NameInput, Renamable } from "./texts";
 import { ValueInput } from "./valueEditor";
 import { ASIDE, RemoveButton } from "./valueInputs";
-import { isObject, omit, stepOf, type Value } from "./values";
+import { isObject, omit, renameKey, stepOf, type Value } from "./values";
 import type { Schema } from "./schemas";
 
 /** Where the value of a name that has none yet is asked for */
@@ -64,11 +63,17 @@ export function IssueValuesControl({
       <IssueValueLine
         key={name}
         name={
-          <Name
+          // What a message calls it, which can be another name
+          <Renamable
+            label="Its name in the message"
             name={name}
             taken={Object.keys(values)}
-            onRename={isSaid ? (to) => put(renameKey(values, name, to) as Value) : undefined}
-          />
+            onRename={isSaid ? (to) => put(renameKey(values, name, to)) : undefined}
+            data-tip="Rename"
+            className="[overflow-wrap:anywhere]"
+          >
+            <Breakable name={name} />
+          </Renamable>
         }
       >
         {isReading || !isSaid ? (
@@ -173,36 +178,5 @@ export function IssueValuesControl({
     >
       {children}
     </EditArea>
-  );
-}
-
-/** What a message calls it, which can be another name */
-function Name(props: { name: string; taken: string[]; onRename?: (name: string) => void }) {
-  const { name, onRename } = props;
-  const [isNaming, setNaming] = React.useState(false);
-  if (!onRename) return <Breakable name={name} />;
-  if (isNaming) {
-    return (
-      <NameInput
-        label="Its name in the message"
-        value={name}
-        taken={props.taken}
-        onDone={(next) => {
-          setNaming(false);
-          if (next) onRename(next);
-        }}
-      />
-    );
-  }
-  return (
-    <button
-      type="button"
-      data-tip="Rename"
-      aria-label={`Rename ${name}`}
-      onClick={() => setNaming(true)}
-      className={`${INLINE_BUTTON_CLASS} [overflow-wrap:anywhere]`}
-    >
-      <Breakable name={name} />
-    </button>
   );
 }

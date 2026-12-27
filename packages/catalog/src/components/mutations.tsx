@@ -98,7 +98,7 @@ export function Place(props: { path: string }) {
 export const Removed = () => <span className="font-sans text-ui text-muted">removed</span>;
 
 /** One change on a line of its own: where, what it does there, and with what */
-export function ChangeLine(props: {
+function ChangeLine(props: {
   path: string;
   value: unknown;
   /** Where the order of all of them matters */

@@ -40,7 +40,7 @@ function joinPath(first: string, second: string) {
  * ------------------------------------------------------------------------- */
 
 /** A mutation or an issue entry, as a link to its card on the Mutations or Issues tab. */
-export interface RuleLink {
+interface RuleLink {
   key: string;
   kind: "mutation" | "issue";
   to: { pathname: string; hash: string };
@@ -48,7 +48,7 @@ export interface RuleLink {
   environments: string[];
 }
 
-export type Changes = Map<string, RuleLink[]>;
+type Changes = Map<string, RuleLink[]>;
 
 export const ChangesContext = React.createContext<Changes>(new Map());
 
@@ -538,7 +538,7 @@ function FieldRow(props: {
 }
 
 /** A vocabulary a schema's annotations or choices follow: a referenced schema, or one written inline. */
-export function Vocabulary(props: { label: string; schema: unknown; setKey?: string }) {
+function Vocabulary(props: { label: string; schema: unknown; setKey?: string }) {
   if (!isNode(props.schema)) return null;
   return (
     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">

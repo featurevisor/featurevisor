@@ -136,7 +136,7 @@ function createFindTaker(items: unknown[], read: Read, settings: ExpressionSetti
 }
 
 /** The places of entries that are never reached, by the place of the one that takes their users */
-export type Unreached = Map<number, number[]>;
+type Unreached = Map<number, number[]>;
 
 /** Each row of a list asks for the same, which is only worked out once for as long as it holds */
 const found = new WeakMap<

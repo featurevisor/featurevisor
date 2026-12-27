@@ -5,7 +5,6 @@ import {
   getShape,
   needsQuotes,
   readJson,
-  readMutation,
 } from "./valueShape";
 
 const methods = [
@@ -120,14 +119,5 @@ describe("how one value differs from another", () => {
     expect(getDifferences(["a"], ["a", "b"])).toEqual([{ path: [], without: ["b"] }]);
     // Another order is all there is to say
     expect(getDifferences(["b", "a"], ["a", "b"])).toEqual([{ path: [], value: ["b", "a"] }]);
-  });
-
-  test("is what a mutation says", () => {
-    expect(readMutation("cta.label", "Buy")).toEqual({ path: ["cta", "label"], value: "Buy" });
-    expect(readMutation("[key=a.b].fee", 0)).toEqual({ path: ["a.b", "fee"], value: 0 });
-    expect(readMutation("tags:append", "new")).toEqual({ path: ["tags"], with: ["new"] });
-    expect(readMutation("tags:removeValue", "old")).toEqual({ path: ["tags"], without: ["old"] });
-    expect(readMutation("cta.url:remove", null)).toEqual({ path: ["cta"], without: ["url"] });
-    expect(readMutation("[key=card]:after", methods[1])).toEqual({ path: [], with: ["ideal"] });
   });
 });

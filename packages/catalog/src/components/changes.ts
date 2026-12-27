@@ -1,13 +1,11 @@
 import { applyVariableOperations } from "@featurevisor/sdk";
 import type { VariableMutationOperation, VariableValue } from "@featurevisor/types";
 
-import { getMutationEntries, readKey, readSelector, splitPath } from "./mutationPath";
-import { isEntries } from "./valueShape";
+import { getMutationEntries, joinPath, readKey, readPath, readSelector } from "./mutationPath";
+import { getName, isEntries, type Difference } from "./valueShape";
 
 /** A change of a value: where it goes, as its file writes it, and what it puts there */
 export type Change = [path: string, value: unknown];
-
-const isOperation = (part: string | undefined) => /^:/.test(part ?? "");
 
 /** What an item is chosen by may be a number or the like, though it is always written as text */
 function readChosen(text: string): Array<string | number | boolean | null> {
@@ -21,8 +19,7 @@ function readChosen(text: string): Array<string | number | boolean | null> {
 }
 
 function toOperation([path, value]: Change): VariableMutationOperation {
-  const parts = splitPath(path);
-  const op = isOperation(parts[parts.length - 1]) ? parts.pop()!.slice(1) : "set";
+  const [parts, op = "set"] = readPath(path);
   const way = parts.map((part) => {
     const selector = readSelector(part);
     if (selector) return { select: { property: selector[0], values: readChosen(selector[1]) } };
@@ -49,7 +46,7 @@ export function applyChanges(value: unknown, changes: Change[]): unknown {
 export type Deed = "set" | "add" | "take" | "remove";
 
 /** A change as it is read, rather than as it is written */
-export interface ReadChange {
+interface ReadChange {
   /** Where, with items of a list by what they go by */
   place: string;
   deed: Deed;
@@ -59,12 +56,14 @@ export interface ReadChange {
 
 const SIDES: Record<string, string> = { before: "before", after: "after", prepend: "start of" };
 
+/** Where a change goes, with items of a list by what they go by */
+function readPlace(path: string): [place: string[], operation?: string] {
+  const [parts, operation] = readPath(path);
+  return [parts.map((part) => readSelector(part)?.[1] ?? part), operation];
+}
+
 export function readChange(path: string): ReadChange {
-  const parts = splitPath(path);
-  const operation = isOperation(parts[parts.length - 1]) ? parts.pop()!.slice(1) : undefined;
-  const place = parts
-    .map((part) => readSelector(part)?.[1] ?? part)
-    .reduce((all, part) => all + (all && !part.startsWith("[") ? "." : "") + part, "");
+  const [parts, operation] = readPlace(path);
   const deed =
     operation === undefined
       ? "set"
@@ -73,7 +72,25 @@ export function readChange(path: string): ReadChange {
         : operation === "removeValue"
           ? "take"
           : "add";
-  return { place, deed, side: operation && SIDES[operation] };
+  return { place: joinPath(parts), deed, side: operation && SIDES[operation] };
+}
+
+/** The same with what it puts there, as one way in which a value is not what it was */
+export function toDifference([path, value]: Change): Difference {
+  const [place, operation] = readPlace(path);
+  switch (operation) {
+    case undefined:
+      return { path: place, value };
+    case "removeValue":
+      return { path: place, without: [getName(value)] };
+    case "remove":
+      return { path: place.slice(0, -1), without: place.slice(-1) };
+    case "after":
+    case "before":
+      return { path: place.slice(0, -1), with: [getName(value)] };
+    default:
+      return { path: place, with: [getName(value)] };
+  }
 }
 
 /** One of an array's items may be another one once the changes before it are made */
@@ -81,7 +98,7 @@ const isMovable = (part: string) => /^\[\d+\]$/.test(part);
 
 /** Whether changes come to something else in another order, as those of one place do */
 export function isOrdered(paths: string[]): boolean {
-  const ways = paths.map((path) => splitPath(path).filter((part) => !isOperation(part)));
+  const ways = paths.map((path) => readPath(path)[0]);
   return ways.some((way, index) =>
     ways.slice(index + 1).some((other) => {
       const shared = Math.min(way.length, other.length);

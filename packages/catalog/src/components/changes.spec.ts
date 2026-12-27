@@ -1,4 +1,11 @@
-import { applyChanges, getGiven, getSettings, isOrdered, readChange } from "./changes";
+import {
+  applyChanges,
+  getGiven,
+  getSettings,
+  isOrdered,
+  readChange,
+  toDifference,
+} from "./changes";
 
 describe("changes of a value", () => {
   it.each([
@@ -13,6 +20,17 @@ describe("changes of a value", () => {
     ["[id=sale]:remove", { place: "sale", deed: "remove" }],
   ])("reads %s", (path, expected) => {
     expect(readChange(path)).toEqual({ side: undefined, ...expected });
+  });
+
+  it.each([
+    ["cta.label", "Buy", { path: ["cta", "label"], value: "Buy" }],
+    ["[key=a.b].fee", 0, { path: ["a.b", "fee"], value: 0 }],
+    ["tags:append", "new", { path: ["tags"], with: ["new"] }],
+    ["tags:removeValue", "old", { path: ["tags"], without: ["old"] }],
+    ["cta.url:remove", null, { path: ["cta"], without: ["url"] }],
+    ["[key=card]:after", { key: "ideal", fee: 0 }, { path: [], with: ["ideal"] }],
+  ])("is a difference of what %s says", (path, value, expected) => {
+    expect(toDifference([path, value])).toEqual(expected);
   });
 
   it("comes to what datafiles have, and leaves out what cannot be done", () => {

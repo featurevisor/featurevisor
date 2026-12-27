@@ -18,6 +18,7 @@ import {
   takesPattern,
   takesValue,
   type Schema,
+  getVariableSchema,
 } from "./schemas";
 import {
   BOOLEAN,
@@ -28,6 +29,7 @@ import {
   oneOf,
   STRING,
   type Project,
+  listEntities,
 } from "./shapes";
 import { getAt, has, isObject, omit, type Value } from "./values";
 
@@ -367,7 +369,7 @@ function getEvaluationSchema(
 const LOGIC = ["and", "or", "not"] as const;
 
 /** One check: whether a feature is on, whether a segment matches, or what a variable compares to */
-export function getCheckShape(project: Project): Schema {
+function getCheckShape(project: Project): Schema {
   return {
     type: "object",
     starts: () => listCheckStarts(project),
@@ -378,15 +380,7 @@ export function getCheckShape(project: Project): Schema {
 /** Everything a check can be about, with the least it has to say of each */
 export function listCheckStarts({ index }: Project): Array<Option & { first: unknown }> {
   const list = (kind: "feature" | "variable" | "segment", start: (key: string) => Value) =>
-    (index?.entities[kind] || [])
-      .filter(({ archived }) => !archived)
-      .map(({ key, description }) => ({
-        value: `${kind}:${key}`,
-        label: key,
-        detail: description,
-        kind,
-        first: start(key),
-      }));
+    listEntities(index, kind).map((option) => ({ ...option, first: start(option.label) }));
   return [
     ...list("feature", (feature) => ({ feature, enabled: true })),
     ...list("variable", (variable) => ({ variable, operator: "exists" })),
@@ -530,13 +524,8 @@ function describeReference(
 }
 
 function getCompared({ read }: Project, reference: Value) {
-  const own =
-    "feature" in reference
-      ? (read("feature", String(reference.feature))?.variablesSchema as Value | undefined)?.[
-          String(reference.variable)
-        ]
-      : read("variable", String(reference.variable));
-  const root = isObject(own) ? own : undefined;
+  const feature = "feature" in reference ? String(reference.feature) : undefined;
+  const root = getVariableSchema(read, String(reference.variable), feature);
   const path = Array.isArray(reference.path)
     ? reference.path.map(String)
     : typeof reference.path === "string" && reference.path

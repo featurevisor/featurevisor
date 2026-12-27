@@ -20,10 +20,9 @@ import {
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
   openInPlace,
-  REMOVE_KEYS,
 } from "./parts";
 import { VOCABULARIES } from "./rules";
-import { getValueKind, type Read, type Schema } from "./schemas";
+import { getValueKind, type Schema } from "./schemas";
 import { Grip, useSortable } from "./sortable";
 import { useField, useOpened, useReader, useShown } from "./state";
 import {
@@ -35,7 +34,6 @@ import {
   getForms,
   getInside,
   getItemsPart,
-  getOtherType,
   getPartActions,
   idOf,
   listOwnRules,
@@ -50,13 +48,19 @@ import {
   stayNaming,
   TypeCell,
   type Inner,
-  type OnChange,
   type PartProps,
   Description,
   isDescribing,
   useDescription,
+  type SchemaEditorProps,
+  useSchemaEditor,
+  useAddRule,
+  NewProperty,
+  getMenuActions,
+  RequiredSwitch,
+  withForm,
 } from "./structureParts";
-import { NameInput } from "./texts";
+import { Renamable } from "./texts";
 import { useAdder } from "./valueEditor";
 import { ASIDE, RemoveButton } from "./valueInputs";
 import { isObject, omit, stepOf } from "./values";
@@ -95,7 +99,6 @@ export function StructureControl({ at, children }: Places["structure"] & React.P
     ) : (
       <RuleMenu
         schema={schema}
-        root={schema}
         ofForms={ofForms}
         onAdd={(key, initial) => {
           field.set({ ...schema, [key]: initial });
@@ -179,24 +182,9 @@ interface Columns {
 const ColumnsContext = React.createContext<Columns>(undefined!);
 
 /** Each part of a value on a line of its own, as it is read, and all that is said of it there */
-function StructureEditor(props: {
-  schema: Schema;
-  was: Schema | undefined;
-  onChange: OnChange;
-  ofForms: boolean;
-  read: Read;
-  setKey?: string;
-  /** The rule that was only just added, or `properties` for naming the first one */
-  startWith?: string;
-  /** Picks the type of all of it */
-  type: React.ReactNode;
-}) {
-  const { schema, was, onChange, ofForms, read, setKey, startWith } = props;
-  const items = getItems(schema);
-  const addProperty = adding(items ? ["items"] : []);
-  const [next, setNext] = React.useState(
-    startWith === PROPERTIES ? addProperty : startWith && idOf([], startWith),
-  );
+function StructureEditor(props: SchemaEditorProps) {
+  const { schema, onChange, ofForms } = props;
+  const { shared, items, nameFirst } = useSchemaEditor(props);
   const parts = listParts(schema);
   // Those that it is read with, and any that something is said for, for as long as it is open
   const columns = React.useRef({ hasRequired: false, hasRules: false, hasDescriptions: false });
@@ -206,14 +194,13 @@ function StructureEditor(props: {
     hasRules: columns.current.hasRules || now.hasRules,
     hasDescriptions:
       columns.current.hasDescriptions ||
-      isDescribing(next) ||
+      isDescribing(shared.next) ||
       parts.some(({ description }) => description !== undefined),
   };
   const { hasRequired, hasDescriptions } = columns.current;
   // The last one there is takes nothing from the others
   const hasRules = columns.current.hasRules || !hasDescriptions;
   const isObjects = (items ?? schema).type === "object";
-  const shared = { root: schema, was, ofForms, read, setKey, next, setNext };
   const vocabularies = ofForms ? VOCABULARIES.filter(({ key }) => isObject(schema[key])) : [];
   const own: PartProps = { at: [], schema, onChange };
   const isTable = parts.length > 0 || vocabularies.length > 0 || schema.type === "object";
@@ -251,16 +238,15 @@ function StructureEditor(props: {
             className={`-ml-1.5 flex flex-wrap items-center gap-x-1 ${isTable ? "-mb-1 mt-4 [.card_&]:mt-1" : ""}`}
           >
             {isObjects && (
-              <AddButton onMouseDown={stayNaming} onClick={() => setNext(addProperty)}>
+              <AddButton onMouseDown={stayNaming} onClick={nameFirst}>
                 Add a property
               </AddButton>
             )}
             <RuleMenu
               schema={schema}
-              root={schema}
               ofForms={ofForms}
               onAdd={(key, initial) => {
-                setNext(idOf([], key));
+                shared.setNext(idOf([], key));
                 onChange({ ...schema, [key]: initial });
               }}
             />
@@ -275,7 +261,7 @@ function StructureEditor(props: {
 /** What is inside a value: its properties, any others it takes, its forms, or what a list has */
 function Parts(props: PartProps & { depth: number }) {
   const { at, schema, depth } = props;
-  const { next, setNext } = React.useContext(SharedContext);
+  const { next } = React.useContext(SharedContext);
   const items = getItems(schema);
   if (items) {
     const own = getItemsPart(props, items);
@@ -290,15 +276,7 @@ function Parts(props: PartProps & { depth: number }) {
   const nameNew = (after?: string) => (
     <div role="row" className={STRUCTURE_ROW_CLASS}>
       <span role="cell" className={`${getCellClass(false)} font-mono`} style={getStep(depth)}>
-        <NameInput
-          label={NAMING}
-          value=""
-          taken={names}
-          onDone={(name) => {
-            setNext(name ? idOf([...at, "properties", name], "type") : undefined);
-            if (name) add(name, after);
-          }}
-        />
+        <NewProperty {...{ at, after, add }} taken={names} />
       </span>
     </div>
   );
@@ -327,10 +305,10 @@ const GROUP_CLASS = "col-span-full grid grid-cols-subgrid";
 
 /** One part on its line, with what is inside it below */
 function Part(props: Inner & { depth: number }) {
-  const { at, schema, onChange, name, depth, onMove, onRename, onRequire, onRemove } = props;
+  const { at, schema, onChange, name, depth, onMove, onRename, onRequire } = props;
   const { root, ofForms, next, setNext } = React.useContext(SharedContext);
   const { hasRequired, hasRules, hasDescriptions } = React.useContext(ColumnsContext);
-  const [isNaming, setNaming] = React.useState(false);
+  const naming = React.useState(false);
   const { item, grip } = useSortable({ label: name, onMove: onMove ?? (() => undefined) });
   const own = { at, schema, onChange };
   const [isDescribed, describeIt] = useDescription(own);
@@ -340,57 +318,35 @@ function Part(props: Inner & { depth: number }) {
   const cell = getCellClass(false);
   // The type of one that was only just named, after which the next is named, as in a file
   const isChoosing = next === idOf(at, "type");
-  const add = (key: string, initial: unknown, inItems?: boolean) => {
-    setNext(idOf(inItems ? [...at, "items"] : at, key));
-    onChange(
-      inItems
-        ? { ...schema, items: { ...(schema.items as Schema), [key]: initial } }
-        : { ...schema, [key]: initial },
-    );
-  };
+  const add = useAddRule(own);
   const rules = isAnything ? [] : getPartActions(schema, root, ofForms, add);
+  const { addAfter, require, remove } = getMenuActions(props, setNext);
   // What is most likely to come next is one press away, and anything else is in the menu
   const [hint, plus] =
     type === "object"
       ? ["Add a property", () => setNext(adding(getFolded(schema) ? [...at, "items"] : at))]
       : forms
-        ? [
-            "Add another form",
-            () => onChange({ ...schema, oneOf: [...forms, { type: getOtherType(schema, forms) }] }),
-          ]
+        ? ["Add another form", () => onChange(withForm(schema, forms))]
         : [];
 
   return (
     <div {...(onMove ? item : {})} className={`relative ${GROUP_CLASS}`}>
       {onMove && <Grip {...grip} className="in-table" dotsClassName="mt-1.5 [.card_&]:mt-0" />}
       <div role="row" data-part="row" className={STRUCTURE_ROW_CLASS}>
-        <span role="cell" className={`${cell} flex items-start`} style={getStep(depth)}>
-          {isNaming ? (
-            <span className="font-mono text-text">
-              <NameInput
-                label="Name of the property"
-                value={name}
-                taken={props.taken}
-                onDone={(to) => {
-                  setNaming(false);
-                  if (to) onRename!(to);
-                }}
-              />
-            </span>
-          ) : onRename ? (
-            <button
-              type="button"
-              data-set=""
-              data-renames=""
-              aria-label={`Rename ${name}`}
-              onClick={() => setNaming(true)}
-              className={INLINE_BUTTON_CLASS}
-            >
-              <PartLabel name={name} isNamed />
-            </button>
-          ) : (
-            <PartLabel name={name} isNamed={false} />
-          )}
+        <span
+          role="cell"
+          className={`${cell} flex items-start ${onRename ? "font-mono" : ""}`}
+          style={getStep(depth)}
+        >
+          <Renamable
+            {...{ name, onRename, naming }}
+            label={NAMING}
+            taken={props.taken}
+            data-set=""
+            data-renames=""
+          >
+            <PartLabel name={name} isNamed={Boolean(onRename)} />
+          </Renamable>
         </span>
         <span role="cell" data-own="" className={`${cell} flex items-start`}>
           <TypeCell
@@ -408,18 +364,7 @@ function Part(props: Inner & { depth: number }) {
         </span>
         {hasRequired && (
           <span role="cell" data-own="" className={`${cell} flex items-start`}>
-            {onRequire && (
-              <button
-                type="button"
-                role="switch"
-                aria-checked={Boolean(props.isRequired)}
-                aria-label={`${name} is required`}
-                onClick={() => onRequire(!props.isRequired)}
-                className={`${INLINE_BUTTON_CLASS} text-faint ${props.isRequired ? "" : "with-part"}`}
-              >
-                {props.isRequired ? "required" : "optional"}
-              </button>
-            )}
+            {onRequire && <RequiredSwitch {...props} />}
           </span>
         )}
         <span
@@ -472,22 +417,13 @@ function Part(props: Inner & { depth: number }) {
             align="right"
             className={`with-part ${ICON_BUTTON_CLASS}`}
             actions={[
-              onRename && { label: "Rename", run: () => setNaming(true) },
+              onRename && { label: "Rename", run: () => naming[1](true) },
               !isAnything && describeIt,
               !hasRules && plus && { label: hint!, run: plus },
-              props.isNamed && {
-                label: "Add a property after it",
-                run: () => setNext(adding(at.slice(0, -2), name)),
-              },
-              onRequire && {
-                label: props.isRequired ? "Make it optional" : "Make it required",
-                run: () => onRequire(!props.isRequired),
-              },
-              rules.length > 0 && {
-                label: describeAdding(schema, ofForms),
-                actions: rules,
-              },
-              onRemove && { label: "Delete", tone: "danger", keys: REMOVE_KEYS, run: onRemove },
+              addAfter,
+              require,
+              rules.length > 0 && { label: describeAdding(schema, ofForms), actions: rules },
+              remove,
             ]}
           />
         </span>

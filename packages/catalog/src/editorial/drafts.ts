@@ -34,7 +34,7 @@ export interface DefinitionFile {
 }
 
 /** What the reader changed: a definition's value, beside the file it began from */
-export interface Draft {
+interface Draft {
   base: DefinitionFile;
   value: Value;
   /** The file as typed, when it was */
@@ -58,7 +58,7 @@ export type Problem = InstructionIssue & {
 };
 
 /** What the project makes of a draft, as if it were saved */
-export interface Check {
+interface Check {
   problems: Problem[];
   /** Of other definitions, which need this one as it was, such as a segment that is archived */
   elsewhere: InstructionIssue[];
@@ -136,7 +136,7 @@ const tellKeys = ([{ key, set }, ...others]: Definition[]) =>
 const isFollowed = (entry: Entry, other: Entry) =>
   entry.past.some(({ order }) => other.past.some((step) => step.order === order));
 
-/** The same for an issue that is told twice */
+/** What two tellings of one issue have in common */
 function sayIssue(issue: InstructionIssue) {
   const about = definitionOf(issue);
   return [about && idOf(about), issue.path, issue.message].join(" ");

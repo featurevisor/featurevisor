@@ -484,7 +484,7 @@ export function SyncButton(shown: Shown) {
  * Nothing where there is something to pull, as nothing is taken there before that is here, or where
  * the branch is gone, as one that was merged would be there again
  */
-export function PushButton({ isListed, ...shown }: Shown & { isListed?: boolean }) {
+function PushButton({ isListed, ...shown }: Shown & { isListed?: boolean }) {
   const { state, busy } = useCommitting();
   const { branch, remote } = state ?? {};
   if (!branch || !remote || !isPushable(remote)) return null;

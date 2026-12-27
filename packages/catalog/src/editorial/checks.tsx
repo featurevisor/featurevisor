@@ -21,9 +21,8 @@ import {
   type Action,
   type Option,
 } from "./parts";
-import { renameKey } from "./references";
 import { getChoices, OPERATOR_HINTS, shapeOf, takesNothing, type Schema } from "./schemas";
-import type { Project } from "./shapes";
+import { keysOf, listEntities, type Project } from "./shapes";
 import { openAt, useConfig, useField, useOpened, useReader, useShown } from "./state";
 import {
   beginCheck,
@@ -35,7 +34,7 @@ import {
   settleCheck,
 } from "./testShapes";
 import { ValueInput } from "./valueEditor";
-import { equal, isObject, omit, stepOf, type Value } from "./values";
+import { equal, isObject, omit, renameKey, stepOf, type Value } from "./values";
 
 /*
  * What one check of an assertion says, changed in the sentence that it is read as. A group of them
@@ -87,7 +86,7 @@ export function CheckControl(props: Places["check"] & React.PropsWithChildren) {
             inWords: true,
           }))}
           chosen={[logic]}
-          onChoose={(next) => field.update((now) => renameKey(now || {}, logic, next) as Value)}
+          onChoose={(next) => field.update((now) => renameKey(now || {}, logic, next))}
           className={WORDS_CLASS}
         >
           {children}
@@ -589,8 +588,6 @@ type Other = Option & { reference: Value };
 /** What it can be compared to in place of a value: what is nearest to it first */
 function listOthers({ index }: Project, check: Value, properties: Record<string, Schema>): Other[] {
   const { feature } = check;
-  const list = (kind: "feature" | "variable") =>
-    (index?.entities[kind] || []).filter(({ archived }) => !archived);
   return [
     ...(feature === undefined ? [] : toChoices(properties.variable)).map((variable) => ({
       value: `own:${variable}`,
@@ -598,16 +595,13 @@ function listOthers({ index }: Project, check: Value, properties: Record<string,
       detail: `of ${feature}`,
       reference: { feature, variable },
     })),
-    ...list("variable").map(({ key, description }) => ({
-      value: `variable:${key}`,
-      label: key,
-      detail: description,
-      kind: "variable" as const,
-      reference: { variable: key },
+    ...listEntities(index, "variable").map((option) => ({
+      ...option,
+      reference: { variable: option.label },
     })),
-    ...list("feature")
-      .filter(({ key }) => key !== feature)
-      .map(({ key }) => ({
+    ...keysOf(index, "feature")
+      .filter((key) => key !== feature)
+      .map((key) => ({
         value: `feature:${key}`,
         label: key,
         detail: "a variable of this feature",

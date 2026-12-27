@@ -3,6 +3,7 @@ import type { CatalogIndex } from "../types";
 import type { Definition } from "./client";
 import type { Names } from "./completeExpression";
 import { getMetadataFields, getOwnerSchema } from "./metadataFields";
+import { listDays, SOON } from "./moments";
 import { getMutatedSchema, listPlaces } from "./places";
 import {
   findBranch,
@@ -21,10 +22,11 @@ import {
   takesNothing,
   takesPattern,
   type Schema,
+  getVariableSchema,
 } from "./schemas";
 import { getEmbedSchema, getTargetSchema, type Project } from "./shapes";
 import { getAssertionSchema } from "./testShapes";
-import { isObject, omit, type Path, type Value } from "./values";
+import { isObject, omit, type Path, type Value, getOwn } from "./values";
 
 /**
  * What the file of each kind of definition may say, place by place, and what each of it is for.
@@ -96,7 +98,7 @@ const toChoices = (values: Array<string | [string, string]>): Choice[] =>
   );
 
 /** The definitions there are of a kind, but for those that are archived */
-export const refer = (
+const refer = (
   index: CatalogIndex | null,
   type: "feature" | "variable" | "attribute" | "segment" | "schema",
 ): Choice[] =>
@@ -109,24 +111,8 @@ export const refer = (
       icon: type,
     }));
 
-const DAY = 24 * 60 * 60 * 1000;
-const toDay = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
-
-const listMoments = (days: Array<[string, number]>, isDay = false): Choice[] =>
-  days.map(([about, count]) => ({
-    value: isDay ? toDay(count) : `${toDay(count)}T00:00:00Z`,
-    about,
-  }));
-
-const SOON: Array<[string, number]> = [
-  ["today", 0],
-  ["tomorrow", 1],
-  ["in a week", 7],
-  ["in 30 days", 30],
-];
-
 /** What a value may be, by the schema that the project has of it */
-export function fromSchema(schema: Schema | undefined, project: Project, more?: Shape): Grammar {
+function fromSchema(schema: Schema | undefined, project: Project, more?: Shape): Grammar {
   const { read } = project;
   return (value) => {
     const resolved = resolveSchema(shapeOf(schema, value), read);
@@ -165,7 +151,7 @@ export function fromSchema(schema: Schema | undefined, project: Project, more?: 
         },
       }),
       ...(kind === "boolean" && { values: () => YES_OR_NO }),
-      ...(kind === "date" && { values: () => listMoments(SOON, own.format === "date") }),
+      ...(kind === "date" && { values: () => listDays(SOON, own.format === "date") }),
       ...(choices &&
         kind !== "array" && { values: () => choices.map((choice) => ({ value: choice })) }),
       ...more,
@@ -330,7 +316,7 @@ export function getGrammar(kind: Definition["kind"], key: string, vocabulary: Vo
         about: isObject(type) && typeof type.description === "string" ? type.description : "",
         keys: () => ({
           by: oneOf("the moment it is due", () =>
-            listMoments([
+            listDays([
               ["in 30 days", 30],
               ["in 90 days", 90],
               ["in half a year", 182],
@@ -940,11 +926,15 @@ function describeSubject(said: Value, { read }: Project): { subject?: Value; sch
   const variables = isObject(feature?.variablesSchema) ? feature.variablesSchema : undefined;
   if (typeof said.variable !== "string")
     return { subject: feature && { ...feature, ...variables } };
-  const root = "feature" in said ? variables?.[said.variable] : read("variable", said.variable);
+  const root = getVariableSchema(
+    read,
+    said.variable,
+    "feature" in said ? String(said.feature) : undefined,
+  );
   const path = typeof said.path === "string" ? said.path.split(".") : [];
   return {
     subject: variables,
-    schema: isObject(root) ? getPropertySchema(root, path, read) : undefined,
+    schema: root && getPropertySchema(root, path, read),
   };
 }
 
@@ -962,9 +952,7 @@ export function followGrammar(grammar: Grammar, value: unknown, path: Path): Sha
 }
 
 export const getInner = (shape: Shape, part: string | number): Grammar | undefined =>
-  typeof part === "number"
-    ? shape.items
-    : (new Map(Object.entries(shape.keys?.() || {})).get(part) ?? shape.others);
+  typeof part === "number" ? shape.items : (getOwn(shape.keys?.() || {}, part) ?? shape.others);
 
 /** The names that conditions at a place can say, with the fields of a schema they are in */
 export function getInputs(value: unknown, path: Path, read: Project["read"]): Names["inputs"] {

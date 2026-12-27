@@ -26,6 +26,22 @@ export function readMoment(typed: string, takes: Takes): string | undefined {
   return Number.isNaN(Date.parse(moment)) ? undefined : moment;
 }
 
+const DAY_LENGTH = 24 * 60 * 60 * 1000;
+/** How far from today the days are that are likely meant */
+export const SOON: Array<[string, number]> = [
+  ["today", 0],
+  ["tomorrow", 1],
+  ["in a week", 7],
+  ["in 30 days", 30],
+];
+
+/** Such days as a file has them, each with how far it is */
+export const listDays = (days: Array<[string, number]>, isAlone = false) =>
+  days.map(([about, count]) => {
+    const day = new Date(Date.now() + count * DAY_LENGTH).toISOString().slice(0, 10);
+    return { value: isAlone ? day : `${day}T00:00:00Z`, about };
+  });
+
 /** What the rest of one can be, with the days that some months have and others do not */
 const RESTS = ["0000-01-01T00:00:00Z", "0000-00-00T00:00:00Z", "0000-01-01T00:00:00+00:00"];
 

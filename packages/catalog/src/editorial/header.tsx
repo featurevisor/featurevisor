@@ -9,7 +9,7 @@ import { getInheritedFrom, type InheritEnvironments } from "../environmentInheri
 import { isMac } from "../platform";
 import type { EntityDetail } from "../types";
 import { useShownSummary } from "../pages/entityDetail/summary";
-import { definitionOf, type Definition } from "./client";
+import { idOf, type Definition } from "./client";
 import { useOffer } from "./commands";
 import { openCreate } from "./wanted";
 import { ActionMenu, Floating, INLINE_FIELD_CLASS, TypedText, type Action } from "./parts";
@@ -29,6 +29,7 @@ import {
   useShown,
 } from "./state";
 import { useGoToTab } from "./tabs";
+import { getUsers } from "./told";
 import { omit, plural, type Value } from "./values";
 import { archive, remove, rename, tryRename } from "./whole";
 
@@ -353,8 +354,7 @@ function listAdditions(detail: EntityDetail, inherit?: InheritEnvironments) {
 
 /** The same from the palette, where what an inner menu has is said in full */
 function toCommands(action: Action, { type, key }: Pick<EntityDetail, "type" | "key">): Command[] {
-  const { label, run, actions, disabled, tone } = action;
-  if (disabled) return [];
+  const { label, run, actions, tone } = action;
   const inner = (actions || []).flatMap((each) => toCommands(each, { type, key }));
   return [
     ...(run ? [{ label, run, tone, icon: { kind: type }, group: key }] : []),
@@ -374,23 +374,19 @@ function InUse(props: {
   problems: InstructionIssue[];
   onChoose: (user: Definition) => void;
 }) {
-  const users = new Map<string, Definition>();
-  for (const problem of props.problems) {
-    const user = definitionOf(problem);
-    if (user) users.set(`${user.kind}:${user.key}`, user);
-  }
-  if (users.size === 0) {
+  const users = getUsers(props.problems);
+  if (users.length === 0) {
     return <p className="p-4 text-ui text-text">{props.problems[0]?.message}</p>;
   }
   return (
     <>
       <p className="border-b border-border px-4 py-3 text-ui leading-5 text-text">
-        It is used by {plural(users.size, "definition")}. Once they no longer need it, this{" "}
+        It is used by {plural(users.length, "definition")}. Once they no longer need it, this{" "}
         {props.noun} can be {props.until}.
       </p>
       <ul className="overflow-y-auto p-1">
-        {[...users.values()].map((user) => (
-          <li key={`${user.kind}:${user.key}`}>
+        {users.map((user) => (
+          <li key={idOf(user)}>
             <button
               type="button"
               onClick={() => props.onChoose(user)}

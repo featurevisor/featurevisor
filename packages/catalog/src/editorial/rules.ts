@@ -4,7 +4,6 @@ import {
   getChoices,
   getProperties,
   getValueKind,
-  listProperties,
   resolveSchema,
   type Read,
   type Schema,
@@ -319,11 +318,6 @@ function getMessagesSchema(schema: Schema | undefined, read: Read, depth = 3): S
     },
     additionalProperties: STRING,
   };
-}
-
-/** What a schema's mutations and issues can read of the value it is about, as `address.country` */
-export function listInputs(schema: Schema | undefined, read: Read): string[] {
-  return listProperties(schema, read);
 }
 
 /** The part of a schema that a mutation's path leads to, and the rule of it that is changed */

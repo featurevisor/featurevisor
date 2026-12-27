@@ -31,8 +31,8 @@ import {
   resolveSchema,
   type Read,
   type Schema,
+  listProperties,
 } from "./schemas";
-import { listInputs } from "./rules";
 import {
   drafts,
   openAt,
@@ -85,7 +85,7 @@ function useSchemaOf(at: Path): { schema: Schema | undefined; read: Read } {
   if (issues !== -1 && last === "path") {
     // An issue is reported on a field of the object it is about
     const own = page(at.slice(0, issues)) as Schema | undefined;
-    return { schema: { type: "string", enum: listInputs(own, read) }, read };
+    return { schema: { type: "string", enum: listProperties(own, read) }, read };
   }
   if (at[0] === "expose") {
     const tags = (page(["tags"]) as string[] | undefined) || [];

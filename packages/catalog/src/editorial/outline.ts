@@ -33,7 +33,7 @@ export interface Scalar extends Range {
 }
 
 /** One thing the file says: a key with what it is, or an item of a list */
-export interface Part {
+interface Part {
   path: Path;
   /** Its key, or the dash of an item */
   key?: Range;
@@ -47,7 +47,7 @@ export interface Part {
 }
 
 /** A word that is no key yet, as its colon is still to come */
-export interface Loose extends Range {
+interface Loose extends Range {
   /** The object that it would be a key of, or the list that it stands in */
   path: Path;
   column: number;

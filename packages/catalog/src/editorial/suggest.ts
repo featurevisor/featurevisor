@@ -2,6 +2,7 @@ import type { UncommittedFile } from "../repository";
 import { joinWords } from "../environmentSets";
 import { readDiff } from "./diff";
 import { fromPointer } from "./patch";
+import { SPLIT_LISTS } from "./values";
 
 /** As much of a commit's first line as Git and those who host it show */
 export const MOST_LETTERS = 72;
@@ -55,7 +56,6 @@ const PARTS: Record<string, string> = {
   mutations: "mutation",
   issues: "issue",
 };
-const BY_ENVIRONMENT = ["rules", "force", "overrides"];
 
 const indentOf = (line: string) => line.search(/\S/);
 const readScalar = (text: string) => text.trim().replace(/^(["'])(.*)\1$/, "$2");
@@ -123,7 +123,7 @@ function tellEdit(file: UncommittedFile): string | undefined {
   }
 
   let environment: string | undefined;
-  if (BY_ENVIRONMENT.includes(list)) {
+  if (SPLIT_LISTS.includes(list)) {
     if (within.length > 0 && within[0][0] !== "@") [environment, ...within] = within;
     else if (within.length === 0 && /^\s*[\w.-]+:\s*$/.test(inside[0] ?? "")) {
       environment = inside[0].trim().slice(0, -1);

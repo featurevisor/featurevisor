@@ -25,7 +25,7 @@ export const RULE_WORDS: Record<string, [before: string, after?: string]> = {
   messages: ["when it fails"],
 };
 
-export interface Said {
+interface Said {
   value: unknown;
   label: string;
   detail?: string;

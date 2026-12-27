@@ -12,6 +12,7 @@ import {
   INLINE_BUTTON_CLASS,
   INLINE_FIELD_CLASS,
   Picker,
+  REMOVE_KEYS,
   TypedText,
   type Action,
 } from "./parts";
@@ -29,6 +30,7 @@ import { isRead } from "./reads";
 import { getRuleSchema, getWords, listRules, VOCABULARIES, type Rule } from "./rules";
 import { getChoices, getProperties, getValueKind, type Read, type Schema } from "./schemas";
 import { openAt } from "./state";
+import { NameInput } from "./texts";
 import { ValueInput } from "./valueEditor";
 import { changeAt, getAt, isObject, omit, type Path } from "./values";
 import { getItems, KEEP, TypePicker } from "./variables";
@@ -36,7 +38,7 @@ import { getItems, KEEP, TypePicker } from "./variables";
 /** Not a rule, but as much something to begin with */
 export const PROPERTIES = "properties";
 
-export interface Shared {
+interface Shared {
   /** The whole schema, whose words for annotations go for every part */
   root: Schema;
   /** The same as its file has it */
@@ -68,6 +70,45 @@ export type OnChange = (
   follow?: Follow,
 ) => void;
 
+/** What both ways of changing a schema are given: line by line, or as the card of its fields */
+export interface SchemaEditorProps {
+  schema: Schema;
+  was: Schema | undefined;
+  onChange: OnChange;
+  ofForms: boolean;
+  read: Read;
+  setKey?: string;
+  /** The rule that was only just added, or `properties` for naming the first one */
+  startWith?: string;
+  /** Picks the type of all of it */
+  type: React.ReactNode;
+}
+
+/** What all the parts of it share, and how the name of another property is asked for */
+export function useSchemaEditor(props: SchemaEditorProps) {
+  const { schema, was, ofForms, read, setKey, startWith } = props;
+  const items = getItems(schema);
+  const first = adding(items ? ["items"] : []);
+  const [next, setNext] = React.useState(
+    startWith === PROPERTIES ? first : startWith && idOf([], startWith),
+  );
+  const shared: Shared = { root: schema, was, ofForms, read, setKey, next, setNext };
+  return { shared, items, nameFirst: () => setNext(first) };
+}
+
+/** Says one more rule of a part, or of what is in the list that it is, which has the keyboard next */
+export function useAddRule({ at, schema, onChange }: PartProps) {
+  const { setNext } = React.useContext(SharedContext);
+  return (key: string, initial: unknown, inItems?: boolean) => {
+    setNext(idOf(inItems ? [...at, "items"] : at, key));
+    onChange(
+      inItems
+        ? { ...schema, items: { ...(schema.items as Schema), [key]: initial } }
+        : { ...schema, [key]: initial },
+    );
+  };
+}
+
 /** What is said at a place, such as the title of a property, by which the keyboard goes on to it */
 export const idOf = (at: Path, key: string) => [...at, `:${key}`].join("/");
 
@@ -83,6 +124,66 @@ export const NAMING = "Name of the property";
 
 /** Where the name of another property is typed */
 export const adding = (at: Path, after = "") => idOf(at, `+${after}`);
+
+/** Types the name of another property, after one of them or at the end, whose type is chosen next */
+export function NewProperty(props: {
+  at: Path;
+  taken: string[];
+  after?: string;
+  add: (name: string, after?: string) => void;
+}) {
+  const { at, taken, after, add } = props;
+  const { setNext } = React.useContext(SharedContext);
+  return (
+    <NameInput
+      label={NAMING}
+      value=""
+      taken={taken}
+      onDone={(name) => {
+        setNext(name ? idOf([...at, "properties", name], "type") : undefined);
+        if (name) add(name, after);
+      }}
+    />
+  );
+}
+
+/** Whether a property has to be there, in a word that a press turns into the other one */
+export function RequiredSwitch(props: Inner & { className?: string }) {
+  const { name, isRequired = false, onRequire, className = "" } = props;
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={isRequired}
+      aria-label={`${name} is required`}
+      onClick={() => onRequire!(!isRequired)}
+      className={`${INLINE_BUTTON_CLASS} text-faint ${className} ${isRequired ? "" : "with-part"}`}
+    >
+      {isRequired ? "required" : "optional"}
+    </button>
+  );
+}
+
+/** What the menu of a part has, whichever way it is shown */
+export function getMenuActions(part: Inner, setNext: Shared["setNext"]) {
+  const { at, name, isRequired, onRename, onRequire, onRemove } = part;
+  return {
+    addAfter: onRename && {
+      label: "Add a property after it",
+      run: () => setNext(adding(at.slice(0, -2), name)),
+    },
+    require: onRequire && {
+      label: isRequired ? "Make it optional" : "Make it required",
+      run: () => onRequire(!isRequired),
+    },
+    remove: onRemove && {
+      label: "Delete",
+      tone: "danger" as const,
+      keys: REMOVE_KEYS,
+      run: onRemove,
+    },
+  };
+}
 
 /** What a list is told as one with, such as `object[]`, unless it is a list of lists */
 export function getFolded(schema: Schema) {
@@ -378,7 +479,7 @@ export function TypeCell(
   );
 }
 
-export type OnAdd = (key: string, initial: unknown) => void;
+type OnAdd = (key: string, initial: unknown) => void;
 
 /** What a schema does not say of its values yet */
 export function getRuleActions(
@@ -432,9 +533,9 @@ export function getLimitActions(schema: Schema, onAdd: OnAdd): Action | false {
 }
 
 /** For saying what a schema does not say of its values yet */
-export function RuleMenu(props: { schema: Schema; root: Schema; ofForms: boolean; onAdd: OnAdd }) {
-  const { schema, root, ofForms, onAdd } = props;
-  const actions = getRuleActions(schema, root, ofForms, onAdd);
+export function RuleMenu(props: { schema: Schema; ofForms: boolean; onAdd: OnAdd }) {
+  const { schema, ofForms, onAdd } = props;
+  const actions = getRuleActions(schema, schema, ofForms, onAdd);
   if (actions.length === 0) return null;
   return (
     <ActionMenu label="Say more of its values" className={ADD_CLASS} actions={actions}>
@@ -444,11 +545,12 @@ export function RuleMenu(props: { schema: Schema; root: Schema; ofForms: boolean
   );
 }
 
-/** What none of the forms takes yet, as two that take the same value rule each other out */
-export function getOtherType(schema: Schema, forms: Schema[]) {
+/** With one more form, of what none of them takes yet, as two that take the same rule each other out */
+export function withForm(schema: Schema, forms: Schema[]): Schema {
   const taken = forms.map(({ type }) => type);
   const types = ["string", "integer", "boolean", "object"];
-  return schema.type ?? types.find((type) => !taken.includes(type)) ?? "object";
+  const type = schema.type ?? types.find((each) => !taken.includes(each)) ?? "object";
+  return { ...schema, oneOf: [...forms, { type }] };
 }
 
 /** These are schemas themselves, and have lines of their own */
@@ -489,7 +591,7 @@ export function listOwnRules({ at, schema, onChange }: PartProps, areLong: boole
 }
 
 /** A schema that says something else of its values, or nothing more */
-export function withRule(schema: Schema, key: string, value: unknown): Schema {
+function withRule(schema: Schema, key: string, value: unknown): Schema {
   if (value === undefined) return omit(schema, key);
   // What its choices are called goes with them
   const isOther = key === "enum" && Array.isArray(value) && Array.isArray(schema.enum);

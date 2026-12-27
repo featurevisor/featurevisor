@@ -27,7 +27,7 @@ export const toSelection = (key: string, values: Record<string, unknown> = {}): 
 });
 
 /** What can be selected by itself, rather than coming along with what uses it */
-export type Selectable = "feature" | "variable";
+type Selectable = "feature" | "variable";
 
 export const isSelectable = (type: string): type is Selectable =>
   type === "feature" || type === "variable";

@@ -13,10 +13,11 @@ import {
   TypedText,
   useKeyboardBack,
   WITH_ROW_CLASS,
+  INLINE_BUTTON_CLASS,
 } from "./parts";
 import { getNames, NAMED_BY, toName } from "./names";
 import { getPressed, measureUpTo } from "./pressed";
-import { renameKey, renameNamed } from "./references";
+import { renameRoot, renameNamed } from "./references";
 import { getRoute } from "./routes";
 import {
   drafts,
@@ -47,7 +48,7 @@ export function useGoToSource() {
 }
 
 /** What a file says of one of a list in comments, which are changed where they are */
-export function RowComments({ at, className = "mt-0.5" }: { at: Path; className?: string }) {
+function RowComments({ at, className = "mt-0.5" }: { at: Path; className?: string }) {
   const { definition } = useLocate()(at);
   const entry = useEntry(definition);
   const file = entry && (entry.draft?.text ?? entry.draft?.base ?? entry.file);
@@ -277,6 +278,49 @@ export function NameInput(props: {
   );
 }
 
+/** A name that a press turns into a field for another one, where it can have another */
+export function Renamable(props: {
+  name: string;
+  label: string;
+  taken?: string[];
+  onRename?: (name: string) => void;
+  /** Whether it is typed over right now, for a menu that asks for that too */
+  naming?: [boolean, (isNaming: boolean) => void];
+  /** Of the button around what it is read as, along with whatever else that has */
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const { name, label, taken, onRename, naming, className = "", children, ...button } = props;
+  const own = React.useState(false);
+  const [isNaming, setNaming] = naming ?? own;
+  if (!onRename) return children;
+  if (isNaming) {
+    return (
+      <NameInput
+        label={label}
+        value={name}
+        taken={taken}
+        onDone={(next) => {
+          setNaming(false);
+          if (next) onRename(next);
+        }}
+        className="text-text"
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      {...button}
+      aria-label={`Rename ${name}`}
+      onClick={() => setNaming(true)}
+      className={`${INLINE_BUTTON_CLASS} ${className}`}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function NameControl(props: Places["name"] & { children?: React.ReactNode }) {
   const { at, what, again } = props;
   const isInNew = React.useContext(NewContext);
@@ -298,7 +342,7 @@ export function NameControl(props: Places["name"] & { children?: React.ReactNode
     drafts.change(definition, (value) => renameNamed(value, what, name, next));
     expect(definition, {
       ...(what === "variable"
-        ? { variables: (sets) => renameKey(sets, name, next) as Value }
+        ? { variables: (sets) => renameRoot(sets, name, next) as Value }
         : { variation: (value) => (value === name ? next : value) }),
     });
   };

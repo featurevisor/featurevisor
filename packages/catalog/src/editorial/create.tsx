@@ -31,6 +31,7 @@ import {
   getMissingAttributes,
   oneOfTags,
   type Project,
+  listEntities,
 } from "./shapes";
 import { drafts, openAt, useConfig, useReader, useTargets } from "./state";
 import { listCheckStarts } from "./testShapes";
@@ -42,7 +43,7 @@ import { ValueInput } from "./valueEditor";
 import { PlainList } from "./valueInputs";
 import { getWanted, isKey, openCreate, subscribe, type Wanted } from "./wanted";
 
-export const CREATABLE: CatalogEntityType[] = [
+const CREATABLE: CatalogEntityType[] = [
   "feature",
   "variable",
   "attribute",
@@ -168,16 +169,7 @@ const SCENARIO = "scenario:";
 
 /** What a test can be of, with what most of them are of first */
 const getTestable = (index: Project["index"]): Option[] => [
-  ...(["feature", "variable", "segment", "schema"] as const).flatMap((kind) =>
-    (index?.entities[kind] || [])
-      .filter(({ archived }) => !archived)
-      .map(({ key, description }) => ({
-        value: `${kind}:${key}`,
-        label: key,
-        detail: description,
-        kind,
-      })),
-  ),
+  ...listEntities(index, "feature", "variable", "segment", "schema"),
   { value: SCENARIO, label: "a scenario", detail: "several of them together" },
 ];
 
