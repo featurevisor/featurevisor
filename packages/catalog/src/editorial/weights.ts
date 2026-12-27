@@ -17,18 +17,24 @@ export function moveEnd(weights: number[], index: number, to: number): number[] 
 }
 
 /**
- * Sets one share, which the one after it makes up for. The others keep what they have for as long
- * as there is enough left.
+ * Sets one share, which the one beside it makes up for: the next one, or the one before the last.
+ * Only the line between those two moves then, so that the fewest get another variation. The others
+ * keep what they have for as long as there is enough left.
  */
 export function setWeight(weights: number[], index: number, weight: number): number[] {
   const next = weights.slice();
   next[index] = weight;
   let left = round(100 - weight);
-  for (let distance = weights.length - 1; distance > 0; distance--) {
-    const position = (index + distance) % weights.length;
-    next[position] = distance === 1 ? left : Math.min(next[position], left);
+  const others = [...weights.keys()].filter((position) => position !== index);
+  const [nearest, ...rest] = [
+    ...others.filter((position) => position > index),
+    ...others.filter((position) => position < index).reverse(),
+  ];
+  for (const position of rest.reverse()) {
+    next[position] = Math.min(next[position], left);
     left = round(left - next[position]);
   }
+  if (nearest !== undefined) next[nearest] = left;
   return next;
 }
 

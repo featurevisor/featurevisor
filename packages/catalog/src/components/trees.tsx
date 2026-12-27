@@ -279,8 +279,20 @@ function ConditionBody(props: { node: ConditionNode; conditions: unknown; setKey
 }
 
 /** All selectors and gates share the same expression renderer. */
-export function ConditionTree(props: { conditions?: Conditions; setKey?: string }) {
+export function ConditionTree(props: {
+  conditions?: Conditions;
+  setKey?: string;
+  /** Within something that has a frame of its own */
+  isBare?: boolean;
+}) {
   const node = parseConditions(props.conditions);
+  if (node && props.isBare) {
+    return (
+      <SharedConditionView.Provider value>
+        <ConditionBody node={node} conditions={props.conditions} setKey={props.setKey} />
+      </SharedConditionView.Provider>
+    );
+  }
   return node ? (
     <div className="well px-4 py-3">
       <ConditionBody node={node} conditions={props.conditions} setKey={props.setKey} />

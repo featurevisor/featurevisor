@@ -12,8 +12,10 @@ export interface Wanted {
   name?: string;
   /** What is there already, for a query that was typed before it is kept */
   value?: Value;
+  /** Who is in a segment, where that was said before it had a name */
+  conditions?: unknown;
   /** Goes on where it was missed once it is there, rather than on its own page */
-  onCreated?: () => void;
+  onCreated?: (key: string) => void;
 }
 
 let wanted: Wanted | undefined;

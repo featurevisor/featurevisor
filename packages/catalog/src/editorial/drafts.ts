@@ -693,11 +693,12 @@ export function createDrafts(options: {
      */
     async follow(
       definition: Definition,
-      others: Definition[],
+      followers: Definition[] | Promise<Definition[]>,
       change: (value: Value, other: Definition) => Value,
     ) {
       const getSteps = () => entries.get(idOf(definition))?.past || [];
       const order = getSteps().slice(-1)[0]?.order;
+      const others = await Promise.resolve(followers).catch(() => []);
       await Promise.all(
         others.map((other) => entries.get(idOf(other))?.file || read(other).catch(() => undefined)),
       );

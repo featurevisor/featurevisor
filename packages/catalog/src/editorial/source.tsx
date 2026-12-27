@@ -17,7 +17,15 @@ import { Problems } from "./parts";
 import { SourceChanges } from "./sourceChanges";
 import { pressKey, type Typed } from "./sourceKeys";
 import { findProblems, type SourceProblem } from "./sourceProblems";
-import { drafts, useConfig, useCurrentFile, useReader, useShown, useWriting } from "./state";
+import {
+  drafts,
+  useConfig,
+  useCurrentFile,
+  useOpened,
+  useReader,
+  useShown,
+  useWriting,
+} from "./state";
 
 /**
  * The file itself, with what is unsaved in it. Whatever is changed elsewhere on the page shows
@@ -97,6 +105,18 @@ function SourceEditor(props: { definition: Definition; entry: Entry; file: Defin
     else if (to > from) document.execCommand("delete");
     if (select) field.setSelectionRange(...select);
   }
+
+  // A comment that was read on a page is changed here, where it may have moved since
+  useOpened(["source"], (hint = "") => {
+    const [start, line] = [parseInt(hint, 10), hint.slice(hint.indexOf(" ") + 1)];
+    const from = source.startsWith(line, start) ? start : source.indexOf(line);
+    const field = textareaRef.current;
+    if (from < 0 || !field) return;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(from, from + line.length);
+    const row = source.slice(0, from).split("\n").length - 1;
+    field.parentElement?.querySelector("pre")?.children[row]?.scrollIntoView({ block: "center" });
+  });
 
   const slots = useSlots({
     changes: format ? changes : [],

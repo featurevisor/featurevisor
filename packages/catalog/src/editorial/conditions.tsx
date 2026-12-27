@@ -74,6 +74,7 @@ import {
 import { equal, expandTree, isObject, omit, type Path, type Value } from "./values";
 import { ValueInput } from "./valueEditor";
 import { PlainList } from "./valueInputs";
+import { isExpression } from "./names";
 import { openCreate } from "./wanted";
 
 /** What every part of an editor needs to know of the project */
@@ -648,6 +649,8 @@ export function startTyped(typed: string, settings: WriteSettings) {
 
 /** What an expression about a subject starts with */
 function describeStart(subject: string) {
+  // Typed as one, as far as it goes
+  if (isExpression(subject)) return subject;
   const [kind, key] = splitSubject(subject);
   return kind === "attribute" || kind === "segment" ? key : `${kind}('${key}')`;
 }

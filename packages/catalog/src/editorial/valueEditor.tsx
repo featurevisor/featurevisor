@@ -343,6 +343,13 @@ function describe(schema: Schema | undefined) {
 
 const getPartLabel = (label: string, key: string) => `${label} › ${key}`;
 
+/** Which one of a list it is, and of which list where that is one of several in a value */
+function nameItem(noun: string, index: number, label: string) {
+  const [, ...parts] = label.split(" › ");
+  const list = parts.pop();
+  return `${noun} ${index + 1}${list ? ` of ${list}` : ""}`;
+}
+
 function ObjectInput(props: ValueInputProps) {
   const { schema, onChange, read, depth } = props;
   const value = isObject(props.value) ? props.value : {};
@@ -555,6 +562,7 @@ function PartName(props: {
     <button
       type="button"
       data-tip="Rename"
+      data-renames=""
       aria-label={`Rename ${name}`}
       onClick={() => setNaming(true)}
       className={`${INLINE_BUTTON_CLASS} [overflow-wrap:anywhere]`}
@@ -753,7 +761,7 @@ function ItemsInput(props: ValueInputProps & { items: unknown[]; itemSchema?: Sc
       {shown.map((item, index) => (
         <Item
           key={index}
-          noun={`${noun} ${index + 1}`}
+          noun={nameItem(noun, index, label)}
           number={index + 1}
           canMove={items.length > 1}
           onMove={(from, to) => onChange(moveItem(items, from, to))}

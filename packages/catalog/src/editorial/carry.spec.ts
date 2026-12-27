@@ -1,5 +1,6 @@
-import { carryInto } from "./carry";
-import { renameProperty } from "./reshape";
+import { carryInto, carryIntoTest, changeExpected, expectReshaped } from "./carry";
+import { renameKey } from "./references";
+import { renameProperty, toType, withRequired } from "./reshape";
 import type { Value } from "./values";
 
 const schemas: Record<string, Value> = {
@@ -77,5 +78,72 @@ describe("what goes by a schema that changes", () => {
   test("leaves alone what has nothing to do with it", () => {
     const file = { type: "object", defaultValue: { title: "One" } };
     expect(carry(file)).toBe(file);
+  });
+});
+
+describe("what tests expect of what changes", () => {
+  const spec = {
+    feature: "homepage",
+    assertions: [
+      {
+        at: 10,
+        expectedVariation: "bold",
+        expectedVariables: { colour: "red", hero: { title: "One" } },
+        stickyFeatures: {
+          homepage: { enabled: true, variation: "bold", variables: { colour: "blue" } },
+          basket: { enabled: true, variation: "bold", variables: { colour: "blue" } },
+        },
+        children: [{ expectedVariables: { colour: "red" }, expectedToBeEnabled: true }],
+      },
+      { at: 20, expectedToBeEnabled: false },
+    ],
+  };
+  const rename = (to: string | undefined) => (sets: Value) =>
+    renameKey(sets, "colour", to) as Value;
+
+  test("goes by another name, and only what is of its feature", () => {
+    const [first, second] = changeExpected(spec, {
+      variables: rename("ink"),
+      variation: (value) => (value === "bold" ? "loud" : value),
+    }).assertions as Value[];
+    expect(first).toEqual({
+      at: 10,
+      expectedVariation: "loud",
+      expectedVariables: { ink: "red", hero: { title: "One" } },
+      stickyFeatures: {
+        homepage: { enabled: true, variation: "loud", variables: { ink: "blue" } },
+        basket: { enabled: true, variation: "bold", variables: { colour: "blue" } },
+      },
+      children: [{ expectedVariables: { ink: "red" }, expectedToBeEnabled: true }],
+    });
+    expect(second).toBe(spec.assertions[1]);
+  });
+
+  test("goes along with what is gone", () => {
+    const [first] = changeExpected(spec, { variables: rename(undefined) }).assertions as Value[];
+    expect(first.expectedVariables).toEqual({ hero: { title: "One" } });
+    expect(first.children).toEqual([{ expectedToBeEnabled: true }]);
+    expect((first.stickyFeatures as Value).homepage).toEqual({ enabled: true, variation: "bold" });
+  });
+
+  test("has the parts that its value has by now", () => {
+    const file = { variablesSchema: { hero: { schema: "hero" }, colour: { type: "string" } } };
+    const heading = renameProperty("title", "heading");
+    const [first] = carryIntoTest(spec, file, "hero", heading, read).assertions as Value[];
+    expect(first.expectedVariables).toEqual({ colour: "red", hero: { heading: "One" } });
+
+    const own = { variable: "hero", assertions: [{ expectedValue: { title: "One" } }] };
+    expect(carryIntoTest(own, { schema: "hero" }, "hero", heading, read).assertions).toEqual([
+      { expectedValue: { heading: "One" } },
+    ]);
+  });
+
+  test("leaves what a matrix fills in", () => {
+    const number = { type: "integer" };
+    const expected = expectReshaped(undefined, withRequired(toType(number, read), number, read));
+    const list = { variable: "limit", assertions: [{ expectedValue: "5" }] };
+    const matrix = { variable: "limit", assertions: [{ expectedValue: "${{ limit }}" }] };
+    expect(changeExpected(list, expected).assertions).toEqual([{ expectedValue: 5 }]);
+    expect(changeExpected(matrix, expected)).toEqual(matrix);
   });
 });

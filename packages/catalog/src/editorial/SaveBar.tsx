@@ -22,6 +22,7 @@ import { createPatch, fromPointer } from "./patch";
 import { findMark, getTabOf, goToMark, waitForMark } from "./problems";
 import { getRoot } from "./references";
 import { getRoute } from "./routes";
+import { Elsewhere, Failing, getUsers, MOST_USERS, Told, Way, WAY_CLASS } from "./told";
 import { drafts, getOpened, useCurrent, useDrafted, useIsWriting, useNotice } from "./state";
 import { equal, identityOf, isObject, withoutName } from "./values";
 
@@ -412,12 +413,6 @@ function Count(props: { count: number; one: string; rest?: string }) {
   );
 }
 
-/** The definitions that problems are about, each once */
-function getUsers(issues: InstructionIssue[]): Definition[] {
-  const users = issues.flatMap((issue) => definitionOf(issue) || []);
-  return [...new Map(users.map((user) => [idOf(user), user])).values()];
-}
-
 /** Assertions rather than expectations, as one assertion may expect several things */
 function countSpecs(failures: InstructionIssue[]) {
   return new Set(
@@ -596,13 +591,7 @@ function Review(props: {
             ))}
             <Elsewhere issues={lastCheck?.elsewhere || []} set={definition.set} />
             {(lastCheck?.failures || []).map((issue, index) => (
-              <Told
-                key={index}
-                tone="text-warning"
-                path={String(issue.details?.assertion || "") || undefined}
-              >
-                <Message>{issue.message}</Message>
-              </Told>
+              <Failing key={index} of={definition} issue={issue} />
             ))}
             {(lastCheck?.hints || []).map((hint) => (
               <Told key={hint} tone="text-warning">
@@ -688,7 +677,6 @@ function Others(props: {
   needed: Definition[];
   onSaveAll: () => void;
 }) {
-  const { manifest } = useCatalog();
   const needed = new Set(props.needed.map(idOf));
   const getProblem = ({ lastCheck }: Entry) =>
     (lastCheck?.problems[0] || lastCheck?.elsewhere[0])?.message;
@@ -716,12 +704,7 @@ function Others(props: {
               data-wrong={problem ? "" : undefined}
               className="flex flex-wrap items-baseline gap-x-3 text-xs leading-5"
             >
-              <Link
-                to={getRoute(definition.kind, definition.key, manifest.sets && definition.set)}
-                className={WAY_CLASS}
-              >
-                {definition.key}
-              </Link>
+              <Way to={definition} />
               <span className="text-faint">
                 {definition.kind}, {plural(countChanges(entry), "change")}
                 {needed.has(idOf(definition)) && ", saved along with this one"}
@@ -735,53 +718,5 @@ function Others(props: {
         <p className="mt-1.5 text-xs leading-5 text-faint">and {others.length - MOST_USERS} more</p>
       )}
     </div>
-  );
-}
-
-/** To the page of a definition that is named in the bar */
-const WAY_CLASS =
-  "min-w-0 rounded-sm font-mono text-muted underline decoration-line underline-offset-2 outline-none [overflow-wrap:anywhere] hover:text-text hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent";
-
-/** How many definitions are named for one thing that is wrong with them */
-const MOST_USERS = 12;
-
-/** What would be wrong with other definitions, said once for all that it is said of */
-function Elsewhere(props: { issues: InstructionIssue[]; set?: string }) {
-  const { manifest } = useCatalog();
-  const setKey = manifest.sets ? props.set : undefined;
-  const messages = [...new Set(props.issues.map(({ message }) => message))];
-  return messages.map((message) => {
-    const users = getUsers(props.issues.filter((issue) => issue.message === message));
-    return (
-      <Told key={message} tone="text-danger">
-        {message}
-        <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs leading-5">
-          {users.slice(0, MOST_USERS).map(({ kind, key }) => (
-            <Link key={idOf({ kind, key })} to={getRoute(kind, key, setKey)} className={WAY_CLASS}>
-              {key}
-            </Link>
-          ))}
-          {users.length > MOST_USERS && (
-            <span className="text-faint">and {users.length - MOST_USERS} more</span>
-          )}
-        </span>
-      </Told>
-    );
-  });
-}
-
-function Told(props: { tone: string; path?: string; children: React.ReactNode }) {
-  return (
-    <p className="flex gap-2.5 px-4 pb-2.5 text-ui leading-5">
-      <Icon name="warning" className={`mt-0.5 h-4 w-4 ${props.tone}`} />
-      <span className="min-w-0 [overflow-wrap:anywhere]">
-        {props.children}
-        {props.path && (
-          <span className="block font-mono text-xs text-faint">
-            {props.path.startsWith("/") ? tellPath(fromPointer(props.path)) : props.path}
-          </span>
-        )}
-      </span>
-    </p>
   );
 }

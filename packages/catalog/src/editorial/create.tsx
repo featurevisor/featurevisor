@@ -16,7 +16,10 @@ import { useCatalogIndex } from "../useCatalogIndex";
 import { refer, testOf, type Definition } from "./client";
 import { CompositionInput, type Composition } from "./composition";
 import { useConditionView } from "../conditionView";
-import { getSubjects, startConditions } from "./conditions";
+import { ConditionTree } from "../components/trees";
+import { useSameSegment } from "./sameSegment";
+import { getSubjects, startConditions, startTyped } from "./conditions";
+import { isExpression } from "./names";
 import { getRequiredMetadata } from "./metadataFields";
 import { INLINE_BUTTON_CLASS, Picker, TypedText, usePressElsewhere, type Option } from "./parts";
 import { getNoun, getRoute } from "./routes";
@@ -30,6 +33,7 @@ import {
 } from "./shapes";
 import { drafts, openAt, useConfig, useReader, useTargets } from "./state";
 import { goesByTags, isSelectable, selects } from "./targets";
+import { changeSchema } from "./reshape";
 import { getItems, getTypeName, isBlank, TypePicker } from "./variables";
 import { omit, type Value } from "./values";
 import { ValueInput } from "./valueEditor";
@@ -226,10 +230,18 @@ function Dialog(props: Wanted & { onClose: () => void }) {
   // A scenario has nothing else to say what it is about
   const isDescribed = DESCRIBED.includes(type) || isScenario;
   const [view] = useConditionView();
+  const { subject } = asked;
   const start =
-    type === "segment" && asked.subject
-      ? startConditions(asked.subject, index, { ...config, view })
-      : undefined;
+    type !== "segment"
+      ? undefined
+      : props.conditions !== undefined
+        ? { conditions: props.conditions, isWhole: true }
+        : subject && isExpression(subject)
+          ? startTyped(subject, { ...config })
+          : subject
+            ? startConditions(subject, index, { ...config, view })
+            : undefined;
+  const same = useSameSegment(start?.isWhole ? start.conditions : undefined, set);
   // A test goes by what it tests, where nobody says otherwise
   const name =
     key ||
@@ -329,7 +341,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
         if ((await drafts.run(gone, { set })).ok && !isStaying) navigate(-1);
       },
     });
-    props.onCreated?.();
+    props.onCreated?.(name);
     if (isStaying) return;
     if (type === "segment" && isUnsaid) openAt(["conditions"], asked.subject);
     if (type === "test") openAt(isScenario ? [] : ["assertions", 0]);
@@ -393,7 +405,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     if (lanes) return `Starts in ${set}.`;
     if (from) return "";
     if (type === "feature") return "Off for everyone until its rules say otherwise.";
-    if (type === "segment" && !asked.subject) return "Everyone until its conditions say otherwise.";
+    if (type === "segment" && !start) return "Everyone until its conditions say otherwise.";
     if (isTarget && tags.length === 0) return "Takes everything until it selects by something.";
     return "";
   }
@@ -504,7 +516,10 @@ function Dialog(props: Wanted & { onClose: () => void }) {
             <Ask label="Type">
               <TypePicker
                 schema={asked.schema}
-                onChange={(schema) => setAsked({ ...asked, schema })}
+                onChange={(next, reshape) => {
+                  const schema = changeSchema(asked.schema, [], next, reshape, read);
+                  setAsked({ ...asked, schema });
+                }}
                 read={read}
                 setKey={setKey}
                 withJson={type === "variable"}
@@ -539,11 +554,19 @@ function Dialog(props: Wanted & { onClose: () => void }) {
               />
             </Ask>
           )}
-          {!from && type === "segment" && (
-            <Ask label="Goes by" isUnsaid={!asked.subject}>
+          {!from && type === "segment" && props.conditions !== undefined && (
+            <Ask label="Who">
+              <div className="max-h-40 min-w-0 flex-1 overflow-y-auto text-xs leading-6">
+                <ConditionTree isBare conditions={props.conditions as never} setKey={setKey} />
+              </div>
+            </Ask>
+          )}
+          {!from && type === "segment" && props.conditions === undefined && (
+            <Ask label="Who" isUnsaid={!asked.subject}>
               <Picker
-                label="What tells its people apart?"
+                label="Who is in it?"
                 options={getSubjects(index)}
+                create={(typed) => (isExpression(typed) ? `Where ${typed}` : undefined)}
                 chosen={asked.subject ? [asked.subject] : []}
                 onChoose={(subject) => {
                   setAsked({ ...asked, subject });
@@ -551,7 +574,13 @@ function Dialog(props: Wanted & { onClose: () => void }) {
                 }}
                 className={`${CHOICE_CLASS} ${asked.subject ? "text-text" : "text-faint"}`}
               >
-                {asked.subject ? asked.subject.split(":").slice(1).join(":") : "choose"}
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {!asked.subject
+                    ? "choose, or type a condition"
+                    : isExpression(asked.subject)
+                      ? asked.subject
+                      : asked.subject.split(":").slice(1).join(":")}
+                </span>
                 <Icon name="chevronDown" className="h-3 w-3 text-faint" />
               </Picker>
             </Ask>
@@ -600,8 +629,29 @@ function Dialog(props: Wanted & { onClose: () => void }) {
               shown ? "text-danger" : "text-faint"
             }`}
           >
-            {shown ?? getNote()}
+            {shown ??
+              (same ? (
+                <>
+                  <span className="font-mono text-muted">{same}</span> has the same conditions
+                  already.
+                </>
+              ) : (
+                getNote()
+              ))}
           </p>
+          {same && !shown && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                if (props.onCreated) props.onCreated(same);
+                else navigate(getRoute(type, same, setKey));
+              }}
+              className={BUTTON_CLASS}
+            >
+              {props.onCreated ? "Use it" : "Open it"}
+            </button>
+          )}
           <button type="button" onClick={onClose} className={QUIET_CLASS}>
             Cancel
           </button>

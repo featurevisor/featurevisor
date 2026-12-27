@@ -65,6 +65,10 @@ describe("a value as its schema changes", () => {
     expect(as("boolean", "yes")).toBe(false);
     expect(as("array", "one")).toEqual(["one"]);
     expect(as("array", ["one"])).toEqual(["one"]);
+    // Nothing said yet makes a list with nothing in it
+    expect(as("array", "")).toEqual([]);
+    expect(as("array", {})).toEqual([]);
+    expect(as("array", 0)).toEqual([0]);
     expect(as("json", { a: 1 })).toBe('{"a":1}');
   });
 

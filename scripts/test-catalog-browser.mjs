@@ -122,7 +122,8 @@ async function evaluate(expression) {
 
 async function waitFor(expression, label = expression) {
   try {
-    return await until(() => evaluate(expression), label);
+    // From one page to the next there is a moment without either
+    return await until(() => evaluate("document.body !== null && (" + expression + ")"), label);
   } catch (error) {
     const page = await evaluate(
       "({url: location.href, text: document.body.innerText.slice(0, 6000)})",
@@ -2525,7 +2526,7 @@ async function runEditorial() {
     await press("Enter");
     const shares =
       "[...document.querySelectorAll('[aria-label^=\"Weight of\"]')].map(el => el.value).join()";
-    await waitFor(shares + " === '30,50,20'", "The first makes room for it");
+    await waitFor(shares + " === '50,30,20'", "The one beside it makes room");
     await clickText("button", "Split evenly");
     await waitFor(shares + " === '33.34,33.33,33.33'");
     await waitFor("!" + has("Split evenly"), "It is only offered while it does something");
@@ -2764,8 +2765,8 @@ async function runEditorial() {
       "[...document.querySelectorAll('[role=menuitem]')].find(el => /^Archive/.test(el.innerText)).click()",
     );
     await clickText("button", "1 problem");
-    await click("[aria-label='Unsaved changes'] a[href='/features/checkout']");
-    await waitFor("location.pathname === '/features/checkout'");
+    await click("[aria-label='Unsaved changes'] a[href='/features/checkout/rules']");
+    await waitFor("location.pathname === '/features/checkout/rules'", "Right where it is");
     await cdp.send("Page.navigate", { url: origin + "/attributes/country" });
     await clickText("button", "Cancel");
     await waitFor("!" + save);
@@ -2814,7 +2815,7 @@ async function runEditorial() {
     await waitFor("document.activeElement.ariaLabel === 'Description'", "It has its name already");
     await type("Those with hairy feet");
     await press("Enter");
-    await waitFor("document.activeElement.ariaLabel === 'What tells its people apart?'");
+    await waitFor("document.activeElement.ariaLabel === 'Who is in it?'");
     await type("country");
     await waitFor("document.querySelector('[role=option]')?.innerText.startsWith('country')");
     await press("Enter");
@@ -2830,6 +2831,21 @@ async function runEditorial() {
     await clickText("button", "Cancel");
     await waitFor("!" + save);
 
+    // What a rule is for gets a name, which for the same ones is that of the segment there is
+    writeFileSync(file("features", "checkout.yml"), byCountry);
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+    await waitFor(has("country == 'nl'"));
+    await click(named("More for rule everyone"));
+    await waitFor("Boolean(" + menuItem("Turn conditions into a segment") + ")");
+    await evaluate(menuItem("Turn conditions into a segment") + ".click()");
+    await waitFor(has("hobbits has the same conditions already."));
+    await clickText("button", "Use it");
+    await waitFor(save + " && " + has("hobbits") + " && !" + has("country == 'nl'"));
+    await clickText("button", "Cancel");
+    await waitFor("!" + save);
+    writeFileSync(file("features", "checkout.yml"), written);
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+
     // One that is there by the time it is needed is said right there, with what it gets next
     writeFileSync(file("attributes", "member.yml"), "type: boolean\ndescription: Of the club\n");
     await clickText("button", "Add a rule");
@@ -2839,7 +2855,7 @@ async function runEditorial() {
     await waitFor("document.activeElement.ariaLabel === 'Description'");
     await type("Those of the club");
     await press("Enter");
-    await waitFor("document.activeElement.ariaLabel === 'What tells its people apart?'");
+    await waitFor("document.activeElement.ariaLabel === 'Who is in it?'");
     await type("member");
     await waitFor("document.querySelector('[role=option]')?.innerText.startsWith('member')");
     await press("Enter");
@@ -3024,10 +3040,9 @@ async function runEditorial() {
     );
     await type("invoice");
 
-    // and what a property is called by every value there is of it
+    // and what a property is called, which one press changes, by every value there is of it
     await press("Enter");
     await pressText(1, "fee");
-    await click(named("Rename fee"));
     await waitFor("document.activeElement.value === 'fee'");
     await evaluate("document.activeElement.select()");
     await type("cost");
@@ -3064,8 +3079,8 @@ async function runEditorial() {
 
     // An override that changes a part is read as what it comes to, and changed there as well
     await cdp.send("Page.navigate", { url: origin + "/variables/methods/overrides" });
-    await waitFor("Boolean(document.querySelector('" + named("Show all of it") + "'))");
-    await click(named("Show all of it"));
+    await waitFor("Boolean(document.querySelector('[aria-label^=\"Show all of\"]'))");
+    await click("[aria-label^='Show all of']");
     await pressText(0, "Credit card");
     await waitFor("document.activeElement.value === 'Credit card'");
     await evaluate("document.activeElement.select()");

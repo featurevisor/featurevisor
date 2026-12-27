@@ -229,13 +229,7 @@ export function Setter(props: { at: Path; what: "rule" | "force" | "variation" }
       >
         <Icon name="plus" className="h-3.5 w-3.5" />
       </button>
-      <Floating
-        {...floating.layer}
-        label="What else do they get?"
-        align="right"
-        isSteady
-        className="w-80"
-      >
+      <Floating {...floating.layer} label="What else do they get?" align="right" isSteady>
         <SetterList {...props} onDone={() => floating.layer.onClose(true)} />
       </Floating>
     </>

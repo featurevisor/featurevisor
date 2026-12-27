@@ -1,18 +1,72 @@
 import * as React from "react";
+import { useNavigate } from "react-router-dom";
 
 import type { Path, Places } from "../editable";
+import { getComments, type Comment } from "./comments";
 import { ChangeMark, NewContext, type Marked } from "./marks";
 import { AddButton, Hint, Problems, TypedText, WITH_ROW_CLASS } from "./parts";
 import { getNames, NAMED_BY, toName } from "./names";
-import { renameNamed } from "./references";
-import { drafts, openAt, useField, useOpened } from "./state";
+import { renameKey, renameNamed } from "./references";
+import { getRoute } from "./routes";
+import { drafts, openAt, useEntry, useField, useLocate, useOpened, useShown } from "./state";
+import { useExpecting } from "./testsOf";
+import type { Value } from "./values";
 
 const OPEN_CLASS = "-mx-1 rounded bg-surface px-1 ring-1 ring-accent";
 const CLOSED_CLASS =
   "-mx-1 cursor-text rounded px-1 outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent";
 
+/** What a file says of one of a list in comments, which are changed where they are */
+export function RowComments({ at, className = "mt-0.5" }: { at: Path; className?: string }) {
+  const { definition } = useLocate()(at);
+  const entry = useEntry(definition);
+  const file = entry && (entry.draft?.text ?? entry.draft?.base ?? entry.file);
+  const comments = file && getComments(file, entry.file?.path);
+  return comments?.size ? <CommentsOf {...{ at, comments, className }} /> : null;
+}
+
+function CommentsOf(props: { at: Path; comments: Map<unknown, Comment[]>; className: string }) {
+  const { at, comments, className } = props;
+  const { definition, value, original } = useField<Value>(at);
+  const { setKey } = useShown();
+  const navigate = useNavigate();
+  const found = comments.get(value) ?? comments.get(original);
+  return found?.map(({ text, start, line, beside }) => (
+    <button
+      key={start}
+      type="button"
+      data-tip={`A comment ${beside ? `beside ${beside} ` : ""}in its file\nPress to go to it`}
+      onClick={() => {
+        navigate(`${getRoute(definition.kind, definition.key, setKey)}/source`);
+        openAt(["source"], `${start} ${line}`);
+      }}
+      className={`${className} block max-w-full cursor-pointer rounded-sm text-left text-xs leading-5 text-faint outline-none transition-colors [overflow-wrap:anywhere] hover:text-muted focus-visible:ring-2 focus-visible:ring-accent`}
+    >
+      <span className="line-clamp-3">
+        <span className="font-mono">#</span> {text}
+      </span>
+    </button>
+  ));
+}
+
 /** Words where they stand, typed over in the type they are read in */
 export function TextControl(props: Places["text"] & { children?: React.ReactNode }) {
+  const isOfRow = props.at.length > 1 && props.at[props.at.length - 1] === "description";
+  return (
+    <>
+      <WordsControl {...props} />
+      {isOfRow && (
+        <RowComments
+          at={props.at.slice(0, -1)}
+          // On the line of it, where a row has only that
+          className={props.offer === "with-row" ? "" : undefined}
+        />
+      )}
+    </>
+  );
+}
+
+function WordsControl(props: Places["text"] & { children?: React.ReactNode }) {
   const { at, label, block, children } = props;
   const field = useField<string>(at);
   // Where the caret goes, once it is open
@@ -182,14 +236,20 @@ export function NameControl(props: Places["name"] & { children?: React.ReactNode
   const field = useField<string>(nameAt);
   const { definition } = field;
   const siblings = useField(at.slice(0, -1)).value;
+  const expect = useExpecting();
   useOpened([...at, again ? "name again" : "name"], () => setOpen(true));
   if (what === "force") return props.children;
 
   const name = property ? (field.value ?? "") : own;
-  const rename = (next: string) =>
-    what === "variation" || what === "variable"
-      ? drafts.change(definition, (value) => renameNamed(value, what, name, next))
-      : field.set(next);
+  const rename = (next: string) => {
+    if (what !== "variation" && what !== "variable") return field.set(next);
+    drafts.change(definition, (value) => renameNamed(value, what, name, next));
+    expect(definition, {
+      ...(what === "variable"
+        ? { variables: (sets) => renameKey(sets, name, next) as Value }
+        : { variation: (value) => (value === name ? next : value) }),
+    });
+  };
   if (open) {
     return (
       <NameInput

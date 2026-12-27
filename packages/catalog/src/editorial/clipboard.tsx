@@ -118,11 +118,22 @@ function getOrigin(isByKeyboard: boolean) {
 const findElement = (id: string) =>
   document.querySelector<HTMLElement>(`[data-clip=${JSON.stringify(id)}]`);
 
-/** Where some elements are on the page, however far that is scrolled */
+/**
+ * Around some elements, however far the page is scrolled. A row that goes from edge to edge of its
+ * card keeps it within its own lines, and anything else has a little room.
+ */
 function getArea(first: Element, last = first) {
   const { left, top, width } = first.getBoundingClientRect();
   const { bottom } = last.getBoundingClientRect();
-  return new DOMRect(left + window.scrollX, top + window.scrollY, width, bottom - top);
+  const card = first.parentElement?.closest(".card")?.getBoundingClientRect();
+  const isRow = card && width > card.width - 16;
+  const [x, y] = isRow ? [-4, -4] : [8, 6];
+  return new DOMRect(
+    left + window.scrollX - x,
+    top + window.scrollY - y,
+    width + 2 * x,
+    bottom - top + 2 * y,
+  );
 }
 
 function copy(id: string, clip: Clip, isByKeyboard: boolean, isCut = false) {
@@ -565,10 +576,10 @@ export function ClipboardLayer() {
             aria-hidden="true"
             className="copied-around pointer-events-none absolute z-20 rounded-lg ring-1 ring-accent"
             style={{
-              left: around.left - 8,
-              top: around.top - 6,
-              width: around.width + 16,
-              height: around.height + 12,
+              left: around.left,
+              top: around.top,
+              width: around.width,
+              height: around.height,
             }}
           />,
           document.body,

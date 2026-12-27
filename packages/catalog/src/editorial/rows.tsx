@@ -24,7 +24,7 @@ import { nameRows } from "./pieces";
 import { DUPLICATE_KEYS, isValueOf, useClip, useTake, useTakeSettings } from "./clipboard";
 import { AddEntry, getSchemaOf, insert, startEntry, useOverridden } from "./entries";
 import { Setter } from "./ownVariables";
-import { removeNamed } from "./references";
+import { removeNamed, renameKey } from "./references";
 import {
   drafts,
   openAt,
@@ -39,8 +39,12 @@ import {
   type Field,
 } from "./state";
 import { getFreeName, getNames, NAMED_BY } from "./names";
+import { getOnlyName, replaceSame } from "./sameConditions";
+import { startConditions } from "./conditions";
+import { openCreate } from "./wanted";
 import { NameInput, openName } from "./texts";
 import { getFirstAssertion } from "./shapes";
+import { useExpecting } from "./testsOf";
 import { useSwitch } from "./rollout";
 import { getDisabledActions, getExposeActions, getPromotableActions } from "./settings";
 import { Grip, useSortable, type Shift } from "./sortable";
@@ -62,9 +66,14 @@ const NOUNS: Record<Listed, string> = {
 };
 
 /** Whether a list says something by having nothing in it, where others are better left out */
-const staysEmpty = ([field, environment]: Path) =>
-  ["rules", "assertions"].includes(String(field)) ||
-  (["mutations", "issues"].includes(String(field)) && typeof environment === "string");
+const staysEmpty = (list: Path) => {
+  const [field, environment] = list;
+  if (list.some((part) => typeof part === "number")) return false;
+  return (
+    ["rules", "assertions"].includes(String(field)) ||
+    (["mutations", "issues"].includes(String(field)) && typeof environment === "string")
+  );
+};
 
 /** The list with an item at a place, over the one there or before it */
 const putAt = (list: unknown[], index: number, item: unknown, over = false) => [
@@ -107,11 +116,12 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
     goOnNearby();
     list.update((now) => {
       const left = (now as unknown[]).filter((_, position) => position !== index);
-      return left.length > 0 || staysEmpty(at) ? left : undefined;
+      return left.length > 0 || staysEmpty(listAt) ? left : undefined;
     });
   };
   const takeRows = useTake(listAt, what);
   const takeSettings = useTakeSettings(at);
+  const segment = useMakeSegment(at, item, what);
   const read = useRead();
   const readOther = useReader(field.definition.set);
   const clip = useClip({
@@ -172,7 +182,9 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
           className={`${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}`}
           actions={[
             item.description === undefined &&
-              what !== "assertion" && {
+              // Which neither of these has a place for, or has it said elsewhere
+              what !== "assertion" &&
+              what !== "force" && {
                 label: "Add a description",
                 run: () => openAt([...at, "description"]),
               },
@@ -204,6 +216,7 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
                   openAt([...at, "params"]);
                 },
               },
+            segment,
             {
               label: "Duplicate",
               keys: DUPLICATE_KEYS,
@@ -246,6 +259,35 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
       </div>
     </div>
   );
+}
+
+/** Gives whoever something is for a name, for everything in the file that is for the same ones */
+function useMakeSegment(at: Path, item: Value, what: Places["row"]["what"]): Action | undefined {
+  const { definition } = useLocate()(at);
+  const { setKey } = useShown();
+  const { index } = useCatalogIndex(setKey);
+  const config = useConfig();
+  const { conditions } = item;
+  if (!["rule", "force", "override", "variableOverride"].includes(what)) return undefined;
+  // One that is of everyone, or goes by one name, has nothing to be named
+  if (!conditions || conditions === "*" || getOnlyName(conditions)) return undefined;
+  return {
+    label: "Turn conditions into a segment",
+    detail: "And use it throughout this file",
+    run: () =>
+      openCreate({
+        type: "segment",
+        setKey,
+        conditions,
+        name: typeof item.key === "string" ? item.key : undefined,
+        onCreated: (key) => {
+          const subject = `segment:${key}`;
+          const named = startConditions(subject, index, { ...config, view: "tree" }).conditions;
+          drafts.change(definition, (now) => replaceSame(now, conditions, named) as Value);
+          openAt(at);
+        },
+      }),
+  };
 }
 
 /** What can be in another of its kind, for those that match both */
@@ -416,6 +458,7 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
   const isWhenDisabled = !isVariable && String(disabled.value) === name;
   const takeRows = useTake(at.slice(0, -1), what);
   const takeSettings = useTakeSettings(at);
+  const expect = useExpecting();
   const clip = useClip({
     at,
     label: isVariable ? `variable ${name}` : nameRows(what, [item]),
@@ -491,6 +534,11 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
             drafts.change(field.definition, (value) =>
               isVariable ? removeNamed(value, what, name) : withoutVariations(value, [name]),
             );
+            if (isVariable) {
+              expect(field.definition, {
+                variables: (sets) => renameKey(sets, name, undefined) as Value,
+              });
+            }
           },
         },
       ]}
@@ -560,18 +608,23 @@ function VariationRow({ at, field, name, menu, place, children }: NamedRowProps)
 
 /** A feature without some of its variations, and without what it says of them anywhere else */
 const withoutVariations = (value: Value, names: string[]) =>
-  fillWeights(names.reduce((rest, name) => removeNamed(rest, "variation", name), value));
+  fillWeights(
+    names.reduce((rest, name) => removeNamed(rest, "variation", name), value),
+    getNames(value.variations, "value").findIndex((name) => names.includes(name)) - 1,
+  );
 
-/** Once a variation is gone, what it had goes to the first of those that are left */
-function fillWeights(value: Value): Value {
+/** Once a variation is gone, what it had goes to the one before it, whose share it was beside */
+function fillWeights(value: Value, before: number): Value {
   if (!Array.isArray(value.variations)) return value;
   const variations = value.variations as Array<{ weight?: number }>;
   const total = variations.reduce((sum, { weight }) => sum + (weight || 0), 0);
   if (total >= 100 || variations.length === 0) return value;
-  const [first, ...rest] = variations;
+  const heir = Math.max(0, before);
   return {
     ...value,
-    variations: [{ ...first, weight: round((first.weight || 0) + 100 - total) }, ...rest],
+    variations: variations.map((each, index) =>
+      index === heir ? { ...each, weight: round((each.weight || 0) + 100 - total) } : each,
+    ),
   };
 }
 

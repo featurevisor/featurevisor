@@ -437,6 +437,11 @@ export function OptionList(props: {
   const shown = found.slice(0, MOST_OPTIONS);
   const count = shown.length + (create ? 1 : 0);
   const active = Math.min(position, count - 1);
+  // Names alone need little, and what is told from others by a description has room to be read
+  const isDescribed = React.useMemo(
+    () => props.options.some(({ detail = "" }) => detail.length > 24),
+    [props.options],
+  );
 
   React.useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
@@ -462,7 +467,9 @@ export function OptionList(props: {
   });
 
   return (
-    <>
+    <div
+      className={`flex min-h-0 max-w-[calc(100vw-1rem)] flex-col ${isDescribed ? "w-[26rem]" : "w-80"}`}
+    >
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 text-faint">
         <Icon name="search" className="h-3.5 w-3.5" />
         <input
@@ -545,7 +552,7 @@ export function OptionList(props: {
           </p>
         )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -575,7 +582,7 @@ export function Picker(
       >
         {children}
       </button>
-      <Floating {...floating.layer} label={list.label} align={align} isSteady className="w-80">
+      <Floating {...floating.layer} label={list.label} align={align} isSteady>
         <OptionList
           {...list}
           onChoose={(value) => {
@@ -594,6 +601,13 @@ export function Picker(
     </>
   );
 }
+
+/**
+ * Whether a press on a field has all of it to type over. A number is another one rather than a
+ * longer one, and what is given by something else is said anew. Words of one's own are corrected.
+ */
+const isTypedOver = (field: HTMLElement) =>
+  field.inputMode === "decimal" || field.closest("[data-same]") !== null;
 
 /**
  * What reads as text on the page and takes typing, as wide or as tall as what is in it. Where Enter
@@ -623,6 +637,7 @@ export function TypedText(props: {
   // What Escape goes back to, which is what was there when typing began
   const first = React.useRef(value);
   const ref = React.useRef<HTMLTextAreaElement | null>(null);
+  const isEntering = React.useRef(false);
 
   React.useLayoutEffect(() => {
     const field = ref.current;
@@ -677,6 +692,14 @@ export function TypedText(props: {
           first.current = value;
           // Whoever goes from one to the next types over it, as in any field of one line
           if (getLastKey() === "Tab") event.currentTarget.select();
+        }}
+        onPointerDown={({ currentTarget }) => {
+          isEntering.current = document.activeElement !== currentTarget;
+        }}
+        // Once the press is over, as it is what puts the caret somewhere. The next one does so.
+        onClick={({ currentTarget: field }) => {
+          const isPart = field.selectionStart !== field.selectionEnd;
+          if (isEntering.current && !isPart && isTypedOver(field)) field.select();
         }}
         onBlur={props.onBlur}
         onKeyDown={(event) => {
@@ -864,11 +887,13 @@ export function openInPlace(event: React.MouseEvent, open: () => void) {
     ? (element as HTMLElement)
     : element.querySelector<HTMLElement>(CONTROL)!;
   control.focus({ preventScroll: true });
-  if (control instanceof HTMLTextAreaElement) {
+  if (control instanceof HTMLTextAreaElement && isTypedOver(control)) {
+    control.select();
+  } else if (control instanceof HTMLTextAreaElement) {
     const { length } = control.value;
     const caret = pressed?.text === control.value ? pressed.offset : length;
     control.setSelectionRange(caret, caret);
-  } else if (pressed?.text.trim() && control.getAttribute("aria-haspopup")) {
+  } else if (pressed?.text.trim() && control.matches("[aria-haspopup], [data-renames]")) {
     // What it says was pressed, rather than its name or an empty place
     if (control.textContent?.includes(pressed.text.trim())) control.click();
   }

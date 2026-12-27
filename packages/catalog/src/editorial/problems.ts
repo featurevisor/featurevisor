@@ -1,5 +1,6 @@
 import type { Definition } from "./client";
 import { fromPointer } from "./patch";
+import { identityOf, type Path } from "./values";
 
 /** Which tab of its page shows what is at a place of a definition, by the part of the path it has */
 const TABS: Partial<Record<Definition["kind"], Record<string, string>>> = {
@@ -25,6 +26,24 @@ export function getTabOf(kind: Definition["kind"], pointer: string | undefined):
   // One of a list, by its place or its name, is within one that is not split
   const isSplit = SPLIT.includes(part) && environment && !/^(\d+|@.*)$/.test(environment);
   return isSplit ? `/${tab}/${encodeURIComponent(environment)}` : `/${tab}`;
+}
+
+/** Where a problem is, with its items by their places rather than by name, or nowhere by now */
+export function toPlace(value: unknown, pointer: string): Path | undefined {
+  const place: (string | number)[] = [];
+  let now = value;
+  for (const part of fromPointer(pointer)) {
+    let at: string | number = part;
+    if (Array.isArray(now)) {
+      at = part.startsWith("@")
+        ? now.findIndex((item) => identityOf(item, place[place.length - 1]) === part.slice(1))
+        : Number(part);
+    }
+    if (at === -1 || now === null || typeof now !== "object") return undefined;
+    place.push(at);
+    now = (now as Record<string | number, unknown>)[at];
+  }
+  return place;
 }
 
 const TRIES = 30;

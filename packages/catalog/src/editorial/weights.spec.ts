@@ -13,10 +13,12 @@ describe("moveEnd", () => {
 });
 
 describe("setWeight", () => {
-  test("is made up for by the next one, and by the first after the last", () => {
+  test("is made up for by the next one, and of the last by the one before", () => {
     expect(setWeight([50, 50], 0, 20)).toEqual([20, 80]);
     expect(setWeight([50, 30, 20], 1, 40)).toEqual([50, 40, 10]);
-    expect(setWeight([50, 30, 20], 2, 30)).toEqual([40, 30, 30]);
+    expect(setWeight([50, 30, 20], 2, 30)).toEqual([50, 20, 30]);
+    expect(setWeight([20, 40, 40], 2, 70)).toEqual([20, 10, 70]);
+    expect(setWeight([20, 40, 40], 2, 90)).toEqual([10, 0, 90]);
   });
 
   test("takes from the others once the next one has nothing left", () => {

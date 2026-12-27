@@ -5,7 +5,7 @@ import { TypeBadge } from "../components/schemaRules";
 import { isBase } from "../components/value";
 import type { Path, Places } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
-import type { Definition } from "./client";
+import { subjectOf, type Definition } from "./client";
 import { EditIcon } from "./icons";
 import { takeValue, useClip } from "./clipboard";
 import { ChangeMark } from "./marks";
@@ -42,8 +42,18 @@ import {
   valueOf,
 } from "./state";
 import { getMutatedSchema } from "./places";
-import { carryInto } from "./carry";
-import { changeSchema, inItems, toItem, toItemOf, toType, withType, type Reshape } from "./reshape";
+import { carryInto, carryIntoTest, expectReshaped } from "./carry";
+import {
+  changeSchema,
+  inItems,
+  toItem,
+  toItemOf,
+  toType,
+  withRequired,
+  withType,
+  type Reshape,
+} from "./reshape";
+import { findTests, useExpecting } from "./testsOf";
 import { Rest, getOffset } from "./texts";
 import { equal, isObject, stepOf, type Value } from "./values";
 import { LargeValue, ValueFrame, ValueInput } from "./valueEditor";
@@ -408,16 +418,25 @@ export function TypePicker(props: {
   );
 }
 
-/** Changes a schema along with every value there is of it, in its file and wherever it is named */
+/**
+ * Changes a schema along with every value there is of it: in its file, wherever it is named, and
+ * where tests expect one
+ */
 export function useSchemaChange(at: Path, read: Read) {
   const { detail, setKey } = useShown();
   const file = useField<Value>([]);
   const { index } = useCatalogIndex(setKey);
+  const expect = useExpecting();
   return (schema: Schema, reshape?: Reshape, step?: string) => {
-    file.update((now) => changeSchema(now, at, schema, reshape ?? KEEP, read), step);
-    if (detail.type !== "schema" || !reshape) return;
-    // What goes by it is elsewhere, and only right once it says the same
     const { definition } = file;
+    file.update((now) => changeSchema(now, at, schema, reshape ?? KEEP, read), step);
+    if (detail.type !== "schema") {
+      const name = at.length > 0 ? String(at[at.length - 1]) : undefined;
+      expect(definition, expectReshaped(name, withRequired(reshape ?? KEEP, schema, read)));
+      return;
+    }
+    if (!reshape) return;
+    // What goes by it is elsewhere, and only right once it says the same
     const { set } = definition;
     const { features = [], variables = [] } = detail.relationships || {};
     const others = [
@@ -429,9 +448,14 @@ export function useSchemaChange(at: Path, read: Read) {
       ),
     ].filter(({ kind, key }) => kind !== "schema" || key !== definition.key);
     const now = (kind: Definition["kind"], key: string) => valueOf(drafts.get({ kind, key, set }));
-    void drafts.follow(definition, others, (value, { kind }) =>
-      kind === "schema" ? value : carryInto(value, definition.key, reshape, now),
-    );
+    const withTests = findTests(others, setKey).then((tests) => [...others, ...tests]);
+    void drafts.follow(definition, withTests, (value, { kind }) => {
+      if (kind === "schema") return value;
+      if (kind !== "test") return carryInto(value, definition.key, reshape, now);
+      const subject = subjectOf({ kind, key: "", set }, value);
+      const file = now(subject.kind, subject.key);
+      return file ? carryIntoTest(value, file, definition.key, reshape, now) : value;
+    });
   };
 }
 

@@ -120,9 +120,13 @@ export const toType =
       // Whatever was changed within it went by what it was
       return kind === "object" && !wasList ? part : undefined;
     }
-    const next = convert(value, kind) ?? (kind === "array" ? [value] : getFirstValue(schema, read));
+    const list = isUnsaid(value) ? [] : [value];
+    const next = convert(value, kind) ?? (kind === "array" ? list : getFirstValue(schema, read));
     return { at, value: next };
   };
+
+/** What a text or an object is until something is said in it, which is nothing to have a list of */
+const isUnsaid = (value: unknown) => value === "" || equal(value, {});
 
 const typeOf = (value: unknown) => (Array.isArray(value) ? "array" : typeof value);
 
@@ -242,8 +246,8 @@ export const toItem = (schema: Schema): Schema => ({
   ...omit(schema, ...OF_A_TYPE),
 });
 
-/** What changes a value, in one object or in a list of them */
-function reshapeChanges(changes: unknown, reshape: Reshape, root: string[] = []): unknown {
+/** What changes a value, in one object or in a list of them. Of several, only of the `root`. */
+export function reshapeChanges(changes: unknown, reshape: Reshape, root: string[] = []): unknown {
   if (Array.isArray(changes)) {
     const left = changes
       .map((each) => reshapeChanges(each, reshape, root))
@@ -308,6 +312,15 @@ export function reshapeSet(file: Value, at: Path, reshape: Reshape): Value {
   );
 }
 
+/** The same with all that a schema asks for, which a value may not have had before it did */
+export const withRequired =
+  (reshape: Reshape, schema: Schema, read: Read): Reshape =>
+  (part) => {
+    const next = reshape(part);
+    if (!next || next.at.length > 0) return next;
+    return { at: [], value: completeValue(next.value, schema, read) };
+  };
+
 /**
  * A file with another schema at a place, and with every value of it there is as that comes to be,
  * its own among them
@@ -320,11 +333,7 @@ export function changeSchema(
   read: Read,
 ): Value {
   const now = getAt(file, at) as Schema | undefined;
-  const complete: Reshape = (part) => {
-    const next = reshape(part);
-    if (!next || next.at.length > 0) return next;
-    return { at: [], value: completeValue(next.value, schema, read) };
-  };
+  const complete = withRequired(reshape, schema, read);
   // Those it had, whatever became of them on the way here
   const own = { ...schema };
   for (const key of OWN_VALUES) if (key in own && now && key in now) own[key] = now[key];

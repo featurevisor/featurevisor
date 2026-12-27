@@ -70,7 +70,7 @@ export function StructureControl({ at, children }: Places["structure"] & React.P
   if (!schema || (!children && !open && !isOffered)) return null;
   if (!children && !open) {
     // Only an object without properties and the like has nothing to show and all to say
-    return getValueKind(schema) === "object" ? (
+    return getValueKind(getItems(schema) ?? schema) === "object" ? (
       <AddButton className="-ml-1.5" onClick={() => setOpened(PROPERTIES)}>
         Add properties
       </AddButton>
@@ -561,6 +561,7 @@ function Part(
             <button
               type="button"
               data-set=""
+              data-renames=""
               aria-label={`Rename ${name}`}
               onClick={() => setNaming(true)}
               className={INLINE_BUTTON_CLASS}
@@ -673,8 +674,10 @@ function Part(
                   run: () => onChange({ ...schema, description: "" }),
                 },
               !hasRules && plus && { label: hint!, run: plus },
-              !hasRequired &&
-                onRequire && { label: "Make it required", run: () => onRequire(true) },
+              onRequire && {
+                label: props.isRequired ? "Make it optional" : "Make it required",
+                run: () => onRequire(!props.isRequired),
+              },
               rules.length > 0 && {
                 label: describeAdding(schema, ofForms),
                 actions: rules,
