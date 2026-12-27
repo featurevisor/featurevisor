@@ -144,7 +144,33 @@ describe("getCounterpart", () => {
 
   test("has none for one that is new", () => {
     expect(
-      getCounterpart({ rules: [{ key: "new" }] }, { rules: [{ key: "old" }] }, ["rules", 0]),
+      getCounterpart(
+        { rules: [{ key: "new", percentage: 1 }] },
+        { rules: [{ key: "old", percentage: 2 }] },
+        ["rules", 0],
+      ),
+    ).toBeUndefined();
+  });
+
+  test("finds one that is only called otherwise, unless that one is still there", () => {
+    const old = { key: "old", percentage: 2 };
+    const copy = { key: "copy", percentage: 2 };
+    const read = (rules: unknown[]) =>
+      getCounterpart({ rules }, { rules: [{ key: "first" }, old] }, ["rules", 0]);
+    expect(read([copy])).toBe(old);
+    expect(read([copy, old])).toBeUndefined();
+  });
+
+  test("knows a variation in its place by another name and with another share", () => {
+    const variation = (value: string, weight: number, more = {}) => ({ value, weight, ...more });
+    const before = { variations: [variation("control", 50), variation("roomy", 50)] };
+    const read = (variations: unknown[]) =>
+      getCounterpart({ variations }, before, ["variations", variations.length - 1, "value"]);
+    expect(read([variation("control", 40), variation("airy", 60)])).toBe("roomy");
+    // One more after both is new, whatever it says
+    expect(read([...before.variations, variation("airy", 0)])).toBeUndefined();
+    expect(
+      read([variation("control", 40), variation("airy", 60, { description: "Other" })]),
     ).toBeUndefined();
   });
 

@@ -178,6 +178,22 @@ export function withoutName(item: unknown) {
 }
 
 /**
+ * Whether an item is another one by a new name, and says all else as that one does. A variation in
+ * its own place is so with another share too, which it has from what is done to those beside it.
+ */
+export function isRenamed(
+  from: unknown,
+  to: unknown,
+  list: string | number | undefined,
+  isInPlace: boolean,
+) {
+  if (!isObject(from) || !isObject(to)) return false;
+  const [was, is] =
+    isInPlace && list === "variations" ? [omit(from, "weight"), omit(to, "weight")] : [from, to];
+  return equal(withoutName(was), withoutName(is));
+}
+
+/**
  * The value that stands in `other` where a path leads in `value`. In a list it is the item of the
  * same name, wherever it is, as items may have been added, removed or moved.
  */
@@ -191,13 +207,19 @@ export function getCounterpart(value: unknown, other: unknown, path: Path): unkn
       const name = nameOf(item, list);
       const position = Number(part);
       const isAsLong = current.length === counterpart.length;
-      const named: unknown =
+      const names = current.map((each) => nameOf(each, list));
+      counterpart =
         name === undefined
           ? counterpart[position]
-          : counterpart.find((candidate) => nameOf(candidate, list) === name);
-      // An assertion that says it is something else by now is still the one in its place
-      counterpart =
-        named === undefined && list === "assertions" && isAsLong ? counterpart[position] : named;
+          : (counterpart.find((candidate) => nameOf(candidate, list) === name) ??
+            // An assertion that says it is something else by now is still the one in its place
+            (list === "assertions" && isAsLong
+              ? counterpart[position]
+              : counterpart.find(
+                  (candidate, index) =>
+                    !names.includes(nameOf(candidate, list)) &&
+                    isRenamed(candidate, item, list, isAsLong && index === position),
+                )));
       current = item;
     } else {
       current = getAt(current, [part]);

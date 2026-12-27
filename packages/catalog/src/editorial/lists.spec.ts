@@ -31,6 +31,16 @@ test("one that is gone is told by the one it stood before", () => {
   expect(compare([dutch, rule("deutsch"), nordic, everyone]).gone).toEqual([]);
 });
 
+test("a variation is not gone by being called otherwise and given another share", () => {
+  const before = [
+    { value: "control", weight: 50 },
+    { value: "roomy", weight: 50 },
+  ];
+  const airy = { value: "airy", weight: 60 };
+  expect(compare([{ value: "control", weight: 40 }, airy], "variations", before).gone).toEqual([]);
+  expect(compare([airy], "variations", before).gone).toHaveLength(2);
+});
+
 test("one without a name is told by what it says", () => {
   const entries = [{ conditions: "a" }, { conditions: "b" }, { conditions: "c" }];
   expect(compare([entries[0], entries[2]], "force", entries).gone).toEqual([

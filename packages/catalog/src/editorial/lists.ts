@@ -1,5 +1,5 @@
 import { pairItems } from "./merge";
-import { equal, nameOf, withoutName } from "./values";
+import { isRenamed, nameOf } from "./values";
 
 /** An item that a list no longer has */
 export interface Gone {
@@ -62,7 +62,8 @@ function pairSelves(file: unknown[], now: unknown[], list?: string) {
     if (position === undefined) return undefined;
     const [was, is] = [file[index], now[position]];
     const isOther = nameOf(was, list) !== nameOf(is, list);
-    return isOther && !equal(withoutName(was), withoutName(is)) ? undefined : position;
+    const isInPlace = position === index && file.length === now.length;
+    return isOther && !isRenamed(was, is, list, isInPlace) ? undefined : position;
   });
 }
 
