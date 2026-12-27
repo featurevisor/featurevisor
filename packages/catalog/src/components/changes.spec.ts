@@ -5,6 +5,7 @@ import {
   isOrdered,
   readChange,
   toDifference,
+  type Change,
 } from "./changes";
 
 describe("changes of a value", () => {
@@ -57,6 +58,44 @@ describe("changes of a value", () => {
     expect(isOrdered(["cta", "cta.label"])).toBe(true);
     expect(isOrdered(["[0].x", "[id=b]:remove"])).toBe(true);
     expect(isOrdered(["[0].x", "title"])).toBe(true);
+  });
+
+  const base = {
+    title: "Rows",
+    rows: [
+      { id: "one", rank: 1, label: "First", cells: [{ id: "a", size: 1 }] },
+      { id: "two", rank: 2, label: "Second", cells: [{ id: "a", size: 2 }] },
+    ],
+  };
+  const inOrder = (changes: Change[]) => applyChanges(base, changes);
+  const added = { id: "two", rank: 3, label: "Added" };
+
+  it.each<[string, Change, Change]>([
+    ["two properties", ["rows[id=one].label", "A"], ["rows[rank=1].label", "B"]],
+    ["two spellings", ["rows[id=one].label", "A"], ['rows[id="one"].label', "B"]],
+    ["one that is chosen by another word", ["rows[id=one].id", "x"], ["rows[id=x].label", "B"]],
+    ["one that is not there any more", ["rows[id=one].id", "x"], ["rows[id=one].label", "B"]],
+    ["one that is another by now", ["rows[id=one]", added], ["rows[id=two].label", "B"]],
+    ["one that comes before it", ["rows[id=one]:before", added], ["rows[id=two].label", "B"]],
+    [
+      "a list within one",
+      ["rows[id=one].cells[id=a].id", "b"],
+      ["rows[id=one].cells[id=b].size", 9],
+    ],
+  ])("goes by the order of changes to %s", (_, one, other) => {
+    expect(inOrder([one, other])).not.toEqual(inOrder([other, one]));
+    expect(isOrdered([one[0], other[0]])).toBe(true);
+  });
+
+  it.each<[string, Change, Change]>([
+    ["two items", ["rows[id=one].label", "A"], ["rows[id=two].label", "B"]],
+    ["two parts of one", ["rows[id=one].label", "A"], ['rows[id="one"].rank', 5]],
+    ["one and the removal of another", ["rows[id=one].label", "A"], ["rows[id=two]:remove", true]],
+    ["lists of two", ["rows[id=one].cells[id=a].size", 5], ["rows[id=two].cells[id=a].size", 6]],
+    ["two places", ["title", "A"], ["rows[id=one].label", "B"]],
+  ])("does not go by the order of changes to %s", (_, one, other) => {
+    expect(inOrder([one, other])).toEqual(inOrder([other, one]));
+    expect(isOrdered([one[0], other[0]])).toBe(false);
   });
 });
 

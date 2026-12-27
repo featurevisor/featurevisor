@@ -96,15 +96,32 @@ export function toDifference([path, value]: Change): Difference {
 /** One of an array's items may be another one once the changes before it are made */
 const isMovable = (part: string) => /^\[\d+\]$/.test(part);
 
-/** Whether changes come to something else in another order, as those of one place do */
+type Way = ReturnType<typeof readPath>;
+
+/** Whether a change can have another item go by what the one at a place of its way is chosen by */
+function isChosenAnew([parts, operation]: Way, position: number, property: string): boolean {
+  const next = parts[position + 1];
+  return next === undefined ? operation !== "remove" : next === property;
+}
+
+/**
+ * Whether changes come to something else in another order, as those of one place do. Two items of a
+ * list are only known to be two where they are chosen by one property that neither change sets.
+ */
 export function isOrdered(paths: string[]): boolean {
-  const ways = paths.map((path) => readPath(path)[0]);
+  const ways = paths.map(readPath);
   return ways.some((way, index) =>
     ways.slice(index + 1).some((other) => {
-      const shared = Math.min(way.length, other.length);
+      const shared = Math.min(way[0].length, other[0].length);
       for (let position = 0; position < shared; position++) {
-        if (way[position] === other[position]) continue;
-        return isMovable(way[position]) || isMovable(other[position]);
+        const parts = [way[0][position], other[0][position]];
+        const [one, two] = parts.map(readSelector);
+        if (one && two) {
+          const [property, chosen] = one;
+          const isEither = [way, other].some((each) => isChosenAnew(each, position, property));
+          if (property !== two[0] || isEither) return true;
+          if (chosen !== two[1]) return false;
+        } else if (parts[0] !== parts[1]) return parts.some(isMovable);
       }
       return true;
     }),

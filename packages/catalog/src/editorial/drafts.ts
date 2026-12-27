@@ -189,6 +189,18 @@ interface Kept {
   draft: Draft;
 }
 
+/** What somebody had before them as they saved, which is all that they agreed to */
+interface Clicked {
+  /** What is saved and what it needs, each as it was, by what identifies it */
+  drafts: ReadonlyMap<string, Draft>;
+  /** What was known to be needed */
+  needed: Definition[];
+  /** Those of which it is to be looked at first what they need */
+  unsure: Definition[];
+  /** The last step by then, which what is changed after it is no part of */
+  last: number;
+}
+
 /** What is kept, unless it is something else, such as what another version of this wrote */
 function readKept(text: string | null | undefined): Kept | undefined {
   try {
@@ -451,12 +463,21 @@ export function createDrafts(options: {
       .catch(() => undefined);
   }
 
+  /** What is kept at a place right now, whichever page was the last to write it */
+  function getKept(key: string): Kept | undefined {
+    try {
+      return readKept(storage?.getItem(key));
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Takes up what was left unsaved by an earlier visit */
   function restore() {
     try {
       const keys = Array.from({ length: storage?.length ?? 0 }, (_, index) => storage!.key(index));
       for (const key of keys) {
-        const kept = key?.startsWith(prefix) ? readKept(storage!.getItem(key)) : undefined;
+        const kept = key?.startsWith(prefix) ? getKept(key) : undefined;
         if (kept) takeUp(kept);
       }
     } catch {
@@ -1100,20 +1121,24 @@ export function createDrafts(options: {
     },
 
     /**
-     * Saves drafts, all of a set or none of it, once whatever is being saved is. It gives those that
-     * are not saved, what keeps them from it first.
+     * Saves drafts, all of a set or none of it, once whatever is being saved is. Those that they
+     * need go along, as somebody saw them at the click. It gives those that are not saved, what
+     * keeps them from it first.
      */
     save(definitions: Definition[]): Promise<Definition[]> {
-      const clicked = new Map(
-        definitions.flatMap((each) => {
+      const seen = [...store.getNeeded(definitions), ...definitions];
+      const drafts = new Map(
+        seen.flatMap((each) => {
           const draft = entries.get(idOf(each))?.draft;
           return draft ? [[idOf(each), draft] as const] : [];
         }),
       );
-      const own = definitions.filter((each) => clicked.has(idOf(each)));
-      const last = steps;
+      const own = definitions.filter((each) => drafts.has(idOf(each)));
+      const unsure = own.filter((each) => !isSure(each));
+      const needed = store.getNeeded(own.filter(isSure));
+      const clicked: Clicked = { drafts, needed, unsure, last: steps };
       // At once where nothing is in the way, as things may change even while that is waited for
-      const run = () => saveNow(own, clicked, last);
+      const run = () => saveNow(own, clicked);
       const asked = lastSave ? lastSave.then(run) : run();
       const isOver: Promise<void> = asked
         .then(
@@ -1199,12 +1224,19 @@ export function createDrafts(options: {
       // All of it was cleared, which what is still here is not
       if (key === null) return drafted.forEach(({ definition }) => keep(definition));
       if (!key.startsWith(prefix)) return;
-      const next = readKept(newValue);
-      if (next) return takeUp(next);
-      const before = newValue === null ? readKept(oldValue) : undefined;
+      // More may have been written since this was, and what was last is the same for every page
+      const kept = getKept(key);
+      if (kept) return takeUp(kept);
+      const before = readKept(oldValue);
       if (!before) return;
       const id = idOf(before.definition);
       if (known.get(id) !== before.revision || unkept.has(id) || entries.get(id)?.saving) return;
+      if (newValue !== null) {
+        // That is gone as well by now, which is told next
+        const next = readKept(newValue);
+        if (next) known.set(id, next.revision);
+        return;
+      }
       known.delete(id);
       put(before.definition, {
         draft: undefined,
@@ -1219,24 +1251,32 @@ export function createDrafts(options: {
 
   let lastSave: Promise<void> | undefined;
 
-  /** Saves them as they were at the click, which what comes after a certain step is not part of */
-  async function saveNow(
-    definitions: Definition[],
-    clicked: ReadonlyMap<string, Draft>,
-    last: number,
-  ): Promise<Definition[]> {
-    const draftOf = (definition: Definition) => entries.get(idOf(definition))?.draft;
-    // What it takes along is what it needs as things are now, and nothing where that is not known
-    const isKnown = (definition: Definition) => {
-      const entry = entries.get(idOf(definition));
-      return !entry?.draft || !entry.lastCheck?.needs || isLookedAt(entry);
-    };
-    const unknown = definitions.filter((definition) => !isKnown(definition));
-    if (unknown.length > 0) await Promise.all(unknown.map(check));
-    const needed = store
-      .getNeeded(definitions.filter(isKnown))
-      .filter((need) => !clicked.has(idOf(need)));
-    const wanted = [...needed, ...definitions].filter(draftOf);
+  /** Whether what a definition needs is known as things are now */
+  function isSure(definition: Definition) {
+    const entry = entries.get(idOf(definition));
+    return !entry?.draft || !entry.lastCheck?.needs || isLookedAt(entry);
+  }
+
+  /** Saves them as they were at the click */
+  async function saveNow(definitions: Definition[], clicked: Clicked): Promise<Definition[]> {
+    const { drafts: agreed, unsure, last } = clicked;
+    if (unsure.length > 0) await Promise.all(unsure.map(check));
+    // Of what is still not known nothing is taken along
+    const needed = [...clicked.needed];
+    for (const need of store.getNeeded(unsure.filter(isSure))) {
+      if (![...needed, ...definitions].some((each) => idOf(each) === idOf(need))) needed.push(need);
+    }
+    const unseen = needed.filter((need) => !agreed.has(idOf(need)));
+    if (unseen.length > 0) {
+      setNotice({
+        text: `Nothing was saved yet, as it takes ${tellKeys(unseen)} as well. Save again for all of it.`,
+        tone: "danger",
+      });
+      return [...unseen, ...definitions];
+    }
+    const wanted = [...needed, ...definitions].filter(
+      (definition) => entries.get(idOf(definition))?.draft,
+    );
     if (wanted.length === 0) return [];
     const isConflicted = (definition: Definition) =>
       entries.get(idOf(definition))!.conflicts !== undefined;
@@ -1272,7 +1312,7 @@ export function createDrafts(options: {
           ? await saveSet(
               ofSet.map(({ definition, draft }) => {
                 // On what else was saved or read of its file since
-                const first = clicked.get(idOf(definition)) ?? draft!;
+                const first = agreed.get(idOf(definition)) ?? draft!;
                 const { base } = draft!;
                 const asked = first.base === base ? first : putOnto(first, base, "mine").draft;
                 return { definition, asked, draft: asked };
@@ -1283,7 +1323,11 @@ export function createDrafts(options: {
       else left.push(...ofSet.map(({ definition }) => definition));
     }
     drafts.forEach(({ definition }) => {
-      if (entries.has(idOf(definition))) put(definition, { saving: false });
+      const id = idOf(definition);
+      if (entries.has(id)) put(definition, { saving: false });
+      // What another page made of it meanwhile
+      const kept = getKept(toStorageKey(id));
+      if (kept && kept.revision !== known.get(id)) takeUp(kept);
     });
     const again = [...late.values()];
     late.clear();

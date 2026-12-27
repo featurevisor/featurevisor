@@ -56,7 +56,7 @@ export function KeyControl(props: { children?: React.ReactNode }) {
   const files = useFiles();
   const navigate = useNavigate();
   const [typed, setTyped] = React.useState<string>();
-  const [check, setCheck] = React.useState<{ problem?: string; files?: number }>();
+  const [check, setCheck] = React.useState<{ problem?: string; files?: number; left?: string }>();
   const isRenaming = React.useRef(false);
   useOpened(TITLE, () => setTyped(detail.key));
 
@@ -65,8 +65,8 @@ export function KeyControl(props: { children?: React.ReactNode }) {
     if (!typed || typed === detail.key) return;
     let active = true;
     const timer = window.setTimeout(async () => {
-      const { errors, files: count } = await tryRename(files, typed);
-      if (active) setCheck({ problem: errors[0]?.message, files: count });
+      const { errors, files: count, left } = await tryRename(files, typed);
+      if (active) setCheck({ problem: errors[0]?.message, files: count, left });
     }, 200);
     return () => {
       active = false;
@@ -80,14 +80,14 @@ export function KeyControl(props: { children?: React.ReactNode }) {
     if (isRenaming.current) return;
     if (!kept || !typed || typed === detail.key) return setTyped(undefined);
     isRenaming.current = true;
-    const { ok, errors, files: count, undo } = await rename(files, typed);
+    const { ok, errors, files: count, left, undo } = await rename(files, typed);
     isRenaming.current = false;
     if (!ok) return setCheck({ problem: errors[0]?.message });
     const renamed = files.map((file) => ({ ...file, key: typed }));
     // What is unsaved stays so, by the new name
     files.forEach((file, index) => drafts.forget(file)(renamed[index]));
     drafts.setNotice({
-      text: `Renamed to ${typed}${others(count - 1)}`,
+      text: `Renamed to ${typed}${others(count - 1)}${left ? `, but not ${left}` : ""}`,
       isApart: true,
       isWritten: true,
       undo: async () => {
@@ -118,7 +118,8 @@ export function KeyControl(props: { children?: React.ReactNode }) {
       {typed && typed !== detail.key && (
         <span
           role="status"
-          className={`absolute left-0 top-full z-10 mt-1.5 w-max max-w-[min(28rem,90vw)] rounded-md bg-elevated px-2.5 py-1.5 font-sans text-xs font-normal leading-4 tracking-normal shadow-pop ${
+          // Above the tabs, which stay in sight on their own layer
+          className={`absolute left-0 top-full z-[21] mt-1.5 w-max max-w-[min(28rem,90vw)] rounded-md bg-elevated px-2.5 py-1.5 font-sans text-xs font-normal leading-4 tracking-normal shadow-pop ${
             check?.problem ? "text-danger" : "text-muted"
           }`}
         >
@@ -126,6 +127,9 @@ export function KeyControl(props: { children?: React.ReactNode }) {
             <>
               {/* How many others are written takes a moment to know, where there are a lot */}
               Enter renames it{others((check?.files || 1) - 1)}
+              {check?.left && (
+                <span className="mt-1 block text-warning">Left to you: {check.left}.</span>
+              )}
               {NAMED_ELSEWHERE[detail.type] && (
                 <span className="mt-1 block text-warning">{NAMED_ELSEWHERE[detail.type]}</span>
               )}
@@ -174,11 +178,11 @@ function DefinitionActions({ entity }: { entity: Value }) {
   }
 
   async function deleteFrom(chosen: Definition[]) {
-    const { ok, errors, files: count, undo } = await remove(chosen, specs);
+    const { ok, errors, files: count, left, undo } = await remove(chosen, specs);
     if (!ok) return setStays({ problems: errors, until: "deleted" });
     const putBack = chosen.map((file) => drafts.forget(file));
     drafts.setNotice({
-      text: `Deleted ${detail.key}${others(count - 1)}`,
+      text: `Deleted ${detail.key}${others(count - 1)}${left ? `. Still named by ${left}` : ""}`,
       isApart: true,
       isWritten: true,
       undo:

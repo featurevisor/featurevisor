@@ -66,11 +66,20 @@ describe("execute", () => {
     expect(results).toEqual([{ ...found, errors }, { value: {} }]);
   });
 
-  test("says so when nobody answers", async () => {
-    (globalThis as { fetch: unknown }).fetch = async () => {
-      throw new TypeError("Failed to fetch");
-    };
-    await expect(execute({ instructions: [] })).rejects.toThrow("Is it still running?");
+  test("says so when nobody answers, or something else does", async () => {
+    const answers = [
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      async () => ({ json: () => Promise.reject(new SyntaxError("Unexpected token <")) }),
+      ...[null, {}, { ok: true, results: [] }, { ok: true, errors: [] }].map(
+        (body) => async () => ({
+          json: async () => body,
+        }),
+      ),
+    ];
+    for (const fetch of answers) {
+      (globalThis as { fetch: unknown }).fetch = fetch;
+      await expect(execute({ instructions: [] })).rejects.toThrow("Is it still running?");
+    }
   });
 });
 

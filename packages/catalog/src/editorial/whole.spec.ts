@@ -1,6 +1,6 @@
 import type { Instruction } from "@featurevisor/types";
 
-import { archive, remove, rename } from "./whole";
+import { archive, remove, rename, tryRename } from "./whole";
 
 const mockRun = jest.fn();
 const mockNotice = jest.fn();
@@ -15,6 +15,7 @@ jest.mock("./state", () => ({
 
 type Request = { set?: string; dryRun?: boolean };
 type Asked = Instruction & Record<string, string>;
+const mockWarnings = jest.fn((): unknown[] => []);
 
 const files = [
   { kind: "feature", key: "checkout", set: "dev" },
@@ -32,6 +33,7 @@ function answer(refuse: (set: string | undefined, dryRun?: boolean) => boolean =
     return {
       ok,
       errors: ok ? [] : [{ message: `Not in ${set}` }],
+      warnings: isRead ? [] : mockWarnings(),
       changes: isRead ? [] : instructions,
       results: instructions.map(({ op, feature, test, keys }) =>
         op === "list"
@@ -50,6 +52,35 @@ function answer(refuse: (set: string | undefined, dryRun?: boolean) => boolean =
 
 const opsOf = (written: Array<{ set?: string; instructions: Asked[] }>) =>
   written.map(({ set, instructions }) => `${set}: ${instructions.map(({ op }) => op).join(", ")}`);
+
+describe("what is left to look at", () => {
+  afterEach(() => mockWarnings.mockReset().mockReturnValue([]));
+
+  test("a rename says what may still mean the old key, three by name and the rest counted", async () => {
+    answer();
+    mockWarnings.mockReturnValue([
+      { code: "matrix_reference", test: "checkout" },
+      { code: "pattern_reference", target: "web" },
+      { code: "rename_rebuckets", feature: "one-page" },
+    ]);
+    expect((await tryRename([...files], "one-page")).left).toBe(
+      "the matrix of checkout and a pattern of web",
+    );
+    mockWarnings.mockReturnValue(
+      ["a", "b", "c", "d", "e"].map((target) => ({ code: "pattern_reference", target })),
+    );
+    expect((await rename([...files], "one-page")).left).toBe(
+      "a pattern of a, a pattern of b, a pattern of c and 2 more",
+    );
+  });
+
+  test("a deletion says what still names it, and otherwise nothing is said", async () => {
+    answer();
+    expect((await remove([...files], [])).left).toBeUndefined();
+    mockWarnings.mockReturnValue([{ code: "dangling_reference", target: "web" }]);
+    expect((await remove([...files], [])).left).toBe("the target web");
+  });
+});
 
 describe("in every set", () => {
   test("a rename is tried everywhere before the first is written", async () => {

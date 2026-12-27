@@ -1,4 +1,5 @@
 import { applyPatch } from "../../../core/src/instructions/patch";
+import { applyChanges } from "../components/changes";
 import { createPatch } from "./patch";
 
 const rule = (key: string, percentage = 0, extra = {}) => ({
@@ -16,6 +17,40 @@ function patch(before: unknown, after: unknown) {
 }
 
 describe("createPatch", () => {
+  test("writes changes anew where another order has them come to something else", () => {
+    const base = { rows: [{ id: "one", rank: 1, label: "base" }] };
+    for (const mutate of [
+      { "rows[id=one].label": "first", "rows[rank=1].label": "second" },
+      { "rows[id=one].id": "two", "rows[id=two].label": "second" },
+      { "rows[id=one].label": "first", 'rows[id="one"].label': "second" },
+    ]) {
+      const reversed = Object.fromEntries(Object.entries(mutate).reverse());
+      const override = { conditions: "*", mutate };
+      const operations = patch(
+        { overrides: [override] },
+        { overrides: [{ ...override, mutate: reversed }] },
+      );
+      expect(operations).toEqual([{ op: "replace", path: "/overrides/0/mutate", value: reversed }]);
+      const [given, last] = [mutate, reversed].map((each) =>
+        applyChanges(base, Object.entries(each)),
+      );
+      expect(given).not.toEqual(last);
+      // and in a rule, where they are variables with a path
+      const inRule = (each: object) => ({
+        variables: Object.fromEntries(
+          Object.entries(each).map(([key, value]) => [`table.${key}`, value]),
+        ),
+      });
+      expect(patch(inRule(mutate), inRule(reversed))).toEqual([
+        { op: "replace", path: "/variables", value: inRule(reversed).variables },
+      ]);
+    }
+    const [first, second] = [{ "rows[id=one].label": "a" }, { "rows[id=two].label": "b" }];
+    expect(patch({ mutate: { ...first, ...second } }, { mutate: { ...second, ...first } })).toEqual(
+      [],
+    );
+  });
+
   test("says nothing where nothing changed, whatever the order of properties", () => {
     expect(patch({ a: 1, b: { c: [1, 2] } }, { b: { c: [1, 2] }, a: 1 })).toEqual([]);
   });

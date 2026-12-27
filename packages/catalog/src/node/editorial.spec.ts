@@ -4,6 +4,7 @@ import * as path from "node:path";
 import type { AddressInfo } from "node:net";
 import * as http from "node:http";
 
+import { execute } from "../editorial/client";
 import { PROJECT_HEADER } from "../served";
 import { createCatalogPlugin, createEditorPlugin, serveCatalog, type CatalogRuntime } from ".";
 import { startCatalogServer } from "./server";
@@ -101,6 +102,13 @@ describe("a Catalog that edits", () => {
       const { message } = JSON.parse(body).error;
       expect(message).toMatch(/^Another project is open here/);
       expect(JSON.parse(body).errors).toMatchObject([{ message }]);
+      if (address === "/repository") continue;
+      // and the page has it in these words, as it says there what to do
+      const answer = jest
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue({ json: async () => JSON.parse(body) } as Response);
+      await expect(execute({ instructions: [] })).rejects.toThrow(message);
+      answer.mockRestore();
     }
   });
 

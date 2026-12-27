@@ -151,22 +151,27 @@ function createStorage() {
   return { storage, items };
 }
 
+type Heard = Parameters<Drafts["hear"]>[0];
+
 /** Windows of one browser, each with drafts of its own, that hear of each other unless they sleep */
 function openWindows(project: ReturnType<typeof createProject>, count: number) {
   const { storage, items } = createStorage();
   const windows = Array.from({ length: count }, () => {
-    const own = { isAsleep: false } as { isAsleep: boolean; drafts: Drafts };
+    const own = { isAsleep: false, missed: [] as Heard[] } as {
+      isAsleep: boolean;
+      missed: Heard[];
+      drafts: Drafts;
+    };
     const tell = (key: string, change: () => void) => {
       const oldValue = storage.getItem(key);
       change();
       const event = { key, oldValue, newValue: storage.getItem(key) };
       if (event.oldValue === event.newValue) return;
-      windows.filter((other) => other !== own && !other.isAsleep).forEach(hear(event));
+      for (const other of windows.filter((each) => each !== own)) {
+        if (other.isAsleep) other.missed.push(event);
+        else other.drafts.hear(event);
+      }
     };
-    const hear =
-      (event: Parameters<Drafts["hear"]>[0]) =>
-      ({ drafts }: { drafts: Drafts }) =>
-        drafts.hear(event);
     own.drafts = createDrafts({
       execute: project.execute,
       storage: {
@@ -181,7 +186,14 @@ function openWindows(project: ReturnType<typeof createProject>, count: number) {
     });
     return own;
   });
-  return { windows, storage, items };
+  /** Each hears of all that it missed, which a browser tells in the order that it was done */
+  const wake = () => {
+    for (const own of windows) {
+      own.isAsleep = false;
+      own.missed.splice(0).forEach((event) => own.drafts.hear(event));
+    }
+  };
+  return { windows, storage, items, wake };
 }
 
 /** Everything that is asked for is answered, and what waits for a while has waited */
@@ -886,6 +898,54 @@ describe("drafts in several windows", () => {
     expect(next.get(checkout)!.draft!.value).toEqual({ rules: [everyone(40)] });
   });
 
+  test("come to the same, however late each hears of the other", async () => {
+    const { one, other, items, wake } = await openTwo();
+    const show = () => [one, other].map(({ drafts }) => drafts.get(checkout)!.draft?.value.rules);
+    const sleep = () => void ([one.isAsleep, other.isAsleep] = [true, true]);
+    sleep();
+    one.drafts.change(checkout, setPercentage(20));
+    other.drafts.change(checkout, setPercentage(30));
+    wake();
+    expect(show()).toEqual([[everyone(30)], [everyone(30)]]);
+    // The one that did not make it is the one to save it, which both know then
+    sleep();
+    expect(await one.drafts.save([checkout])).toEqual([]);
+    wake();
+    await settle();
+    expect(show()).toEqual([undefined, undefined]);
+    expect(items.size).toBe(0);
+
+    // The last one that was written is the one there is, and it was left
+    sleep();
+    one.drafts.change(checkout, setPercentage(40));
+    other.drafts.change(checkout, setPercentage(50));
+    other.drafts.cancel([checkout]);
+    wake();
+    expect(show()).toEqual([undefined, undefined]);
+    // One that is over by the time that anybody hears of it is on no page
+    one.drafts.change(checkout, setPercentage(45));
+    expect(show()).toEqual([[everyone(45)], [everyone(45)]]);
+    sleep();
+    one.drafts.change(checkout, setPercentage(60));
+    one.drafts.cancel([checkout]);
+    wake();
+    expect(show()).toEqual([undefined, undefined]);
+    expect(items.size).toBe(0);
+  });
+
+  test("have what another window made of one while it was saved", async () => {
+    const { project, one, other } = await openTwo();
+    one.drafts.change(checkout, setPercentage(20));
+    project.meanwhile = () => other.drafts.change(checkout, setPercentage(30));
+    expect(await one.drafts.save([checkout])).toEqual([]);
+    [one, other].forEach(({ drafts }) => drafts.refresh());
+    await settle();
+    expect(project.read("feature:checkout")).toEqual({ rules: [everyone(20)] });
+    for (const { drafts } of [one, other]) {
+      expect(drafts.get(checkout)!.draft?.value).toEqual({ rules: [everyone(30)] });
+    }
+  });
+
   test("stay where what is kept is cleared, or is something else", async () => {
     const { project, storage, items, one } = await openTwo();
     one.drafts.change(checkout, setPercentage(20));
@@ -1422,6 +1482,71 @@ describe("a draft that is only right with another one", () => {
     expect(project.read("feature:checkout")).toEqual({ rules: [everyone(5)] });
     expect(project.read("attribute:beta")).toEqual({ type: "string" });
     expect(drafts.getDrafted()).toHaveLength(6);
+  });
+
+  test("takes them along as somebody saw them, however long it waits for another", async () => {
+    const { project, drafts } = await openBoth();
+    drafts.change(beta, beBoolean);
+    drafts.change(checkout, setPercentage(20));
+    await settle();
+    expect(drafts.getNeeded([checkout])).toEqual([beta]);
+    drafts.change(plan, beBoolean);
+    const [first, second] = [drafts.save([plan]), drafts.save([checkout])];
+    drafts.change(beta, (value) => ({ ...value, description: "Not seen by anybody" }));
+    await Promise.all([first, second]);
+    expect(project.read("attribute:beta")).toEqual({ type: "boolean" });
+    expect(project.read("feature:checkout")).toEqual({ rules: [everyone(20)] });
+    // What came after it is still there to be saved
+    expect(drafts.getDrafted().map(({ definition }) => definition)).toEqual([beta]);
+    expect(drafts.get(beta)!.draft!.value).toEqual({
+      type: "boolean",
+      description: "Not seen by anybody",
+    });
+  });
+
+  test("does without one that was left or saved while it waits", async () => {
+    const { project, drafts } = await openBoth();
+    drafts.change(beta, beBoolean);
+    drafts.change(checkout, setPercentage(20));
+    await settle();
+    drafts.change(plan, beBoolean);
+    let saves = [drafts.save([plan]), drafts.save([checkout])];
+    drafts.cancel([beta]);
+    // It is refused without it, rather than bringing back what somebody left
+    expect(await Promise.all(saves)).toEqual([[], [checkout]]);
+    expect(project.read("attribute:beta")).toEqual({ type: "string" });
+
+    drafts.change(beta, beBoolean);
+    await settle();
+    project.requests.length = 0;
+    saves = [drafts.save([beta]), drafts.save([checkout])];
+    expect(await Promise.all(saves)).toEqual([[], []]);
+    expect(project.getWritten()).toHaveLength(2);
+    expect(project.read("feature:checkout")).toEqual({ rules: [everyone(20)] });
+  });
+
+  test("is not saved with one more than was seen, but says which", async () => {
+    const { project, drafts } = await openBoth();
+    drafts.change(plan, beBoolean);
+    drafts.change(beta, beBoolean);
+    drafts.change(checkout, setPercentage(20));
+    await settle();
+    // By now it takes another one as well, of which nobody was told
+    project.lint = (id, _, get) =>
+      id === "feature:checkout" &&
+      ["beta", "plan"].some((key) => get(`attribute:${key}`).type !== "boolean")
+        ? "It is no boolean"
+        : undefined;
+    drafts.change(checkout, setPercentage(30));
+    project.requests.length = 0;
+    expect(await drafts.save([checkout])).toEqual([plan, checkout]);
+    expect(project.getWritten()).toEqual([]);
+    expect(drafts.getNotice()?.text).toBe(
+      "Nothing was saved yet, as it takes plan as well. Save again for all of it.",
+    );
+    expect(drafts.getNeeded([checkout])).toEqual([beta, plan]);
+    expect(await drafts.save([checkout])).toEqual([]);
+    expect(drafts.getDrafted()).toEqual([]);
   });
 
   test("is wrong for as long as the other one is not there, and once it is gone", async () => {

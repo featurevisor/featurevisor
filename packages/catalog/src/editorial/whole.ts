@@ -1,6 +1,7 @@
 import type { Instruction, InstructionIssue, InstructionsResponse } from "@featurevisor/types";
 
-import { refer, type Definition } from "./client";
+import { joinWords } from "../environmentSets";
+import { definitionOf, refer, type Definition } from "./client";
 import { drafts } from "./state";
 
 /**
@@ -13,12 +14,33 @@ interface Step {
   instructions: Instruction[];
 }
 
+/** What may still name a definition that was renamed or deleted, by the warning that says so */
+const LEFT: Record<string, ((about: Definition) => string) | undefined> = {
+  matrix_reference: ({ key }) => `the matrix of ${key}`,
+  pattern_reference: ({ key }) => `a pattern of ${key}`,
+  dangling_reference: ({ kind, key }) => `the ${kind} ${key}`,
+};
+/** How many of those are named before the rest are counted */
+const MOST_LEFT = 3;
+
 interface Outcome {
   ok: boolean;
   errors: InstructionIssue[];
   /** How many files it wrote, or would */
   files: number;
+  /** What still names it, in words, as nobody but its author can tell what that is to be instead */
+  left?: string;
   responses: InstructionsResponse[];
+}
+
+/** Such as "the matrix of checkout and a pattern of web" */
+function tellLeft(responses: InstructionsResponse[]): string | undefined {
+  const places = responses.flatMap(({ warnings }) =>
+    warnings.flatMap((issue) => LEFT[issue.code]?.(definitionOf(issue)!) ?? []),
+  );
+  const told = [...new Set(places)];
+  const more = told.length > MOST_LEFT ? [`${told.length - MOST_LEFT} more`] : [];
+  return joinWords([...told.slice(0, MOST_LEFT), ...more]) || undefined;
 }
 
 async function runEach(steps: Step[], dryRun: boolean): Promise<Outcome> {
@@ -32,11 +54,12 @@ async function runEach(steps: Step[], dryRun: boolean): Promise<Outcome> {
     ok: responses.every(({ ok }) => ok),
     errors: responses.flatMap(({ errors }) => errors),
     files: responses.reduce((sum, { changes }) => sum + changes.length, 0),
+    left: tellLeft(responses),
     responses,
   };
 }
 
-/** Every one of them is tried before the first is written, so that it is all of them or none */
+/** Every one of them is tried before the first is written, so that what is refused in one is in all */
 async function runAll(steps: Step[]): Promise<Outcome> {
   const tried = await runEach(steps, true);
   return tried.ok ? runEach(steps, false) : tried;

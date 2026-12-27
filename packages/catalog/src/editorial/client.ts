@@ -63,9 +63,10 @@ export const execute: Execute = async (request) => {
     request,
     AbortSignal.timeout(PATIENCE),
   ).catch(() => undefined);
-  // Something else may be running at its address by now
-  if (!Array.isArray(response?.errors)) {
-    throw new Error("The editor’s server does not answer. Is it still running?");
+  // Something else may be running at its address by now, or refuse what is of another project
+  if (!Array.isArray(response?.errors) || !Array.isArray(response.results)) {
+    const refusal = response?.errors?.[0]?.message;
+    throw new Error(refusal ?? "The editor’s server does not answer. Is it still running?");
   }
   if (response.written) {
     const files = response.changes.flatMap(({ file }) => file ?? []);
