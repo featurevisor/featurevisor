@@ -205,14 +205,16 @@ describe("Catalog input watching", () => {
       expect(list.mock.invocationCallOrder[0]).toBeGreaterThan(watchCalls[watchCalls.length - 1]);
       await until(() => received().includes(file));
       expect(active(path.dirname(file))).toBeDefined();
-      expect(list.mock.calls.map(([entry]) => entry)).toEqual([directory, path.dirname(file)]);
+      const listed = new Set(list.mock.calls.map(([entry]) => entry));
+      expect([...listed]).toEqual([directory, path.dirname(file)]);
 
       const count = registrations.length;
+      const listings = list.mock.calls.length;
       parent.event("rename", path.basename(directory));
       active(directory).event("rename", "nested");
       active(path.dirname(file)).event("change", "already.yml");
       expect(registrations).toHaveLength(count);
-      expect(list).toHaveBeenCalledTimes(2);
+      expect(list).toHaveBeenCalledTimes(listings);
       expect(registrations.every((entry) => entry.close.mock.calls.length === 0)).toBe(true);
 
       const discovered = [active(directory), active(path.dirname(file))];
@@ -261,11 +263,36 @@ describe("Catalog input watching", () => {
     await until(() => received().includes(file));
     parent.event("rename", "new/link/deep");
     parent.event("rename", "new/generated");
-    expect(list.mock.calls.map(([entry]) => entry)).toEqual([path.join(root, "features/new")]);
+    const listed = new Set(list.mock.calls.map(([entry]) => entry));
+    expect([...listed]).toEqual([path.join(root, "features/new")]);
     expect(received()).not.toContain(path.join(root, "features/new/link/deep/private.yml"));
     expect(received()).not.toContain(path.join(root, "features/new/generated/ignored.yml"));
     expect(active(path.join(root, "features/new/link/deep"))).toBeUndefined();
     expect(active(path.join(root, "features/new/generated"))).toBeUndefined();
+  });
+
+  it("looks again at a new directory for what native watching was too late to hear", async () => {
+    write("features/a.yml");
+    fakeNative();
+    stop = watchCatalogInputs(root, config(), [], changed);
+    const early = write("features/new/early.yml");
+    active(path.join(root, "features")).event("rename", "new");
+    await until(() => received().includes(early));
+
+    // Nothing is said of these three, and the fourth is heard as usual
+    fs.writeFileSync(early, "written again");
+    const late = write("features/new/late.yml");
+    const nested = write("features/new/nested/late.yml");
+    const heard = write("features/new/heard.yml");
+    active(path.join(root, "features/new")).event("change", "heard.yml");
+    changed.mockClear();
+    await until(() => [early, late, nested].every((file) => received().includes(file)));
+    expect(received()).not.toContain(heard);
+
+    // Once told, it is not told again
+    changed.mockClear();
+    await delay(1100);
+    expect(changed).not.toHaveBeenCalled();
   });
 
   it.each(["stop", "replacement"])(

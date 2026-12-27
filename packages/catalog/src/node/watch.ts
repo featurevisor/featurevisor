@@ -11,6 +11,19 @@ function isWithinDirectory(directoryPath: string, candidatePath: string) {
   );
 }
 
+/**
+ * When a new directory is looked at. Native watching starts some time after it is asked for, tens of
+ * milliseconds on a busy machine, and nothing tells when. What is written until then is only found
+ * by looking again.
+ */
+const NEW_DIRECTORY_LOOKS_MS = [0, 250, 1000];
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref?.());
+
+/** What tells one state of a file from another */
+const getSignature = (stat: fs.Stats) =>
+  `${stat.dev}:${stat.ino}:${stat.mode}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+
 /** Watch authored inputs, with metadata polling only when native watching fails. */
 export function watchCatalogInputs(
   rootDirectoryPath: string,
@@ -40,7 +53,13 @@ export function watchCatalogInputs(
     );
   const watchers = new Map<
     string,
-    { watcher: fs.FSWatcher; recursive: boolean; identity: string }
+    {
+      watcher: fs.FSWatcher;
+      recursive: boolean;
+      identity: string;
+      /** While a new directory is looked at, what native events said about its files by themselves */
+      heard?: Set<string>;
+    }
   >();
   let stopped = false;
   let polling = false;
@@ -64,10 +83,7 @@ export function watchCatalogInputs(
         // Do not follow directory symlinks outside the selected inputs or into cycles.
         const stat = await fs.promises.lstat(entry);
         if (stopped) return;
-        next.set(
-          entry,
-          `${stat.dev}:${stat.ino}:${stat.mode}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`,
-        );
+        next.set(entry, getSignature(stat));
         if (stat.isDirectory() && !extras.has(entry)) {
           for (const child of await fs.promises.readdir(entry)) {
             await visit(path.join(entry, child));
@@ -157,28 +173,49 @@ export function watchCatalogInputs(
       !polling &&
       watchers.get(directory) === registration &&
       inputDirectoryIdentity(directory) === registration.identity;
-    const changed = [directory];
-    try {
-      // Attach before listing to cover files written before native subscription delivery.
-      const children = await fs.promises.readdir(directory, { withFileTypes: true });
+    const heard = (registration.heard = new Set<string>());
+    let known = new Map<string, string>();
+    for (const wait of NEW_DIRECTORY_LOOKS_MS) {
+      if (wait > 0) await pause(wait);
       if (!current()) return;
-      for (const child of children) {
-        const entry = path.join(directory, child.name);
-        if (!shouldWatch(entry)) continue;
-        if (child.isDirectory()) {
-          const identity = inputDirectoryIdentity(entry);
-          if (identity !== undefined) {
-            attach(entry, { recursive: true, identity }, true);
-            changed.push(entry);
+      const changed = wait > 0 ? [] : [directory];
+      const files: string[] = [];
+      try {
+        // Attach before listing to cover files written before native subscription delivery.
+        const children = await fs.promises.readdir(directory, { withFileTypes: true });
+        if (!current()) return;
+        for (const child of children) {
+          const entry = path.join(directory, child.name);
+          if (!shouldWatch(entry)) continue;
+          if (child.isDirectory()) {
+            const identity = inputDirectoryIdentity(entry);
+            if (identity !== undefined && watchers.get(entry)?.identity !== identity) {
+              attach(entry, { recursive: true, identity }, true);
+              changed.push(entry);
+            }
+          } else if (child.isFile()) {
+            files.push(entry);
           }
-        } else if (child.isFile()) {
-          changed.push(entry);
         }
+        const found = new Map<string, string>();
+        await Promise.all(
+          files.map(async (entry) => {
+            // One that is gone by now counts as removed
+            const stat = await fs.promises.lstat(entry).catch(() => undefined);
+            if (stat) found.set(entry, getSignature(stat));
+          }),
+        );
+        for (const entry of new Set([...known.keys(), ...files])) {
+          if (known.get(entry) !== found.get(entry) && !heard.has(entry)) changed.push(entry);
+        }
+        known = found;
+      } catch {
+        // The directory notification still invalidates inputs if listing is unavailable.
       }
-    } catch {
-      // The directory notification still invalidates inputs if listing is unavailable.
+      if (!current()) return;
+      if (changed.length > 0) onChange(changed);
     }
-    if (current()) onChange(changed);
+    registration.heard = undefined;
   }
 
   function attach(
@@ -212,6 +249,7 @@ export function watchCatalogInputs(
         }
         // Native events are authoritative even if size and timestamps are unchanged.
         const changed = shouldWatch(changedPath) ? [changedPath] : affected;
+        watchers.get(path.dirname(changedPath))?.heard?.add(changedPath);
         if (changed.length > 0 && !stopped) onChange(changed);
       });
       watchers.set(directory, { watcher, ...target });
