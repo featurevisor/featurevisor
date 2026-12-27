@@ -48,7 +48,7 @@ describe("catalog test navigation", () => {
       }),
     );
     expect(html).toContain("Referenced here through");
-    expect(html).toContain("Open complete scenario");
+    expect(html).toContain('>Open<span class="sr-only">');
     expect(html).toContain(`href="${getEntityRoute("test", scenario.key!, "staging")}"`);
     // The explanation names only the browsed entity. The check outline still links every operand.
     const start = html.indexOf("Referenced here through");

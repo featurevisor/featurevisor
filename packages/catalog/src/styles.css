@@ -356,6 +356,12 @@
   color: var(--mv-color-faint);
 }
 
+/* 13px text in a row with 12px text, on its line: their boxes are rounded apart by a pixel */
+@utility beside-caption {
+  position: relative;
+  top: -1px;
+}
+
 :root {
   --mv-font-sans:
     "Inter Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
@@ -472,22 +478,6 @@ pre,
 
 ::selection {
   background: color-mix(in oklab, var(--mv-color-accent) 30%, transparent);
-}
-
-.variable-schema-col-path {
-  width: 28%;
-}
-
-.variable-schema-col-type {
-  width: 14%;
-}
-
-.variable-schema-col-constraints {
-  width: 30%;
-}
-
-.variable-schema-col-description {
-  width: 28%;
 }
 
 /*

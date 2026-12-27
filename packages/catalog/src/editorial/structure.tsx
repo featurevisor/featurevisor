@@ -10,6 +10,7 @@ import {
   AddButton,
   EditArea,
   INLINE_BUTTON_CLASS,
+  type Action,
   Picker,
   TypedText,
   INLINE_FIELD_CLASS,
@@ -17,7 +18,7 @@ import {
 import { SortableRow } from "./sortable";
 import { FORMATS, getRuleSchema, listRules, VOCABULARIES } from "./rules";
 import { completeValue, getChoices, getValueKind, type Read, type Schema } from "./schemas";
-import { useField, useOpened, useReader, useShown } from "./state";
+import { openAt, useField, useOpened, useReader, useShown } from "./state";
 import { NameInput } from "./texts";
 import { TypePicker } from "./variables";
 import { changeAt, isObject, omit } from "./values";
@@ -40,7 +41,9 @@ export function StructureControl({ at, children }: Places["structure"] & React.P
   const schema = field.value;
   const isAtRoot = at.length === 0;
 
-  if (!schema || (!children && !open && !isAtRoot)) return null;
+  // An attribute's page offers them among its details, as few attributes say more than their type
+  const isOffered = isAtRoot && detail.type !== "attribute";
+  if (!schema || (!children && !open && !isOffered)) return null;
   if (!children && !open) {
     // Only an object without properties and the like has nothing to show and all to say
     return getValueKind(schema) === "object" ? (
@@ -257,33 +260,45 @@ export function SchemaEditor({
 const getVocabularies = (schema: Schema, root: Schema, ofForms: boolean) =>
   ofForms && schema === root ? VOCABULARIES : [];
 
-/** What a schema does not say of its values yet, for saying it */
+type OnAdd = (key: string, initial: unknown) => void;
+
+/** What a schema does not say of its values yet */
+function getRuleActions(schema: Schema, root: Schema, ofForms: boolean, onAdd: OnAdd): Action[] {
+  return [
+    ...listRules(schema).could.filter((rule) => ofForms || !rule.ofForms),
+    ...getVocabularies(schema, root, ofForms).filter(({ key }) => schema[key] === undefined),
+  ].map(({ key, label, initial }) => ({ label, run: () => onAdd(key, initial) }));
+}
+
+const describeAdding = (schema: Schema, ofForms: boolean) =>
+  ofForms
+    ? "Add a rule or a text"
+    : schema.type === "array"
+      ? "Limit how many"
+      : "Limit its values";
+
+/** The same for an attribute, among the details its page offers */
+export function getLimitActions(schema: Schema, onAdd: OnAdd): Action | false {
+  if (getValueKind(schema) === "object") {
+    return { label: "Properties", run: () => openAt(["structure"], PROPERTIES) };
+  }
+  const actions = getRuleActions(schema, schema, false, onAdd);
+  return actions.length > 0 && { label: describeAdding(schema, false), actions };
+}
+
+/** For saying what a schema does not say of its values yet */
 function RuleMenu(
   props: Pick<EditorProps, "schema" | "root" | "ofForms"> & {
-    onAdd: (key: string, initial: unknown) => void;
+    onAdd: OnAdd;
   },
 ) {
   const { schema, root, ofForms, onAdd } = props;
-  const offered = [
-    ...listRules(schema).could.filter((rule) => ofForms || !rule.ofForms),
-    ...getVocabularies(schema, root, ofForms).filter(({ key }) => schema[key] === undefined),
-  ];
-  if (offered.length === 0) return null;
+  const actions = getRuleActions(schema, root, ofForms, onAdd);
+  if (actions.length === 0) return null;
   return (
-    <ActionMenu
-      label="Say more of its values"
-      className={`-ml-1.5 ${ADD_CLASS}`}
-      actions={offered.map(({ key, label, initial }) => ({
-        label,
-        run: () => onAdd(key, initial),
-      }))}
-    >
+    <ActionMenu label="Say more of its values" className={`-ml-1.5 ${ADD_CLASS}`} actions={actions}>
       <Icon name="plus" className="h-3.5 w-3.5" />
-      {ofForms
-        ? "Add a rule or a text"
-        : schema.type === "array"
-          ? "Limit how many"
-          : "Limit its values"}
+      {describeAdding(schema, ofForms)}
     </ActionMenu>
   );
 }

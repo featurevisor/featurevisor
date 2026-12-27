@@ -12,7 +12,7 @@ import { Diff } from "./diff";
 import type { Entry, Notice } from "./drafts";
 import type { Conflict } from "./merge";
 import { usePressElsewhere } from "./parts";
-import { createPatch } from "./patch";
+import { createPatch, fromPointer } from "./patch";
 import { getRoute } from "./routes";
 import { drafts, getOpened, useCurrent, useDrafted, useIsWriting, useNotice } from "./state";
 
@@ -24,12 +24,20 @@ const LEAVE = 160;
 /** Saving that is over before this is not worth a word */
 const SLOW = 250;
 
-/** Changes as a reader counts them. A text that was typed is one. */
+/**
+ * Changes as a reader counts them. A text that was typed is one, and so is an expression, however
+ * many of its conditions it changed.
+ */
 export function countChanges({ draft }: Entry) {
   if (!draft) return 0;
   const patch = createPatch(draft.text?.value ?? draft.base.value, draft.value);
-  return patch.length + (draft.text ? 1 : 0);
+  const places = new Set(patch.map(({ path }) => path.replace(/^(.*?\/conditions)\/.*$/, "$1")));
+  return places.size + (draft.text ? 1 : 0);
 }
+
+/** `/rules/production/@everyone/percentage` as it is said rather than written */
+const tellPath = (path: Array<string | number>) =>
+  path.map((name) => String(name).replace(/^@/, "")).join(" › ");
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
@@ -96,6 +104,8 @@ export function SaveBar() {
   const failures = entries.flatMap((entry) => entry.lastCheck?.failures || []);
   const conflicting = entries.find((entry) => entry.conflicts);
   const changes = entries.reduce((total, entry) => total + countChanges(entry), 0);
+  const needed = drafts.getNeeded(definitions);
+  const saveCount = needed.length + entries.length === 2 ? "both" : needed.length + entries.length;
 
   React.useEffect(() => {
     if (entries.length === 0) setOpen(false);
@@ -117,8 +127,13 @@ export function SaveBar() {
   const save = React.useCallback(async (which: Definition[]) => {
     finishTyping();
     const saved = await drafts.save(which);
-    if (saved) setOpen(false);
-    else if (!goToProblem()) setOpen(true);
+    if (saved) return setOpen(false);
+    if (goToProblem()) return;
+    setOpen(true);
+    // It may be about one that is not on the page, which is at the end of the review
+    requestAnimationFrame(() =>
+      barRef.current?.querySelector("[data-wrong]")?.scrollIntoView({ block: "nearest" }),
+    );
   }, []);
 
   const latest = React.useRef({ definitions, save });
@@ -185,10 +200,14 @@ export function SaveBar() {
         }}
         className="save-bar pointer-events-auto flex max-h-[70vh] w-max max-w-full flex-col sm:min-w-[26rem] overflow-hidden rounded-xl bg-elevated shadow-pop"
       >
-        {open && entries.length > 0 && (
+        {conflicting && !isToldInALine(conflicting.conflicts!) && (
+          <Sides conflicts={conflicting.conflicts!} />
+        )}
+        {open && entries.length > 0 && !conflicting && (
           <Review
             entries={entries}
             others={others}
+            needed={needed}
             onSaveAll={() => save(drafted.map(({ definition }) => definition))}
           />
         )}
@@ -214,7 +233,7 @@ export function SaveBar() {
               {firstProblem ? (
                 <button
                   type="button"
-                  data-tip={firstProblem.message}
+                  data-tip={open ? undefined : firstProblem.message}
                   onClick={() => goToProblem() || setOpen(true)}
                   className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-danger outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
                 >
@@ -225,7 +244,7 @@ export function SaveBar() {
                 failures.length > 0 && (
                   <button
                     type="button"
-                    data-tip="They would fail once this is saved"
+                    data-tip={open ? undefined : "They would fail once this is saved"}
                     onClick={() => setOpen(true)}
                     className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-warning outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
                   >
@@ -247,12 +266,16 @@ export function SaveBar() {
                   type="button"
                   aria-busy={saving}
                   data-tip={
-                    firstProblem ? "Nothing is written while there is a problem" : undefined
+                    firstProblem
+                      ? "Nothing is written while there is a problem"
+                      : needed.length > 0
+                        ? `With ${needed.map(({ key }) => key).join(", ")}, which it goes by`
+                        : undefined
                   }
                   onClick={() => void save(definitions)}
                   className="pressable inline-flex h-8 cursor-pointer items-center gap-2 rounded-md bg-accent px-3 text-ui font-medium text-white outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-elevated dark:text-slate-950"
                 >
-                  {isSlow ? "Saving" : "Save"}
+                  {isSlow ? "Saving" : needed.length > 0 ? `Save ${saveCount}` : "Save"}
                   <kbd
                     aria-hidden="true"
                     className="font-sans text-xs font-normal opacity-70 pointer-coarse:hidden"
@@ -345,10 +368,13 @@ function Said(props: { onDismiss: () => void }) {
   );
 }
 
+/** A value that is told in a sentence, rather than shown beside the other one */
+const isShort = (value: unknown) =>
+  value === undefined ||
+  (["string", "number", "boolean"].includes(typeof value) && String(value).length <= 20);
+
 /** What is different where both changed the same, as far as there is room to say */
 function tellConflict({ path, mine, theirs }: Conflict): string {
-  const isShort = (value: unknown) =>
-    ["string", "number", "boolean"].includes(typeof value) && String(value).length <= 20;
   const name = path[path.length - 1];
   if (name === undefined) return "The file was changed as well";
   if (theirs === undefined) return `${name} was changed here, and is gone from the file`;
@@ -358,6 +384,42 @@ function tellConflict({ path, mine, theirs }: Conflict): string {
     : `${name} was changed in the file as well`;
 }
 
+/** Both sides of each conflict, for whatever is too long to be said in a line */
+function Sides({ conflicts }: { conflicts: Conflict[] }) {
+  const tell = (value: unknown) =>
+    value === undefined ? (
+      <span className="font-sans text-faint">Not there</span>
+    ) : typeof value === "string" ? (
+      value
+    ) : (
+      JSON.stringify(value, null, 2)
+    );
+  return (
+    <div className="w-[min(44rem,calc(100vw-1.5rem))] space-y-4 overflow-y-auto overscroll-contain border-b border-border px-4 pb-4 pt-3">
+      {conflicts.map(({ path, mine, theirs }) => (
+        <div key={path.join("/")}>
+          {path.length > 0 && (
+            <h2 className="mb-2 font-mono text-xs leading-5 text-muted">{tellPath(path)}</h2>
+          )}
+          <dl className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
+            {[["In the file", theirs] as const, ["Yours", mine] as const].map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="caption mb-1">{label}</dt>
+                <dd className="well max-h-60 overflow-y-auto whitespace-pre-wrap px-3 py-2 font-mono text-xs leading-5 text-text [overflow-wrap:anywhere]">
+                  {tell(value)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const isToldInALine = ([first, ...others]: Conflict[]) =>
+  others.length === 0 && first.path.length > 0 && isShort(first.mine) && isShort(first.theirs);
+
 function Conflicting(props: { entry: Entry }) {
   const { definition, conflicts = [] } = props.entry;
   const [first, ...others] = conflicts;
@@ -365,11 +427,7 @@ function Conflicting(props: { entry: Entry }) {
     <div role="alert" className="flex flex-1 flex-wrap items-center gap-2 pl-1 text-ui text-text">
       <Icon name="warning" className="h-4 w-4 text-warning" />
       <span
-        data-tip={
-          first.path.length > 1 || others.length > 0
-            ? conflicts.map(({ path }) => path.join(" › ")).join("\n")
-            : undefined
-        }
+        data-tip={isToldInALine(conflicts) ? tellPath(first.path) : undefined}
         className="mr-auto min-w-0 pr-2 [overflow-wrap:anywhere]"
       >
         {tellConflict(first)}
@@ -396,7 +454,12 @@ function Conflicting(props: { entry: Entry }) {
 }
 
 /** What saving would write, as Git will show it, and what is wrong with it */
-function Review(props: { entries: Entry[]; others: Entry[]; onSaveAll: () => void }) {
+function Review(props: {
+  entries: Entry[];
+  others: Entry[];
+  needed: Definition[];
+  onSaveAll: () => void;
+}) {
   return (
     <div className="w-[min(44rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain border-b border-border">
       {props.entries.map((entry) => {
@@ -425,20 +488,71 @@ function Review(props: { entries: Entry[]; others: Entry[]; onSaveAll: () => voi
           </div>
         );
       })}
-      {props.others.length > 0 && (
-        <div className="flex items-center gap-3 border-t border-border px-4 py-2.5 text-ui text-muted">
-          <span className="min-w-0 flex-1">
-            {plural(props.others.length, "other definition has", "other definitions have")} unsaved
-            changes.
-          </span>
+      {props.others.length > 0 && <Others {...props} />}
+    </div>
+  );
+}
+
+/** What is unsaved on other pages: how much of it, what is wrong with it, and a way there */
+function Others(props: {
+  entries: Entry[];
+  others: Entry[];
+  needed: Definition[];
+  onSaveAll: () => void;
+}) {
+  const { manifest } = useCatalog();
+  const needed = new Set(props.needed.map(idOf));
+  const getProblem = ({ lastCheck }: Entry) =>
+    (lastCheck?.problems[0] || lastCheck?.elsewhere[0])?.message;
+  const rankOf = (entry: Entry) =>
+    getProblem(entry) ? 0 : needed.has(idOf(entry.definition)) ? 1 : 2;
+  const others = [...props.others].sort((left, right) => rankOf(left) - rankOf(right));
+  return (
+    <div className="border-t border-border px-4 pb-3 pt-2.5">
+      <div className="flex items-center gap-3">
+        <h2 className="min-w-0 flex-1 text-ui text-muted">Also unsaved</h2>
+        {/* Which Save does by itself where this one needs them all */}
+        {needed.size < others.length && (
           <button type="button" onClick={props.onSaveAll} className={BUTTON_CLASS}>
-            Save all {props.others.length + props.entries.length}
+            Save all {others.length + props.entries.length}
           </button>
-        </div>
+        )}
+      </div>
+      <ul className="mt-1.5 space-y-1.5">
+        {others.slice(0, MOST_USERS).map((entry) => {
+          const { definition } = entry;
+          const problem = getProblem(entry);
+          return (
+            <li
+              key={idOf(definition)}
+              data-wrong={problem ? "" : undefined}
+              className="flex flex-wrap items-baseline gap-x-3 text-xs leading-5"
+            >
+              <Link
+                to={getRoute(definition.kind, definition.key, manifest.sets && definition.set)}
+                className={WAY_CLASS}
+              >
+                {definition.key}
+              </Link>
+              <span className="text-faint">
+                {definition.kind}, {plural(countChanges(entry), "change")}
+                {needed.has(idOf(definition)) && ", saved along with this one, which goes by it"}
+              </span>
+              {problem && <span className="basis-full text-danger">{problem}</span>}
+            </li>
+          );
+        })}
+      </ul>
+      {others.length > MOST_USERS && (
+        <p className="mt-1.5 text-xs leading-5 text-faint">and {others.length - MOST_USERS} more</p>
       )}
     </div>
   );
 }
+
+/** To the page of a definition that is named in the bar */
+const WAY_CLASS =
+  "min-w-0 rounded-sm font-mono text-muted underline decoration-line underline-offset-2 outline-none [overflow-wrap:anywhere] hover:text-text hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent";
 
 /** How many definitions are named for one thing that is wrong with them */
 const MOST_USERS = 12;
@@ -455,11 +569,7 @@ function Elsewhere(props: { issues: InstructionIssue[]; set?: string }) {
         {message}
         <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs leading-5">
           {users.slice(0, MOST_USERS).map(({ kind, key }) => (
-            <Link
-              key={idOf({ kind, key })}
-              to={getRoute(kind, key, setKey)}
-              className="min-w-0 rounded-sm font-mono text-muted underline decoration-line underline-offset-2 outline-none hover:text-text hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent"
-            >
+            <Link key={idOf({ kind, key })} to={getRoute(kind, key, setKey)} className={WAY_CLASS}>
               {key}
             </Link>
           ))}
@@ -478,7 +588,11 @@ function Told(props: { tone: string; path?: string; children: React.ReactNode })
       <Icon name="warning" className={`mt-0.5 h-4 w-4 ${props.tone}`} />
       <span className="min-w-0 [overflow-wrap:anywhere]">
         {props.children}
-        {props.path && <span className="block font-mono text-xs text-faint">{props.path}</span>}
+        {props.path && (
+          <span className="block font-mono text-xs text-faint">
+            {props.path.startsWith("/") ? tellPath(fromPointer(props.path)) : props.path}
+          </span>
+        )}
       </span>
     </p>
   );

@@ -177,7 +177,13 @@ function MetadataValue(props: { value: unknown; depth: number }) {
   const [open, setOpen] = React.useState(false);
   const { value } = props;
 
-  if (typeof value === "string") return <MetadataText value={value} />;
+  if (typeof value === "string") {
+    return (
+      <span className="beside-caption">
+        <MetadataText value={value} />
+      </span>
+    );
+  }
   if (isScalar(value)) return <Literal value={value} />;
 
   if (Array.isArray(value)) {
@@ -402,7 +408,7 @@ function ProjectDeadlineRow(props: {
           <EntityKey value={entity.key} />
         </EntityChip>
         <span className={done ? "text-muted" : "text-text"}>{getDeadlineLabel(deadline.type)}</span>
-        {owners && <span className="hidden text-xs text-faint @3xl:inline">{owners}</span>}
+        {owners && <span className="hidden pt-px text-xs text-faint @3xl:inline">{owners}</span>}
       </div>
       <span className="inline-flex h-6 items-center">
         <Badge tone={view.tone}>{view.long}</Badge>

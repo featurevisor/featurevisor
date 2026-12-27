@@ -52,7 +52,7 @@ export function AttributeConditionValues(props: {
               <th className="px-3 py-2 first:pl-4 last:pr-4 text-right">Uses</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border align-top">
+          <tbody className="divide-y divide-border align-baseline">
             {props.values.map((entry, row) => {
               const chosen = selected?.row === row ? selected.value : undefined;
               const users = chosen === undefined ? undefined : entry.users?.[chosen];

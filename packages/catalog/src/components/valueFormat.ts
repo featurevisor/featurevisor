@@ -91,5 +91,6 @@ export const DECODED_JSON_DESCRIPTION =
   "The alias receives the evaluated, decoded JSON value, which may be an object, array, scalar or null.";
 
 export function formatVariableType(type: string | undefined, isComposed?: boolean) {
+  if (type === "oneOf") return "one of";
   return type === "json" && isComposed ? "json, decoded" : type;
 }

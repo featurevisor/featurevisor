@@ -3,21 +3,20 @@ import { Link } from "react-router-dom";
 import { JsonText } from "./json";
 import { ColorSwatch } from "./colorSwatch";
 
-import { getEntityRoute } from "../entityTypes";
 import { Badge, EntityKey } from "./ui";
 import { Icon } from "./icons";
 import { Editable, useEditorial } from "../editable";
+import { isNode, type Node } from "./schemaNodes";
+import {
+  AllowedValues,
+  isChoiceList,
+  nullableOf,
+  readNode,
+  RuleList,
+  TypeLabel,
+} from "./schemaRules";
 
 export type SchemaLike = Record<string, unknown>;
-
-type FlatSchemaRow = {
-  path: string;
-  typeLabel: string;
-  isRef: boolean;
-  required: boolean;
-  description?: string;
-  constraints: string[];
-};
 
 export function slugifyFragment(value: string) {
   return value
@@ -26,200 +25,54 @@ export function slugifyFragment(value: string) {
     .replace(/^-+|-+$/g, "");
 }
 
-function isSchemaRef(schema: SchemaLike): schema is SchemaLike & { schema: string } {
-  return typeof schema.schema === "string";
-}
-
-export function hasSchemaStructure(schema: SchemaLike) {
-  const schemaRef = isSchemaRef(schema);
-  const type = typeof schema.type === "string" ? schema.type : undefined;
-
-  return (
-    !schemaRef &&
-    (type === "object" ||
-      type === "array" ||
-      (Array.isArray(schema.oneOf) && schema.oneOf.length > 0))
-  );
-}
-
 export function usesSchemaStructureTable(schema: SchemaLike) {
   const type = typeof schema.type === "string" ? schema.type : undefined;
 
   return type === "object" || type === "array";
 }
 
-export function hasSchemaTableRows(schema: SchemaLike) {
-  const rows = flattenSchemaRows(schema, "");
-
-  // A lone root row for a primitive only repeats the type and description,
-  // so show a table only when it adds structure or constraints.
-  if (rows.length === 1 && rows[0].path === "—" && !rows[0].isRef) {
-    return rows[0].constraints.length > 0;
-  }
-
-  return rows.length > 0;
+/** One line of a structure: a property, or one of the forms a value can take, by its path */
+interface SchemaRow {
+  path: string;
+  node: Node;
+  required: boolean;
 }
 
-/** A node's annotations, or undefined when it has none. Only schema files carry them. */
-export function getSchemaAnnotations(schema: unknown): Record<string, unknown> | undefined {
-  const annotations =
-    schema && typeof schema === "object" && !Array.isArray(schema)
-      ? (schema as SchemaLike).annotations
-      : undefined;
-  return annotations &&
-    typeof annotations === "object" &&
-    !Array.isArray(annotations) &&
-    Object.keys(annotations).length > 0
-    ? (annotations as Record<string, unknown>)
-    : undefined;
+/** Everything inside a value: its properties, any others it takes, its forms, and its items' own */
+function listParts(node: Node, path = ""): SchemaRow[] {
+  const details = nullableOf(node) || node;
+  if (typeof details.schema === "string" || isChoiceList(details)) return [];
+  const list = (part: unknown, at: string, required = false): SchemaRow[] =>
+    isNode(part) ? [{ path: at, node: part, required }, ...listParts(part, at)] : [];
+  if (Array.isArray(details.oneOf)) {
+    // Forms that are one value each are told in words, as the choices of a value are
+    if (!details.oneOf.some((form) => isNode(form) && listParts(form).length > 0)) return [];
+    return details.oneOf.flatMap((form, index) =>
+      list(form, path ? `${path} (${index + 1})` : `form ${index + 1}`),
+    );
+  }
+  if (isNode(details.items)) return listParts(details.items, `${path}[]`);
+  const at = (key: string) => (path ? `${path}.${key}` : key);
+  const required = Array.isArray(details.required) ? details.required : [];
+  return [
+    ...Object.entries(isNode(details.properties) ? details.properties : {}).flatMap(
+      ([key, property]) => list(property, at(key), required.includes(key)),
+    ),
+    ...list(details.additionalProperties, at("*")),
+  ];
 }
 
-function getSchemaDescription(schema: SchemaLike) {
-  const description = schema.description;
-
-  return typeof description === "string" && description.trim().length > 0
-    ? description.trim()
-    : undefined;
-}
-
-function formatConstraintValue(value: unknown) {
-  if (typeof value === "string") {
-    return JSON.stringify(value);
-  }
-
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-
-  return JSON.stringify(value);
-}
-
-function getSchemaConstraintLines(schema: SchemaLike) {
-  const lines: string[] = [];
-
-  if (Array.isArray(schema.enum) && schema.enum.length > 0) {
-    lines.push(`enum: ${schema.enum.map(formatConstraintValue).join(", ")}`);
-  }
-
-  if ("const" in schema && schema.const !== undefined) {
-    lines.push(`const: ${formatConstraintValue(schema.const)}`);
-  }
-
-  if (typeof schema.minimum === "number") {
-    lines.push(`minimum: ${schema.minimum}`);
-  }
-
-  if (typeof schema.maximum === "number") {
-    lines.push(`maximum: ${schema.maximum}`);
-  }
-
-  for (const keyword of ["exclusiveMinimum", "exclusiveMaximum", "multipleOf"]) {
-    if (typeof schema[keyword] === "number") lines.push(`${keyword}: ${schema[keyword]}`);
-  }
-
-  if (typeof schema.minLength === "number") {
-    lines.push(`minLength: ${schema.minLength}`);
-  }
-
-  if (typeof schema.maxLength === "number") {
-    lines.push(`maxLength: ${schema.maxLength}`);
-  }
-
-  if (typeof schema.pattern === "string") {
-    lines.push(`pattern: ${schema.pattern}`);
-  }
-
-  if (typeof schema.format === "string") {
-    lines.push(`format: ${schema.format}`);
-  }
-
-  if (typeof schema.minItems === "number") {
-    lines.push(`minItems: ${schema.minItems}`);
-  }
-
-  if (typeof schema.maxItems === "number") {
-    lines.push(`maxItems: ${schema.maxItems}`);
-  }
-
-  if (schema.uniqueItems === true) {
-    lines.push("uniqueItems: true");
-  }
-
-  return lines;
-}
-
-function getArrayElementConstraintLines(schema: SchemaLike, items: SchemaLike) {
-  return [...getSchemaConstraintLines(schema), ...getSchemaConstraintLines(items)];
-}
-
-function createSchemaRow(
-  schema: SchemaLike,
-  path: string,
-  required: boolean,
-  typeLabel?: string,
-): FlatSchemaRow {
-  const schemaRef = isSchemaRef(schema);
-
-  return {
-    path,
-    typeLabel: typeLabel ?? (schemaRef ? schema.schema : getLeafTypeLabel(schema)),
-    isRef: schemaRef,
-    required,
-    description: getSchemaDescription(schema),
-    constraints: getSchemaConstraintLines(schema),
-  };
-}
-
-function appendAdditionalPropertyRows(schema: SchemaLike, prefix: string, rows: FlatSchemaRow[]) {
-  const additionalProperties = schema.additionalProperties;
-
-  if (additionalProperties === false) {
-    rows.push({
-      path: prefix ? `${prefix}.*` : "*",
-      typeLabel: "—",
-      isRef: false,
-      required: false,
-      description: undefined,
-      constraints: ["additionalProperties: false"],
-    });
-    return rows;
-  }
-
-  if (!additionalProperties || typeof additionalProperties !== "object") {
-    return rows;
-  }
-
-  const propertyPath = prefix ? `${prefix}.*` : "*";
-  const propertySchema = additionalProperties as SchemaLike;
-
-  if (
-    propertySchema.type === "object" &&
-    propertySchema.properties &&
-    typeof propertySchema.properties === "object"
-  ) {
-    rows.push(...flattenSchemaRows(propertySchema, propertyPath, false));
-    return rows;
-  }
-
-  rows.push(createSchemaRow(propertySchema, propertyPath, false));
-  return rows;
-}
-
-/** A type reads as in code, after what it types, with no box of its own. */
-export function TypeBadge(props: { children: React.ReactNode }) {
-  return <code className="font-mono text-xs text-muted">{props.children}</code>;
-}
-
-export function SchemaRefLink(props: { name: string; setKey?: string }) {
-  return (
-    <Link
-      to={getEntityRoute("schema", props.name, props.setKey)}
-      data-tip={`Schema ${props.name}`}
-      className="font-mono text-xs text-primary underline-offset-2 hover:underline"
-    >
-      {props.name}
-    </Link>
-  );
+/**
+ * How what values look like is best told beyond their type: as a table of parts, as a few words
+ * where it is one value, or not at all where the type says everything.
+ */
+export function getStructure(schema: SchemaLike): "parts" | "words" | undefined {
+  if (typeof schema.schema === "string") return undefined;
+  if (listParts(schema).length > 0) return "parts";
+  // An object that names no properties says no more than that it is one
+  if (schema.type === "object") return undefined;
+  const { rules, choices, forms } = readNode(schema);
+  return rules.length > 0 || choices || forms ? "words" : undefined;
 }
 
 export function VariablePermalink(props: { targetId: string; label?: string }) {
@@ -234,171 +87,57 @@ export function VariablePermalink(props: { targetId: string; label?: string }) {
   );
 }
 
-function getLeafTypeLabel(schema: SchemaLike) {
-  if (isSchemaRef(schema)) {
-    return schema.schema;
-  }
+const CELL_CLASS = "px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0";
 
-  return typeof schema.type === "string" ? schema.type : "unknown";
-}
-
-function flattenSchemaRows(schema: SchemaLike, prefix: string, required = false): FlatSchemaRow[] {
-  if (isSchemaRef(schema)) {
-    return [createSchemaRow(schema, prefix || "—", required)];
-  }
-
-  if (Array.isArray(schema.oneOf) && schema.oneOf.length > 0) {
-    return (schema.oneOf as SchemaLike[]).flatMap((option, index) => {
-      const optionPrefix = prefix ? `${prefix} (${index + 1})` : `${index + 1}`;
-
-      return flattenSchemaRows(option, optionPrefix, required);
-    });
-  }
-
-  const type = typeof schema.type === "string" ? schema.type : undefined;
-
-  if (type === "object") {
-    const requiredKeys = new Set(Array.isArray(schema.required) ? schema.required.map(String) : []);
-    const properties =
-      schema.properties && typeof schema.properties === "object"
-        ? (schema.properties as Record<string, SchemaLike>)
-        : {};
-    const rows = Object.entries(properties).flatMap(([key, propertySchema]) =>
-      flattenSchemaRows(propertySchema, prefix ? `${prefix}.${key}` : key, requiredKeys.has(key)),
-    );
-
-    return appendAdditionalPropertyRows(schema, prefix, rows);
-  }
-
-  if (type === "array") {
-    if (schema.items && typeof schema.items === "object") {
-      const items = schema.items as SchemaLike;
-      const itemType = getLeafTypeLabel(items);
-      const arrayPath = prefix ? `${prefix}[]` : "[]";
-
-      if (isSchemaRef(items) || (items.type && items.type !== "object")) {
-        const row = createSchemaRow(
-          schema,
-          arrayPath,
-          required,
-          isSchemaRef(items) ? itemType : `${itemType}[]`,
-        );
-        row.isRef = isSchemaRef(items);
-        row.description = getSchemaDescription(schema) || getSchemaDescription(items);
-        row.constraints = getArrayElementConstraintLines(schema, items);
-
-        return [row];
-      }
-
-      if (items.type === "object" && items.properties && typeof items.properties === "object") {
-        const requiredKeys = new Set(
-          Array.isArray(items.required) ? items.required.map(String) : [],
-        );
-        const properties = items.properties as Record<string, SchemaLike>;
-        const rows = Object.entries(properties).flatMap(([key, propertySchema]) =>
-          flattenSchemaRows(
-            propertySchema,
-            prefix ? `${prefix}[].${key}` : `[].${key}`,
-            requiredKeys.has(key),
-          ),
-        );
-
-        if (getSchemaConstraintLines(schema).length > 0) {
-          rows.unshift({
-            path: arrayPath,
-            typeLabel: "object[]",
-            isRef: false,
-            required,
-            description: getSchemaDescription(schema),
-            constraints: getSchemaConstraintLines(schema),
-          });
-        }
-
-        return appendAdditionalPropertyRows(items, prefix ? `${prefix}[]` : "[]", rows);
-      }
-    }
-
-    return [createSchemaRow(schema, prefix || "—", required)];
-  }
-
-  if (type) {
-    return [createSchemaRow(schema, prefix || "—", required)];
-  }
-
-  return [];
-}
-
+/** The parts of a value, one line each, in the words a schema's own page has for them */
 export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
-  const rows = flattenSchemaRows(props.schema, "");
+  const rows = listParts(props.schema).map((row) => ({ ...row, ...readNode(row.node) }));
+  if (rows.length === 0) return null;
 
-  if (rows.length === 0) {
-    return null;
-  }
-
+  const { rules } = readNode(props.schema);
   // A column that would be empty in every row leaves its width to the others
-  const hasConstraints = rows.some((row) => row.constraints.length > 0);
+  const hasRules = rows.some((row) => row.rules.length > 0 || row.choices || row.forms);
   const hasDescription = rows.some((row) => row.description);
 
   return (
     <div className="well overflow-x-auto">
-      <table className="variable-schema-table w-full table-fixed text-ui leading-5">
+      {rules.length > 0 && (
+        <div className="border-b border-border px-4 py-2.5 [.card_&]:px-0">
+          <RuleList rules={rules} />
+        </div>
+      )}
+      <table className="w-full table-fixed text-ui leading-5">
         <colgroup>
-          <col className="variable-schema-col-path" />
-          <col className="variable-schema-col-type" />
-          {hasConstraints && <col className="variable-schema-col-constraints" />}
-          {hasDescription && <col className="variable-schema-col-description" />}
+          <col className="w-[28%]" />
+          <col className="w-[14%]" />
+          {hasRules && <col className="w-[30%]" />}
+          {hasDescription && <col className="w-[28%]" />}
         </colgroup>
-        <thead>
-          <tr className="caption border-b border-border text-left">
-            <th className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0">
-              Path
-            </th>
-            <th className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0">
-              Type
-            </th>
-            {hasConstraints && (
-              <th className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0">
-                Constraints
-              </th>
-            )}
-            {hasDescription && (
-              <th className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0">
-                Description
-              </th>
-            )}
+        <thead className="align-baseline">
+          <tr className="caption border-b border-border text-left [.card_&]:[&>th]:pt-1">
+            <th className={CELL_CLASS}>Path</th>
+            <th className={CELL_CLASS}>Type</th>
+            {hasRules && <th className={CELL_CLASS}>Allowed</th>}
+            {hasDescription && <th className={CELL_CLASS}>Description</th>}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-border align-baseline">
           {rows.map((row, index) => (
-            <tr
-              key={`${row.path}-${index}`}
-              className="border-b border-border align-top last:border-b-0"
-            >
-              <td className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0 [overflow-wrap:anywhere]">
+            <tr key={`${row.path}-${index}`}>
+              <td className={`${CELL_CLASS} [overflow-wrap:anywhere]`}>
                 <span className="font-mono text-xs text-text">{row.path}</span>
                 {row.required && <span className="ml-2 text-xs text-faint">required</span>}
               </td>
-              <td className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0">
-                {row.isRef ? (
-                  <span className="inline-flex items-center gap-1">
-                    <SchemaRefLink name={row.typeLabel} setKey={props.setKey} />
-                    {row.path.endsWith("[]") && <TypeBadge>[]</TypeBadge>}
-                  </span>
-                ) : (
-                  <TypeBadge>{row.typeLabel}</TypeBadge>
-                )}
+              <td className={`${CELL_CLASS} [overflow-wrap:anywhere]`}>
+                <TypeLabel node={row.node} setKey={props.setKey} />
               </td>
-              {hasConstraints && (
-                <td className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0 font-mono text-xs leading-5 text-muted [overflow-wrap:anywhere]">
-                  <ul className="space-y-0.5 empty:hidden">
-                    {row.constraints.map((constraint) => (
-                      <li key={constraint}>{constraint}</li>
-                    ))}
-                  </ul>
+              {hasRules && (
+                <td className={CELL_CLASS}>
+                  <AllowedValues node={row.node} setKey={props.setKey} />
                 </td>
               )}
               {hasDescription && (
-                <td className="px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0 text-muted [overflow-wrap:anywhere]">
+                <td className={`${CELL_CLASS} text-muted [overflow-wrap:anywhere]`}>
                   {row.description}
                 </td>
               )}
@@ -490,17 +229,8 @@ function VariableDefinition(props: {
   const at = ["variablesSchema", props.name];
   const isEditorial = useEditorial();
   const variableId = slugifyFragment(props.name);
-  const schemaRef = isSchemaRef(schema);
-  const type = typeof schema.type === "string" ? schema.type : undefined;
-  const rows = flattenSchemaRows(schema, "");
-  // A list of plain values says all it has in its type, such as "string[]"
-  const plainList =
-    rows.length === 1 && rows[0].path === "[]" && !rows[0].isRef && !rows[0].constraints.length
-      ? rows[0].typeLabel
-      : undefined;
-  // The name's own line already links to the schema it refers to
-  const showStructure = !schemaRef && !plainList && hasSchemaTableRows(schema);
-  const description = getSchemaDescription(schema);
+  const structure = getStructure(schema);
+  const description = typeof schema.description === "string" ? schema.description.trim() : "";
   const defaultValue = "defaultValue" in schema ? schema.defaultValue : undefined;
 
   return (
@@ -522,11 +252,7 @@ function VariableDefinition(props: {
               </Editable>
             </h2>
             <Editable kind="type" at={at}>
-              {schemaRef ? (
-                <SchemaRefLink name={String(schema.schema)} setKey={props.setKey} />
-              ) : type ? (
-                <TypeBadge>{plainList || type}</TypeBadge>
-              ) : null}
+              <TypeLabel node={schema} setKey={props.setKey} />
             </Editable>
             {schema.deprecated === true && <Badge tone="warning">deprecated</Badge>}
             <VariablePermalink targetId={variableId} />
@@ -601,9 +327,13 @@ function VariableDefinition(props: {
           )}
 
           <Editable kind="structure" at={at}>
-            {showStructure && (
-              <VariableFact label="Structure">
-                <SchemaTable schema={schema} setKey={props.setKey} />
+            {structure && (
+              <VariableFact label={structure === "words" ? "Allowed" : "Structure"}>
+                {structure === "words" ? (
+                  <AllowedValues node={schema} setKey={props.setKey} />
+                ) : (
+                  <SchemaTable schema={schema} setKey={props.setKey} />
+                )}
               </VariableFact>
             )}
           </Editable>

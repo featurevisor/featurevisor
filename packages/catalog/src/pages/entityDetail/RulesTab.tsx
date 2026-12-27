@@ -123,7 +123,7 @@ export function FeatureForceTab() {
   return (
     <FeatureRows
       title="Force"
-      emptyTitle="No forced entries"
+      emptyTitle="No force entries"
       emptyDescription="A force entry gives some users what they should have whatever the rules say, such as those who test the feature."
       base="force"
       environments={environments}
@@ -239,6 +239,12 @@ function FeatureRows(props: {
               }
               action={add(true)}
             />
+          )}
+          {props.rows.length > 1 && (
+            <p className="text-ui leading-5 text-muted">
+              {props.base === "rules" ? "Rules" : "Force entries"} are checked in order and the
+              first match decides.
+            </p>
           )}
           {props.rows.length > 0 && (
             <RuleList

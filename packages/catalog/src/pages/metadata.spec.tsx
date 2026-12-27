@@ -187,7 +187,10 @@ describe("metadata on the home page", () => {
     expect(html).toContain("Overdue deadlines");
     expect(html).toContain('href="/deadlines?status=overdue"');
     expect(html).toContain("Features without an owner");
-    expect(html).toContain(`href="/features?q=${encodeURIComponent("without:owner")}"`);
+    // An archived one is not counted, so the list leaves it out too
+    expect(html).toContain(
+      `href="/features?q=${encodeURIComponent("without:owner archived:false")}"`,
+    );
     expect(html).toContain("Coming up");
     const comingUp = text(html.slice(html.indexOf("Coming up")));
     expect(comingUp.indexOf("Remove")).toBeLessThan(comingUp.indexOf("Review"));
@@ -228,6 +231,12 @@ describe("the Deadlines page", () => {
     expect(text(open)).not.toContain("old");
 
     expect(headings(render("/deadlines?status=done"))).toEqual(["Done 1"]);
+
+    // The title counts what is listed: the open ones as the sidebar does, or how many a filter keeps
+    const title = (html: string) => text(html.slice(html.indexOf("<h1"))).trim();
+    expect(title(open)).toMatch(/^Deadlines 3 /);
+    expect(title(render("/deadlines?status=overdue"))).toMatch(/^Deadlines 1 of 4 /);
+    expect(title(render("/deadlines?status=all"))).toMatch(/^Deadlines 4 /);
 
     const removals = text(render("/deadlines?status=all&type=remove"));
     expect(removals).toContain("Remove");

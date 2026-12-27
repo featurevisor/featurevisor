@@ -14,6 +14,7 @@ import { Editable } from "../editable";
 import { useOptionalCatalog } from "../context/CatalogContext";
 import {
   conditionsOf,
+  describeConditions,
   parseConditions,
   ConditionOutline,
   type ConditionNode,
@@ -212,6 +213,32 @@ export function toExpression(conditions: unknown, namespaceCharacter?: string): 
   if (typeof plain === "string") return plain === "*" ? "'*'" : plain;
   // `input(...)` reads a schema's value, which only schemas' mutations and issues hold.
   return treeToExpression(plain as Conditions, { namespaceCharacter, indent: 2, input: true });
+}
+
+/** Says conditions on one line, in the form the reader sees them in everywhere else */
+export function useConditionLine() {
+  const projectConfig = useOptionalCatalog()?.manifest.projectConfig;
+  const [view] = useConditionView();
+  const isExpression =
+    view === "expression" && hasConditionViews(projectConfig?.conditionExpressions);
+  const namespaceCharacter = projectConfig?.namespaceCharacter;
+  return React.useCallback(
+    (conditions: unknown) => {
+      const node = parseConditions(conditions);
+      if (!node) return undefined;
+      const expression =
+        isExpression && node.kind !== "everyone"
+          ? toExpression(conditions, namespaceCharacter)
+          : undefined;
+      return (
+        expression
+          ?.replace(/([([])\n\s*/g, "$1")
+          .replace(/\n\s*([)\]])/g, "$1")
+          .replace(/\n\s*/g, " ") ?? describeConditions(node)
+      );
+    },
+    [isExpression, namespaceCharacter],
+  );
 }
 
 /**

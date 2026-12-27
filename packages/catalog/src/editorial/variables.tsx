@@ -2,7 +2,7 @@ import * as React from "react";
 
 import { CompactValue, fitsCell } from "../components/compactValue";
 import { Icon } from "../components/icons";
-import { TypeBadge } from "../components/variables";
+import { TypeBadge } from "../components/schemaRules";
 import type { Path, Places } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { EditIcon } from "./icons";
@@ -127,6 +127,8 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
     (field.value !== null && typeof field.value === "object");
   const was = field.original === undefined ? undefined : JSON.stringify(field.original);
   const canRemove = isOptional(at) && field.value !== undefined;
+  // All there is to say of what is taken away is where it is, which its name does
+  if (/:remove$/.test(String(at[at.length - 1]))) return props.children;
   const remove = canRemove && (
     <RemoveButton
       label={cell ? "Back to the default" : `Remove ${label}`}
@@ -186,7 +188,8 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
         ) : (
           input
         )}
-        {remove}
+        {/* Taller than a line, which its row is not to be for it */}
+        {remove && <span className="-my-0.5 flex">{remove}</span>}
       </span>
     );
   }
@@ -211,7 +214,8 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
             )}
           </Rest>
         </div>
-        {removeInside}
+        {/* On the text's own line, which is less tall than it is */}
+        {remove && <span className="absolute -top-0.5 right-0 flex">{remove}</span>}
       </div>
     );
   }
@@ -228,7 +232,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
           <div className="min-w-0 flex-1">
             <div className="inline-flex w-full min-w-0">{input}</div>
           </div>
-          {remove}
+          {remove && <span className="-my-0.5 flex">{remove}</span>}
         </div>
         <Problems field={field} />
       </div>

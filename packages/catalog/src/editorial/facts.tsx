@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { Icon } from "../components/icons";
 import { OverviewMetaRow } from "../components/ui";
+import { getStructure } from "../components/variables";
 import type { Fact, Places } from "../editable";
 import { getDeadlineLabel, getOwners } from "../metadata";
 import type { CatalogEntityType, CatalogIndex, EntitySummary } from "../types";
@@ -22,6 +23,7 @@ import {
 import { getMetadataFields, getOwnerSchema } from "./metadataFields";
 import { getChoices, getFirstValue, type Schema } from "./schemas";
 import { getDisabledActions } from "./settings";
+import { getLimitActions } from "./structure";
 import {
   openAt,
   useChange,
@@ -100,6 +102,12 @@ export function FactsControl(props: { children?: React.ReactNode }) {
   const isGated = detail.type === "feature" || detail.type === "variable";
 
   const actions: Array<Action | false> = [
+    detail.type === "attribute" &&
+      !getStructure(entity) &&
+      getLimitActions(entity as Schema, (key, initial) => {
+        change([], (now) => ({ ...(now as Value), [key]: initial }));
+        openAt(["structure"], key);
+      }),
     getOwners(metadata).length === 0 && { label: "Owner", run: () => setAdding("owner") },
     TAGGED.includes(detail.type) &&
       !(entity.tags as unknown[] | undefined)?.length && {
@@ -183,6 +191,7 @@ const AT: Record<Exclude<Fact, "type">, string[]> = {
 };
 
 const ANY = "\u0000any";
+const SEVERAL = "\u0000several";
 
 /** Everything any definition of these kinds says of something, most said first */
 function collect(
@@ -255,6 +264,7 @@ export function FactControl({ name, label, children }: Places["fact"] & React.Pr
   const isAdding = adding === name;
   const at = name === "type" ? ["type"] : AT[name];
   const field = useField(at);
+  const [wantsSeveral, setWantsSeveral] = React.useState(false);
   React.useEffect(() => {
     if (children && isAdding) stop();
   });
@@ -263,7 +273,8 @@ export function FactControl({ name, label, children }: Places["fact"] & React.Pr
   const { read, write } = VALUES[name];
   const names = read(field.value);
   const isAny = isObject(field.value);
-  const ownerSchema = getOwnerSchema(getMetadataFields(config), []);
+  const metadataFields = getMetadataFields(config);
+  const ownerSchema = getOwnerSchema(metadataFields, []);
   // One or several of them, where the project says which there are
   const namedOwners =
     getChoices(ownerSchema) ?? getChoices(ownerSchema.items as Schema | undefined);
@@ -302,13 +313,33 @@ export function FactControl({ name, label, children }: Places["fact"] & React.Pr
               detail: description,
             }));
 
+  // Most have one owner, and one attribute that they are bucketed by. Another then takes its place,
+  // rather than being there as well without anyone having meant that.
+  const ownerType = name === "owner" && metadataFields.fields.owner && ownerSchema.type;
+  const isList = name === "tags" || ownerType === "array";
+  const canBeSeveral = name !== "schema" && ownerType !== "string";
+  const isSeveral = canBeSeveral && (isList || wantsSeveral || names.length > 1);
+  if (canBeSeveral && !isList && names.length === 1) {
+    options.unshift({
+      value: SEVERAL,
+      label: "more than one",
+      detail: "each that is chosen is added",
+      isMode: true,
+    });
+  }
+
   function toggle(chosen: string) {
     if (chosen === ANY) return field.set(isAny ? names : { or: names });
-    const next =
-      name !== "schema" && names.includes(chosen)
+    if (chosen === SEVERAL) return setWantsSeveral(!wantsSeveral);
+    const next = !canBeSeveral
+      ? [chosen]
+      : names.includes(chosen)
         ? names.filter((each) => each !== chosen)
-        : [...names, chosen];
-    field.set(write(next, field.value));
+        : isSeveral
+          ? [...names, chosen]
+          : [chosen];
+    // Where the project has a list of owners, one of them is a list as well
+    field.set(ownerType === "array" && next.length > 0 ? next : write(next, field.value));
   }
 
   return (
@@ -327,10 +358,10 @@ export function FactControl({ name, label, children }: Places["fact"] & React.Pr
         label={PROMPTS[name]}
         tip={`Edit ${label.toLowerCase()}`}
         align="right"
-        several={name !== "schema"}
+        several={isSeveral}
         initiallyOpen={isAdding}
         options={options}
-        chosen={names}
+        chosen={wantsSeveral ? [...names, SEVERAL] : names}
         onChoose={toggle}
         create={
           name === "owner" && !namedOwners

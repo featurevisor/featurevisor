@@ -59,6 +59,8 @@ export interface Check {
   diff: string;
   /** The file it would leave */
   text?: FileText;
+  /** Other drafts that it is only right with, such as of an attribute that a rule goes by */
+  needs?: Definition[];
 }
 
 export interface Entry {
@@ -99,6 +101,16 @@ interface Asked {
 
 const isDrafted = ({ draft }: Entry) => draft !== undefined;
 
+/** The same for an issue that is told twice */
+function sayIssue(issue: InstructionIssue) {
+  const about = definitionOf(issue);
+  return [about && idOf(about), issue.path, issue.message].join(" ");
+}
+
+/** What keeps it from being saved, which a spec that would fail does not */
+const getErrors = ({ errors }: InstructionsResponse) =>
+  errors.filter(({ code }) => code !== "tests_failed");
+
 /** The file with what is unsaved in it, which what was only just changed on the page follows into */
 export const getText = ({ file, draft, lastCheck }: Entry): FileText | undefined =>
   (draft && (draft.text ?? lastCheck?.text)) ?? file;
@@ -119,6 +131,8 @@ export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const CHECK_DELAY = 250;
 /** Changes of one step that come this close are taken back together */
 const STEP_TIME = 1200;
+/** Other drafts that are tried one by one with a draft that is wrong by itself, the last ones first */
+const MOST_TRIED = 5;
 /** Steps kept to go back to */
 const MOST_STEPS = 200;
 
@@ -183,12 +197,21 @@ export function createDrafts(options: {
     keep();
     // With nothing of its own left, those it was looked at with are looked at without it
     const next = changed ? definition : getGroup(definition)[0]?.definition;
-    if (!next) return;
-    const id = idOf(getSubject(next));
+    if (next) checkSoon(next);
+    // What is wrong with another one may be right with this one as it is now, or the other way
+    for (const { definition: other, lastCheck } of drafted) {
+      if (idOf(other) === idOf(definition) || other.set !== definition.set || !lastCheck) continue;
+      const { problems, elsewhere, needs = [] } = lastCheck;
+      if (problems.length + elsewhere.length + needs.length > 0) checkSoon(other);
+    }
+  }
+
+  function checkSoon(definition: Definition) {
+    const id = idOf(getSubject(definition));
     clearTimeout(timers.get(id));
     timers.set(
       id,
-      setTimeout(() => void check(next), CHECK_DELAY),
+      setTimeout(() => void check(definition), CHECK_DELAY),
     );
   }
 
@@ -427,27 +450,55 @@ export function createDrafts(options: {
     const group = getGroup(definition);
     if (group.length === 0) return;
     const { set } = definition;
-    const changes = group.flatMap((entry) => toInstructions(entry.definition, entry.draft!));
+    const toChanges = (entries: Entry[]) =>
+      entries.flatMap((entry) => toInstructions(entry.definition, entry.draft!));
     // The specs of what is drafted are run anyway, and those of the group are among them
     const subject = getSubject(definition);
     const isWhole = group.some((entry) => idOf(entry.definition) === idOf(subject));
     const tested = (isWhole ? [subject] : group.map((entry) => entry.definition)).flatMap(testOf);
-    let response: InstructionsResponse;
-    try {
-      response = await execute({
+    const lookAt = (needs: Entry[]) =>
+      execute({
         dryRun: true,
         set,
-        instructions: [...changes, ...group.map((entry) => readOf(entry.definition)), ...tested],
+        instructions: [
+          ...toChanges([...needs, ...group]),
+          ...group.map((entry) => readOf(entry.definition)),
+          ...tested,
+        ],
       });
+    const isOld = ({ definition, draft }: Entry) => entries.get(idOf(definition))?.draft !== draft;
+    let needs: Entry[] = [];
+    let response: InstructionsResponse;
+    try {
+      response = await lookAt(needs);
+      const wrong = new Set(getErrors(response).map(sayIssue));
+      const others = drafted.filter(
+        (entry) => entry.definition.set === set && !entry.conflicts && !group.includes(entry),
+      );
+      if (wrong.size > 0 && others.length > 0 && !group.some(isOld)) {
+        // It may go by what is unsaved elsewhere. If so, it takes one of them, or else all.
+        const together = await lookAt(others);
+        const isRight = getErrors(together).length === 0;
+        if (!getErrors(together).some((issue) => wrong.has(sayIssue(issue)))) {
+          if (isRight) [needs, response] = [others, together];
+          for (const other of others.length > 1 ? others.slice(-MOST_TRIED).reverse() : []) {
+            if (group.some(isOld)) return;
+            const withOne = await lookAt([other]);
+            if (getErrors(withOne).length > 0) continue;
+            [needs, response] = [[other], withOne];
+            break;
+          }
+        }
+      }
     } catch {
       return;
     }
     // Something else is there by now, which is looked at in its turn
-    if (group.some(({ definition, draft }) => entries.get(idOf(definition))?.draft !== draft)) {
-      return;
-    }
+    if (group.some(isOld)) return;
+    if (needs.some(isOld)) return checkSoon(definition);
 
-    const errors = response.errors.filter(({ code }) => code !== "tests_failed");
+    const changes = toChanges([...needs, ...group]);
+    const errors = getErrors(response);
     // While something is wrong with a definition, its specs only say so once more
     const failures =
       errors.length > 0
@@ -466,6 +517,7 @@ export function createDrafts(options: {
         ...sortIssues(errors, definition, group),
         // Told once, with the first of them
         failures: index === 0 ? failures : [],
+        ...(index === 0 && needs.length > 0 && { needs: needs.map((need) => need.definition) }),
         diff: change?.diff || "",
         ...(result?.source !== undefined && {
           text: { source: result.source, value: result.value as Value },
@@ -519,6 +571,18 @@ export function createDrafts(options: {
     getDrafted: () => drafted,
     /** What is unsaved of a definition and its specs, or of a spec and what it is for */
     getGroup: (definition: Definition) => getGroup(definition).map((entry) => entry.definition),
+    /** Of others, what is saved along with these, as they would be wrong without it */
+    getNeeded(definitions: Definition[]): Definition[] {
+      const ids = new Set(definitions.map(idOf));
+      const needs = definitions.flatMap(
+        (definition) => entries.get(idOf(definition))?.lastCheck?.needs || [],
+      );
+      return needs.filter((need) => {
+        if (ids.has(idOf(need)) || !entries.get(idOf(need))?.draft) return false;
+        ids.add(idOf(need));
+        return true;
+      });
+    },
     getNotice: () => notice,
     setNotice,
 
@@ -640,7 +704,8 @@ export function createDrafts(options: {
 
     /** Saves drafts, all of a set or none of it. Whether everything could be saved. */
     async save(definitions: Definition[]): Promise<boolean> {
-      const drafts = definitions
+      const wanted = [...store.getNeeded(definitions), ...definitions];
+      const drafts = wanted
         .map((definition) => entries.get(idOf(definition))!)
         .filter((entry) => entry?.draft && !entry.conflicts && !entry.saving);
       if (drafts.length === 0) return false;
@@ -669,8 +734,11 @@ export function createDrafts(options: {
         setNotice({
           ...(problem ? { text: `${text}. ${problem}`, tone: "danger" } : { text }),
           undo: async () => {
-            for (const { set, undo } of saved) await store.run(undo, { set });
-            drafts.forEach(({ definition }) => put(definition, { past: [], future: [] }));
+            let isBack = true;
+            for (const { set, undo } of saved)
+              isBack = (await store.run(undo, { set })).ok && isBack;
+            if (isBack)
+              drafts.forEach(({ definition }) => put(definition, { past: [], future: [] }));
             store.refresh();
           },
         });

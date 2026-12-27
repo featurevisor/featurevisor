@@ -28,7 +28,10 @@ interface Shown {
 /** Text that ends in an ellipsis, here or in the part of it that is cut */
 function isCut(anchor: HTMLElement) {
   return [anchor, ...anchor.querySelectorAll<HTMLElement>(".truncate")].some(
-    (element) => element.scrollWidth > element.clientWidth,
+    (element) =>
+      element.scrollWidth > element.clientWidth ||
+      // Where it may take a few lines, it is cut at the last of them
+      (element.className.includes("line-clamp") && element.scrollHeight > element.clientHeight),
   );
 }
 

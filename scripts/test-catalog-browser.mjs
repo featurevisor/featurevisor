@@ -662,7 +662,7 @@ async function runCase({ base, hash, sets, environments }, index) {
         ' && Boolean(document.querySelector(\'article[id^="assertion-"][aria-current="true"]\'))',
       "Assertion permalink survives reload",
     );
-    await clickText("a", "Open complete scenario");
+    await clickText("a", "Open " + scenarioKey);
     const scenarioRoute = scope + "/tests/" + encode(scenarioKey);
     await waitFor(at(scenarioRoute));
     await waitFor(
@@ -2130,6 +2130,9 @@ async function runQueryEditor() {
     "[...document.querySelectorAll('[role=option]')].some(option => option.textContent.startsWith(" +
     json(label) +
     "))";
+  const bodyRowsOf = (...keys) =>
+    json(keys) +
+    ".join() === [...document.querySelectorAll('table tbody tr')].map(row => row.innerText.split(/\\s/)[0]).join()";
   try {
     // Completing a word written in full inside it changes no text. The caret still moves past the
     // word, and typing elsewhere afterwards leaves the caret where the typing is.
@@ -2201,6 +2204,48 @@ async function runQueryEditor() {
     await pressCtrlSpace();
     await waitFor(completions("'pro'"), "A context offers the values conditions compare");
     await press("Escape");
+
+    // Pressing a heading puts the report in the order of its column, in the query itself, from A
+    // first and from Z when pressed again. A list opens as a query with its search and its order.
+    const heading =
+      "[...document.querySelectorAll('th button')].find(el => el.innerText.trim() === 'key')";
+    await open("FROM features SELECT key LIMIT 2", 0);
+    await waitFor("Boolean(" + heading + ")");
+    for (const order of ["ORDER BY key", "ORDER BY key DESC"]) {
+      await evaluate(heading + ".click()");
+      await waitFor(
+        editor + ".value === " + json("FROM features SELECT key " + order + " LIMIT 2"),
+        "The query says " + order,
+      );
+      await waitFor(
+        heading +
+          ".closest('th').ariaSort === " +
+          json(order.endsWith("DESC") ? "descending" : "ascending"),
+      );
+    }
+    await cdp.send("Page.navigate", {
+      url: server.origin + "/features?" + new URLSearchParams({ q: "mobile" }),
+    });
+    const listed = "[...document.querySelectorAll('main a[href^=\"/features/\"]')].length";
+    await waitFor(listed + " === 2");
+    await clickText("a", "Open in Query");
+    await waitFor(
+      bodyRowsOf("mobileOnly", "mobileUploads") + " && " + editor + "?.value.includes('WHERE')",
+    );
+
+    // A phone has room for one column, which is the date where that is the order
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    const hasDates = "document.querySelector('main')?.innerText.includes('uncommitted')";
+    await cdp.send("Page.navigate", { url: server.origin + "/features?sort=created" });
+    await waitFor(hasDates, "In the order of a date it shows the date");
+    await cdp.send("Page.navigate", { url: server.origin + "/features" });
+    await waitFor("document.querySelector('main')?.innerText.includes('100%') && !" + hasDates);
+    await cdp.send("Emulation.clearDeviceMetricsOverride");
 
     // A long result shows its first 500 rows, and the rest a chunk per frame once asked for:
     // three features for 167 plans is 501 rows
@@ -2478,7 +2523,8 @@ async function runEditorial() {
     await waitFor(rollout + ".value === '10'");
     await evaluate(rollout + ".focus(); " + rollout + ".select()");
     await type("20");
-    await waitFor(save);
+    await press("Enter");
+    await waitFor(save + " && " + rollout + ".value === '20'", "Enter keeps what was typed");
     writeFileSync(file("features", "checkout.yml"), written.replace("10", "35"));
     await waitFor(has("percentage is 35 in the file by now, and 20 here"));
     await clickText("button", "Use the file");
@@ -2593,6 +2639,40 @@ async function runEditorial() {
     await until(() => !existsSync(file("features", "giftWrap.yml")), "Its file is gone");
     await clickText("button", "Undo");
     await until(() => existsSync(file("features", "giftWrap.yml")), "Its file is back");
+
+    // What a feature buckets by comes with the first one, and goes with it again
+    const others = ["checkout.yml", "giftWrap.yml"].map((name) => [name, read("features", name)]);
+    const bucketed = (by) =>
+      others.forEach(([name, text]) =>
+        writeFileSync(file("features", name), text.replace("bucketBy: userId", "bucketBy: " + by)),
+      );
+    bucketed("country");
+    rmSync(file("attributes", "userId.yml"));
+    await cdp.send("Page.navigate", { url: origin + "/features" });
+    await clickText("button", "New feature");
+    await waitFor("Boolean(document.activeElement.closest('[role=dialog]'))");
+    await type("loyalty");
+    await waitFor(has("Comes with the attribute userId"), "It says what else is made");
+    await press("Enter");
+    await type("Points for coming back");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'Add a tag'");
+    await type("web");
+    await press("Enter");
+    await waitFor("Boolean(document.querySelector('" + named("Remove web") + "'))");
+    await press("Enter");
+    await waitFor("document.activeElement.innerText === 'Create'");
+    await press("Enter");
+    await waitFor("location.pathname === '/features/loyalty'");
+    await waitFor(has("Created features/loyalty.yml and attributes/userId.yml"));
+    assert.match(read("attributes", "userId.yml"), /type: string/);
+    await clickText("button", "Undo");
+    await until(
+      () => ![file("features", "loyalty.yml"), file("attributes", "userId.yml")].some(existsSync),
+      "Both are gone",
+    );
+    writeFileSync(file("attributes", "userId.yml"), "type: string\ndescription: Who it is\n");
+    bucketed("userId");
 
     // A query that was typed can be kept, and is then typed over like anything else
     await cdp.send("Page.navigate", { url: origin + "/query" });

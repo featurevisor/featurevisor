@@ -7,6 +7,7 @@ import {
   getContextSchema,
   getEmbedSchema,
   getFirstAssertion,
+  getMissingAttributes,
   getTargetSchema,
   joinTags,
 } from "./shapes";
@@ -111,4 +112,15 @@ describe("a target", () => {
     const { tags } = propertiesOf(getTargetSchema(project, { tags: { or: ["web"] } }));
     expect(tags).toMatchObject({ type: "object", properties: { or: { type: "array" } } });
   });
+});
+
+it("finds what a feature buckets by that is not there yet", () => {
+  const catalog = index as unknown as CatalogIndex;
+  expect(getMissingAttributes("userId", catalog)).toEqual([]);
+  expect(getMissingAttributes(["userId", "deviceId"], catalog)).toEqual(["deviceId"]);
+  expect(getMissingAttributes({ or: ["accountId", "userId"] }, catalog)).toEqual(["accountId"]);
+  // An archived one is there, and is told of by lint
+  expect(getMissingAttributes("old", catalog)).toEqual([]);
+  // Nothing is known before the index is
+  expect(getMissingAttributes("deviceId", null)).toEqual([]);
 });

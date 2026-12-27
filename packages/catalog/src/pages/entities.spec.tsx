@@ -669,6 +669,14 @@ describe("Catalog entity surfaces", () => {
       ).toContain("Users who match no rule above get the feature disabled.");
     });
 
+    it("says that the first match decides where more than one rule could", () => {
+      const rule = { key: "nl", conditions: "netherlands", percentage: 50 };
+      expect(renderRules({ rules: [rule] })).not.toContain("the first match decides");
+      expect(renderRules({ rules: [rule, { ...rule, key: "de" }] })).toMatch(
+        /Rules are checked in order and the\s+first match decides\./,
+      );
+    });
+
     it("leaves room for force entries, which decide before requirements and rules", () => {
       const forceOnly = renderRules({
         conditions: [{ feature: "foo" }],
@@ -880,10 +888,10 @@ describe("Catalog entity surfaces", () => {
 
     expect(keys("", "name")).toEqual(["Alpha1", "alpha10", "alpha2", "beta"]);
     expect(keys("", "-name")).toEqual(["beta", "alpha2", "alpha10", "Alpha1"]);
-    // Entities without history sort last, by key.
-    expect(keys("", "modified")).toEqual(["alpha10", "beta", "Alpha1", "alpha2"]);
+    // What has no commit yet is the newest of all
+    expect(keys("", "modified")).toEqual(["alpha2", "alpha10", "beta", "Alpha1"]);
     // The newest first, whenever each was last changed
-    expect(keys("", "created")).toEqual(["Alpha1", "beta", "alpha10", "alpha2"]);
+    expect(keys("", "created")).toEqual(["alpha2", "Alpha1", "beta", "alpha10"]);
     expect(keys("alpha flag", "name")).toEqual(["Alpha1", "alpha10", "alpha2"]);
     // The source list is never reordered in place.
     expect(entities.map((entity) => entity.key)).toEqual(["beta", "alpha10", "alpha2", "Alpha1"]);

@@ -3,8 +3,12 @@ import type { Instruction } from "@featurevisor/types";
 import { remove, rename } from "./whole";
 
 const mockRun = jest.fn();
+const mockNotice = jest.fn();
 jest.mock("./state", () => ({
-  drafts: { run: (...args: unknown[]) => mockRun(...args) },
+  drafts: {
+    run: (...args: unknown[]) => mockRun(...args),
+    setNotice: (...args: unknown[]) => mockNotice(...args),
+  },
 }));
 
 type Request = { set?: string; dryRun?: boolean };
@@ -58,7 +62,7 @@ describe("in every set", () => {
     const written = answer();
     const { ok, undo } = await rename([...files], "one-page");
     expect(ok).toBe(true);
-    await undo();
+    expect(await undo()).toBe(true);
     expect(written.map(({ set, instructions: [{ feature, to }] }) => [set, feature, to])).toEqual([
       ["dev", "checkout", "one-page"],
       ["production", "checkout", "one-page"],
@@ -80,6 +84,20 @@ describe("in every set", () => {
       feature: "checkout",
       source: "source of checkout in production",
     });
+  });
+
+  test("what cannot be taken back by now is told, and nothing is", async () => {
+    answer();
+    const renamed = await rename([...files], "one-page");
+    const removed = await remove([...files], []);
+
+    const written = answer((set) => set === "production");
+    for (const { undo } of [renamed, removed]) {
+      mockNotice.mockReset();
+      expect(await undo!()).toBe(false);
+      expect(mockNotice).toHaveBeenCalledWith({ text: "Not in production", tone: "danger" });
+    }
+    expect(written).toEqual([]);
   });
 
   test("a definition that is still used stays where it is", async () => {

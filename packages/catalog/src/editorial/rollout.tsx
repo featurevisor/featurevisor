@@ -157,7 +157,7 @@ export function PercentageControl(props: { at: Path; size?: "sm" | "md"; name?: 
           value={value}
           onChange={change}
           className={`${value ? "text-text" : "text-faint"} ${
-            size === "md" ? "text-ui font-medium" : "min-w-11 text-xs"
+            size === "md" ? "text-ui font-medium" : "relative top-px min-w-11 text-xs"
           }`}
         />
       </div>

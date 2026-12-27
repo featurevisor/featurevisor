@@ -1,0 +1,21 @@
+import { countChanges } from "./SaveBar";
+import type { Entry } from "./drafts";
+import type { Value } from "./values";
+
+jest.mock("./state", () => ({}));
+
+const toEntry = (before: Value, after: Value) =>
+  ({ draft: { base: { value: before }, value: after } }) as unknown as Entry;
+
+describe("what the bar counts", () => {
+  it("takes an expression for one change, however many of its conditions are others", () => {
+    const rule = (conditions: unknown, percentage = 10) => ({
+      rules: { production: [{ key: "everyone", conditions, percentage }] },
+    });
+    const is = (attribute: string, value: string) => ({ attribute, operator: "equals", value });
+    const before = rule({ and: [is("country", "nl"), is("plan", "free")] });
+    const after = rule({ and: [is("country", "de"), is("plan", "pro"), is("device", "ios")] });
+    expect(countChanges(toEntry(before, after))).toBe(1);
+    expect(countChanges(toEntry(before, rule(is("country", "de"), 20)))).toBe(2);
+  });
+});

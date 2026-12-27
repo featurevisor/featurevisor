@@ -8,6 +8,7 @@ import { BUTTON_CLASS, DIALOG_CLASS, OVERLAY_CLASS } from "../components/ui";
 import { useCatalog } from "../context/CatalogContext";
 import type { Places } from "../editable";
 import { entityTypeToPath } from "../entityTypes";
+import { joinWords } from "../environmentSets";
 import { getLastKey, isMac } from "../platform";
 import type { CatalogEntityType } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
@@ -19,7 +20,13 @@ import { getRequiredMetadata } from "./metadataFields";
 import { INLINE_BUTTON_CLASS, Picker, TypedText, usePressElsewhere, type Option } from "./parts";
 import { getNoun, getRoute } from "./routes";
 import { getChoices, getFirstValue, type Read, type Schema } from "./schemas";
-import { expectOtherwise, getFirstAssertion, oneOf, type Project } from "./shapes";
+import {
+  expectOtherwise,
+  getFirstAssertion,
+  getMissingAttributes,
+  oneOf,
+  type Project,
+} from "./shapes";
 import { drafts, openAt, useConfig, useReader, useTargets } from "./state";
 import { goesByTags, isSelectable, selects } from "./targets";
 import { getTypeName, TypePicker } from "./variables";
@@ -267,13 +274,22 @@ function Dialog(props: Wanted & { onClose: () => void }) {
       ? omit(from.value, "description")
       : props.value || getStart(type, asked, project, start?.isWhole ? start.conditions : "*")),
   };
-  const instruction = JSON.stringify({ op: "create", ...refer(definition), value });
+  // The first feature of a project comes with what it buckets by, which nothing asked for before
+  const missing = type === "feature" ? getMissingAttributes(value.bucketBy, index) : [];
+  const alongside = missing.map((attribute) => ({
+    op: "create",
+    attribute,
+    value: { description: "What users are bucketed by", type: "string" },
+  })) as Instruction[];
+  const toCreate = (written: Value) =>
+    [{ op: "create", ...refer(definition), value: written }, ...alongside] as Instruction[];
+  const instructions = JSON.stringify(toCreate(value));
 
   React.useEffect(() => {
     if (!name) return setProblems([]);
     let active = true;
     const timer = window.setTimeout(async () => {
-      const response = await drafts.run([JSON.parse(instruction) as Instruction], {
+      const response = await drafts.run(JSON.parse(instructions) as Instruction[], {
         set,
         dryRun: true,
       });
@@ -283,7 +299,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [instruction, name, set]);
+  }, [instructions, name, set]);
 
   async function create() {
     setTried(true);
@@ -291,15 +307,13 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     if (!name) return focus("Key");
     if (unsaid.length > 0) return goTo(getUnsaid().find(isNeeded));
     setSaving(true);
-    const toCreate = (written: Value) =>
-      ({ op: "create", ...refer(definition), value: written }) as Instruction;
     // One that is only begun expects what is so, rather than fail before anything is said in it
     const isBegun = type === "test" && !from && !props.value;
     const tried =
       isBegun &&
-      (await drafts.run([toCreate(value), ...testOf(definition)], { set, dryRun: true }));
+      (await drafts.run([...toCreate(value), ...testOf(definition)], { set, dryRun: true }));
     const isOtherwise = tried && tried.errors.some(({ code }) => code === "tests_failed");
-    const response = await drafts.run([toCreate(isOtherwise ? expectOtherwise(value) : value)], {
+    const response = await drafts.run(toCreate(isOtherwise ? expectOtherwise(value) : value), {
       set,
       isTold: true,
     });
@@ -312,11 +326,14 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     onClose();
     // Whatever was unsaved of one that had this name before is not about this one
     drafts.forget(definition);
+    // A project that is kept elsewhere has none
+    const files = response.changes.flatMap(({ file }) => file ?? []);
     drafts.setNotice({
-      text: `Created ${response.changes[0]?.file ?? name}`,
+      text: `Created ${joinWords(files) || name}`,
       undo: async () => {
-        await drafts.run([{ op: "delete", ...refer(definition) } as Instruction], { set });
-        navigate(-1);
+        const made = [refer(definition), ...missing.map((attribute) => ({ attribute }))];
+        const gone = made.map((each) => ({ op: "delete", ...each })) as Instruction[];
+        if ((await drafts.run(gone, { set })).ok) navigate(-1);
       },
     });
     if (start && !start.isWhole) openAt(["conditions"], asked.subject);
@@ -368,21 +385,23 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     Boolean(targets?.length) &&
     Boolean(name || tagSchema) &&
     !targets!.some((target) => selects(target, type, name, value));
-  const note = isUnreached
-    ? tagSchema && tags.length === 0
-      ? "No application gets it until it has a tag."
-      : "In no target, so no application gets it."
-    : lanes
-      ? `Starts in ${set}.`
-      : from
-        ? ""
-        : type === "feature"
-          ? "Off for everyone until its rules say otherwise."
-          : type === "segment" && !asked.subject
-            ? "Everyone until its conditions say otherwise."
-            : isTarget && tags.length === 0
-              ? "Takes everything until it selects by something."
-              : "";
+  /** What it starts as, where that could surprise */
+  function getNote() {
+    if (missing.length > 0) {
+      return `Comes with the attribute ${missing.join(" and ")}, to bucket users by.`;
+    }
+    if (isUnreached) {
+      return tagSchema && tags.length === 0
+        ? "No application gets it until it has a tag."
+        : "In no target, so no application gets it.";
+    }
+    if (lanes) return `Starts in ${set}.`;
+    if (from) return "";
+    if (type === "feature") return "Off for everyone until its rules say otherwise.";
+    if (type === "segment" && !asked.subject) return "Everyone until its conditions say otherwise.";
+    if (isTarget && tags.length === 0) return "Takes everything until it selects by something.";
+    return "";
+  }
 
   const shown = isTried
     ? !name
@@ -479,6 +498,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
                 label="Description"
                 value={description}
                 placeholder="What is it for?"
+                multiline
                 // The next to say, for one that was named before it got here
                 autoFocus={Boolean(props.name)}
                 onChange={setDescription}
@@ -587,7 +607,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
               shown ? "text-danger" : "text-faint"
             }`}
           >
-            {shown ?? note}
+            {shown ?? getNote()}
           </p>
           <button type="button" onClick={onClose} className={QUIET_CLASS}>
             Cancel

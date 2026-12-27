@@ -69,7 +69,7 @@ export function KeyControl(props: { children?: React.ReactNode }) {
       text: `Renamed to ${typed}${others(count - 1)}`,
       isApart: true,
       undo: async () => {
-        await undo();
+        if (!(await undo())) return;
         renamed.forEach((file, index) => drafts.forget(file)(files[index]));
         navigate(getRoute(detail.type, detail.key, setKey), { replace: true });
       },
@@ -139,7 +139,7 @@ function DefinitionActions({ entity }: { entity: Value }) {
       undo:
         undo &&
         (async () => {
-          await undo();
+          if (!(await undo())) return;
           putBack.forEach((put) => put());
           navigate(getRoute(detail.type, detail.key, setKey));
         }),

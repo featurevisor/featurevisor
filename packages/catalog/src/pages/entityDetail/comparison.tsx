@@ -4,7 +4,7 @@ import { EmptyState, EntityKey } from "../../components/ui";
 import { CompactValue, fitsCell } from "../../components/compactValue";
 import { MutationView } from "../../components/mutations";
 import { VariableValueView } from "../../components/variables";
-import { parseConditions, describeConditions } from "../../components/conditionExpression";
+import { useConditionLine } from "../../components/trees";
 import { formatPercentage, Ticks } from "../../components/rollout";
 import { getInheritedFrom, type InheritEnvironments } from "../../environmentInheritance";
 
@@ -34,8 +34,7 @@ const getBehaviour = (row: Row) => ({ ...row, description: undefined });
 
 /** Breaks between words, and within a key only where the key does not fit a line of its own */
 function Conditions(props: { value: unknown }) {
-  const node = parseConditions(props.value);
-  const words = node ? describeConditions(node).split(" ") : ["No", "conditions"];
+  const words = (useConditionLine()(props.value) ?? "No conditions").split(" ");
   return (
     <>
       {words.map((word, index) => (
@@ -185,7 +184,7 @@ function Side(props: { differs: boolean; children: React.ReactNode }) {
   );
 }
 
-const CELL_CLASS = "px-3 py-1.5 align-top first:pl-4 last:pr-4";
+const CELL_CLASS = "px-3 py-1.5 align-baseline first:pl-4 last:pr-4";
 
 /**
  * Two environments side by side, an entry at a time and each thing it says on a line of its own,

@@ -42,6 +42,15 @@ async function runAll(steps: Step[]): Promise<Outcome> {
   return tried.ok ? runEach(steps, false) : tried;
 }
 
+/** Takes one of them back, or tells why it cannot be by now. What was moved with it stays then. */
+async function takeBack(steps: Step[]): Promise<boolean> {
+  const { ok, errors } = await runAll(steps);
+  if (!ok) {
+    drafts.setNotice({ text: errors[0]?.message || "It could not be undone", tone: "danger" });
+  }
+  return ok;
+}
+
 const renameTo = (files: Definition[], to: string): Step[] =>
   files.map((file) => ({
     set: file.set,
@@ -55,7 +64,7 @@ export const tryRename = (files: Definition[], to: string) => runEach(renameTo(f
 export async function rename(files: Definition[], to: string) {
   const outcome = await runAll(renameTo(files, to));
   const undo = () =>
-    runAll(
+    takeBack(
       renameTo(
         files.map((file) => ({ ...file, key: to })),
         files[0].key,
@@ -97,7 +106,7 @@ export async function remove(files: Definition[], specs: string[]) {
   );
   const outcome = await runEach(steps, false);
   const undo = () =>
-    runAll(
+    takeBack(
       steps.map(({ set, instructions }, index) => ({
         set,
         instructions: instructions.map((each, position) => {

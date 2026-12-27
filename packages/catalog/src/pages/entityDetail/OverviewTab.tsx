@@ -22,13 +22,13 @@ import {
 } from "../../components/ui";
 import { ConditionTree } from "../../components/trees";
 import { SchemaEmbedOverview, SchemaOverview } from "../../components/schemaFields";
+import { AllowedValues, getTypeName } from "../../components/schemaRules";
 import {
   SchemaTable,
   VariableValueView,
-  hasSchemaTableRows,
+  getStructure,
   slugifyFragment,
   usesSchemaStructureTable,
-  type SchemaLike,
 } from "../../components/variables";
 import { AllocationBar } from "../../components/variations";
 import { DECODED_JSON_DESCRIPTION, formatVariableType } from "../../components/valueFormat";
@@ -211,11 +211,16 @@ export function OverviewTab() {
 
 /** What the values of an attribute or a variable look like, where its type does not say it all */
 function Structure(props: { entity: Record<string, unknown>; setKey?: string }) {
+  const structure = getStructure(props.entity);
   return (
     <Editable kind="structure" at={[]}>
-      {hasSchemaTableRows(props.entity as SchemaLike) && (
-        <OverviewSection title="Structure">
-          <SchemaTable schema={props.entity as SchemaLike} setKey={props.setKey} />
+      {structure && (
+        <OverviewSection title={structure === "words" ? "Allowed values" : "Structure"}>
+          {structure === "words" ? (
+            <AllowedValues node={props.entity} setKey={props.setKey} />
+          ) : (
+            <SchemaTable schema={props.entity} setKey={props.setKey} />
+          )}
         </OverviewSection>
       )}
     </Editable>
@@ -590,7 +595,8 @@ function TargetDefinition(props: {
   const contents = (["feature", "variable", "segment"] as const).map((type) => ({
     type,
     count: props.detail.relationships?.[`${type}s`]?.length || 0,
-    total: index?.entities[type]?.filter((item) => !item.archived).length || 0,
+    // Archived ones too, as the sidebar and the lists count them
+    total: index?.entities[type]?.length || 0,
   }));
   const datafiles = props.detail.datafiles || [];
   const largest = Math.max(...datafiles.map((datafile) => datafile.bytes), 1);
@@ -1012,7 +1018,7 @@ function EntityOverviewMeta(props: {
   if (detail.type === "variable") {
     // The Structure table below already names the type of objects and arrays.
     const hasType =
-      !hasSchemaTableRows(entity as SchemaLike) &&
+      getStructure(entity) !== "parts" &&
       (entity.compose !== undefined ||
         Boolean(entity.type) ||
         (Array.isArray(entity.oneOf) && entity.oneOf.length > 0));
@@ -1021,9 +1027,7 @@ function EntityOverviewMeta(props: {
         ? formatVariableType(detail.aliasSourceType || "unknown", true)
         : entity.compose !== undefined
           ? "object"
-          : entity.type
-            ? String(entity.type)
-            : "oneOf";
+          : getTypeName(entity);
     const schemaKey = typeof entity.schema === "string" ? entity.schema : undefined;
     const hasFacts = hasType || Boolean(schemaKey);
     const hasRelations =
@@ -1067,8 +1071,8 @@ function EntityOverviewMeta(props: {
 
   const typeShownInStructure =
     detail.type === "schema" &&
-    usesSchemaStructureTable(entity as SchemaLike) &&
-    hasSchemaTableRows(entity as SchemaLike);
+    usesSchemaStructureTable(entity) &&
+    getStructure(entity) === "parts";
   const showType =
     (detail.type === "attribute" || detail.type === "schema") &&
     !typeShownInStructure &&
@@ -1094,7 +1098,7 @@ function EntityOverviewMeta(props: {
       {showType && (
         <OverviewMetaRow label="Type">
           <Editable kind="type" at={[]}>
-            <OverviewChip>{entity.type ? String(entity.type) : "oneOf"}</OverviewChip>
+            <OverviewChip>{getTypeName(entity)}</OverviewChip>
           </Editable>
         </OverviewMetaRow>
       )}
@@ -1113,7 +1117,7 @@ function EntityOverviewMeta(props: {
           />
         </OverviewMetaRow>
       ) : null}
-      {usedBy}
+      {hasUsage && usedBy}
       {(detail.type === "segment" || detail.type === "schema") && (
         <DependencyRows detail={detail} dependencies={dependencies} setKey={setKey} />
       )}
@@ -1180,13 +1184,15 @@ function UsedByRow(props: { detail: EntityDetail; dependencies: EntityDependenci
   return (
     <OverviewMetaRow label="Used by">
       {reachText ? (
-        <Link to="usage" className="text-ui leading-6 text-primary hover:underline">
+        <Link to="usage" className="beside-caption text-ui leading-6 text-primary hover:underline">
           {reachText}
         </Link>
       ) : delivered ? (
-        <span className="text-ui leading-6 text-text">Applications, through its Targets</span>
+        <span className="beside-caption text-ui leading-6 text-text">
+          Applications, through its Targets
+        </span>
       ) : embedded ? (
-        <span className="text-ui leading-6 text-text">
+        <span className="beside-caption text-ui leading-6 text-text">
           Applications, through the schemas that embed it
         </span>
       ) : (

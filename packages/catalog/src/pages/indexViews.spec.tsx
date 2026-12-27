@@ -108,9 +108,9 @@ describe("Catalog index views", () => {
     const html = render("/attributes");
     expect(html).toContain(">string · date-time</code>");
     expect(html).toContain(">string · semver</code>");
-    expect(html).toContain(">oneOf</code>");
+    expect(html).toContain(">one of</code>");
     expect(getFilterChips(mockIndex as CatalogIndex, "attributes")).toEqual([
-      { label: "oneOf", token: "type:oneOf", group: "Type" },
+      { label: "one of", token: "type:oneOf", group: "Type" },
       { label: "string", token: "type:string", group: "Type" },
       { label: "date-time", token: "format:date-time", group: "Format" },
       { label: "semver", token: "format:semver", group: "Format" },
@@ -177,19 +177,22 @@ describe("Catalog index views", () => {
           lastModified: commit("Carol", "2026-03-01T00:00:00Z"),
           created: commit("Alice", "2026-01-01T00:00:00Z"),
         },
+        { key: "zebra" },
       ],
     });
 
     const modified = render("/features?sort=modified");
-    expect(textContent(modified)).toContain("Modified");
+    expect(textContent(modified)).toContain("Changed");
     expect(modified).toContain('dateTime="2026-03-01T00:00:00Z"');
-    expect(modified).toContain("Recently modified");
+    expect(modified).toContain("Recently changed");
 
     const created = render("/features?sort=created");
     expect(textContent(created)).toContain("Created");
-    expect(textContent(created)).not.toContain("Modified");
+    expect(textContent(created)).not.toContain("Changed");
     expect(created).toContain('dateTime="2026-01-01T00:00:00Z"');
     expect(created).toMatch(/data-tip="Created [^"]* by Alice"/);
+    // One that is not committed yet is the newest there is
+    expect(textContent(created)).toMatch(/zebra.*uncommitted.*checkout/);
   });
 
   it("waits only where what is still being read decides the answer", () => {
@@ -199,8 +202,8 @@ describe("Catalog index views", () => {
     const early: CatalogPart[] = ["history", "targets", "datafiles"];
     expect(list("", early)).toContain("Features1");
     // Its column keeps its place for the dates on their way
-    expect(list("", early)).toContain("Modified");
-    expect(list("", [])).not.toContain("Modified");
+    expect(list("", early)).toContain("Changed");
+    expect(list("", [])).not.toContain("Changed");
     for (const query of ["?sort=-modified", "?q=target:web", "?q=in:targets"]) {
       expect(list(query, early)).toContain("Loading features");
       expect(list(query, ["datafiles"])).not.toContain("Loading features");

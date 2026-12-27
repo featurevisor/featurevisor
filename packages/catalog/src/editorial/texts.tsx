@@ -20,7 +20,6 @@ export function TextControl(props: Places["text"] & { children?: React.ReactNode
   useOpened(at, () => setOpen(true));
 
   if (open !== false) {
-    const isLong = block || Boolean(field.value?.includes("\n"));
     return (
       <span className={`relative ${block ? "mt-0.5 block text-ui leading-5 text-muted" : "block"}`}>
         <ChangeMark field={field} />
@@ -29,7 +28,8 @@ export function TextControl(props: Places["text"] & { children?: React.ReactNode
             label={label}
             value={field.value ?? ""}
             placeholder={`Add a ${label}`}
-            multiline={isLong}
+            // A summary or a message is one line, unless its file has more already
+            multiline={label === "description" || block || field.value?.includes("\n")}
             autoFocus={open}
             onChange={(text) => field.set(text || undefined, "text")}
             onDone={() => setOpen(false)}

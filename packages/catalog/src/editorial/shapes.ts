@@ -53,6 +53,18 @@ export function getContextSchema({ index, read }: Project, value: unknown): Sche
   return { type: "object", properties };
 }
 
+/** What a feature buckets by that is no attribute yet, as in a project that has none to begin with */
+export function getMissingAttributes(bucketBy: unknown, index: CatalogIndex | null): string[] {
+  if (!index) return [];
+  const names = isObject(bucketBy) ? bucketBy.or : bucketBy;
+  return [names]
+    .flat()
+    .filter(
+      (name): name is string =>
+        typeof name === "string" && !index.entities.attribute?.some(({ key }) => key === name),
+    );
+}
+
 /** What a new assertion says to begin with, which is what is likely meant or easily changed */
 export function getFirstAssertion(test: Value, { index, config, read }: Project): Value {
   const environments = Array.isArray(config?.environments) ? config.environments : [];

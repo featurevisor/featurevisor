@@ -14,6 +14,13 @@ export function readDiff(diff: string) {
     if (line.startsWith("@@")) hunks.push([]);
     else if (hunks.length > 0 && line[0] in LINES) hunks[hunks.length - 1].push(line);
   }
+  // An empty line around it that did not change is only a gap
+  const isGap = (line: string | undefined) =>
+    line !== undefined && line.trim() === "" && line[0] === " ";
+  for (const lines of hunks) {
+    while (isGap(lines[0])) lines.shift();
+    while (isGap(lines[lines.length - 1])) lines.pop();
+  }
   return hunks;
 }
 

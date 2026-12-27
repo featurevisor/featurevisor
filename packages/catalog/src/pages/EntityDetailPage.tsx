@@ -340,6 +340,7 @@ function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
       ? undefined
       : describePresence(detail.perEnvironment?.versions, detail.environments);
   const changed = summary?.lastModified;
+  const created = summary?.created;
 
   return (
     <span className="block overflow-hidden">
@@ -360,7 +361,14 @@ function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
         )}
         {summary && !summary.archived && <OverdueItem summary={summary} />}
         {changed && (
-          <BylineItem title={formatFullTimestamp(changed.timestamp)}>
+          <BylineItem
+            title={[
+              `Changed ${formatFullTimestamp(changed.timestamp)}`,
+              ...(created && created.commit !== changed.commit
+                ? [`Created ${formatFullTimestamp(created.timestamp)} by ${created.author}`]
+                : []),
+            ].join("\n")}
+          >
             Changed {formatRelative(changed.timestamp)} by {changed.author}
           </BylineItem>
         )}

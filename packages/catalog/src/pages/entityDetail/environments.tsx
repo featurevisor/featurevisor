@@ -230,7 +230,7 @@ export function EnvironmentPills(props: {
                 : [selected, last],
             );
           }}
-          className={`${BUTTON_CLASS} ml-auto`}
+          className={`${BUTTON_CLASS} sm:ml-auto`}
         >
           {props.compared ? "Done comparing" : "Compare environments"}
         </button>

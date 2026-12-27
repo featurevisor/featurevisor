@@ -19,7 +19,12 @@ function createProject(files: Record<string, Value>) {
   const project = {
     requests,
     /** What lint has against a value */
-    lint: (() => undefined) as (id: string, value: Value) => string | undefined,
+    lint: (() => undefined) as (
+      id: string,
+      value: Value,
+      /** Another one, as it would be by then */
+      get: (id: string) => Value,
+    ) => string | undefined,
     test: (): string[] => [],
     /** Runs before a request is answered, as what happens elsewhere meanwhile */
     meanwhile: undefined as (() => void) | undefined,
@@ -38,6 +43,7 @@ function createProject(files: Record<string, Value>) {
       const stage = new Map(sources);
       const errors: InstructionsResponse["errors"] = [];
       const results: unknown[] = [];
+      const getStaged = (id: string) => JSON.parse(stage.get(id)!) as Value;
       for (const each of request.instructions) {
         const { op, patch, source, ifMatch } = each as unknown as Record<string, never>;
         const { kind, key } = definitionOf(each as never)!;
@@ -71,7 +77,7 @@ function createProject(files: Record<string, Value>) {
         }
         if (op === "replace") stage.set(id, source);
         const value = isReadable ? (JSON.parse(stage.get(id)!) as Value) : {};
-        const problem = op === "read" ? undefined : project.lint(id, value);
+        const problem = op === "read" ? undefined : project.lint(id, value, getStaged);
         if (problem) errors.push({ code: "invalid", message: problem, [kind]: key });
         const file = `${kind}s/${key}.json`;
         results.push(
@@ -685,6 +691,81 @@ describe("what is not about a draft", () => {
     expect(drafts.getNotice()).toBeUndefined();
     await drafts.run([instruction]);
     expect(drafts.getNotice()).toMatchObject({ text: "Nobody there", tone: "danger" });
+  });
+});
+
+describe("a draft that is only right with another one", () => {
+  const beta: Definition = { kind: "attribute", key: "beta" };
+  const plan: Definition = { kind: "attribute", key: "plan" };
+  const beBoolean = (value: Value) => ({ ...value, type: "boolean" });
+
+  async function openBoth() {
+    const opened = await open({
+      "feature:checkout": { rules: [everyone(10)] },
+      "attribute:beta": { type: "string" },
+      "attribute:plan": { type: "string" },
+    });
+    const { project, drafts } = opened;
+    drafts.watch(beta);
+    drafts.watch(plan);
+    await settle();
+    // Above ten it goes by the type of an attribute
+    project.lint = (id, value, get) =>
+      id === "feature:checkout" &&
+      (value.rules as Array<{ percentage: number }>)[0].percentage > 10 &&
+      get("attribute:beta").type !== "boolean"
+        ? "It is no boolean"
+        : value.type === "broken"
+          ? "There is no such type"
+          : undefined;
+    return opened;
+  }
+
+  test("says which, and is saved along with it", async () => {
+    const { project, drafts } = await openBoth();
+    drafts.change(plan, beBoolean);
+    drafts.change(beta, beBoolean);
+    drafts.change(checkout, setPercentage(20));
+    await settle();
+    expect(drafts.get(checkout)!.check).toMatchObject({ problems: [], needs: [beta] });
+    expect(drafts.getNeeded([checkout])).toEqual([beta]);
+    expect(drafts.getNeeded([checkout, beta])).toEqual([]);
+
+    expect(await drafts.save([checkout])).toBe(true);
+    expect(project.read("attribute:beta")).toEqual({ type: "boolean" });
+    expect(project.read("feature:checkout")).toEqual({ rules: [everyone(20)] });
+    // Which it has nothing to do with
+    expect(drafts.getDrafted().map(({ definition }) => definition)).toEqual([plan]);
+  });
+
+  test("is wrong for as long as the other one is not there, and once it is gone", async () => {
+    const { drafts } = await openBoth();
+    const getProblems = () => drafts.get(checkout)!.check!.problems.map(({ message }) => message);
+    drafts.change(checkout, setPercentage(20));
+    await settle();
+    expect(getProblems()).toEqual(["It is no boolean"]);
+    drafts.change(beta, beBoolean);
+    await settle();
+    expect(getProblems()).toEqual([]);
+    drafts.cancel([beta]);
+    await settle();
+    expect(getProblems()).toEqual(["It is no boolean"]);
+  });
+
+  test("is not looked at any further where the others make no difference", async () => {
+    const { project, drafts } = await openBoth();
+    drafts.change(plan, (value) => ({ ...value, type: "broken" }));
+    drafts.change(checkout, setPercentage(20));
+    await settle();
+    project.requests.length = 0;
+    drafts.change(checkout, setPercentage(30));
+    await settle();
+    // Once by itself, once with the other one, and the other one likewise as it is wrong too
+    expect(project.requests).toHaveLength(4);
+    expect(drafts.get(checkout)!.check!.needs).toBeUndefined();
+    // What is wrong elsewhere is told with the one it is wrong with
+    expect(await drafts.save([checkout, plan])).toBe(false);
+    expect(drafts.get(plan)!.lastCheck!.problems[0].message).toBe("There is no such type");
   });
 });
 

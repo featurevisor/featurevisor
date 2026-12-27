@@ -572,9 +572,10 @@ export function VariableValuesTable(props: {
                 <th className="px-3 py-2 font-normal first:pl-4">
                   {compared.length > 0 ? "Variable" : <span className="sr-only">About</span>}
                 </th>
-                {compared.length > 0 && <th className="px-3 py-2 font-normal">Default</th>}
+                {/* Wide enough for a colour or a word, past which the table scrolls */}
+                {compared.length > 0 && <th className="min-w-32 px-3 py-2 font-normal">Default</th>}
                 {props.variations.map((variation, index) => (
-                  <th key={index} className="px-3 py-2 font-normal text-text last:pr-4">
+                  <th key={index} className="min-w-32 px-3 py-2 font-normal text-text last:pr-4">
                     <span className="inline-flex items-center gap-1.5">
                       <span
                         aria-hidden="true"
@@ -859,14 +860,14 @@ export function RuleOutcome(props: {
             {(hasEnabled || isRule) && (
               <>
                 <dt className="text-faint">Enabled</dt>
-                <dd className="font-mono text-text">
+                <dd className="flex flex-wrap items-baseline gap-x-2 font-mono text-text">
                   <Editable kind="enabled" at={props.at}>
                     <span className={disabled ? "text-muted" : "text-success"}>
                       {disabled ? "false" : "true"}
                     </span>
                   </Editable>
                   {!hasEnabled && (
-                    <span className="ml-2 whitespace-nowrap font-sans text-xs text-faint">
+                    <span className="whitespace-nowrap font-sans text-xs text-faint">
                       by default
                     </span>
                   )}

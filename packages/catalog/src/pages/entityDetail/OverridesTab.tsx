@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 
 import type { EntityDetail } from "../../types";
 import { Badge, EmptyState, EntityKey, MarkdownContent } from "../../components/ui";
@@ -302,7 +302,12 @@ function VariableOverrideRows(props: {
                   {JSON.stringify(props.defaultValue)}
                 </code>
               ) : (
-                "shown on Overview"
+                <>
+                  shown on{" "}
+                  <Link to=".." className="text-primary hover:underline">
+                    Overview
+                  </Link>
+                </>
               )}
               .
             </p>
@@ -430,7 +435,10 @@ function OverrideBlock(props: {
   return (
     <div className="min-w-0 space-y-1.5">
       <h3 className={`caption leading-5 ${props.inColumn ? "@2xl:sr-only" : ""}`}>{props.title}</h3>
-      {props.children}
+      {/* The lines of a value are closer than those of its row, which it starts on */}
+      <div className={props.inColumn && props.title === "Value" ? "@2xl:pt-0.5" : ""}>
+        {props.children}
+      </div>
     </div>
   );
 }

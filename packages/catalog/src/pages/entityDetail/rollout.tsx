@@ -2,7 +2,6 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 
 import type { Rollout } from "../../types";
-import { describeConditions, parseConditions } from "../../components/conditionExpression";
 import {
   describeRollout,
   formatPercentage,
@@ -10,6 +9,7 @@ import {
   RolloutValue,
   Ticks,
 } from "../../components/rollout";
+import { useConditionLine } from "../../components/trees";
 import { Badge, EntityKey, OverviewSection } from "../../components/ui";
 import { Icon } from "../../components/icons";
 import { useSummaryLookup } from "../../components/dependencies";
@@ -57,11 +57,15 @@ export function useRollouts(detail: EntityDetail, setKey?: string) {
   };
 }
 
-/** Who a rule is for, in words. After other rules, everyone is whoever they left. */
-export function describeWho(rule: Pick<RuleRow, "conditions">, index: number) {
-  if (isEveryoneSelector(rule.conditions)) return index === 0 ? "Everyone" : "Everyone else";
-  const node = parseConditions(rule.conditions);
-  return node ? describeConditions(node) : undefined;
+/** Says who a rule is for. After other rules, everyone is whoever they left. */
+export function useWho() {
+  const toLine = useConditionLine();
+  return (rule: Pick<RuleRow, "conditions">, index: number) =>
+    isEveryoneSelector(rule.conditions)
+      ? index === 0
+        ? "Everyone"
+        : "Everyone else"
+      : toLine(rule.conditions);
 }
 
 /** Features whose rollout has lit up since the page was opened */
@@ -165,7 +169,7 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
                         to={environment ? `force/${environment}` : "force"}
                         className="rounded outline-none transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
                       >
-                        {forced} forced {forced === 1 ? "entry" : "entries"}
+                        {forced} force {forced === 1 ? "entry" : "entries"}
                       </Link>
                     )}
                   </div>
@@ -205,7 +209,7 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
                           >
                             <Ticks everyone={rule.percentage || 0} />
                             <span
-                              className={`w-9 pt-px text-xs tabular-nums ${rule.percentage ? "text-text" : "text-faint"}`}
+                              className={`relative top-px w-9 text-xs tabular-nums ${rule.percentage ? "text-text" : "text-faint"}`}
                             >
                               {formatPercentage(rule.percentage || 0)}
                             </span>
@@ -258,7 +262,7 @@ function AbsentEnvironment(props: { environment: string; absence: Absence }) {
 }
 
 function RuleWho(props: { rule: RuleRow; index: number }) {
-  const who = describeWho(props.rule, props.index);
+  const who = useWho()(props.rule, props.index);
   const variation = props.rule.variation;
   const text = [who, variation !== undefined && `gets ${String(variation)}`]
     .filter(Boolean)
@@ -267,7 +271,7 @@ function RuleWho(props: { rule: RuleRow; index: number }) {
     <span
       data-tip={text}
       data-tip-cut=""
-      className="col-span-2 row-start-2 min-w-0 truncate text-ui leading-6 text-muted @md:col-span-1 @md:col-start-2 @md:row-start-1"
+      className="col-span-2 row-start-2 line-clamp-3 min-w-0 text-ui leading-5 text-muted [overflow-wrap:anywhere] @md:col-span-1 @md:col-start-2 @md:row-start-1 @md:line-clamp-2 @md:pt-0.5"
     >
       {text}
     </span>

@@ -15,6 +15,7 @@ import { Badge, EmptyState, EntityKey, LabelValueBadge, MarkdownContent, getLead
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import { TestReferences } from "./testNavigation";
 import { CheckSentence, getCheckLogic } from "./checkSentence";
+import { ColorSwatch } from "./colorSwatch";
 import { formatFieldPath } from "./valueFormat";
 import type { CatalogEntityType, EntityDetail, TestReportResult } from "../types";
 import {
@@ -93,7 +94,7 @@ function ValueDisplay(props: { value: unknown }) {
             <dt className="font-mono text-xs leading-6 text-faint [overflow-wrap:anywhere]">
               {key}
             </dt>
-            <dd className="min-w-0 text-ui leading-6 [overflow-wrap:anywhere]">
+            <dd className="min-w-0 text-xs leading-6 [overflow-wrap:anywhere]">
               <ValueDisplay value={value} />
             </dd>
           </React.Fragment>
@@ -102,7 +103,12 @@ function ValueDisplay(props: { value: unknown }) {
     );
   }
 
-  return <span className="font-mono text-xs [overflow-wrap:anywhere]">{String(props.value)}</span>;
+  return (
+    <span className="font-mono text-xs [overflow-wrap:anywhere]">
+      <ColorSwatch value={props.value} />
+      {String(props.value)}
+    </span>
+  );
 }
 
 function isEmptyObject(value: unknown) {
@@ -1097,7 +1103,7 @@ function TestSpec(props: TestSpecProps) {
                 className="text-xs text-primary hover:underline"
                 to={getEntityRoute("test", testKey, props.setKey)}
               >
-                {"scenario" in props.test ? "Open complete scenario" : "Open complete test spec"}
+                Open<span className="sr-only"> {testKey}</span>
               </Link>
             )}
             {subject && (

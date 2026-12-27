@@ -84,7 +84,12 @@ export function DeadlinesPage() {
     <div>
       <PageHeader
         title="Deadlines"
-        count={all.length}
+        // Unfiltered it lists the open ones, as many as the sidebar says
+        count={
+          shown.length === all.length || (filter === "open" && !type)
+            ? shown.length
+            : `${shown.length} of ${all.length}`
+        }
         description="What definitions plan by a date, in their metadata. Nothing happens on its own when one passes."
       />
       <div className="page-x pb-10">

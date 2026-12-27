@@ -24,6 +24,7 @@ import {
   AddButton,
   ICON_BUTTON_CLASS,
   Picker,
+  OVER_ROW_CLASS,
   WITH_ROW_CLASS,
   type Action,
   type Option,
@@ -116,7 +117,12 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
   });
 
   return (
-    <div {...sortable.item} data-row="" className="group/row relative">
+    <div
+      {...sortable.item}
+      data-row=""
+      // Where its buttons are always there, what a rule does is said beside them, not beneath
+      className={`group/row relative ${what === "rule" || what === "force" ? "pointer-coarse:@2xl:[&_dl]:pr-18" : ""}`}
+    >
       <RowMarks
         at={at}
         field={field}
@@ -132,7 +138,7 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
       )}
       <NewContext.Provider value={field.added}>{props.children}</NewContext.Provider>
       <div
-        className={`absolute flex gap-0.5 rounded-md bg-elevated/90 ${isNested ? "right-0 top-0" : what === "assertion" ? "right-2 top-2" : "right-2 top-4"}`}
+        className={`absolute flex gap-0.5 ${OVER_ROW_CLASS} ${isNested ? "right-0 top-0" : what === "assertion" ? "right-2 top-2" : "right-2 top-4"}`}
       >
         {(what === "rule" || what === "force") && <Setter at={at} isRule={what === "rule"} />}
         <ActionMenu
@@ -393,7 +399,8 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
     <ActionMenu
       label={`More for ${name}`}
       align="right"
-      className={`${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}`}
+      // No taller than the line that it ends
+      className={`-my-1 ${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}`}
       actions={[
         { label: "Rename", run: () => openName(at) },
         item.description === undefined && {
@@ -474,7 +481,7 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
     <div data-row="" className="group/row relative">
       <VariableMarks at={at} field={field} className="!-left-3.5" />
       <NewContext.Provider value={field.added}>{props.children}</NewContext.Provider>
-      <div className="absolute right-2 top-3.5 flex rounded-md bg-elevated/90">{menu}</div>
+      <div className={`absolute right-2 top-3.5 flex ${OVER_ROW_CLASS}`}>{menu}</div>
     </div>
   );
 }

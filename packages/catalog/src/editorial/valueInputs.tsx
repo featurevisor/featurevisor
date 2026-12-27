@@ -123,7 +123,8 @@ export function ValueInput(props: ValueInputProps) {
         placeholder={block ? "Empty" : "text"}
         multiline={block}
         autoFocus={autoFocus}
-        className="font-mono text-xs leading-5 text-text"
+        // In a cell it is as bright or as quiet as its column
+        className={`font-mono text-xs leading-5 ${block === false ? "" : "text-text"}`}
       />
     </span>
   );

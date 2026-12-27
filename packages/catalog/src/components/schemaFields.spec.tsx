@@ -4,7 +4,8 @@ import { MemoryRouter } from "react-router-dom";
 
 import { generateSchemaExample } from "./insights";
 import { SchemaChoices, SchemaFields, SchemaOverview, SchemaValue } from "./schemaFields";
-import { SchemaTable } from "./variables";
+import { AllowedValues, getTypeName } from "./schemaRules";
+import { getStructure, SchemaTable } from "./variables";
 import { getEntityRoute } from "../entityTypes";
 
 function render(element: React.ReactElement) {
@@ -515,14 +516,76 @@ describe("a schema's structure on its Overview", () => {
     ).toEqual({ kind: "personal", country: "nl" });
   });
 
-  test("a variable's table has a column for constraints and descriptions only when a row fills it", () => {
+  test("a variable's table has a column for what is allowed and why only when a row fills it", () => {
     const table = (name: Record<string, unknown>) =>
       text(render(<SchemaTable schema={{ type: "object", properties: { name } }} />));
 
     const filled = table({ type: "string", maxLength: 20, description: "In full" });
-    expect(filled).toContain("Path Type Constraints Description");
+    expect(filled).toContain(
+      "Path Type Allowed Description name string up to 20 characters In full",
+    );
     expect(filled).not.toContain("Annotations");
     expect(table({ type: "string" })).toMatch(/^Path Type name string/);
+  });
+
+  test("a variable's table leaves out no property, however it is said", () => {
+    const rows = text(
+      render(
+        <SchemaTable
+          schema={{
+            type: "object",
+            required: ["address"],
+            additionalProperties: true,
+            properties: {
+              address: {
+                type: "object",
+                description: "Where it goes",
+                properties: { city: { oneOf: [{ type: "string" }, { const: null }] } },
+              },
+              extra: { type: "object" },
+              id: { oneOf: [{ type: "string", maxLength: 8 }, { type: "integer" }] },
+              size: { oneOf: [{ const: "s" }, { const: "m" }] },
+              links: {
+                type: "array",
+                maxItems: 3,
+                items: { type: "object", properties: { url: { type: "string" } } },
+              },
+              tags: { type: "array", items: { type: "string", enum: ["new", "sale"] } },
+            },
+          }}
+        />,
+      ),
+    );
+
+    expect(rows).toMatch(/^any other keys too Path/);
+    expect(rows).toContain("address required object Where it goes");
+    expect(rows).toContain("address.city string or null");
+    expect(rows).toContain("extra object any keys, holding text, numbers, booleans or null");
+    expect(rows).toContain("id one of string up to 8 characters integer");
+    expect(rows).toContain("size choice s m");
+    expect(rows).toContain("links object[] up to 3 items");
+    expect(rows).toContain("links[].url string");
+    expect(rows).toContain("tags string[] new sale");
+  });
+
+  test("one value takes a few words rather than a table", () => {
+    expect(getStructure({ type: "string" })).toBeUndefined();
+    expect(getStructure({ type: "object" })).toBeUndefined();
+    expect(getStructure({ schema: "colour" })).toBeUndefined();
+    expect(getStructure({ type: "string", enum: ["eur"] })).toBe("words");
+    // Forms are told apart once one of them says more than its type
+    expect(getStructure({ oneOf: [{ type: "string" }, { type: "integer" }] })).toBeUndefined();
+    expect(getTypeName({ oneOf: [{ type: "string" }, { type: "integer" }] })).toBe(
+      "string or integer",
+    );
+    expect(getStructure({ oneOf: [{ type: "string", maxLength: 8 }, { type: "integer" }] })).toBe(
+      "words",
+    );
+    expect(getStructure({ type: "array", items: { type: "string" }, maxItems: 2 })).toBe("words");
+    expect(getStructure({ type: "object", properties: { a: { type: "string" } } })).toBe("parts");
+    expect(
+      text(render(<AllowedValues node={{ type: "integer", minimum: 1, enum: [1, 2] }} />)),
+    ).toBe("at least 1 1 2");
   });
 
   test("the Overview of a list of choices keeps the Set in its links", () => {

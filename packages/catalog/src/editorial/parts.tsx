@@ -326,6 +326,10 @@ export const ICON_BUTTON_CLASS =
 export const WITH_ROW_CLASS =
   "transition-opacity pointer-fine:opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 aria-expanded:opacity-100 focus-visible:opacity-100";
 
+/** What is beneath the buttons of a row shows through at rest, and makes room for them with it */
+export const OVER_ROW_CLASS =
+  "rounded-md pointer-coarse:bg-elevated/90 group-hover/row:bg-elevated/90 group-focus-within/row:bg-elevated/90";
+
 export const ADD_CLASS =
   "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-faint outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent aria-expanded:bg-raised aria-expanded:text-text pointer-coarse:h-10";
 
@@ -351,6 +355,8 @@ export interface Option {
   /** What tells it from others alike, such as a type or a description */
   detail?: string;
   kind?: Kind;
+  /** Says how to choose rather than being a choice, so the list stays open after it */
+  isMode?: boolean;
 }
 
 /** How many options a list draws. Whoever looks for one of the rest types a letter of it. */
@@ -521,7 +527,8 @@ export function Picker(
         <OptionList
           {...list}
           onChoose={(value) => {
-            if (!several) floating.layer.onClose(true);
+            const isMode = list.options.some((option) => option.isMode && option.value === value);
+            if (!several && !isMode) floating.layer.onClose(true);
             onChoose(value);
           }}
           onDone={several ? () => floating.layer.onClose(true) : undefined}
@@ -541,7 +548,10 @@ export function TypedText(props: {
   onChange: (value: string) => void;
   label: string;
   placeholder?: string;
-  /** Lines can be started, and Enter does so */
+  /**
+   * Takes more than one line. Enter is done with a single one, as anywhere else, and Shift with it
+   * starts the second, from where Enter does so by itself.
+   */
   multiline?: boolean;
   /** Enter, or Escape, which has put back what was there */
   onDone?: (kept: boolean) => void;
@@ -611,7 +621,12 @@ export function TypedText(props: {
         onKeyDown={(event) => {
           const { nativeEvent } = event;
           if (nativeEvent.isComposing) return;
-          if (event.key === "Enter" && (!multiline || event.metaKey || event.ctrlKey)) {
+          const isNewLine =
+            multiline &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            (event.shiftKey || value.includes("\n"));
+          if (event.key === "Enter" && !isNewLine) {
             event.preventDefault();
             if (props.onDone) props.onDone(true);
             else stay();

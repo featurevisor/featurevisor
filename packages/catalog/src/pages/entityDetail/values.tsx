@@ -14,8 +14,8 @@ import { compareEnvironments } from "../../environmentOrder";
 import { getDefinitionIn } from "../../environmentSets";
 import type { EntityDetail } from "../../types";
 import { useInheritEnvironments } from "./environments";
-import { describeWho } from "./rollout";
-import { getEnvironmentMap } from "./shared";
+import { useWho } from "./rollout";
+import { getEnvironmentMap, isEveryoneSelector } from "./shared";
 
 interface OverrideRow {
   key?: string;
@@ -57,7 +57,7 @@ function getValueLists(detail: EntityDetail, inherit?: InheritEnvironments) {
 
 /** An override for everyone leaves nobody for the default */
 const reachesDefault = (rows: OverrideRow[]) =>
-  !rows.some((row) => describeWho(row, 0) === "Everyone");
+  !rows.some((row) => isEveryoneSelector(row.conditions));
 
 /**
  * Who gets which value of a variable, an environment after another as a change travels: each
@@ -67,6 +67,7 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
   const entity = props.detail.entity as Record<string, unknown>;
   const inherit = useInheritEnvironments();
   const lists = getValueLists(props.detail, inherit);
+  const who = useWho();
 
   if (lists.length === 0) return null;
 
@@ -127,7 +128,7 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
                     <Row
                       key={row.key || index}
                       name={<EntityKey value={String(row.key || `#${index + 1}`)} />}
-                      who={describeWho(row, index)}
+                      who={who(row, index)}
                     >
                       <OverrideValue row={row} />
                     </Row>
@@ -181,7 +182,7 @@ export function DefaultValue(props: { detail: EntityDetail }) {
 /** The value is the answer, so it has the most room and wraps rather than being cut short */
 function Row(props: { name: React.ReactNode; who?: string; children: React.ReactNode }) {
   return (
-    <li className="grid gap-x-4 text-ui leading-6 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,1.15fr)_minmax(0,2.6fr)] @2xl:col-span-3 @2xl:grid-cols-subgrid @2xl:gap-x-6">
+    <li className="grid items-baseline gap-x-4 text-ui leading-6 @md:grid-cols-[minmax(6rem,1fr)_minmax(0,1.15fr)_minmax(0,2.6fr)] @2xl:col-span-3 @2xl:grid-cols-subgrid @2xl:gap-x-6">
       <span className="min-w-0 font-mono text-text [overflow-wrap:anywhere]">{props.name}</span>
       <span data-tip={props.who} data-tip-cut="" className="min-w-0 truncate text-muted">
         {props.who}
