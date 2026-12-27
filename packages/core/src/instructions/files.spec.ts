@@ -127,6 +127,83 @@ rules: # from the top
     expect(moved).toContain("percentage: 10 # ramping up");
   });
 
+  it("keeps an item's comments when it is changed as well as moved or renamed", () => {
+    const conditions = `conditions:
+  # where they are
+  - attribute: country
+    operator: in
+    value: [nl, de]
+  # what they pay for
+  - attribute: plan # billed
+    operator: in
+    value: [pro, team] # big ones
+`;
+    const swapped = change(conditions, (value) => {
+      value.conditions.reverse();
+      value.conditions[0].value.pop();
+    });
+    expect(swapped).toBe(`conditions:
+  # what they pay for
+  - attribute: plan # billed
+    operator: in
+    value: [pro] # big ones
+  # where they are
+  - attribute: country
+    operator: in
+    value: [nl, de]
+`);
+    // One above it is not taken for it, though it has its place
+    const renamed = change(RULES, ({ rules }) => {
+      Object.assign(rules[1], { key: "all", percentage: 50 });
+      rules.unshift({ key: "de", conditions: "countries.de", percentage: 5 });
+    });
+    expect(renamed).toContain("\n\n  # the rest\n  - key: all\n");
+    expect(renamed).toContain("rules: # from the top\n  - key: de\n");
+    // What takes the place of another has nothing of what was said of that
+    const replaced = change(RULES, ({ rules }) => {
+      rules.shift();
+      rules.push({ key: "de", conditions: "countries.de", percentage: 10 });
+    });
+    expect(replaced).not.toMatch(/Netherlands|ramping/);
+  });
+
+  it("keeps what is said of a property when it has another name", () => {
+    const structure = `properties:
+  # who asks
+  name:
+    type: string
+
+  # how many of them
+  seats:
+    type: integer # billed seats
+  methods: [ideal, sofort] # bank transfer
+`;
+    const rename = (names: Record<string, string>, extra?: (value: any) => void) =>
+      change(structure, (value) => {
+        value.properties = Object.fromEntries(
+          Object.entries(value.properties).map(([name, item]) => [names[name] ?? name, item]),
+        );
+        extra?.(value.properties);
+      });
+    expect(rename({ seats: "places" })).toBe(structure.replace("seats:", "places:"));
+    expect(rename({ name: "title", seats: "places", methods: "ways" })).toBe(
+      structure
+        .replace("name:", "title:")
+        .replace("seats:", "places:")
+        .replace("methods:", "ways:"),
+    );
+    const changed = rename({ seats: "places" }, ({ places }) => (places.minimum = 1));
+    expect(changed).toContain(
+      "  # how many of them\n  places:\n    type: integer # billed seats\n    minimum: 1\n",
+    );
+    // Another one that says something else is another one
+    const other = change(structure, ({ properties }) => {
+      delete properties.methods;
+      properties.isTrial = { type: "boolean" };
+    });
+    expect(other).not.toContain("bank transfer");
+  });
+
   it("keeps how a text is written, in quotes or as a block", () => {
     const texts = "description: \"a\" # in quotes\ntags:\n  - 'web'\n  - ios\n";
     expect(

@@ -122,6 +122,20 @@ describe("core: diff review hints", () => {
     expect(
       codes(feature({ rules: [rule("a")] }), feature({ rules: [rule("new"), rule("a")] })),
     ).toEqual(["rule_added_above"]);
+    // renamed and changed, with another one above it, it is still the one that has most of it
+    const users = (conditions: string) => ({ conditions });
+    expect(
+      describeHints(
+        "feature",
+        feature({ variations, rules: [rule("everyone", 25, users("*"))] }),
+        feature({
+          variations,
+          rules: [rule("nl", 5, users("dutch")), rule("all", 50, users("*"))],
+        }),
+      )[0].message,
+    ).toBe(
+      "Rule everyone is replaced by all, so the builder treats it as a new rule and allocates its users again.",
+    );
     // added below every existing rule, it takes nobody's users
     expect(
       codes(feature({ rules: [rule("a")] }), feature({ rules: [rule("a"), rule("new")] })),

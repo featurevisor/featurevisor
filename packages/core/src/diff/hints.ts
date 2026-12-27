@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
+import { pairAlike } from "./likeness";
 import { nameOf, record, without } from "./values";
 
 /**
@@ -103,11 +104,16 @@ function ruleHints(
   const next = new Map(after.map((rule) => [keyOf(rule), rule as Rule]));
   if (previous.has(undefined) || next.has(undefined)) return hints;
   const renamed = new Set<string>();
-  // A rule whose key changed, in the same place, is a new rule to the builder, whether or not
-  // anything else about it changed.
+  // A rule whose key changed, which is one that has most of it or else the one in its place, is a
+  // new rule to the builder, whether or not anything else about it changed.
+  const listNew = (rules: unknown[], known: typeof next) =>
+    [...rules.keys()].filter((index) => !known.has(keyOf(rules[index])));
+  const moved = pairAlike(before, after, listNew(before, next), listNew(after, previous));
+  const followers = new Set(moved.values());
   before.forEach((rule, index) => {
     const key = keyOf(rule)!;
-    const other = after[index];
+    const place = moved.get(index) ?? (followers.has(index) ? -1 : index);
+    const other = after[place];
     const otherKey = keyOf(other);
     if (otherKey && !next.has(key) && !previous.has(otherKey)) {
       // a rule alike but for its key is that rule renamed. One that differs more is also new

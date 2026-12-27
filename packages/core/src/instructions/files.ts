@@ -15,6 +15,7 @@ import {
 } from "yaml";
 
 import type { ProjectConfig } from "../config";
+import { getLikeness, pairAlike } from "../diff/likeness";
 import { formatDefinition, isIgnoredFile } from "../formatter/formatDefinition";
 import { getFormatExpressionOptions } from "../formatter/expressions";
 import { load, render } from "../rewrite/documents";
@@ -96,8 +97,8 @@ const keyOf = (value: unknown) =>
 
 /**
  * For each new item of a list, the old one it continues: the one with its key, or equal to it,
- * then the one that differs only in its key, then, for an item edited where it is, the one in its
- * place
+ * then the one that differs only in its key, then the one that it has most in common with, and then
+ * the one in its place, as it may have been written anew where it is
  */
 function matchItems(before: unknown[], after: unknown[]): (number | undefined)[] {
   const matches: (number | undefined)[] = after.map(() => undefined);
@@ -121,6 +122,10 @@ function matchItems(before: unknown[], after: unknown[]): (number | undefined)[]
     JSON.stringify(keyOf(item) === undefined ? item : { ...(item as object), key: "" });
   matchBy((item) => (keyOf(item) === undefined ? contents(item) : `@${keyOf(item)}`));
   matchBy(contents);
+  const isNew = (i: number) => matches[i] === undefined;
+  pairAlike(before, after, [...free], [...after.keys()].filter(isNew)).forEach((to, from) =>
+    take(to, from),
+  );
   after.forEach((item, i) => {
     const alike = (keyOf(item) === undefined) === (keyOf(before[i]) === undefined);
     if (matches[i] === undefined && alike) take(i, i);
@@ -166,6 +171,14 @@ function keepHeadings(items: Written[], kept: (index: number) => boolean) {
   }
 }
 
+/** What is said of a name, and how it is written */
+const pickWritten = ({ comment, commentBefore, spaceBefore, type }: Written) => ({
+  comment,
+  commentBefore,
+  spaceBefore,
+  type,
+});
+
 /** What each alias stood for before anything was changed */
 const stoodFor = new WeakMap<Alias, unknown>();
 /** Files with an alias that was written out though its own value is what it was */
@@ -201,6 +214,32 @@ function create(doc: Document, value: unknown, old: unknown): unknown {
     Object.assign(node, { comment, commentBefore });
   }
   return node;
+}
+
+/**
+ * The names that others of a map go by now, each by its new one: what stands after the same one as
+ * it did, and holds the same or much of it
+ */
+function matchNames(before: Array<[string, unknown]>, value: Record<string, unknown>) {
+  const names = new Map<string, string>();
+  const had = new Set(before.map(([name]) => name));
+  let last: string | undefined;
+  const gone = new Map<string | undefined, Array<[string, unknown]>>();
+  for (const [name, item] of before) {
+    if (own(value, name)) last = name;
+    else gone.set(last, [...(gone.get(last) ?? []), [name, item]]);
+  }
+  last = undefined;
+  for (const [name, item] of Object.entries(value)) {
+    if (had.has(name)) {
+      last = name;
+      continue;
+    }
+    const others = gone.get(last) ?? [];
+    const at = others.findIndex(([, other]) => getLikeness(other, item) > 0);
+    if (at !== -1) names.set(name, others.splice(at, 1)[0][0]);
+  }
+  return names;
 }
 
 /** One with nothing in it, which is written `[]` or `{}` whatever the others are like */
@@ -246,8 +285,23 @@ function assign(doc: Document, current: unknown, value: unknown): unknown {
   const keyName = (pair: Pair) => (isScalar(pair.key) ? String(pair.key.value) : String(pair.key));
   const keys = pairs.map((pair) => pair.key as Written);
   const respace = spacing(keys);
-  keepHeadings(keys, (i) => own(value, keyName(pairs[i])));
   const byKey = new Map(pairs.map((pair) => [keyName(pair), pair]));
+  if (pairs.some((pair) => !own(value, keyName(pair)))) {
+    const held = pairs.map((pair): [string, unknown] => [
+      keyName(pair),
+      (pair.value as Node | null)?.toJS(doc),
+    ]);
+    // One that has another name now keeps what is said of it, which is written at its name
+    matchNames(held, value as Record<string, unknown>).forEach((was, name) => {
+      const pair = byKey.get(was)!;
+      pair.key = Object.assign(doc.createNode(name) as Written, pickWritten(pair.key as Written));
+      byKey.set(name, pair);
+    });
+  }
+  keepHeadings(
+    pairs.map((pair) => pair.key as Written),
+    (i) => own(value, keyName(pairs[i])),
+  );
   node.items = Object.entries(value).map(([key, item]) => {
     const pair = byKey.get(key) ?? doc.createPair(key, item);
     // One item says nothing of what goes between two of them
