@@ -49,6 +49,9 @@ const isForSome = (item: Value) => has(item, "conditions", "segments");
 const isOverride = (item: Value) =>
   isForSome(item) && has(item, "value", "mutate", "overrides") && !has(item, "percentage");
 
+const isSituation = (item: Value) =>
+  !isForSome(item) && Object.keys(item).some((name) => /^(context$|expected)/.test(name));
+
 /** What each of a list is told from the others by */
 const FITS: Record<Exclude<Listed, "variable">, (item: Value) => boolean> = {
   rule: (item) => isForSome(item) && has(item, "percentage"),
@@ -59,8 +62,15 @@ const FITS: Record<Exclude<Listed, "variable">, (item: Value) => boolean> = {
   mutation: (item) => has(item, "conditions") && has(item, "mutate"),
   issue: (item) => has(item, "conditions") && has(item, "message"),
   variation: (item) => has(item, "value") && has(item, "weight"),
-  assertion: (item) =>
-    !isForSome(item) && Object.keys(item).some((name) => /^(context$|expected)/.test(name)),
+  assertion: isSituation,
+  child: isSituation,
+  check: (item) =>
+    !isForSome(item) &&
+    (Object.keys(item).some((name) => ["and", "or", "not"].includes(name)) ||
+      (has(item, "segment") && has(item, "matches")) ||
+      (has(item, "variable", "path") && has(item, "operator")) ||
+      (has(item, "feature") &&
+        Object.keys(item).some((name) => /^(enabled|variation)$/.test(name)))),
 };
 
 const isDefinition = (value: unknown): value is Value =>
@@ -138,7 +148,7 @@ function leaveUnknown(feature: Value, row: Value): { row: Value; missing: string
 function adapt(what: Listed, row: Value): Value {
   const { key, ...rest } = row;
   if (what === "variableOverride") return omit(omit(rest, "overrides"), "continue");
-  if (what === "force" || what === "assertion" || what === "variation" || key) return row;
+  if (["force", "assertion", "check", "child", "variation"].includes(what) || key) return row;
   const { conditions } = row;
   const isName = typeof conditions === "string" && /^[\w./-]+$/.test(conditions);
   return { key: isName ? conditions.split(/[./]/).pop()! : what, ...rest };
@@ -225,6 +235,7 @@ export function tellWhere(value: unknown): string | undefined {
   if (findRows(value, "force")) return "An entry goes on a feature’s Force tab";
   if (findRows(value, "variation")) return "A variation goes on a feature’s Variations tab";
   if (findRows(value, "assertion")) return "An assertion goes on a Tests tab";
+  if (findRows(value, "check")) return "A check goes with the checks of a scenario or a variable";
   if (findVariables(value)) return "A variable goes on a feature’s Variables tab";
   const names = isObject(value) ? Object.keys(value) : [];
   return names.length > 0 && names.every((name) => SETTINGS.includes(name))

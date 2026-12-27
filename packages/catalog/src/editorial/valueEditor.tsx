@@ -80,7 +80,7 @@ import {
   BooleanInput,
   ChoiceInput,
   ColorInput,
-  DateInput,
+  MomentInput,
   guessKind,
   JsonInput,
   LooseInput,
@@ -177,7 +177,16 @@ export function ValueInput(props: ValueInputProps) {
     );
   }
   if (kind === "date") {
-    return <DateInput {...props} withTime={schema?.format !== "date"} />;
+    return (
+      <MomentInput
+        label={label}
+        value={value}
+        onChange={onChange}
+        takes={({ date: "day", "date-time": "time" } as const)[String(schema?.format)] ?? "either"}
+        autoFocus={autoFocus}
+        isQuiet={props.isQuiet}
+      />
+    );
   }
 
   const text = typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value);
@@ -341,7 +350,7 @@ function describe(schema: Schema | undefined) {
   return [getText(description), known].filter(Boolean).join(" · ") || undefined;
 }
 
-const getPartLabel = (label: string, key: string) => `${label} › ${key}`;
+export const getPartLabel = (label: string, key: string) => `${label} › ${key}`;
 
 /** Which one of a list it is, and of which list where that is one of several in a value */
 function nameItem(noun: string, index: number, label: string) {
@@ -430,7 +439,7 @@ function PropertyAdder(props: {
     // What adds to an object that has nothing yet is only there once its place is
     if (!goOn()) requestAnimationFrame(goOn);
   });
-  if (left.length === 0 && !isOpen) return null;
+  if ((left.length === 0 && !isOpen) || schema?.isAddedOtherwise) return null;
 
   const add = (key: string) => {
     // Found before it is added, as nothing is offered any more once the last one is
@@ -443,7 +452,7 @@ function PropertyAdder(props: {
   const isIcon = Boolean(place) && keys.length > 0;
   const picker = (label: string, options: string[]) => (
     <Picker
-      label={label}
+      label="Which property?"
       options={options.map((key) => ({
         value: key,
         detail: getText(properties[key]?.description),
@@ -478,7 +487,8 @@ function PropertyAdder(props: {
         </button>
       ))}
       {others.length > 0
-        ? picker(`${others.length} more`, others)
+        ? // Whoever looks for one by its name finds it here, whichever are offered beside it
+          picker(`${others.length} more`, left)
         : isOpen && picker(left.length > 0 ? "Another" : "Add property", [])}
     </span>
   );

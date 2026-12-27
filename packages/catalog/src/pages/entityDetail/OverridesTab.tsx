@@ -14,6 +14,7 @@ import { parseEntityConditions, type ConditionNode } from "../../components/cond
 import { Given } from "../../components/given";
 import { ValueView, type Base } from "../../components/value";
 import { getOverridden } from "../../components/changes";
+import { useRowKeys } from "../../components/rowKeys";
 import {
   RulePermalink,
   isEveryoneSelector,
@@ -189,6 +190,7 @@ function VariableOverrideRows(props: {
   const gated = props.gate !== undefined;
   useScrollToHash([base, props.selectedEnvironment, props.rows.length]);
   const { compared, setCompared } = useComparedEnvironments(props.environments);
+  const rowKeys = useRowKeys(props.rows, props.selectedEnvironment);
   const inherit = useInheritEnvironments();
 
   if (props.environments.length > 0 && props.selectedEnvironment) {
@@ -280,7 +282,7 @@ function VariableOverrideRows(props: {
                 <div className="divide-y divide-border">
                   {props.rows.map((row, index) => (
                     <VariableOverrideSection
-                      key={row.key || index}
+                      key={rowKeys[index]}
                       override={row}
                       index={index}
                       at={[...at, index]}
@@ -354,6 +356,7 @@ function VariableOverrideSection(props: {
   const keyPath = [...ancestorKeys, overrideKey];
   const overrideId = slugifyFragment([props.idPrefix, ...keyPath].join("-"));
   const hasConditions = override.conditions !== undefined;
+  const childKeys = useRowKeys(override.overrides || []);
 
   return (
     <Editable kind="row" at={at} what="override">
@@ -416,7 +419,7 @@ function VariableOverrideSection(props: {
               <h3 className="sr-only">Nested overrides</h3>
               {override.overrides.map((child, childIndex) => (
                 <VariableOverrideSection
-                  key={child.key || childIndex}
+                  key={childKeys[childIndex]}
                   override={child}
                   index={childIndex}
                   at={[...at, "overrides", childIndex]}

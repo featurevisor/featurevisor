@@ -1,4 +1,4 @@
-import { compareLists, orderLike } from "./lists";
+import { compareLists, getCounterpart, orderLike } from "./lists";
 import { merge } from "./merge";
 
 const rule = (key: string, percentage = 100) => ({ key, percentage });
@@ -74,4 +74,90 @@ test("the order can be put back without what else was changed", () => {
   const before = orderLike(file, now, "rules");
   expect(before).toEqual([everyone, dutch, nordic, german]);
   expect(merge(before, now, file).value).toEqual([rule("dutch", 5), nordic, everyone]);
+});
+
+describe("getCounterpart", () => {
+  test("finds an item by its name, wherever it is by now", () => {
+    const before = {
+      rules: [
+        { key: "a", percentage: 1 },
+        { key: "b", percentage: 2 },
+      ],
+    };
+    const after = { rules: [{ key: "b", percentage: 9 }] };
+    expect(getCounterpart(after, before, ["rules", 0, "percentage"])).toBe(2);
+  });
+
+  test("has none for one that is new", () => {
+    expect(
+      getCounterpart(
+        { rules: [{ key: "new", percentage: 1 }] },
+        { rules: [{ key: "old", percentage: 2 }] },
+        ["rules", 0],
+      ),
+    ).toBeUndefined();
+  });
+
+  test("finds one that is only called otherwise, unless that one is still there", () => {
+    const old = { key: "old", percentage: 2 };
+    const copy = { key: "copy", percentage: 2 };
+    const read = (rules: unknown[]) =>
+      getCounterpart({ rules }, { rules: [{ key: "first" }, old] }, ["rules", 0]);
+    expect(read([copy])).toBe(old);
+    expect(read([copy, old])).toBeUndefined();
+  });
+
+  test("knows a variation in its place by another name and with another share", () => {
+    const variation = (value: string, weight: number, more = {}) => ({ value, weight, ...more });
+    const before = { variations: [variation("control", 50), variation("roomy", 50)] };
+    const read = (variations: unknown[]) =>
+      getCounterpart({ variations }, before, ["variations", variations.length - 1, "value"]);
+    expect(read([variation("control", 40), variation("airy", 60)])).toBe("roomy");
+    // One more after both is new, whatever it says
+    expect(read([...before.variations, variation("airy", 0)])).toBeUndefined();
+    expect(
+      read([variation("control", 40), variation("airy", 60, { description: "Other" })]),
+    ).toBeUndefined();
+  });
+
+  test("goes by what an assertion says it is, or by its place once that is rewritten", () => {
+    const before = { assertions: [{ description: "One" }, { description: "Two", at: 5 }] };
+    expect(
+      getCounterpart({ assertions: [{ description: "Two", at: 9 }] }, before, [
+        "assertions",
+        0,
+        "at",
+      ]),
+    ).toBe(5);
+    expect(
+      getCounterpart(
+        { assertions: [{ description: "One" }, { description: "Second", at: 5 }] },
+        before,
+        ["assertions", 1, "description"],
+      ),
+    ).toBe("Two");
+  });
+
+  test("finds one without a name by what it says, whatever came before it", () => {
+    const [first, second] = [
+      { segments: "eu", value: 1 },
+      { segments: "us", value: 2 },
+    ];
+    const read = (overrides: unknown[], index: number) =>
+      getCounterpart({ overrides }, { overrides: [first, second] }, ["overrides", index]);
+    const added = { segments: "asia", value: 9 };
+    const changed = { segments: "eu", value: 5 };
+    expect(read([added, first, second], 0)).toBeUndefined();
+    expect(read([added, first, second], 2)).toBe(second);
+    expect(read([added, changed, second], 1)).toBe(first);
+    expect(read([added, changed, second], 0)).toBeUndefined();
+    expect(read([changed, second], 0)).toBe(first);
+    // Of two that say the same, the copy is the one that comes after
+    expect(read([first, { ...first }, second], 1)).toBeUndefined();
+  });
+
+  test("has a plain value in its place for one that was changed", () => {
+    expect(getCounterpart([1, 5, 3], [1, 2, 3], [1])).toBe(2);
+    expect(getCounterpart([1, 5, 2, 3], [1, 2, 3], [1])).toBeUndefined();
+  });
 });

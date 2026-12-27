@@ -223,6 +223,7 @@ html {
     > :is([data-adder], [data-line])
     .with-part,
   [data-own]:focus-within .with-part,
+  section:is(:hover, :focus-within) > .part-title > .with-part,
   [data-deep]:hover:not(:has([data-deep]:hover)) > * > [data-adder] > .with-part,
   .with-part:is(:focus-visible, [aria-expanded="true"], :has([aria-expanded="true"])) {
     opacity: 1;
@@ -244,6 +245,13 @@ html {
   .with-cell:focus-visible {
     opacity: 1;
   }
+}
+
+/* What leaves out a choice is after the mark of that, which hangs over the end of its column */
+:has(> .choice-mark) + .in-hand:not(.absolute) {
+  width: 1rem;
+  margin-left: 1rem;
+  margin-right: -2rem;
 }
 
 /* Where there is nothing to point with, a dash beside each of them would read as a value */

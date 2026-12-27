@@ -682,7 +682,7 @@ async function runCase({ base, hash, sets, environments }, index) {
     await waitFor(
       "location.href === " +
         json(checkPermalink) +
-        ' && Boolean(document.querySelector(\'li[id^="assertion-"][aria-current="true"]\'))',
+        ' && Boolean(document.querySelector(\'[role="listitem"][id^="assertion-"][aria-current="true"]\'))',
       "Named matrix child check permalink survives reload",
     );
 
@@ -1874,7 +1874,7 @@ async function runInteractions() {
       "Following the permalink reopens its case",
     );
     await waitFor(
-      '(() => { const target = document.querySelector(\'li[id^="assertion-"][aria-current="true"]\'); if (!target) return false; const box = target.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; })()',
+      '(() => { const target = document.querySelector(\'[role="listitem"][id^="assertion-"][aria-current="true"]\'); if (!target) return false; const box = target.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; })()',
       "The selected check is rendered and scrolled into view",
     );
 
@@ -2969,6 +2969,7 @@ async function runEditorial() {
       () => ![file("features", "loyalty.yml"), file("attributes", "userId.yml")].some(existsSync),
       "Both are gone",
     );
+    await waitFor("location.pathname !== '/features/loyalty'", "and so is the page of one");
     writeFileSync(file("attributes", "userId.yml"), "type: string\ndescription: Who it is\n");
     bucketed("userId");
 
@@ -3250,6 +3251,95 @@ async function runEditorial() {
     await waitFor("document.activeElement.ariaLabel === 'Edit tags'", "It leads to what is wrong");
     await clickText("button", "Cancel");
     await waitFor("!" + save);
+
+    // An assertion is changed where it is read: one of its own values is what several take turns for
+    const tests = [
+      "feature: checkout",
+      "",
+      "assertions:",
+      "  - at: 5",
+      "    context:",
+      "      country: nl",
+      "    expectedToBeEnabled: true",
+      "",
+      "  - at: 50",
+      "    context:",
+      "      country: de",
+      "    expectedToBeEnabled: false",
+      "",
+    ].join("\n");
+    writeFileSync(file("variables", "limits.yml"), limits.replace("tags: [shop]\n", ""));
+    mkdirSync(file("tests", "scenarios"), { recursive: true });
+    writeFileSync(file("tests", "checkout.spec.yml"), tests);
+    writeFileSync(
+      file("tests", "scenarios", "paying.spec.yml"),
+      "context: {}\nchecks:\n  - feature: checkout\n    enabled: false\n",
+    );
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/tests" });
+    const plus = named("Set or expect something else");
+    await waitFor("Boolean(document.querySelector('" + plus + "'))");
+    await click(plus);
+    for (const typed of ["matrix", "country"]) {
+      await waitFor("document.activeElement.role === 'combobox'");
+      await type(typed);
+      await press("Enter");
+    }
+    await waitFor(has("2 assertions, 2 cases"));
+    await waitFor("document.activeElement.role === 'combobox'", "It asks for another value");
+    await type("de");
+    await press("Enter");
+    await waitFor(has("2 assertions, 3 cases"));
+    assert.equal(await evaluate(has("1 change")), true, "What it fills in goes with it");
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved tests/checkout.spec.yml"));
+    assert.match(
+      read("tests", "checkout.spec.yml"),
+      /- matrix:\n {6}country:\n {8}- nl\n {8}- de\n[^]*country: \$\{\{ country \}\}\n/,
+    );
+    writeFileSync(file("tests", "checkout.spec.yml"), tests);
+
+    // One that is pasted before another is the one that is new, and the others are as they were
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/tests" });
+    const leading = "document.querySelector('" + named("Move assertion 1") + "')";
+    await waitFor("Boolean(" + leading + ")");
+    await evaluate(leading + ".focus({ focusVisible: true })");
+    await paste("- at: 7\n  context: {}\n  expectedToBeEnabled: true\n");
+    await waitFor(has("3 assertions"));
+    assert.equal(
+      await evaluate(
+        "[...document.querySelectorAll('main article')].map(el =>" +
+          " Boolean(el.closest('[data-row]').querySelector('[data-mark]'))).join()",
+      ),
+      // The last is that of the scenario
+      "false,true,false,false",
+    );
+    await clickText("button", "Cancel");
+    await waitFor("!" + save);
+
+    // A check reads as a sentence, and is written as one from the keyboard alone
+    await cdp.send("Page.navigate", { url: origin + "/tests/scenarios.paying" });
+    await waitFor(
+      "Boolean([...document.querySelectorAll('button')].find(el => el.innerText === 'Add a check'))",
+    );
+    await clickText("button", "Add a check");
+    await waitFor("document.activeElement.role === 'combobox'");
+    await type("limits");
+    await press("Enter");
+    const labelled = "document.activeElement.getAttribute('aria-label')";
+    await waitFor(labelled + " === 'Say more of it'", "An object is asked for a part of it");
+    await press("Enter");
+    await waitFor("document.activeElement.role === 'combobox'");
+    await type("maximum");
+    await press("Enter");
+    await waitFor(labelled + " === 'value' && document.activeElement.value === '5'", "By default");
+    await type("4");
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved tests/scenarios/paying.spec.yml"));
+    assert.match(
+      read("tests", "scenarios", "paying.spec.yml"),
+      /- variable: limits\n {4}path: maximum\n {4}operator: equals\n {4}value: 4\n/,
+    );
+    rmSync(file("tests"), { recursive: true });
 
     // The feature's weights are there to be changed in a rule, which has its own from then on
     writeFileSync(

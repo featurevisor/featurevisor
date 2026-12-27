@@ -77,8 +77,9 @@ function WordsControl(props: Places["text"] & { children?: React.ReactNode }) {
   const { at, label, block, children } = props;
   const field = useField<string>(at);
   // Where the caret goes, once it is open
-  const [open, setOpen] = React.useState<number | boolean>(false);
-  useOpened(at, () => setOpen(true));
+  const [open, setOpen] = React.useState<number | boolean | "all">(false);
+  useOpened(at, (hint) => setOpen(hint === "all" ? "all" : true));
+  const isInNew = React.useContext(NewContext);
 
   if (open !== false) {
     return (
@@ -93,7 +94,10 @@ function WordsControl(props: Places["text"] & { children?: React.ReactNode }) {
             multiline={label === "description" || block || field.value?.includes("\n")}
             autoFocus={open}
             onChange={(text) => field.set(text || undefined, "text")}
-            onDone={() => setOpen(false)}
+            onDone={(kept) => {
+              setOpen(false);
+              if (kept && isInNew && props.next) openAt(props.next);
+            }}
             onBlur={() => {
               setOpen(false);
               // One that was added and then left alone never was

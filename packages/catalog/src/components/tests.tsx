@@ -1,21 +1,19 @@
 import * as React from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import type {
   FeatureAssertion,
   ScenarioAssertion,
   SchemaAssertion,
   SegmentAssertion,
   Test,
-  TestCheck,
   VariableAssertion,
 } from "@featurevisor/types";
 
 import { Editable, useDraft, useEditorial } from "../editable";
+import { AssertionContent, getAssertionElementId, TestPermalink } from "./assertions";
 import { Badge, EmptyState, EntityKey, LabelValueBadge, MarkdownContent, getLead } from "./ui";
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import { TestReferences } from "./testNavigation";
-import { CheckSentence, getCheckLogic } from "./checkSentence";
-import { formatFieldPath } from "./valueFormat";
 import type { CatalogEntityType, EntityDetail, TestReportResult } from "../types";
 import {
   describeTestFailure,
@@ -25,544 +23,16 @@ import {
   getEarlierReason,
   getTestReportStatus,
   getTestAssertionPermalink,
-  getTestCheckDisplayLabel,
-  getTestCheckPath,
-  getTestCheckPermalink,
-  getTestValuePresence,
   NOT_IN_EARLIER_REPORT,
   NOT_IN_REPORT,
   type ExpandedTestAssertion,
-  type TestCheckPathPart,
 } from "../testModel";
 import { Icon } from "./icons";
-import { ValueParts } from "./value";
+import { WHOLE } from "./assertionParts";
+import { useRowKeys } from "./rowKeys";
+import { formatFieldPath } from "./valueFormat";
 
-function getAssertionElementId(permalink: string) {
-  return `assertion-${encodeURIComponent(permalink)}`;
-}
-
-function hasValue(value: unknown) {
-  return value !== undefined;
-}
-
-/** What a test gives or expects, where nothing at all is not the same as null */
-function ValueDisplay(props: { value: unknown }) {
-  return getTestValuePresence(props.value) === "missing" ? (
-    <span className="text-faint">not set</span>
-  ) : (
-    <ValueParts value={props.value} />
-  );
-}
-
-function isEmptyObject(value: unknown) {
-  return (
-    Boolean(value) &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    !Object.keys(value as object).length
-  );
-}
-
-/** Context and expectations sit side by side; an empty context is only a badge. */
-function ContextAndExpected(props: { context: unknown; expected?: Record<string, unknown> }) {
-  const hasExpected = Boolean(props.expected && Object.keys(props.expected).length);
-  const hasContext = !isEmptyObject(props.context || {});
-
-  if (!hasContext && !hasExpected) return null;
-
-  const isShallow = (value: unknown) =>
-    Object.values((value || {}) as Record<string, unknown>).every(
-      (item) => item === null || typeof item !== "object",
-    );
-  const sideBySide =
-    hasContext && hasExpected && isShallow(props.context) && isShallow(props.expected);
-
-  return (
-    <div className={`grid gap-x-8 gap-y-4 ${sideBySide ? "lg:grid-cols-2" : ""}`}>
-      {hasContext && <TestDataPanel title="Context" value={props.context} />}
-      {hasExpected && <TestDataPanel title="Expected" value={props.expected} />}
-    </div>
-  );
-}
-
-function ContextBadge(props: { context: unknown }) {
-  return isEmptyObject(props.context || {}) ? (
-    <LabelValueBadge label="Context" value="none" compact />
-  ) : null;
-}
-
-function TestDataPanel(props: { title: string; value: unknown; className?: string }) {
-  if (!hasValue(props.value)) {
-    return null;
-  }
-
-  return (
-    <section className={`min-w-0 ${props.className || ""}`}>
-      <h4 className="caption mb-1">{props.title}</h4>
-      <ValueDisplay value={props.value} />
-    </section>
-  );
-}
-
-function TestPermalink(props: {
-  permalink: string;
-  label: string;
-  kind: "assertion" | "case" | "check";
-}) {
-  const location = useLocation();
-  const search = new URLSearchParams(location.search);
-  search.set("assertion", props.permalink);
-
-  return (
-    <Link
-      to={{ pathname: location.pathname, search: `?${search.toString()}` }}
-      aria-label={`Link to ${props.kind} ${props.label}`}
-      data-tip={`Link to this ${props.kind}`}
-      className="inline-flex rounded p-1 text-faint opacity-100 transition-[opacity,color] hover:text-text focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:opacity-0 md:group-hover:opacity-100"
-    >
-      <Icon name="link" className="h-3.5 w-3.5" />
-    </Link>
-  );
-}
-
-/** Checks as an indented outline. Each line reads as a sentence and groups indent their children. */
-function CheckList(props: {
-  checks: TestCheck[];
-  testKey: string;
-  assertionLabel: string;
-  selectedPermalink?: string;
-  setKey?: string;
-  ownerVariable?: string;
-  parentLabel?: string;
-  parentPath?: TestCheckPathPart[];
-}) {
-  return (
-    <ul className="space-y-0.5">
-      {props.checks.map((check, index) => {
-        const label = getTestCheckDisplayLabel(check, index, props.parentLabel);
-        const checkPath = getTestCheckPath(check, index, props.parentPath);
-        const permalink = getTestCheckPermalink(props.testKey, props.assertionLabel, checkPath);
-        const selected = props.selectedPermalink === permalink;
-        const logic = getCheckLogic(check);
-
-        return (
-          <li
-            id={getAssertionElementId(permalink)}
-            key={permalink}
-            aria-current={selected ? "true" : undefined}
-            className="scroll-mt-6"
-          >
-            <div
-              className={[
-                "group flex min-w-0 items-start justify-between gap-3 rounded-md px-2.5 py-0.5",
-                selected ? "bg-accent-surface ring-1 ring-accent" : "hover:bg-raised/60",
-              ].join(" ")}
-            >
-              <div className="min-w-0">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-ui leading-6">
-                  {logic && <Badge>{logic.operator.toUpperCase()}</Badge>}
-                  {check.key && (
-                    <span className="font-mono text-xs text-faint [overflow-wrap:anywhere]">
-                      {check.key}
-                    </span>
-                  )}
-                  <CheckSentence
-                    check={check}
-                    ownerVariable={props.ownerVariable}
-                    setKey={props.setKey}
-                  />
-                </div>
-                {check.description && <MarkdownContent value={check.description} quiet />}
-              </div>
-              <TestPermalink permalink={permalink} label={label} kind="check" />
-            </div>
-            {logic && (
-              <div className="ml-4 border-l border-border pl-2">
-                <CheckList
-                  {...props}
-                  checks={logic.checks}
-                  parentLabel={label}
-                  parentPath={checkPath}
-                />
-              </div>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function TestChecksPanel(props: {
-  checks: TestCheck[] | undefined;
-  testKey: string;
-  assertionLabel: string;
-  selectedPermalink?: string;
-  setKey?: string;
-  ownerVariable?: string;
-  pathPrefix?: TestCheckPathPart[];
-}) {
-  if (!props.checks) return null;
-
-  return (
-    <section className="min-w-0">
-      <h4 className="caption mb-1">Checks</h4>
-      <div className="-mx-2.5">
-        <CheckList {...props} checks={props.checks} parentPath={props.pathPrefix} />
-      </div>
-    </section>
-  );
-}
-
-function FeatureAssertionContent(props: { assertion: FeatureAssertion }) {
-  const assertion = props.assertion;
-  const defaults = {
-    ...(hasValue(assertion.defaultVariationValue)
-      ? { variation: assertion.defaultVariationValue }
-      : {}),
-    ...(assertion.defaultVariableValues ? { variables: assertion.defaultVariableValues } : {}),
-  };
-  const expectations = {
-    ...(hasValue(assertion.expectedToBeEnabled) ? { enabled: assertion.expectedToBeEnabled } : {}),
-    ...(hasValue(assertion.expectedVariation) ? { variation: assertion.expectedVariation } : {}),
-    ...(assertion.expectedVariables ? { variables: assertion.expectedVariables } : {}),
-    ...(assertion.expectedEvaluations ? { evaluations: assertion.expectedEvaluations } : {}),
-  };
-
-  return (
-    <>
-      <div className="flex flex-wrap gap-2">
-        {assertion.environment && (
-          <LabelValueBadge label="Environment" value={assertion.environment} compact />
-        )}
-        {assertion.target && <LabelValueBadge label="Target" value={assertion.target} compact />}
-        {hasValue(assertion.at) && (
-          <LabelValueBadge label="Bucket" value={`${assertion.at}%`} compact />
-        )}
-        <ContextBadge context={assertion.context} />
-      </div>
-
-      <div className="space-y-3">
-        <ContextAndExpected context={assertion.context} expected={expectations} />
-        {Object.keys(defaults).length > 0 && <TestDataPanel title="Defaults" value={defaults} />}
-        {assertion.stickyFeatures && (
-          <TestDataPanel title="Sticky features" value={assertion.stickyFeatures} />
-        )}
-        {assertion.stickyVariables && (
-          <TestDataPanel title="Sticky variables" value={assertion.stickyVariables} />
-        )}
-      </div>
-
-      {assertion.children?.length ? (
-        <section className="space-y-3 border-t border-border pt-4">
-          <h4 className="caption">Child instances</h4>
-          <div className="space-y-3">
-            {assertion.children.map((child, index) => (
-              <div key={index} className="border-l border-edge pl-4">
-                <div className="mb-1 text-xs font-medium text-muted">Child {index + 1}</div>
-                <ValueDisplay value={child} />
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
-    </>
-  );
-}
-
-function SegmentAssertionContent(props: { assertion: SegmentAssertion }) {
-  return (
-    <div className="space-y-4">
-      <TestDataPanel title="Context" value={props.assertion.context} />
-      <section>
-        <h4 className="caption mb-1">Expected</h4>
-        <Badge tone={props.assertion.expectedToMatch ? "success" : "neutral"}>
-          {props.assertion.expectedToMatch ? "Matches segment" : "Does not match segment"}
-        </Badge>
-      </section>
-    </div>
-  );
-}
-
-/**
- * A path in a value as a list, written as issues and handles write it, or,
- * before lint says otherwise, as anything else.
- */
-function describeExpectedPath(path: unknown) {
-  return Array.isArray(path)
-    ? formatFieldPath(path) || "(the value)"
-    : path
-      ? JSON.stringify(path)
-      : "";
-}
-
-/** What an issue's params or a field's constraints hold, such as `minLength 2, required true`. */
-function describeExpectedMembers(members: unknown) {
-  return (
-    members &&
-    typeof members === "object" &&
-    Object.entries(members)
-      .map(([name, value]) => `${name} ${JSON.stringify(value)}`)
-      .join(", ")
-  );
-}
-
-/** An issue a schema assertion expects, by the fields it gives, as `path · code` and the rest. */
-function describeExpectedIssue(issue: NonNullable<SchemaAssertion["expectedIssues"]>[number]) {
-  return [
-    describeExpectedPath(issue.path),
-    issue.code,
-    issue.mutation && `from ${issue.mutation}`,
-    describeExpectedMembers(issue.params),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-/** The constraints a schema assertion expects a field to have, as `path · required true`. */
-function describeExpectedConstraints(
-  expected: NonNullable<SchemaAssertion["expectedConstraints"]>[number],
-) {
-  const { path, ...constraints } = expected;
-  return [describeExpectedPath(path), describeExpectedMembers(constraints)]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-/** A field a schema assertion expects the view to leave out, as `path · excluded`. */
-function describeExpectedExcluded(path: unknown) {
-  return `${describeExpectedPath(path)} · excluded`;
-}
-
-/** What a schema assertion expects, one thing an item, or the value as it is before lint says otherwise. */
-function ExpectedList<T>(props: {
-  expected: T[];
-  describe: (expected: NonNullable<T>) => string;
-  message?: (expected: T) => string | undefined;
-}) {
-  if (!Array.isArray(props.expected)) return <ValueDisplay value={props.expected} />;
-  return (
-    <ul className="space-y-1">
-      {props.expected.map((expected, index) => {
-        const message = props.message?.(expected);
-        return (
-          <li key={index}>
-            {expected && typeof expected === "object" ? (
-              <code className="font-mono text-xs text-text [overflow-wrap:anywhere]">
-                {props.describe(expected)}
-              </code>
-            ) : (
-              <ValueDisplay value={expected} />
-            )}
-            {message && <p className="text-ui leading-5 text-muted">{message}</p>}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function SchemaAssertionContent(props: { assertion: SchemaAssertion }) {
-  const { assertion } = props;
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {assertion.environment && (
-          <LabelValueBadge label="Environment" value={assertion.environment} compact />
-        )}
-        {assertion.target && <LabelValueBadge label="Target" value={assertion.target} compact />}
-      </div>
-      {assertion.context && Object.keys(assertion.context).length > 0 && (
-        <TestDataPanel title="Context" value={assertion.context} />
-      )}
-      {assertion.stickyFeatures && (
-        <TestDataPanel title="Sticky features" value={assertion.stickyFeatures} />
-      )}
-      {assertion.stickyVariables && (
-        <TestDataPanel title="Sticky variables" value={assertion.stickyVariables} />
-      )}
-      <TestDataPanel title="Value" value={assertion.value} />
-      <section className="space-y-2">
-        <h4 className="caption">Expected</h4>
-        {assertion.expectedToBeValid !== undefined && !assertion.expectedIssues && (
-          <Badge tone={assertion.expectedToBeValid ? "success" : "neutral"}>
-            {assertion.expectedToBeValid ? "Valid" : "Invalid"}
-          </Badge>
-        )}
-        {assertion.expectedIssues && (
-          <ExpectedList
-            expected={assertion.expectedIssues}
-            describe={describeExpectedIssue}
-            message={(issue) => issue?.message}
-          />
-        )}
-        {assertion.expectedConstraints && (
-          <ExpectedList
-            expected={assertion.expectedConstraints}
-            describe={describeExpectedConstraints}
-          />
-        )}
-        {assertion.expectedExcluded &&
-          (Array.isArray(assertion.expectedExcluded) && assertion.expectedExcluded.length === 0 ? (
-            <Badge tone="neutral">Nothing excluded</Badge>
-          ) : (
-            <ExpectedList
-              expected={assertion.expectedExcluded}
-              describe={describeExpectedExcluded}
-            />
-          ))}
-      </section>
-    </div>
-  );
-}
-
-function VariableAssertionContent(props: {
-  assertion: VariableAssertion;
-  testKey: string;
-  assertionLabel: string;
-  selectedPermalink?: string;
-  setKey?: string;
-  ownerVariable?: string;
-}) {
-  const defaults = hasValue(props.assertion.defaultVariableValue)
-    ? { value: props.assertion.defaultVariableValue }
-    : undefined;
-  const expectations = {
-    ...(hasValue(props.assertion.expectedValue) ? { value: props.assertion.expectedValue } : {}),
-    ...(props.assertion.expectedEvaluation
-      ? { evaluation: props.assertion.expectedEvaluation }
-      : {}),
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {props.assertion.environment && (
-          <LabelValueBadge label="Environment" value={props.assertion.environment} compact />
-        )}
-        {props.assertion.target && (
-          <LabelValueBadge label="Target" value={props.assertion.target} compact />
-        )}
-        {hasValue(props.assertion.at) && (
-          <LabelValueBadge
-            label="Required feature bucket"
-            value={`${props.assertion.at}%`}
-            compact
-          />
-        )}
-        <ContextBadge context={props.assertion.context} />
-      </div>
-      <ContextAndExpected context={props.assertion.context} expected={expectations} />
-      <TestChecksPanel
-        checks={props.assertion.checks}
-        testKey={props.testKey}
-        assertionLabel={props.assertionLabel}
-        selectedPermalink={props.selectedPermalink}
-        setKey={props.setKey}
-        ownerVariable={props.ownerVariable}
-      />
-      <TestDataPanel title="Defaults" value={defaults} />
-      {props.assertion.stickyFeatures && (
-        <TestDataPanel title="Sticky features" value={props.assertion.stickyFeatures} />
-      )}
-      {props.assertion.stickyVariables && (
-        <TestDataPanel title="Sticky variables" value={props.assertion.stickyVariables} />
-      )}
-      {props.assertion.children?.length ? (
-        <section className="space-y-3 border-t border-border pt-4">
-          <h4 className="caption">Child instances</h4>
-          <div className="space-y-3">
-            {props.assertion.children.map((child, index) => {
-              const { checks, ...value } = child;
-              return (
-                <div key={index} className="space-y-3 border-l border-edge pl-4">
-                  <div className="text-xs font-medium text-muted">Child {index + 1}</div>
-                  <ValueDisplay value={value} />
-                  <TestChecksPanel
-                    checks={checks}
-                    testKey={props.testKey}
-                    assertionLabel={props.assertionLabel}
-                    selectedPermalink={props.selectedPermalink}
-                    setKey={props.setKey}
-                    ownerVariable={props.ownerVariable}
-                    pathPrefix={[["child", index]]}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      ) : null}
-    </div>
-  );
-}
-
-function ScenarioAssertionContent(props: {
-  assertion: ScenarioAssertion;
-  testKey: string;
-  assertionLabel: string;
-  selectedPermalink?: string;
-  setKey?: string;
-}) {
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {props.assertion.environment && (
-          <LabelValueBadge label="Environment" value={props.assertion.environment} compact />
-        )}
-        {props.assertion.target && (
-          <LabelValueBadge label="Target" value={props.assertion.target} compact />
-        )}
-        {hasValue(props.assertion.at) && (
-          <LabelValueBadge
-            label="Required feature bucket"
-            value={`${props.assertion.at}%`}
-            compact
-          />
-        )}
-        <ContextBadge context={props.assertion.context} />
-      </div>
-      <ContextAndExpected context={props.assertion.context} />
-      <TestChecksPanel
-        checks={props.assertion.checks}
-        testKey={props.testKey}
-        assertionLabel={props.assertionLabel}
-        selectedPermalink={props.selectedPermalink}
-        setKey={props.setKey}
-      />
-      {props.assertion.stickyFeatures && (
-        <TestDataPanel title="Sticky features" value={props.assertion.stickyFeatures} />
-      )}
-      {props.assertion.stickyVariables && (
-        <TestDataPanel title="Sticky variables" value={props.assertion.stickyVariables} />
-      )}
-      {props.assertion.children?.length ? (
-        <section className="space-y-3 border-t border-border pt-4">
-          <h4 className="caption">Child instances</h4>
-          <div className="space-y-3">
-            {props.assertion.children.map((child, index) => {
-              const { checks, ...value } = child;
-              return (
-                <div key={index} className="space-y-3 border-l border-edge pl-4">
-                  <div className="text-xs font-medium text-muted">Child {index + 1}</div>
-                  <ValueDisplay value={value} />
-                  <TestChecksPanel
-                    checks={checks}
-                    testKey={props.testKey}
-                    assertionLabel={props.assertionLabel}
-                    selectedPermalink={props.selectedPermalink}
-                    setKey={props.setKey}
-                    pathPrefix={[["child", index]]}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      ) : null}
-    </div>
-  );
-}
+const hasValue = (value: unknown) => value !== undefined;
 
 /** How a whole spec ended, on its heading */
 function SpecResult(props: {
@@ -619,7 +89,9 @@ function readReportedIssue(line: string) {
   if (!json) return undefined;
   try {
     const { path, code, mutation, message } = JSON.parse(json);
-    return { label, issue: describeExpectedIssue({ path, code, mutation }), message };
+    const place = Array.isArray(path) ? formatFieldPath(path) || WHOLE : path;
+    const issue = [place, code, mutation && `from ${mutation}`].filter(Boolean).join(" · ");
+    return { label, issue, message };
   } catch {
     return undefined;
   }
@@ -813,10 +285,24 @@ function OwnTestSpec(props: TestSpecProps) {
   );
 }
 
+/** Every assertion there is, with one for each whose matrix has no values yet to make cases of */
+function withUnfilled(test: Test, cases: ExpandedTestAssertion[]): ExpandedTestAssertion[] {
+  const filled = new Set(cases.map(({ assertionIndex }) => assertionIndex));
+  const others = (test.assertions || []).flatMap((assertion, assertionIndex) =>
+    filled.has(assertionIndex)
+      ? []
+      : [{ assertion, assertionIndex, label: assertion.key || String(assertionIndex + 1) }],
+  );
+  if (others.length === 0) return cases;
+  return [...cases, ...others].sort((one, other) => one.assertionIndex - other.assertionIndex);
+}
+
 function TestSpec(props: TestSpecProps) {
   const testKey = props.test.key || `test-${props.index + 1}`;
   const isEditorial = useEditorial();
-  const assertions = expandTestAssertions(props.test);
+  const assertions = isEditorial
+    ? withUnfilled(props.test, expandTestAssertions(props.test))
+    : expandTestAssertions(props.test);
   const authoredCount = props.test.assertions?.length || 0;
   const hasMatrix = props.test.assertions?.some((assertion) => Boolean(assertion.matrix));
   const assertionKind = "scenario" in props.test ? "case" : "assertion";
@@ -824,6 +310,7 @@ function TestSpec(props: TestSpecProps) {
   const coverage = report && getTestReportCoverage(report, props.test, props.setKey);
   // As it was to begin with. What was added since is there to be looked at, and closes no other.
   const [firstCount] = React.useState(authoredCount);
+  const rowKeys = useRowKeys(props.test.assertions || []);
   const [collapsible] = React.useState(assertions.length > COLLAPSE_AFTER);
   // Only explicit toggles are stored. Everything else follows the defaults below.
   // Each toggle remembers the permalink selected when it was made. Following a newer
@@ -837,16 +324,16 @@ function TestSpec(props: TestSpecProps) {
     const linked =
       props.selectedPermalink === permalink ||
       Boolean(props.selectedPermalink?.startsWith(`${permalink}:check:`));
-    const toggle = toggled[permalink];
+    // The cases of a matrix are as open as it was before it had one
+    const rowKey = rowKeys[expanded.assertionIndex];
+    const id = expanded.caseIndex === undefined ? `${rowKey}` : `${rowKey}.${expanded.caseIndex}`;
+    const toggle = toggled[id] ?? toggled[rowKey];
     const open =
       linked && toggle?.selection !== props.selectedPermalink
         ? true
         : (toggle?.open ??
-          (!collapsible ||
-            linked ||
-            result?.passed === false ||
-            expanded.assertionIndex >= firstCount));
-    return { expanded, permalink, result, open };
+          (!collapsible || linked || result?.passed === false || rowKey >= firstCount));
+    return { id, expanded, permalink, result, open };
   });
   const allOpen = items.every((item) => item.open);
   // The cases of a matrix are one assertion in the file
@@ -890,10 +377,12 @@ function TestSpec(props: TestSpecProps) {
   // A scenario's own page starts with all it checks. Elsewhere the heading says whose spec it is.
   const leadsWithReferences = "scenario" in props.test && !props.entity;
 
-  const drawCase = ({ expanded, permalink, result, open }: (typeof items)[number]) => {
+  const drawCase = ({ id, expanded, permalink, result, open }: (typeof items)[number]) => {
     const selected = props.selectedPermalink === permalink;
     const assertion = expanded.assertion;
     const bodyId = `${getAssertionElementId(permalink)}-body`;
+    // A scenario is its one assertion, which is all that its file has
+    const at = "scenario" in props.test ? [] : ["assertions", expanded.assertionIndex];
     // A one line description is what the case is called, a longer one follows the name
     const lead = getLead(assertion.description);
     const summary = getAssertionSummary(
@@ -901,6 +390,8 @@ function TestSpec(props: TestSpecProps) {
       assertion,
       props.test.assertions?.[expanded.assertionIndex] as Record<string, unknown>,
     );
+    // What it is called is changed where it stands, once there is more of it than its name
+    const isNamed = isEditorial && open && (Boolean(lead) || !assertion.description);
     const matrixValues = Object.entries(expanded.matrixValues || {});
     // Without anything beside it, the name has the whole line
     const hasAside =
@@ -909,55 +400,78 @@ function TestSpec(props: TestSpecProps) {
     return (
       <article
         id={getAssertionElementId(permalink)}
-        key={permalink}
+        key={id}
         aria-current={selected ? "true" : undefined}
         className={selected ? "rounded-lg outline-2 -outline-offset-1 outline-accent" : ""}
       >
-        <header className={`py-2.5 pl-4 ${isEditorial ? "pr-11" : "pr-4"}`}>
+        <header
+          className={`py-2.5 pl-4 ${
+            !isEditorial
+              ? "pr-4"
+              : assertionKind === "case"
+                ? "pr-11"
+                : "pr-18 pointer-coarse:pr-21"
+          }`}
+        >
           <div className="group flex min-w-0 items-start justify-between gap-3">
             <div
               className={`grid min-w-0 flex-1 gap-x-6 ${
                 hasAside ? "@3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : ""
               }`}
             >
-              <h3 className="min-w-0 text-ui font-normal leading-5 text-text">
+              <h3 className="relative flex min-w-0 items-start gap-2 text-ui font-normal leading-5 text-text">
                 <button
                   type="button"
                   aria-expanded={open}
                   aria-controls={bodyId}
-                  className="flex w-full items-start gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  // All of its line, but for a description that is there to be changed
+                  className={`flex items-start gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                    isNamed ? "shrink-0 after:absolute after:inset-0" : "w-full"
+                  }`}
                   onClick={() =>
                     setToggled((current) => ({
                       ...current,
-                      [permalink]: { open: !open, selection: props.selectedPermalink },
+                      [id]: { open: !open, selection: props.selectedPermalink },
                     }))
                   }
                 >
                   <span className="flex h-5 shrink-0 items-center">
                     <Chevron open={open} />
                   </span>
-                  {lead ? (
+                  <span className={lead ? "sr-only" : ""}>
+                    {assertionKind === "case" ? "Case" : "Assertion"}
+                    {!lead && ` ${expanded.label}`}
+                  </span>
+                  {lead && (
                     <>
-                      <span className="sr-only">
-                        {assertionKind === "case" ? "Case" : "Assertion"}
-                      </span>{" "}
+                      {" "}
                       <span
                         className="shrink-0 tabular-nums text-faint"
                         style={{ minWidth: `${longestLabel}ch` }}
                       >
                         {expanded.label}
                       </span>
-                      <span className="min-w-0">{lead}</span>
+                      {!isNamed && <span className="min-w-0">{lead}</span>}
                     </>
-                  ) : (
-                    <span>
-                      {assertionKind === "case" ? "Case" : "Assertion"} {expanded.label}
-                    </span>
                   )}
                 </button>
+                {isNamed && (
+                  <span className="relative min-w-0">
+                    <Editable
+                      kind="text"
+                      at={[...at, "description"]}
+                      label="description"
+                      // The cases of a matrix share theirs, which the first of them offers
+                      offer={expanded.caseIndex ? false : "with-row"}
+                      next={[...at, "schema" in props.test ? "value" : "context"]}
+                    >
+                      {lead}
+                    </Editable>
+                  </span>
+                )}
               </h3>
               {hasAside && (
-                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-[1.375rem] text-xs leading-5 text-muted @3xl:pl-0">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 self-start pl-[1.375rem] text-xs leading-5 text-muted @3xl:pl-0">
                   {assertion.promotable === false && <Badge>not promotable</Badge>}
                   {matrixValues.map(([key, value]) => (
                     <LabelValueBadge key={key} label={key} value={String(value)} compact />
@@ -983,7 +497,13 @@ function TestSpec(props: TestSpecProps) {
           </div>
           {assertion.description && !lead && (
             <div className="mt-1 pl-[1.375rem]">
-              <MarkdownContent value={assertion.description} quiet />
+              {open ? (
+                <Editable kind="text" at={[...at, "description"]} label="description" block>
+                  <MarkdownContent value={assertion.description} quiet />
+                </Editable>
+              ) : (
+                <MarkdownContent value={assertion.description} quiet />
+              )}
             </div>
           )}
         </header>
@@ -993,37 +513,18 @@ function TestSpec(props: TestSpecProps) {
             {result && !result.passed && (
               <TestFailures errors={result.errors} current={report?.verification === "current"} />
             )}
-            <Editable
-              kind="assertion"
-              at={"scenario" in props.test ? [] : ["assertions", expanded.assertionIndex]}
-            >
-              <div className="space-y-4">
-                {"feature" in props.test ? (
-                  <FeatureAssertionContent assertion={assertion as FeatureAssertion} />
-                ) : "variable" in props.test ? (
-                  <VariableAssertionContent
-                    assertion={assertion as VariableAssertion}
-                    testKey={props.permalinkKey}
-                    assertionLabel={expanded.label}
-                    selectedPermalink={props.selectedPermalink}
-                    setKey={props.setKey}
-                    ownerVariable={(props.test as { variable: string }).variable}
-                  />
-                ) : "schema" in props.test ? (
-                  <SchemaAssertionContent assertion={assertion as SchemaAssertion} />
-                ) : "scenario" in props.test ? (
-                  <ScenarioAssertionContent
-                    assertion={assertion as ScenarioAssertion}
-                    testKey={props.permalinkKey}
-                    assertionLabel={expanded.label}
-                    selectedPermalink={props.selectedPermalink}
-                    setKey={props.setKey}
-                  />
-                ) : (
-                  <SegmentAssertionContent assertion={assertion as SegmentAssertion} />
-                )}
-              </div>
-            </Editable>
+            <AssertionContent
+              test={props.test}
+              assertion={assertion as Record<string, unknown>}
+              at={at}
+              links={{
+                testKey: props.permalinkKey,
+                assertionLabel: expanded.label,
+                selectedPermalink: props.selectedPermalink,
+                setKey: props.setKey,
+                ownerVariable: (props.test as { variable?: string }).variable,
+              }}
+            />
           </div>
         )}
       </article>
@@ -1088,7 +589,12 @@ function TestSpec(props: TestSpecProps) {
               <span className="ml-1 text-xs text-muted">
                 {[
                   assertionKind === "assertion" && pluralize(authoredCount, "assertion"),
-                  hasMatrix && pluralize(assertions.length, "matrix case"),
+                  hasMatrix &&
+                    pluralize(
+                      assertions.length,
+                      // Among others, that have none, they are cases like those
+                      assertions.every((each) => each.matrixValues) ? "matrix case" : "case",
+                    ),
                 ]
                   .filter(Boolean)
                   .join(", ")}
@@ -1102,7 +608,7 @@ function TestSpec(props: TestSpecProps) {
                   setToggled(
                     Object.fromEntries(
                       items.map((item) => [
-                        item.permalink,
+                        item.id,
                         { open: !allOpen, selection: props.selectedPermalink },
                       ]),
                     ),
@@ -1129,10 +635,12 @@ function TestSpec(props: TestSpecProps) {
           {[...byAssertion].map(([index, cases]) => {
             const listed = cases.map(drawCase);
             // A scenario is its one case, and has it at the root of its file
-            return "scenario" in props.test ? (
-              listed
-            ) : (
-              <Editable key={index} kind="row" at={["assertions", index]} what="assertion">
+            const at = "scenario" in props.test ? [] : ["assertions", index];
+            return (
+              <Editable key={rowKeys[index]} kind="row" at={at} what="assertion">
+                {props.test.assertions?.[index]?.matrix && (
+                  <Editable kind="assertion" at={at} of="matrix" label="matrix" />
+                )}
                 {listed}
               </Editable>
             );

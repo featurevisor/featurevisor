@@ -178,7 +178,32 @@ export function pairItems(
   );
   claim((index, position) => equal(withoutName(from[index]), withoutName(to[position])));
   if (from.length === to.length) claim((index, position) => index === position);
+  // One without a name that was changed while others came or went is the one that is most like it
+  for (const index of open) {
+    if (pairs[index] !== undefined || !isObject(from[index])) continue;
+    if (identityOf(from[index], list) !== undefined) continue;
+    const likeness = rest.map((position) =>
+      isFree(position) && isObject(to[position]) && identityOf(to[position], list) === undefined
+        ? getLikeness(from[index], to[position])
+        : 0,
+    );
+    const most = Math.max(0, ...likeness);
+    if (most >= 0.5) pairs[index] = rest[likeness.indexOf(most)];
+  }
   return pairs;
+}
+
+/** How much of what either says both of them say, from nothing at 0 to all of it at 1 */
+function getLikeness(one: unknown, other: unknown): number {
+  const [ones, others] = [listFacts(one), listFacts(other)];
+  const shared = ones.filter((fact) => others.includes(fact)).length;
+  return (2 * shared) / Math.max(1, ones.length + others.length);
+}
+
+/** Each plain value of something, with where in it that is */
+function listFacts(value: unknown, at = ""): string[] {
+  if (typeof value !== "object" || value === null) return [`${at} ${JSON.stringify(value)}`];
+  return Object.entries(value).flatMap(([key, each]) => listFacts(each, `${at}/${key}`));
 }
 
 /** Items that say the same in both, as many as there are in one order */

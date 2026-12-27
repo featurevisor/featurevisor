@@ -590,11 +590,18 @@ export function Picker(
     tip?: string;
     /** Opens as it comes, for what is chosen next anyway */
     initiallyOpen?: boolean;
+    /** Where one list leads to another, so that the next time it is the first again */
+    onClosed?: () => void;
     children: React.ReactNode;
   },
 ) {
-  const { className, align, several, tip, initiallyOpen, children, onChoose, ...list } = props;
+  const { className, align, several, tip, initiallyOpen, onClosed, children, onChoose, ...list } =
+    props;
   const floating = useFloating(initiallyOpen);
+  const { open } = floating;
+  React.useEffect(() => {
+    if (!open) onClosed?.();
+  }, [open]);
   return (
     <>
       <button
@@ -649,8 +656,8 @@ export function TypedText(props: {
    * starts the second, from where Enter does so by itself.
    */
   multiline?: boolean;
-  /** Enter, or Escape, which has put back what was there */
-  onDone?: (kept: boolean) => void;
+  /** Enter, or Escape, which has put back what was there, or is for what is around it to `leave` */
+  onDone?: (kept: boolean) => void | "leave";
   onBlur?: () => void;
   /** At its end or as far into it as it says. With `all`, typing takes the place of what is there. */
   autoFocus?: boolean | number | "all";
@@ -741,11 +748,12 @@ export function TypedText(props: {
             else stay();
           } else if (event.key === "Escape") {
             const isChanged = value !== first.current;
-            // Once more, or with nothing to go back from, it closes what the field is in
-            if (isChanged || props.onDone) event.stopPropagation();
             if (isChanged) props.onChange(first.current);
-            if (props.onDone) props.onDone(false);
-            else if (isChanged) stay();
+            const isTaken = props.onDone && props.onDone(false) !== "leave";
+            // Once more, or with nothing to go back from, it closes what the field is in
+            if (isChanged || isTaken) event.stopPropagation();
+            if (props.onDone) return;
+            if (isChanged) stay();
             else event.currentTarget.blur();
           }
         }}
@@ -944,6 +952,40 @@ export function Problems(props: { field: Pick<Field, "problems"> }) {
   );
 }
 
+/** What adds to a value: a field that is empty so far, or a list to choose from */
+const ADDS_VALUE = "textarea, [aria-haspopup=dialog]";
+
+/** Goes on to what a value gets next, besides what it has already */
+export function focusAdder(line: Element | null | undefined) {
+  const adder = [...(line?.querySelectorAll<HTMLElement>(ADDS_VALUE) || [])].pop();
+  adder?.focus();
+  if (adder?.matches("button")) adder.click();
+}
+
+/**
+ * Keeps the keyboard where it is as that becomes another control. A field turns into a list to
+ * choose from once it has been read what its value may be, which can be after it is in use.
+ */
+function useKeptKeyboard(ref: React.RefObject<HTMLElement | null>) {
+  const held = React.useRef<Element | undefined>(undefined);
+  const name = React.useRef<string | null | undefined>(undefined);
+  React.useLayoutEffect(() => {
+    const [last, area] = [held.current, ref.current];
+    if (last?.isConnected) return;
+    // Closed since, it begins anew
+    held.current = undefined;
+    if (!last || !area || document.activeElement !== document.body) return;
+    const line = name.current && area.querySelector(`[data-name="${CSS.escape(name.current)}"]`);
+    if (!line) return;
+    if (last.matches("textarea") && (last as HTMLTextAreaElement).value === "") focusAdder(line);
+    else focusFirst(line);
+  });
+  return (event: React.FocusEvent) => {
+    held.current = event.target;
+    name.current = event.target.closest("[data-name]")?.getAttribute("data-name");
+  };
+}
+
 /**
  * Something that is read far more often than changed, such as conditions. It looks as it always
  * does, a press anywhere but on a link opens what changes it in its place, and a press elsewhere
@@ -974,6 +1016,7 @@ export function EditArea(props: {
   const noteInside = usePressElsewhere(open, close, true);
   // Whoever opened it from the keyboard goes on in it, unless a part of it asked for that itself
   const byKeyboard = React.useRef(false);
+  const noteFocus = useKeptKeyboard(editorRef);
   const { autoFocus = false } = props;
   const openedAt = React.useRef(0);
   React.useEffect(() => {
@@ -995,6 +1038,7 @@ export function EditArea(props: {
         data-in-reading=""
         aria-label={props.label}
         onPointerDownCapture={noteInside}
+        onFocus={noteFocus}
         onClickCapture={(event) => {
           // The second half of a double click is not for what came to be under the pointer
           if (event.detail > 1 && Date.now() - openedAt.current < 500) event.stopPropagation();

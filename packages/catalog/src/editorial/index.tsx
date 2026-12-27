@@ -6,7 +6,9 @@ import type { Editorial } from "../editable";
 import "./editorial.css";
 import { endWalk, onArrive, onArrowKey } from "./arrows";
 import { GivenControl, MutationControl } from "./changes";
-import { AssertionControl, EmbedControl, SelectionControl } from "./records";
+import { AssertionControl, MoreControl } from "./assertions";
+import { CheckControl } from "./checks";
+import { EmbedControl, SelectionControl } from "./records";
 import { ClipboardLayer } from "./clipboard";
 import { getCommands, getShortcuts } from "./commands";
 import { CompositionControl } from "./composition";
@@ -104,6 +106,8 @@ export const editorial: Editorial = {
     type: TypeControl,
     structure: StructureControl,
     assertion: AssertionControl,
+    more: MoreControl,
+    check: CheckControl,
     selection: SelectionControl,
     embed: EmbedControl,
     composition: CompositionControl,

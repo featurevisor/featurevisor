@@ -19,6 +19,8 @@ import {
 } from "./parts";
 import { moveInside, moveItem, moveOutside } from "./arrange";
 import { asChanges, writeChanges } from "./asChanges";
+import { AddAssertion, AddChild, AssertionSetter } from "./assertions";
+import { AddCheck, getCheckActions, getLogic } from "./checks";
 import { withSaid } from "./ownSettings";
 import { nameRows } from "./pieces";
 import { DUPLICATE_KEYS, isValueOf, useClip, useTake, useTakeSettings } from "./clipboard";
@@ -45,7 +47,6 @@ import { startConditions } from "./conditions";
 import { openCreate } from "./wanted";
 import { getFormat } from "./outline";
 import { NameInput, openName, useGoToSource } from "./texts";
-import { getFirstAssertion } from "./shapes";
 import { useExpecting } from "./testsOf";
 import { useSwitch } from "./rollout";
 import { getDisabledActions, getExposeActions, getPromotableActions } from "./settings";
@@ -63,6 +64,8 @@ const NOUNS: Record<Listed, string> = {
   variable: "variable",
   variableOverride: "override",
   assertion: "assertion",
+  check: "check",
+  child: "child instance",
   mutation: "mutation",
   issue: "issue",
 };
@@ -86,10 +89,23 @@ const putAt = (list: unknown[], index: number, item: unknown, over = false) => [
 
 /** One of a list: its place there, and all that is to be done with it as a whole */
 export function RowControl(props: Places["row"] & { children?: React.ReactNode }) {
+  // A scenario is its one assertion, which there are no others beside
+  if (props.at.length === 0) return <OnlyRow {...props} />;
   return props.what === "variation" || props.what === "variable" ? (
     <NamedRow {...props} />
   ) : (
     <OrderedRow {...props} />
+  );
+}
+
+function OnlyRow(props: Places["row"] & { children?: React.ReactNode }) {
+  return (
+    <div data-row="" className="group/row relative">
+      {props.children}
+      <div className={`absolute right-2 top-2 flex ${OVER_ROW_CLASS}`}>
+        <AssertionSetter at={props.at} />
+      </div>
+    </div>
   );
 }
 
@@ -105,7 +121,11 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
   const copyTo = useCopyTo(at, item, what);
   const getBase = useOverridden();
   // One within another stands on the line beside it, with no room of its own around it
-  const isNested = listAt.some((part) => typeof part === "number") && !at.includes("oneOf");
+  const isNested =
+    (listAt.some((part) => typeof part === "number") && !at.includes("oneOf")) ||
+    what === "check" ||
+    what === "child";
+  const logic = what === "check" ? getLogic(item) : undefined;
   const isCard = !isNested && (what === "mutation" || what === "issue");
   const nesting = useNesting(at, what, items);
   const sortable = useSortable({
@@ -175,9 +195,11 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
       )}
       <NewContext.Provider value={field.added}>{props.children}</NewContext.Provider>
       <div
-        className={`absolute flex gap-0.5 ${OVER_ROW_CLASS} ${isNested ? "-right-2 top-0" : what === "assertion" ? "right-2 top-2" : "right-2 top-4"}`}
+        className={`absolute flex gap-0.5 ${OVER_ROW_CLASS} ${what === "check" ? "right-0.5 top-0.5" : isNested ? "-right-2 top-0" : what === "assertion" ? "right-2 top-2" : "right-2 top-4"}`}
       >
         {(what === "rule" || what === "force") && <Setter at={at} what={what} />}
+        {(what === "assertion" || what === "child") && <AssertionSetter at={at} />}
+        {logic && <AddCheck at={[...at, logic]} what="check" beside />}
         {what === "override" && (
           <AddEntry at={[...at, "overrides"]} what="override" beside="Who gets another one?" />
         )}
@@ -229,6 +251,17 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
                 },
               },
             segment,
+            what === "check" &&
+              item.key === undefined && {
+                label: "Give it a name",
+                detail: "Which a link to it goes by",
+                run: () => {
+                  const key = getFreeName("check", getNames(items, "key"));
+                  field.update((now) => ({ key, ...now }));
+                  openName(at);
+                },
+              },
+            ...(what === "check" ? getCheckActions(at, item, list) : []),
             {
               label: "Duplicate",
               keys: DUPLICATE_KEYS,
@@ -238,7 +271,8 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
                   copy.key = getFreeName(item.key, getNames(items, "key"));
                 }
                 list.update((now) => putAt(now as unknown[], index + 1, copy));
-                if (what === "assertion") openAt([...listAt, index + 1]);
+                if (what === "assertion") openAt([...listAt, index + 1, "description"], "all");
+                else if (what === "check") openAt([...listAt, index + 1]);
                 else if (copy.key) openName([...listAt, index + 1]);
               },
             },
@@ -311,29 +345,46 @@ const NESTED: Partial<Record<Places["row"]["what"], string>> = {
 
 /** Moves a row into the one before it, or out of the one it is in, as indenting its lines would */
 function useNesting(at: Path, what: Places["row"]["what"], items: unknown[]) {
-  const within = NESTED[what];
   const index = Number(at[at.length - 1]);
+  // Checks are together in a group, which says in its own way how they are
+  const isCheck = what === "check";
   const holderAt = at.slice(0, -2);
   const holderIndex = holderAt[holderAt.length - 1];
-  const isInside = at[at.length - 2] === within && typeof holderIndex === "number";
+  const listName = String(at[at.length - 2]);
+  const isInside =
+    typeof holderIndex === "number" &&
+    (isCheck ? ["and", "or", "not"].includes(listName) : listName === NESTED[what]);
+  const nestedIn = (holder: unknown) => (isCheck ? getLogic(holder) : NESTED[what]);
   const list = useField<Value[]>(at.slice(0, -1));
   const outer = useField<Value[]>(isInside ? holderAt.slice(0, -1) : at.slice(0, -1));
-  if (!within) return undefined;
+  if (!isCheck && !NESTED[what]) return undefined;
 
   // One of a list has a name that none of the others there has
   const rename = (item: Value, others: Value[]) =>
     typeof item.key === "string"
       ? { ...item, key: getFreeName(item.key, getNames(others, "key")) }
       : item;
+  const holderBefore = (list: unknown[] | undefined, from: number, to: number) =>
+    moveItem(list || [], from, to)[to - 1];
   const goInside = (from: number, to: number) =>
-    list.update((now) => moveInside(now || [], within, from, to, rename));
+    list.update((now) => {
+      const within = nestedIn(holderBefore(now, from, to));
+      return within ? moveInside(now || [], within, from, to, rename) : now || [];
+    });
   const goOutside = (from: number) =>
-    outer.update((now) => moveOutside(now || [], within, Number(holderIndex), from, rename));
-  const before = items[index - 1] as Value | undefined;
+    outer.update((now) => {
+      const next = moveOutside(now || [], listName, Number(holderIndex), from, rename);
+      // A group with nothing in it is none
+      return isCheck
+        ? next.filter((item) => Object.keys(omit(item, "key", "description")).length > 0)
+        : next;
+    });
+  const before = nestedIn(items[index - 1]) ? (items[index - 1] as Value) : undefined;
   const nameOf = (row: Value | undefined, otherwise: string) =>
     row && (typeof row.key === "string" ? row.key : otherwise);
   const shift: Shift = {
-    can: (_, to, by) => (by < 0 ? isInside : by > 0 && to > 0),
+    can: (from, to, by) =>
+      by < 0 ? isInside : by > 0 && to > 0 && Boolean(nestedIn(holderBefore(items, from, to))),
     run: (from, to, by) => (by < 0 ? goOutside(from) : goInside(from, to)),
   };
   return {
@@ -644,8 +695,13 @@ function fillWeights(value: Value, before: number): Value {
 export function AddControl(props: Places["add"]) {
   const { what } = props;
   const Add =
-    { variation: AddVariation, variable: AddVariable, assertion: AddAssertion }[what as string] ??
-    AddEntry;
+    {
+      variation: AddVariation,
+      variable: AddVariable,
+      assertion: AddAssertion,
+      child: AddChild,
+      check: AddCheck,
+    }[what as string] ?? AddEntry;
   const { names, putBack } = useEmptied(props);
   const take = useTake(props.at, what);
   const { place } = useClip({
@@ -731,34 +787,6 @@ function AddVariation({ at, first }: Places["add"]) {
         </button>
       )}
     </div>
-  );
-}
-
-/** Another situation, evaluated where the last one is */
-function AddAssertion({ at, first }: Places["add"]) {
-  const list = useField<Value[]>(at);
-  const test = useField<Value>([]).value || {};
-  const config = useConfig();
-  const read = useReader(list.definition.set);
-  const items = Array.isArray(list.value) ? list.value : [];
-  const { index } = useCatalogIndex(useShown().setKey);
-  const { environment, target, at: bucket } = items[items.length - 1] || {};
-  const like = Object.entries({ environment, target, at: bucket }).filter(
-    ([, value]) => value !== undefined && !String(value).includes("${{"),
-  );
-  return (
-    <AddButton
-      first={first}
-      className={first ? "" : "-ml-1.5"}
-      onClick={() => {
-        const project = { index, config, read };
-        const next = { ...getFirstAssertion(test, project), ...Object.fromEntries(like) };
-        list.set([...items, next]);
-        openAt([...at, items.length]);
-      }}
-    >
-      Add an assertion
-    </AddButton>
   );
 }
 

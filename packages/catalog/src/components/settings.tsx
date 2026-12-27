@@ -4,6 +4,7 @@ import { Editable, type Path } from "../editable";
 import { getGiven, getSettings, type Setting, type VariableOverrideRecord } from "./changes";
 import { Given } from "./given";
 import { useDefinition } from "./mutations";
+import { useRowKeys } from "./rowKeys";
 import { ConditionTree } from "./trees";
 import { EntityKey } from "./ui";
 import type { Base } from "./value";
@@ -85,6 +86,7 @@ function SettingRow(props: {
   const { setting, defaultValue, at, idPrefix } = props;
   const { name, entries, overrides } = setting;
   const definition = useDefinition();
+  const rowKeys = useRowKeys(overrides);
   const id = getSettingId(idPrefix, name);
   const base: Base = { value: defaultValue, when: "by default" };
   const whole = entries.find(({ path }) => path === "");
@@ -131,7 +133,7 @@ function SettingRow(props: {
             <div className="space-y-3 border-l border-edge pl-4">
               {overrides.map((override, index) => (
                 <Exception
-                  key={override.key || index}
+                  key={rowKeys[index]}
                   override={override}
                   at={[...at, "variableOverrides", name, index]}
                   name={name}

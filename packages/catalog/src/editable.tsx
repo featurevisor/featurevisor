@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { DatafileContent } from "@featurevisor/types";
 
+import type { PartOf } from "./components/assertionParts";
 import type { Command } from "./components/search";
 import type { Base } from "./components/value";
 import type { CatalogEntityType, EntityDetail } from "./types";
@@ -17,6 +18,8 @@ export type Listed =
   | "variable"
   | "variableOverride"
   | "assertion"
+  | "check"
+  | "child"
   | "mutation"
   | "issue";
 
@@ -68,9 +71,15 @@ export interface Places {
 
   /**
    * Words, such as a description. Where there are none, `offer` is a way to write some, which a row
-   * can have come and go with it.
+   * can have come and go with it. Of something new, the place that is `next` is opened after it.
    */
-  text: { at: Path; label: string; offer?: boolean | "with-row"; block?: boolean };
+  text: {
+    at: Path;
+    label: string;
+    offer?: boolean | "with-row";
+    block?: boolean;
+    next?: Path;
+  };
   /** What one of a list is called there, or is called `again` beside the place it has of its own */
   name: { at: Path; what: Listed; again?: boolean };
   /** Around one of a list, for its place in it and all that is to be done with it */
@@ -126,8 +135,15 @@ export interface Places {
   /** What kind of values something takes, and all that it asks of them */
   type: { at: Path };
   structure: { at: Path };
-  /** One situation of a spec and what is expected of it, by the place of its assertion */
-  assertion: { at: Path };
+  /**
+   * A part `of` one situation of a spec, or of what is expected of it, by the place of its
+   * assertion. A short one is `inLine` with others.
+   */
+  assertion: { at: Path; of: PartOf; label: string; inLine?: boolean };
+  /** What else a part of it may say, beside its title */
+  more: { at: Path; of: PartOf };
+  /** What one check of an assertion says, where one that names no variable is of `ownerVariable` */
+  check: { at: Path; ownerVariable?: string };
   /** What a target selects, and whom its datafiles are for */
   selection: object;
   /** Which schema each environment uses, for a schema that says so instead of rules */

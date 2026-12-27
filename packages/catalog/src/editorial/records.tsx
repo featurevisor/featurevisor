@@ -5,28 +5,9 @@ import { useCatalogIndex } from "../useCatalogIndex";
 import { EditArea } from "./parts";
 import type { Schema } from "./schemas";
 import { getEmbedSchema, getTargetSchema, joinTags, type Project } from "./shapes";
-import { RowComments } from "./texts";
 import { useConfig, useField, useOpened, useReader, useShown } from "./state";
-import { getAssertionSchema } from "./testShapes";
 import { equal, isObject, omit, stepOf, type Value } from "./values";
 import { ValueInput } from "./valueEditor";
-
-/** One assertion of a spec, as it is read until it is pressed, and then with all it says */
-export function AssertionControl({ at, children }: Places["assertion"] & React.PropsWithChildren) {
-  const test = useField<Value>([]).value || {};
-  return (
-    <>
-      <RowComments at={at} />
-      <RecordArea
-        at={at}
-        label="Edit this assertion"
-        getSchema={(project, value) => getAssertionSchema(project, test, value)}
-      >
-        {children}
-      </RecordArea>
-    </>
-  );
-}
 
 const NOT_SELECTION = ["key", "description", "metadata", "promotable"];
 

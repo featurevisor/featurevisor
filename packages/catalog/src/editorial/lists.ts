@@ -1,5 +1,5 @@
 import { pairItems } from "./merge";
-import { isRenamed, nameOf } from "./values";
+import { getAt, identityOf, isRenamed, nameOf, type Path } from "./values";
 
 /** An item that a list no longer has */
 export interface Gone {
@@ -56,15 +56,52 @@ export function orderLike(file: unknown[], now: unknown[], list?: string): unkno
     .map(({ item }) => item);
 }
 
-/** Where each item is now. One in the place of another is not that one, unless it says the same. */
+const paired = new WeakMap<unknown[], { file: unknown[]; pairs: Array<number | undefined> }>();
+
+/**
+ * Where each item is now. One in the place of another is not that one, unless it says the same. An
+ * assertion goes by its place even so, as what it says it is can be written anew like all of it.
+ */
 function pairSelves(file: unknown[], now: unknown[], list?: string) {
-  return pairItems(file, now, list).map((position, index) => {
+  const last = paired.get(now);
+  if (last?.file === file) return last.pairs;
+  const pairs = pairItems(file, now, list).map((position, index) => {
     if (position === undefined) return undefined;
     const [was, is] = [file[index], now[position]];
-    const isOther = nameOf(was, list) !== nameOf(is, list);
+    const isOther = identityOf(was, list) !== identityOf(is, list);
     const isInPlace = position === index && file.length === now.length;
     return isOther && !isRenamed(was, is, list, isInPlace) ? undefined : position;
   });
+  paired.set(now, { file, pairs });
+  return pairs;
+}
+
+/**
+ * The value that stands in `other` where a path leads in `value`. In a list it is what the item
+ * there was, wherever that is, as items may have been added, removed or moved.
+ */
+export function getCounterpart(value: unknown, other: unknown, path: Path): unknown {
+  let current = value;
+  let counterpart = other;
+  for (const [index, part] of path.entries()) {
+    if (Array.isArray(current) && Array.isArray(counterpart)) {
+      const position = Number(part);
+      const { length } = current;
+      const pairs = pairSelves(counterpart, current, String(path[index - 1]));
+      const from = pairs.indexOf(position);
+      current = current[position];
+      // A number that is not there any more is the one that has its place now
+      const isInPlace =
+        (typeof current === "number" || Array.isArray(current)) &&
+        pairs.length === length &&
+        pairs[position] === undefined;
+      counterpart = counterpart[from === -1 && isInPlace ? position : from];
+    } else {
+      current = getAt(current, [part]);
+      counterpart = getAt(counterpart, [part]);
+    }
+  }
+  return counterpart;
 }
 
 /**

@@ -1,6 +1,12 @@
+import { WHOLE as ROOT, withField, type PartOf } from "../components/assertionParts";
 import type { Option } from "./parts";
+import { getMatrixSchema } from "./matrix";
+import { MESSAGES } from "./rules";
 import {
+  adaptOperand,
   anything,
+  getChoices,
+  getFirstValue,
   getOperandSchema,
   getOperators,
   getPropertySchema,
@@ -10,6 +16,7 @@ import {
   takesList,
   takesNothing,
   takesPattern,
+  takesValue,
   type Schema,
 } from "./schemas";
 import {
@@ -22,7 +29,7 @@ import {
   STRING,
   type Project,
 } from "./shapes";
-import { isObject, omit, type Value } from "./values";
+import { getAt, isObject, omit, type Value } from "./values";
 
 /**
  * What the assertions of a spec may say, told as schemas, so that they are changed as any other
@@ -52,10 +59,67 @@ const listOf = (noun: string, items: Schema, description: string): Schema => ({
 const toNames = (value: unknown, property: string) =>
   Array.isArray(value) ? value.map((each) => String((each as Value)[property])) : [];
 
+/** The order in which the fields of an assertion are written, whatever its spec is for */
+export const ASSERTION_FIELDS = [
+  "key",
+  "description",
+  "promotable",
+  "matrix",
+  "environment",
+  "target",
+  "at",
+  "context",
+  "stickyFeatures",
+  "stickyVariables",
+  "value",
+  "defaultVariationValue",
+  "defaultVariableValues",
+  "defaultVariableValue",
+  "expectedToBeEnabled",
+  "expectedToMatch",
+  "expectedVariation",
+  "expectedVariables",
+  "expectedValue",
+  "expectedEvaluations",
+  "expectedEvaluation",
+  "expectedToBeValid",
+  "expectedIssues",
+  "expectedConstraints",
+  "expectedExcluded",
+  "checks",
+  "children",
+];
+
+/** and those of a check */
+export const CHECK_FIELDS = [
+  "feature",
+  "segment",
+  "variable",
+  "key",
+  "description",
+  "path",
+  "operator",
+  "value",
+  "compareTo",
+  "regexFlags",
+  "enabled",
+  "variation",
+  "matches",
+  "and",
+  "or",
+  "not",
+];
+
+/** With what it did not say before in its place, in whichever order that was said */
+export const inPlace = (before: Value, next: Value, order: string[]): Value =>
+  Object.keys(next)
+    .filter((name) => !(name in before))
+    .reduce((value, name) => withField(omit(value, name), name, next[name], order), next);
+
 /** What one assertion of a spec may say, by what the spec is for */
 export function getAssertionSchema(project: Project, test: Value, assertion: Value): Schema {
-  const { index, config } = project;
-  return object({
+  const { index, config, read } = project;
+  const properties = {
     description: describe(STRING, "what it is about"),
     environment: describe(oneOf(config?.environments || undefined), "where it is evaluated"),
     target: describe(oneOf(keysOf(index, "target")), "whose datafile is read"),
@@ -84,12 +148,42 @@ export function getAssertionSchema(project: Project, test: Value, assertion: Val
             "instances that go on from this one",
           ),
     ...getSticky(project),
+    promotable: BOOLEAN,
+  };
+  return object({
+    ...properties,
     matrix: describe(
-      { type: "object", additionalProperties: { type: "array", items: {} } },
+      getMatrixSchema(assertion, properties, read),
       "the same for each of several values",
     ),
-    promotable: BOOLEAN,
   });
+}
+
+/** What a part of an assertion may say, with paths in one piece as it is read: see `takePart` */
+export function getPartSchema(
+  properties: Record<string, Schema>,
+  of: PartOf,
+  paths: string[] = [],
+): Schema | undefined {
+  if (typeof of === "string") return properties[of];
+  const path: Schema = { type: "string", enum: [...paths, ROOT], isOpen: true };
+  const withPath = (schema: Schema) => {
+    const items = schema.items as Schema;
+    return items.type === "array"
+      ? { ...schema, items: path }
+      : { ...schema, items: { ...items, properties: { ...(items.properties as Value), path } } };
+  };
+  return object(
+    Object.fromEntries(
+      Object.entries(of).map(([name, field]) => [
+        name,
+        properties[field] &&
+          (["expectedIssues", "expectedConstraints", "expectedExcluded"].includes(field)
+            ? withPath(properties[field])
+            : properties[field]),
+      ]),
+    ),
+  );
 }
 
 function getExpectations(project: Project, test: Value): Record<string, Schema | undefined> {
@@ -128,19 +222,24 @@ function getExpectations(project: Project, test: Value): Record<string, Schema |
   }
   if ("segment" in test) return { expectedToMatch: BOOLEAN };
   if ("schema" in test) {
+    const schema = read("schema", String(test.schema));
+    // Its own as well as those that every schema has, as in any of its environments
+    const ofEach = (value: unknown) => (isObject(value) ? Object.values(value) : [value]).flat();
+    const own = ofEach(schema?.issues).flatMap((issue) =>
+      isObject(issue) ? [String(issue.code ?? issue.key ?? "")] : [],
+    );
+    const codes = [...new Set([...own.filter(Boolean), ...Object.keys(MESSAGES)])];
+    const mutations = toNames(ofEach(schema?.mutations).filter(isObject), "key");
     return {
-      value: describe(
-        loosen(read("schema", String(test.schema)), project),
-        "what is validated, right or wrong",
-      ),
+      value: describe(loosen(schema, project), "what is validated, right or wrong"),
       expectedToBeValid: BOOLEAN,
       expectedIssues: listOf(
         "issue",
         {
           ...object({
             path: PATH,
-            code: STRING,
-            mutation: STRING,
+            code: { type: "string", enum: codes, isOpen: true },
+            mutation: describe(oneOf(mutations), "that asked for it"),
             message: STRING,
             params: anything({}),
           }),
@@ -264,7 +363,7 @@ function getEvaluationSchema(
 const LOGIC = ["and", "or", "not"] as const;
 
 /** One check: whether a feature is on, whether a segment matches, or what a variable compares to */
-function getCheckShape(project: Project): Schema {
+export function getCheckShape(project: Project): Schema {
   return {
     type: "object",
     starts: () => listCheckStarts(project),
@@ -273,7 +372,7 @@ function getCheckShape(project: Project): Schema {
 }
 
 /** Everything a check can be about, with the least it has to say of each */
-function listCheckStarts({ index }: Project): Array<Option & { first: unknown }> {
+export function listCheckStarts({ index }: Project): Array<Option & { first: unknown }> {
   const list = (kind: "feature" | "variable" | "segment", start: (key: string) => Value) =>
     (index?.entities[kind] || [])
       .filter(({ archived }) => !archived)
@@ -292,6 +391,52 @@ function listCheckStarts({ index }: Project): Array<Option & { first: unknown }>
     { value: "not", label: "the opposite of", detail: "not", first: { not: [] } },
   ];
 }
+
+/** What each part of a check may be, which is of `owner` where it names no other variable */
+export function getCheckParts(
+  project: Project,
+  check: Value,
+  owner?: string,
+): Record<string, Schema> {
+  const isOfOwner = owner && !("segment" in check || "feature" in check || "variable" in check);
+  const { properties } = describeCheck(project, isOfOwner ? { variable: owner, ...check } : check);
+  return (properties || {}) as Record<string, Schema>;
+}
+
+/**
+ * A comparison that was just changed in one of its parts, with the others that go with it: an
+ * operator that what it compares has, and the value it had unless that is none of its kind now. The
+ * first one it has then is what the variable is by default.
+ */
+export function settleCheck(project: Project, said: Value, before: Value, owner?: string): Value {
+  const operators = (getChoices(getCheckParts(project, said, owner).operator) || []) as string[];
+  const operator = operators.includes(String(said.operator)) ? String(said.operator) : operators[0];
+  const settled: Value = { ...said, operator };
+  if (takesNothing(operator)) return omit(settled, "value", "compareTo", "regexFlags");
+  const parts = getCheckParts(project, settled, owner);
+  const next = parts.regexFlags ? settled : omit(settled, "regexFlags");
+  if ("compareTo" in next)
+    return parts.compareTo ? next : settleCheck(project, omit(next, "compareTo"), before, owner);
+  const value = adaptOperand(next.value, String(before.operator ?? ""), operator);
+  const isKept =
+    takesValue(parts.value, value, project.read) ||
+    (typeof value === "string" && value.includes("${{"));
+  if (isKept) return { ...next, value };
+  const { root, path } = getCompared(project, owner ? { variable: owner, ...next } : next);
+  const usual = adaptOperand(getAt(root?.defaultValue, path), "equals", operator);
+  const isUsual = !takesPattern(operator) && takesValue(parts.value, usual, project.read);
+  return { ...next, value: isUsual ? usual : getFirstValue(parts.value, project.read) };
+}
+
+/** To add a check and to say the first of it, which is one step to take back */
+export const NEW_CHECK = "new check";
+
+/**
+ * A comparison that nobody has said anything of yet: that what it reads is what it is by default,
+ * which is there to be typed over, or that it exists where that is all there is to ask of it
+ */
+export const beginCheck = (project: Project, check: Value, owner?: string): Value =>
+  settleCheck(project, { ...omit(check, "value"), operator: "equals" }, {}, owner);
 
 function describeCheck(project: Project, check: Value): Schema {
   const { index, read } = project;
@@ -393,7 +538,7 @@ function getCompared({ read }: Project, reference: Value) {
     : typeof reference.path === "string" && reference.path
       ? reference.path.split(".")
       : [];
-  return { root, schema: getPropertySchema(root, path, read) };
+  return { root, path, schema: getPropertySchema(root, path, read) };
 }
 
 /** The same fields with nothing asked of them, as being wrong is what much of a spec is for */

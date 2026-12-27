@@ -38,12 +38,17 @@ const SLOW = 250;
 /**
  * Changes as a reader counts them. A text that was typed is one, and so is an expression, however
  * many of its conditions it changed, a value that is told in another way than it was, and an item
- * that went from one list to another.
+ * that went from one list to another. What a matrix fills in is a part of having one.
  */
 export function countChanges({ draft }: Entry) {
   if (!draft) return 0;
   const base = draft.text?.value ?? draft.base.value;
-  const patch = createPatch(base, draft.value);
+  const all = createPatch(base, draft.value);
+  const varied = all.flatMap(({ path }) => path.match(/^(.*)\/matrix(?=\/|$)/)?.[1] ?? []);
+  const isFilledIn = ({ path }: (typeof all)[number]) =>
+    varied.some((owner) => path.startsWith(`${owner}/`)) &&
+    [draft.value, base].some((each) => String(find(each, path)).includes("${{"));
+  const patch = all.filter((each) => !isFilledIn(each));
   const isTold = (one: string, op: string) =>
     patch.some((each) => each.op === op && getTold(each.path) === one);
   // Told by its changes from now on, or whole again, it keeps its place in the file

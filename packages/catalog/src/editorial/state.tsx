@@ -13,6 +13,7 @@ import type { CatalogEntityType, CatalogManifest, EntityDetail } from "../types"
 import { execute, idOf, type Definition } from "./client";
 import { createDrafts, type Drafts, type Entry } from "./drafts";
 import { followNames } from "./follow";
+import { getCounterpart } from "./lists";
 import { merge } from "./merge";
 import { fromPointer } from "./patch";
 import type { Read } from "./schemas";
@@ -23,7 +24,6 @@ import {
   equal,
   expand,
   getAt,
-  getCounterpart,
   identityOf,
   withOwnEntry,
   type Path,
@@ -483,8 +483,12 @@ export function useIsWriting() {
   );
 }
 
-/** Places that can be opened from elsewhere, and one that is to open once it is on the page */
-const openers = new Map<string, (hint?: string) => void>();
+type Opener = (hint?: string) => void;
+/**
+ * Places that can be opened from elsewhere, and one that is to open once it is on the page. What is
+ * shown more than once, as in every case of a matrix, is opened where it comes first.
+ */
+const openers = new Map<string, Opener[]>();
 let awaited: { id: string; hint?: string } | undefined;
 const toId = (at: Path) => at.join("\u0000");
 
@@ -495,14 +499,14 @@ export function openAt(at: Path, hint?: string) {
   // Whoever is there once what was just changed is drawn, as a row may only then have its place.
   // One that is still to come, as after leaving for another page, finds it waiting.
   window.setTimeout(() => {
-    const open = openers.get(id);
+    const [open] = openers.get(id) || [];
     if (!open || awaited !== wanted) return;
     awaited = undefined;
     open(hint);
   });
 }
 
-export function useOpened(at: Path, open: (hint?: string) => void) {
+export function useOpened(at: Path, open: Opener) {
   const id = toId(at);
   const latest = React.useRef(open);
   React.useEffect(() => {
@@ -510,14 +514,16 @@ export function useOpened(at: Path, open: (hint?: string) => void) {
   });
   React.useEffect(() => {
     const opener = (hint?: string) => latest.current(hint);
-    openers.set(id, opener);
+    openers.set(id, [...(openers.get(id) || []), opener]);
     if (awaited?.id === id) {
       const { hint } = awaited;
       awaited = undefined;
       opener(hint);
     }
     return () => {
-      if (openers.get(id) === opener) openers.delete(id);
+      const others = openers.get(id)!.filter((each) => each !== opener);
+      if (others.length > 0) openers.set(id, others);
+      else openers.delete(id);
     };
   }, [id]);
 }

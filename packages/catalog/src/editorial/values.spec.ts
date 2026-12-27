@@ -3,7 +3,6 @@ import {
   equal,
   expand,
   getAt,
-  getCounterpart,
   stepOf,
   readLoose,
   withOwnEntry,
@@ -127,69 +126,6 @@ describe("expand", () => {
       promotable: false,
       assertions: [{ description: "Pays", checks: [] }],
     });
-  });
-});
-
-describe("getCounterpart", () => {
-  test("finds an item by its name, wherever it is by now", () => {
-    const before = {
-      rules: [
-        { key: "a", percentage: 1 },
-        { key: "b", percentage: 2 },
-      ],
-    };
-    const after = { rules: [{ key: "b", percentage: 9 }] };
-    expect(getCounterpart(after, before, ["rules", 0, "percentage"])).toBe(2);
-  });
-
-  test("has none for one that is new", () => {
-    expect(
-      getCounterpart(
-        { rules: [{ key: "new", percentage: 1 }] },
-        { rules: [{ key: "old", percentage: 2 }] },
-        ["rules", 0],
-      ),
-    ).toBeUndefined();
-  });
-
-  test("finds one that is only called otherwise, unless that one is still there", () => {
-    const old = { key: "old", percentage: 2 };
-    const copy = { key: "copy", percentage: 2 };
-    const read = (rules: unknown[]) =>
-      getCounterpart({ rules }, { rules: [{ key: "first" }, old] }, ["rules", 0]);
-    expect(read([copy])).toBe(old);
-    expect(read([copy, old])).toBeUndefined();
-  });
-
-  test("knows a variation in its place by another name and with another share", () => {
-    const variation = (value: string, weight: number, more = {}) => ({ value, weight, ...more });
-    const before = { variations: [variation("control", 50), variation("roomy", 50)] };
-    const read = (variations: unknown[]) =>
-      getCounterpart({ variations }, before, ["variations", variations.length - 1, "value"]);
-    expect(read([variation("control", 40), variation("airy", 60)])).toBe("roomy");
-    // One more after both is new, whatever it says
-    expect(read([...before.variations, variation("airy", 0)])).toBeUndefined();
-    expect(
-      read([variation("control", 40), variation("airy", 60, { description: "Other" })]),
-    ).toBeUndefined();
-  });
-
-  test("goes by what an assertion says it is, or by its place once that is rewritten", () => {
-    const before = { assertions: [{ description: "One" }, { description: "Two", at: 5 }] };
-    expect(
-      getCounterpart({ assertions: [{ description: "Two", at: 9 }] }, before, [
-        "assertions",
-        0,
-        "at",
-      ]),
-    ).toBe(5);
-    expect(
-      getCounterpart(
-        { assertions: [{ description: "One" }, { description: "Second", at: 5 }] },
-        before,
-        ["assertions", 1, "description"],
-      ),
-    ).toBe("Two");
   });
 });
 

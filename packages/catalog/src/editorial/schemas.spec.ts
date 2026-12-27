@@ -11,6 +11,7 @@ import {
   getOperators,
   getPropertySchema,
   getValueKind,
+  listFields,
   listProperties,
   resolveSchema,
   settleBranch,
@@ -113,6 +114,26 @@ describe("a schema", () => {
     expect(getPropertySchema(user, ["address", "country"], read)).toEqual(country);
     expect(getPropertySchema(user, ["address", "city"], read)).toBeUndefined();
     expect(listProperties(user, read)).toEqual(["address.street", "address.country"]);
+  });
+
+  test("has the fields of each of its forms, beside those that all of them have", () => {
+    const form = (method: string, field: string) => ({
+      type: "object",
+      properties: { method: { const: method }, [field]: { type: "string" } },
+    });
+    const payment = {
+      type: "object",
+      properties: { method: { type: "string" }, billing: { schema: "address" } },
+      oneOf: [form("card", "token"), form("bank", "iban")],
+    };
+    expect(listFields(payment, read)).toEqual([
+      "method",
+      "billing.street",
+      "billing.country",
+      "token",
+      "iban",
+    ]);
+    expect(listFields({ type: "string" }, read)).toEqual([]);
   });
 });
 

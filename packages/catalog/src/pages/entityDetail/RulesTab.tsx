@@ -10,6 +10,7 @@ import {
   Notice,
 } from "../../components/ui";
 import { ConditionTree, RootConditionsBox, SharedConditionView } from "../../components/trees";
+import { useRowKeys } from "../../components/rowKeys";
 import { ValueParts } from "../../components/value";
 import { ForceOutcome, RuleValues, RuleVariation } from "../../components/variations";
 import { parseEntityConditions, type ConditionNode } from "../../components/conditionExpression";
@@ -294,6 +295,7 @@ function RuleList(props: {
 }) {
   const what = props.isRules ? "rule" : "force";
   const variations = props.featureVariations || [];
+  const rowKeys = useRowKeys(props.rows, props.idPrefix.join("-"));
   // Without any, a rule says who gets the feature and how many of them, and that is all
   const hasVariations =
     props.isRules &&
@@ -323,7 +325,7 @@ function RuleList(props: {
             const ruleId = slugifyFragment([...props.idPrefix, ruleKey].filter(Boolean).join("-"));
 
             return (
-              <Editable key={row.key || index} kind="row" at={at} what={what}>
+              <Editable key={rowKeys[index]} kind="row" at={at} what={what}>
                 <section
                   className={`grid gap-x-4 @4xl:gap-x-6 gap-y-4 p-4 @2xl:items-start ${columns}`}
                 >

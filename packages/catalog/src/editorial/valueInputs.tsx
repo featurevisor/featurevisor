@@ -2,13 +2,15 @@ import * as React from "react";
 
 import { CodeEditor } from "../components/codeEditor";
 import { ColorSwatch } from "../components/colorSwatch";
-import { Icon } from "../components/icons";
+import { Icon, KindIcon } from "../components/icons";
 import { getWordsClass, isBase, tellBrief, WORD_CLASS, type Base } from "../components/value";
 import { isPlain } from "../components/valueShape";
 import { moveItem } from "./arrange";
 import { highlightSource } from "./highlightSource";
 import { EditIcon } from "./icons";
+import { canBeMoment, readMoment, toPicked, type Takes } from "./moments";
 import {
+  Hint,
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
   INLINE_FIELD_CLASS,
@@ -135,7 +137,7 @@ export function ChoiceInput(props: {
       create={props.schema?.isOpen ? (typed) => `Use ${typed}` : undefined}
       initiallyOpen={Boolean(props.autoFocus) && value === undefined}
       className={`${INLINE_BUTTON_CLASS} font-mono text-xs leading-[inherit] ${
-        isChoice(choices, value) ? "" : "text-faint"
+        isChoice(choices, value) || (props.schema?.isOpen && value) ? "" : "text-faint"
       }`}
     >
       {value === undefined || (value === "" && chosen < 0) ? (
@@ -159,21 +161,15 @@ const toLocal = (time: number) =>
   new Date(time - new Date(time).getTimezoneOffset() * 60_000).toISOString();
 
 /**
- * The browser's own picker, which knows how its reader writes dates. The file has them in UTC, and
- * so has the field unless what is beside it is in the reader's own time.
+ * The browser's own field for a moment, in the time and the order that its reader has them in. For
+ * one that is read in words rather than as its file has it, such as when something is due.
  */
 export function DateInput(props: {
   label: string;
   value: unknown;
   onChange: (value: string) => void;
-  withTime?: boolean;
-  isLocal?: boolean;
-  autoFocus?: Focus;
 }) {
-  const { withTime = true, isLocal } = props;
-  const text = typeof props.value === "string" ? props.value : "";
-  const time = Date.parse(text);
-  const iso = Number.isNaN(time) ? "" : isLocal ? toLocal(time) : new Date(time).toISOString();
+  const time = Date.parse(typeof props.value === "string" ? props.value : "");
   // What the field has while it is typed in, until something else becomes the value
   const [last, setLast] = React.useState<{ typed: string; value: unknown }>();
 
@@ -182,16 +178,20 @@ export function DateInput(props: {
       className={`${INLINE_FIELD_CLASS} flex-wrap items-baseline gap-x-1 text-xs leading-[inherit]`}
     >
       <input
-        type={withTime ? "datetime-local" : "date"}
+        type="datetime-local"
         aria-label={props.label}
-        autoFocus={Boolean(props.autoFocus)}
-        value={last && last.value === props.value ? last.typed : iso.slice(0, withTime ? 16 : 10)}
+        value={
+          last && last.value === props.value
+            ? last.typed
+            : Number.isNaN(time)
+              ? ""
+              : toLocal(time).slice(0, 16)
+        }
         onChange={(event) => {
           const typed = event.target.value;
           // Taken apart, or with only the first digits of its year, it is no date to write down
           const isWhole = /^[1-9]/.test(typed);
-          const day = isWhole && isLocal ? new Date(typed).toISOString().slice(0, 16) : typed;
-          const value = !isWhole ? props.value : withTime ? `${day}:00Z` : day;
+          const value = isWhole ? `${new Date(typed).toISOString().slice(0, 16)}:00Z` : props.value;
           setLast({ typed, value });
           if (isWhole) props.onChange(value as string);
         }}
@@ -199,7 +199,77 @@ export function DateInput(props: {
         // Touched anywhere it opens the same as its icon does
         className="bg-transparent font-mono text-text outline-none dark:[color-scheme:dark] pointer-coarse:[&::-webkit-calendar-picker-indicator]:hidden"
       />
-      {withTime && !isLocal && <span className="text-faint">UTC</span>}
+    </span>
+  );
+}
+
+/**
+ * A day or a moment as its file has it, typed as any text is. Beside it the browser's own picker,
+ * for whoever would rather point at one.
+ */
+export function MomentInput(props: {
+  label: string;
+  value: unknown;
+  onChange: (value: string) => void;
+  takes: Takes;
+  autoFocus?: Focus;
+  /** In a cell, which has no room of its own for what is beside it */
+  isQuiet?: boolean;
+}) {
+  const { takes, value } = props;
+  const picker = React.useRef<HTMLInputElement | null>(null);
+  // Along with what it came to, as it gives way once something else is there
+  const [last, setLast] = React.useState<{ text: string; value: unknown }>();
+  const typed = last && last.value === value ? last.text : undefined;
+  const isRefused = typed !== undefined && !canBeMoment(typed, takes);
+  const example = takes === "day" ? "2027-01-31" : "2027-01-31T10:00:00Z";
+  const label = takes === "day" ? "Choose a day" : "Choose a day and time";
+  return (
+    <span className="relative inline-flex max-w-full items-baseline gap-1 font-mono text-xs leading-[inherit]">
+      <span
+        className={`${INLINE_FIELD_CLASS} relative ${isRefused ? "focus-within:!ring-danger" : ""}`}
+      >
+        <TypedText
+          label={props.label}
+          value={typed ?? (value === undefined ? "" : String(value))}
+          placeholder={example}
+          autoFocus={props.autoFocus}
+          invalid={isRefused}
+          onChange={(text) => {
+            const next = readMoment(text, takes) ?? value;
+            setLast({ text, value: next });
+            if (next !== value) props.onChange(next as string);
+          }}
+          onBlur={() => setLast(undefined)}
+        />
+        {isRefused && <Hint>As in {example}</Hint>}
+      </span>
+      <span
+        className={`choice-mark relative self-center transition-opacity ${props.isQuiet ? "-mr-6" : ""}`}
+      >
+        {/* Where what it opens stands */}
+        <input
+          ref={picker}
+          type={takes === "day" ? "date" : "datetime-local"}
+          tabIndex={-1}
+          aria-hidden="true"
+          value={toPicked(String(value ?? ""), takes)}
+          onChange={({ target }) => {
+            const next = readMoment(target.value, takes);
+            if (next) props.onChange(next);
+          }}
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-0 dark:[color-scheme:dark]"
+        />
+        <button
+          type="button"
+          aria-label={label}
+          data-tip={label}
+          onClick={() => picker.current?.showPicker()}
+          className={`relative ${ICON_BUTTON_CLASS} !h-5 !w-5`}
+        >
+          <KindIcon kind="deadlines" className="h-3.5 w-3.5" />
+        </button>
+      </span>
     </span>
   );
 }
@@ -469,7 +539,10 @@ export function PlainList(props: {
             value={draft}
             placeholder="add"
             onChange={(text) => (separator.test(text) ? add(text) : setDraft(text))}
-            onDone={(kept) => (kept ? add(draft) : setDraft(""))}
+            onDone={(kept) => {
+              if (!kept) return draft === "" ? "leave" : setDraft("");
+              add(draft);
+            }}
             onBlur={() => add(draft)}
             autoFocus={Boolean(props.autoFocus) && items.length === 0}
             className="font-mono text-xs leading-5 text-text"

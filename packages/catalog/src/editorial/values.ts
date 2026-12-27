@@ -193,42 +193,6 @@ export function isRenamed(
   return equal(withoutName(was), withoutName(is));
 }
 
-/**
- * The value that stands in `other` where a path leads in `value`. In a list it is the item of the
- * same name, wherever it is, as items may have been added, removed or moved.
- */
-export function getCounterpart(value: unknown, other: unknown, path: Path): unknown {
-  let current = value;
-  let counterpart = other;
-  for (const [index, part] of path.entries()) {
-    if (Array.isArray(current) && Array.isArray(counterpart)) {
-      const list = path[index - 1];
-      const item = current[Number(part)];
-      const name = nameOf(item, list);
-      const position = Number(part);
-      const isAsLong = current.length === counterpart.length;
-      const names = current.map((each) => nameOf(each, list));
-      counterpart =
-        name === undefined
-          ? counterpart[position]
-          : (counterpart.find((candidate) => nameOf(candidate, list) === name) ??
-            // An assertion that says it is something else by now is still the one in its place
-            (list === "assertions" && isAsLong
-              ? counterpart[position]
-              : counterpart.find(
-                  (candidate, index) =>
-                    !names.includes(nameOf(candidate, list)) &&
-                    isRenamed(candidate, item, list, isAsLong && index === position),
-                )));
-      current = item;
-    } else {
-      current = getAt(current, [part]);
-      counterpart = getAt(counterpart, [part]);
-    }
-  }
-  return counterpart;
-}
-
 /** What text says, read as a person would: `12` is a number, and `"12"` is text that says so */
 export function readLoose(text: string): unknown {
   if (!needsQuotes(text) && !/^\s*["[{]/.test(text)) return text;

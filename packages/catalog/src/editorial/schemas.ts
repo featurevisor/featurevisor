@@ -220,6 +220,20 @@ export function listProperties(schema: Schema | undefined, read: Read, depth = 3
   });
 }
 
+/** and what it may have in any of its forms, which an issue may be about */
+export function listFields(schema: Schema | undefined, read: Read, depth = 3): string[] {
+  const resolved = resolveSchema(schema, read);
+  const forms = getBranches(resolved, read) ?? [resolved];
+  const fields = forms.flatMap((form) => {
+    if (!isObject(form?.properties) || depth === 0) return [];
+    return Object.entries(form.properties).flatMap(([key, each]) => {
+      const nested = listFields(each as Schema, read, depth - 1);
+      return nested.length > 0 ? nested.map((rest) => `${key}.${rest}`) : [key];
+    });
+  });
+  return [...new Set(fields)];
+}
+
 /** A value to start from, with no more in it than the schema asks for */
 export function getFirstValue(schema: Schema | undefined, read: Read, depth = 4): unknown {
   const resolved = resolveSchema(shapeOf(schema, undefined), read);
@@ -420,6 +434,32 @@ export function adaptOperand(value: unknown, from: string, to: string): unknown 
   if (takesPattern(from) !== takesPattern(to)) return undefined;
   if (takesList(to)) return Array.isArray(value) ? value : [value];
   return Array.isArray(value) ? value[0] : value;
+}
+
+/** Whether a value is of the kind a schema takes, and one of its choices where it has those */
+export function takesValue(schema: Schema | undefined, value: unknown, read: Read): boolean {
+  if (value === undefined) return false;
+  const resolved = resolveSchema(schema, read);
+  const choices = getChoices(resolved);
+  if (choices && !resolved?.isOpen) return isChoice(choices, value);
+  switch (getValueKind(resolved)) {
+    case "array":
+      return (
+        Array.isArray(value) &&
+        value.every((item) => takesValue(resolved?.items as Schema | undefined, item, read))
+      );
+    case "object":
+      return isObject(value);
+    case "number":
+      return typeof value === "number";
+    case "boolean":
+      return typeof value === "boolean";
+    case "string":
+    case "semver":
+    case "date":
+      return typeof value === "string";
+  }
+  return true;
 }
 
 export function isChoice(choices: unknown[] | undefined, value: unknown) {

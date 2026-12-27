@@ -314,7 +314,7 @@ export function LabelValueBadge(props: {
 
   if (props.compact) {
     return (
-      <span className="inline-flex h-5 shrink-0 items-center gap-1 text-xs leading-none">
+      <span className="inline-flex h-5 shrink-0 items-center gap-1 text-xs leading-5">
         <span className="text-faint">{props.label}</span>
         <span className="text-muted">{valueContent}</span>
       </span>

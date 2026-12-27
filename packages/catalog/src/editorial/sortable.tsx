@@ -29,8 +29,8 @@ export interface Shift {
 /** How items look when they are lifted: rows of one card, cards themselves, or what has no ground */
 type Look = "rows" | "cards" | "loose";
 
-/** What of an item can have the keyboard, in the order it is in */
-const FOCUSABLE = "button, textarea, input, [tabindex='0']";
+/** What of an item can have the keyboard, in the order it is in, but for the marks that come and go */
+const FOCUSABLE = "button:not([data-put-back]), textarea, input, [tabindex='0']";
 
 /** The items of a list, which its parent has as its own children */
 const getRows = (parent: Element) => [

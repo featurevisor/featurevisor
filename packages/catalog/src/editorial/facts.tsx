@@ -452,7 +452,6 @@ export function DeadlineControl({ at, children }: Places["deadline"] & React.Pro
         <p className="flex items-center gap-2 px-4 pb-3 text-xs text-muted">
           Due
           <DateInput
-            isLocal
             label="When it is due"
             value={by.value}
             onChange={(next) => by.set(next, "date")}

@@ -9,6 +9,7 @@ export const NAMED_BY: Partial<Record<Places["name"]["what"], string>> = {
   variation: "value",
   mutation: "key",
   issue: "key",
+  check: "key",
 };
 
 /** What each of a list goes by, or the names there are in an object */
