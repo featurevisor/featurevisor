@@ -35,10 +35,17 @@ async function failures(stage: Stage, test: ReportCase): Promise<InstructionIssu
         ...(error.path?.length ? { path: keyedPointer(value, error.path) } : {}),
         ...(file ? { file } : {}),
         details: {
+          case: description,
           ...(environment ? { environment } : {}),
           ...(target ? { target } : {}),
           // copied, since the report is remembered and the answer is the caller's
-          ...clone({ context, expected: error.expected, actual: error.actual }),
+          ...clone({
+            context,
+            expected: error.expected,
+            actual: error.actual,
+            // what is wrong with a value that was expected to be valid
+            ...(error.details?.issues ? { issues: error.details.issues } : {}),
+          }),
         },
       }) as InstructionIssue,
   );

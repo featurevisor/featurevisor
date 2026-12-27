@@ -100,6 +100,18 @@ describe("core: structured test reporting", () => {
     expect(report.cases[0].errors[0].message).toBe("Check did not match");
   });
 
+  it("points at the expectation of a schema's assertion that did not hold", () => {
+    const { test, result } = fixture("schema");
+    const [assertion] = result.assertions;
+    const field = "expectedIssues";
+    assertion.errors = [{ type: "schema", expected: [], actual: [], details: { field } }];
+    const pathOf = () => createReportSpec(test, result).cases[0].errors[0].path;
+    expect(pathOf()).toEqual(["assertions", 4, "expectedIssues"]);
+    // Without its schema in the datafile it is none of them
+    assertion.errors = [{ type: "schema", expected: "limits", actual: undefined }];
+    expect(pathOf()).toEqual(["assertions", 4]);
+  });
+
   it("retains an explicitly supplied project directory for commands run outside the project", () => {
     const { test, result } = fixture();
     const report = createReportSpec(test, result, { rootDirectoryPath: "../my project" });

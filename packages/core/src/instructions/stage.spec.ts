@@ -748,7 +748,12 @@ type: string
           test: "checkout",
           path: "/assertions/0/expectedToBeEnabled",
           file: "tests/checkout.spec.yml",
-          details: { context: { userId: "user-1", country: "de" }, expected: false, actual: true },
+          details: {
+            case: expect.stringContaining("is off for everyone else"),
+            context: { userId: "user-1", country: "de" },
+            expected: false,
+            actual: true,
+          },
         },
       ],
     });
