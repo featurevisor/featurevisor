@@ -158,6 +158,7 @@ function keepHeadings(items: Written[], kept: (index: number) => boolean) {
       next = item;
     } else if (next && heading) {
       next.commentBefore = [heading, next.commentBefore].filter(Boolean).join("\n");
+      item.commentBefore = item.commentBefore?.slice(heading.length + 1);
       next.spaceBefore = item.spaceBefore;
     }
   }
@@ -256,6 +257,58 @@ function assign(doc: Document, current: unknown, value: unknown): unknown {
 }
 
 /**
+ * Lets an item that goes from one list to another take its comments along, and how it is written,
+ * as moving its lines would. One that left a list is the one that is new in another when they
+ * hold the same, or are of one name and share more than that.
+ */
+function carryMoved(doc: Document): (node: unknown) => void {
+  const known = new Set<unknown>();
+  const findItems = (root: unknown) => {
+    const found = new Set<Node>();
+    visit(root as Node, {
+      Seq: (_, { items }) => items.forEach((item) => isMap(item) && found.add(item)),
+    });
+    return found;
+  };
+  findItems(doc).forEach((item) => known.add(item));
+
+  return (root) => {
+    const now = findItems(root);
+    const left = new Map<unknown, Record<string, unknown>>();
+    for (const item of known) if (!now.has(item as Node)) left.set(item, (item as Node).toJS(doc));
+    if (left.size === 0) return;
+    const nameless = (value: Record<string, unknown>) => ({ ...value, key: undefined });
+    const isAlike = (one: Record<string, unknown>, other: Record<string, unknown>) =>
+      keyOf(one) !== undefined &&
+      keyOf(one) === keyOf(other) &&
+      Object.keys(one).some((name) => name !== "key" && jsonEqual(one[name], other[name]));
+
+    visit(root as Node, {
+      Seq(_, { items }) {
+        items.forEach((item, i) => {
+          if (!isMap(item) || known.has(item)) return;
+          const value = item.toJS(doc) as Record<string, unknown>;
+          const all = [...left];
+          const [from] =
+            all.find(([, other]) => jsonEqual(other, value)) ??
+            all.find(([, other]) => jsonEqual(nameless(other), nameless(value))) ??
+            all.find(([, other]) => isAlike(value, other)) ??
+            [];
+          if (!from) return;
+          const moved = assign(doc, from, value) as Written;
+          // It stands among the others there as a new one does
+          moved.spaceBefore = (item as Written).spaceBefore;
+          items[i] = moved as never;
+          left.delete(from);
+          // and has what is in it with it
+          findItems(from).forEach((inside) => left.delete(inside));
+        });
+      },
+    });
+  };
+}
+
+/**
  * A file with its value changed, or undefined when it does not parse or the change cannot be
  * written as an edit of it. YAML aliases stay where the edited file then reads as the value, and
  * are otherwise all written out in full first.
@@ -270,7 +323,9 @@ function edit(original: string, value: unknown, parser: CustomParser) {
         visit(doc, { Node: (_, node: Written) => void delete node.anchor });
       }
       const flow = parser === parsers.yml ? flowAlike(doc) : undefined;
+      const carry = carryMoved(doc);
       doc.contents = assign(doc, doc.contents, value) as Document["contents"];
+      carry(doc.contents);
       flow?.(doc.contents);
       if (jsonEqual(doc.toJS(), value)) return render(original, doc, parser);
     } catch {

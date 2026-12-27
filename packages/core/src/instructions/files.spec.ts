@@ -33,6 +33,31 @@ variables:
   size: 4.0
 `;
 
+const NESTED = `overrides:
+  production:
+    # The Low Countries
+    - key: benelux
+      conditions: markets.benelux
+      value: 1
+      overrides:
+        # Only until spring
+        - key: phones
+          conditions: platforms.ios # and iPad
+          value: 2
+
+    # North of Mexico
+
+    # Agreed with finance
+    - key: america
+      conditions: markets.america
+      value: 4.0 # dollars
+
+    # Everybody else
+    - key: rest
+      conditions: "*"
+      value: 5
+`;
+
 describe("writing a changed value into its file", () => {
   const config = getProjectConfig(path.resolve(__dirname, "../../../../examples/example-1"));
   const change = (original: string, edit: (value: any) => void) => {
@@ -231,5 +256,68 @@ rules: # from the top
     const text = change(original, (value) => value.users.unshift("user-new"));
     // compared here, since Jest takes minutes to print a difference this long
     expect(text === original.replace("users:\n", "users:\n  - user-new\n")).toBe(true);
+  });
+
+  it("has an item take its comments along into another", () => {
+    const moved = change(NESTED, ({ overrides: { production } }) => {
+      production[0].overrides.push(production.splice(1, 1)[0]);
+    });
+    expect(moved).toBe(`overrides:
+  production:
+    # The Low Countries
+    - key: benelux
+      conditions: markets.benelux
+      value: 1
+      overrides:
+        # Only until spring
+        - key: phones
+          conditions: platforms.ios # and iPad
+          value: 2
+        # Agreed with finance
+        - key: america
+          conditions: markets.america
+          value: 4.0 # dollars
+
+    # North of Mexico
+
+    # Everybody else
+    - key: rest
+      conditions: "*"
+      value: 5
+`);
+  });
+
+  it("has an item take its comments out of another, renamed and changed on the way", () => {
+    const moved = change(NESTED, ({ overrides: { production } }) => {
+      const [phones] = production[0].overrides;
+      delete production[0].overrides;
+      production.splice(1, 0, { ...phones, key: "phones-2" });
+    });
+    expect(moved).toContain(`      value: 1
+
+    # Only until spring
+    - key: phones-2
+      conditions: platforms.ios # and iPad
+      value: 2
+
+    # North of Mexico
+`);
+    const changed = change(NESTED, ({ overrides: { production } }) => {
+      const [phones] = production[0].overrides;
+      delete production[0].overrides;
+      production.push({ ...phones, value: 3 });
+    });
+    expect(changed).toContain(`    # Only until spring
+    - key: phones
+      conditions: platforms.ios # and iPad
+      value: 3
+`);
+  });
+
+  it("copies no comment with an item that stays where it was", () => {
+    const copied = change(NESTED, ({ overrides }) => {
+      overrides.staging = JSON.parse(JSON.stringify(overrides.production));
+    });
+    expect(copied.split("Agreed with finance")).toHaveLength(2);
   });
 });
