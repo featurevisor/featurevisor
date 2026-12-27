@@ -229,6 +229,35 @@ rules: # from the top
     );
   });
 
+  it("writes a copy of an item as that one is, without its comments", () => {
+    const [nl, de] = [
+      "    # the first\n    - key: nl\n      when: 'a' # quoted\n      also: [x, y]\n      ways:\n        - z\n",
+      "    - key: de\n",
+    ];
+    const plain = nl.replace("    # the first\n", "").replace(" # quoted", "");
+    const file = `staging:\n${de}production:\n${nl}\n${de}`.replace(/^ {2}(?= )/gm, "");
+    const copied = `staging:\n${plain}\n${de}production:\n${nl}\n${de}`.replace(/^ {2}(?= )/gm, "");
+    expect(change(file, (value) => value.staging.unshift({ ...value.production[0] }))).toBe(copied);
+    expect(
+      change(file, (value) => value.staging.unshift({ ...value.production[0], key: "be" })),
+    ).toBe(copied.replace("key: nl", "key: be"));
+  });
+
+  it("writes what goes into an empty list or map as the others are", () => {
+    const rules = [{ key: "nl", percentage: 5 }, { key: "de" }];
+    const file = "rules:\n  staging: [] # none yet\n  production:\n    - key: a\n\n    - key: b\n";
+    expect(change(file, (value) => (value.rules.staging = rules))).toBe(
+      file.replace(
+        "  staging: [] # none yet\n",
+        "  staging:\n    # none yet\n    - key: nl\n      percentage: 5\n\n    - key: de\n",
+      ),
+    );
+    expect(change("a: {}\n", (value) => (value.a = { b: { c: 1 } }))).toBe("a:\n  b:\n    c: 1\n");
+    expect(change("a: [x]\nb: []\n", (value) => (value.b = ["y"]))).toBe("a: [x]\nb: [y]\n");
+    expect(change("a: []\n", (value) => (value.a = ["y"]))).toBe("a:\n  - y\n");
+    expect(change("a: [] # none\n", (value) => (value.b = 1))).toBe("a: [] # none\nb: 1\n");
+  });
+
   it("keeps comments with plain values that move", () => {
     expect(change(LISTS, ({ tags }) => tags.unshift("all"))).toBe(
       LISTS.replace("  # the web\n", "  - all\n  # the web\n"),

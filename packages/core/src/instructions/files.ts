@@ -57,7 +57,7 @@ function spaceAlike(node: unknown, siblings: unknown[]) {
   const isSpaced = lists.every((list) =>
     ((list as YAMLSeq).items as Written[]).slice(1).every((item) => item?.spaceBefore),
   );
-  if (isSpaced) (node.items as Written[]).forEach((item, i) => (item.spaceBefore = i > 0));
+  if (isSpaced) (node.items as Written[]).forEach((item, i) => (item.spaceBefore ||= i > 0));
 }
 
 /** A new list as wide as this has its items on lines of their own */
@@ -196,6 +196,9 @@ function create(doc: Document, value: unknown, old: unknown): unknown {
   return node;
 }
 
+/** One with nothing in it, which is written `[]` or `{}` whatever the others are like */
+const isEmpty = (node: unknown) => (isSeq(node) || isMap(node)) && node.items.length === 0;
+
 /**
  * The node for a value, reusing `node` wherever the value is unchanged, so a scalar keeps how it
  * is written, such as `4.0` or its quotes, a comment stays with what it describes, and an alias
@@ -208,6 +211,7 @@ function assign(doc: Document, current: unknown, value: unknown): unknown {
   if (value === null || typeof value !== "object" || isDate(value)) {
     return isScalar(node) && jsonEqual(node.value, value) ? node : create(doc, value, node);
   }
+  if (isEmpty(node) && Object.keys(value).length > 0) return create(doc, value, node);
 
   if (Array.isArray(value)) {
     if (!isSeq(node)) return create(doc, value, node);
@@ -236,12 +240,9 @@ function assign(doc: Document, current: unknown, value: unknown): unknown {
   const byKey = new Map(pairs.map((pair) => [keyName(pair), pair]));
   node.items = Object.entries(value).map(([key, item]) => {
     const pair = byKey.get(key) ?? doc.createPair(key, item);
-    if (!byKey.has(key)) {
-      spaceAlike(
-        pair.value,
-        pairs.map((other) => other.value),
-      );
-    } else {
+    // One item says nothing of what goes between two of them
+    const isNew = !byKey.has(key) || (isSeq(pair.value) && pair.value.items.length < 2);
+    if (byKey.has(key)) {
       const next = assign(doc, pair.value, item) as Node & Written;
       // the comment between a key and its list goes beside a text that takes the list's place
       if (isScalar(next) && !isScalar(pair.value) && !next.comment) {
@@ -250,16 +251,39 @@ function assign(doc: Document, current: unknown, value: unknown): unknown {
       }
       pair.value = next;
     }
+    if (isNew) {
+      spaceAlike(
+        pair.value,
+        pairs.filter((other) => other !== pair).map((other) => other.value),
+      );
+    }
     return pair;
   });
   respace(node.items.map((pair) => pair.key as Written));
   return node;
 }
 
+/** The same lines again, without the comments, which are about those that are there */
+function copyOf(node: Node | undefined): Node | undefined {
+  const copy = node?.clone() as Node | undefined;
+  if (copy) {
+    visit(copy, {
+      Node: (_, each: Written) =>
+        void Object.assign(each, {
+          comment: undefined,
+          commentBefore: undefined,
+          anchor: undefined,
+        }),
+    });
+  }
+  return copy;
+}
+
 /**
  * Lets an item that goes from one list to another take its comments along, and how it is written,
  * as moving its lines would. One that left a list is the one that is new in another when they
- * hold the same, or are of one name and share more than that.
+ * hold the same, or are of one name and share more than that. One that is like another that stays
+ * is written as that one is, without what was said of it.
  */
 function carryMoved(doc: Document): (node: unknown) => void {
   const known = new Set<unknown>();
@@ -274,31 +298,40 @@ function carryMoved(doc: Document): (node: unknown) => void {
 
   return (root) => {
     const now = findItems(root);
+    if ([...now].every((item) => known.has(item))) return;
     const left = new Map<unknown, Record<string, unknown>>();
-    for (const item of known) if (!now.has(item as Node)) left.set(item, (item as Node).toJS(doc));
-    if (left.size === 0) return;
+    const stayed = new Map<unknown, Record<string, unknown>>();
+    for (const item of known) {
+      (now.has(item as Node) ? stayed : left).set(item, (item as Node).toJS(doc));
+    }
     const nameless = (value: Record<string, unknown>) => ({ ...value, key: undefined });
     const isAlike = (one: Record<string, unknown>, other: Record<string, unknown>) =>
       keyOf(one) !== undefined &&
       keyOf(one) === keyOf(other) &&
       Object.keys(one).some((name) => name !== "key" && jsonEqual(one[name], other[name]));
+    const findLike = (value: Record<string, unknown>, items: typeof left) => {
+      const all = [...items];
+      const [like] =
+        all.find(([, other]) => jsonEqual(other, value)) ??
+        all.find(([, other]) => jsonEqual(nameless(other), nameless(value))) ??
+        all.find(([, other]) => isAlike(value, other)) ??
+        [];
+      return like as Node | undefined;
+    };
 
     visit(root as Node, {
       Seq(_, { items }) {
         items.forEach((item, i) => {
           if (!isMap(item) || known.has(item)) return;
           const value = item.toJS(doc) as Record<string, unknown>;
-          const all = [...left];
-          const [from] =
-            all.find(([, other]) => jsonEqual(other, value)) ??
-            all.find(([, other]) => jsonEqual(nameless(other), nameless(value))) ??
-            all.find(([, other]) => isAlike(value, other)) ??
-            [];
-          if (!from) return;
-          const moved = assign(doc, from, value) as Written;
+          const from = findLike(value, left);
+          const like = from ?? copyOf(findLike(value, stayed));
+          if (!like) return;
+          const written = assign(doc, like, value) as Written;
           // It stands among the others there as a new one does
-          moved.spaceBefore = (item as Written).spaceBefore;
-          items[i] = moved as never;
+          written.spaceBefore = (item as Written).spaceBefore;
+          items[i] = written as never;
+          if (!from) return;
           left.delete(from);
           // and has what is in it with it
           findItems(from).forEach((inside) => left.delete(inside));
