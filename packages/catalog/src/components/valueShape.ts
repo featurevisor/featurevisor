@@ -139,6 +139,10 @@ export function getShape(value: unknown): Shape {
   return own ? { kind: "table", columns: own, nest: nested.nest } : { kind: "items" };
 }
 
+/** Whether a value has parts that stand on lines of their own, and so needs all the room there is */
+export const isLarge = (value: unknown) =>
+  ["table", "items", "rows"].includes(getShape(value).kind);
+
 /** What an object goes by among others, by the likeliest of names for it */
 const NAMES = ["key", "id", "slug", "code", "name", "kind", "type", "label", "title", "value"];
 

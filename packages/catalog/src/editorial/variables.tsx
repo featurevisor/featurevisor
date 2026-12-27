@@ -2,27 +2,34 @@ import * as React from "react";
 
 import { fitsCell } from "../components/valuePieces";
 import { Icon } from "../components/icons";
-import { Missing, useMissing } from "../components/mutations";
+import { isOrdered, readChange, type Change } from "../components/changes";
+import { getMutationEntries } from "../components/mutationPath";
+import { Missing, Place, Removed, Sign, useDefinition, useMissing } from "../components/mutations";
 import { TypeBadge } from "../components/schemaRules";
 import {
+  CHANGE_CLASS,
   CHANGES_CLASS,
+  isBase,
   NAME_CLASS,
   NUMBER_CLASS,
   NUMBERED_CHANGES_CLASS,
-  PathText,
-  PlainValue,
-  WIDE_CLASS,
+  partAt,
+  tellBrief,
+  WIDE_CHANGE_CLASS,
+  type Base,
 } from "../components/value";
-import { getShape } from "../components/valueShape";
+import { isLarge as hasLines } from "../components/valueShape";
 import type { Path, Places } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { moveItem } from "./arrange";
+import { writeChanges } from "./asChanges";
 import type { Definition } from "./client";
 import { EditIcon } from "./icons";
-import { ChangeMark } from "./marks";
+import { ChangeMark, type Marked } from "./marks";
 import {
   ADD_CLASS,
   EditArea,
+  focusFirst,
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
   openInPlace,
@@ -31,6 +38,7 @@ import {
   WITH_ROW_CLASS,
   type Option,
 } from "./parts";
+import { getOwnChanges, getSetting, withOwnChanges, withSetting } from "./ownSettings";
 import { getRoot } from "./references";
 import {
   getChoices,
@@ -53,12 +61,12 @@ import {
   useReader,
   useShown,
   valueOf,
-  type Field,
 } from "./state";
-import { getFirstChange, getMutatedSchema, listPlaces } from "./places";
+import { getFirstChange, getMutatedSchema, offerPlaces } from "./places";
 import { carryInto } from "./carry";
 import { changeSchema, inItems, toItem, toItemOf, toType, withType, type Reshape } from "./reshape";
 import { NameInput, Rest, getOffset } from "./texts";
+import { fromPointer } from "./patch";
 import { changeAt, equal, isObject, stepOf, type Value } from "./values";
 import { LargeValue, useAdder, ValueFrame, ValueInput } from "./valueEditor";
 import { RemoveButton } from "./valueInputs";
@@ -106,16 +114,19 @@ function getMetadataSchema(schema: unknown, key: string) {
 }
 
 /** What may be left out again, where the rest of its line has a default to go by without it */
-const isOptional = (at: Path) =>
+const isOptional = (at: Path, isCell: boolean | undefined) =>
   at[0] === "metadata" ||
   at[at.length - 1] === "disabledValue" ||
-  at[at.length - 2] === "variables" ||
+  // Where it has a row of its own, that has a menu for it
+  (isCell && at[at.length - 2] === "variables") ||
   (at.includes("issues") && ["path", "params"].includes(String(at[at.length - 1])));
 
 /** A value, changed by what it is: a press for a switch, a list for a choice, or typed */
 export function ValueControl(props: Places["value"] & { children?: React.ReactNode }) {
-  const { at, label, cell } = props;
+  const { at, label, cell, base } = props;
   const field = useField(at);
+  // What it says is as quiet as where it is read, for as long as it is what there is without it
+  const isSame = isBase(base, field.value) || undefined;
   const { schema, read } = useSchemaAt(at);
   // One that was only just set has something in it to type over
   const [open, setOpen] = React.useState<boolean | number | "all">(false);
@@ -129,9 +140,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
     kind === "json" ||
     (field.value !== null && typeof field.value === "object");
   const was = field.original === undefined ? undefined : JSON.stringify(field.original);
-  const canRemove = isOptional(at) && field.value !== undefined;
-  // All there is to say of what is taken away is where it is, which its name does
-  if (/:remove$/.test(String(at[at.length - 1]))) return props.children;
+  const canRemove = isOptional(at, cell) && field.value !== undefined;
   const remove = canRemove && (
     <RemoveButton
       label={cell ? `Back to the default for ${label}` : `Remove ${label}`}
@@ -148,6 +157,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
       read={read}
       block={!cell}
       autoFocus={open}
+      base={base}
     />
   );
 
@@ -170,7 +180,8 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
             aria-label={`Set ${label}`}
             onClick={() => {
               field.set(resolved?.defaultValue ?? getFirstValue(schema, read));
-              setOpen("all");
+              // Here, or where it has more room once there is one
+              openAt(at);
             }}
             className={INLINE_BUTTON_CLASS}
           >
@@ -183,6 +194,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
             value={field.value}
             onChange={change}
             read={read}
+            base={base}
             initiallyOpen={Boolean(open)}
           />
         ) : (
@@ -222,7 +234,8 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
   if (!isLarge) {
     return (
       <div
-        className="group/row relative w-full"
+        data-same={isSame}
+        className="group/row relative w-full text-xs leading-6"
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
         }}
@@ -258,6 +271,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
             value={field.value}
             onChange={change}
             read={read}
+            base={base}
           />
         )}
       >
@@ -459,62 +473,94 @@ export function TypeControl({ at, children }: Places["type"] & React.PropsWithCh
   );
 }
 
-type Change = [key: string, value: unknown];
-
-/** As one object, or as a list of them where an order has to be kept that keys alone would lose */
-function readChanges(value: unknown): Change[] {
-  return (Array.isArray(value) ? value : [value]).flatMap((each) =>
-    isObject(each) ? Object.entries(each) : [],
-  );
+/** What an override changes of a value, or a row of the feature of the variable it is `of` */
+function useOwnChanges(at: Path, of?: string) {
+  const mutation = useField(at);
+  const row = useField<Value>(at.slice(0, -1));
+  const definition = useDefinition();
+  if (of === undefined) {
+    return {
+      field: mutation as Marked,
+      changes: getMutationEntries(mutation.value) as Change[],
+      put: (changes: Change[], step?: string) =>
+        mutation.set(writeChanges(changes, Array.isArray(mutation.value)), step),
+    };
+  }
+  const setting = getSetting(definition, row.value, of);
+  const was = getSetting(definition, row.original, of);
+  const changes = getOwnChanges(setting);
+  const keys = setting.entries.map(({ key }) => key);
+  const put = (next: Change[], step?: string) =>
+    row.update(
+      (now) => withSetting(definition, now || {}, of, withOwnChanges(setting, next)),
+      step && `${of} ${step}`,
+    );
+  return {
+    field: {
+      changed: row.changed && !equal(getOwnChanges(was), changes),
+      added: getOwnChanges(was).length === 0,
+      savedAt: row.savedAt,
+      putBack: () => put(getOwnChanges(was)),
+      problems: mutation.problems.filter(({ path = "" }) =>
+        fromPointer(path).some((part) => keys.includes(part)),
+      ),
+    } as Marked,
+    changes,
+    put,
+  };
 }
 
-function writeChanges(changes: Change[], before: unknown): unknown {
-  const isRepeated = new Set(changes.map(([key]) => key)).size !== changes.length;
-  return Array.isArray(before) || isRepeated
-    ? changes.map(([key, value]) => ({ [key]: value }))
-    : Object.fromEntries(changes);
-}
-
-/** The changes an override makes to a value, one after another: where, and what is there then */
-export function MutationControl({ at, children }: Places["mutation"] & React.PropsWithChildren) {
-  const field = useField(at);
+/** The changes made to a value, one after another: where, and what is there then */
+export function MutationControl(props: Places["mutation"] & React.PropsWithChildren) {
+  const { at, of } = props;
+  const { field, changes, put } = useOwnChanges(at, of);
   const [open, setOpen] = React.useState(false);
-  const changes = readChanges(field.value);
+  // Which of them is to be said next, by where it goes
+  const [wanted, setWanted] = React.useState<string>();
   const isEmpty = changes.length === 0;
+  useOpened(of === undefined ? at : [...at, of, "mutate"], (path) => {
+    setWanted(path);
+    setOpen(true);
+  });
+  if (isEmpty && of !== undefined && !open) return null;
   return (
     <EditArea
       label="Edit these changes"
       field={field}
+      // One without any does not say what it is for
       open={open || isEmpty}
       setOpen={(next, event) => {
         if (next && event) openInPlace(event, () => setOpen(true));
         else setOpen(next);
+        if (!next) setWanted(undefined);
       }}
       editor={() => (
         <ChangesEditor
           at={at}
+          of={of}
           changes={changes}
-          field={{
-            ...field,
+          base={props.base}
+          wanted={wanted}
+          put={(next, step) => {
             // Open for having nothing in it so far, it stays that way with the first of them
-            set: (value, step) => {
-              setOpen(true);
-              field.set(value, step);
-            },
+            setOpen(true);
+            put(next, step);
           }}
         />
       )}
     >
-      {children}
+      {props.children}
     </EditArea>
   );
 }
 
 /** What a list of changes can lead to: parts of a value, or the rules of a schema */
-function useChangeable(at: Path) {
+function useChangeable(at: Path, of?: string) {
   const { detail } = useShown();
   const page = useRead();
-  const value = useSchemaAt(at.slice(0, -1).concat("value"));
+  const value = useSchemaAt(
+    of === undefined ? [...at.slice(0, -1), "value"] : ["variablesSchema", of],
+  );
   const { read } = value;
   if (detail.type === "schema") {
     const own = at.slice(0, Math.max(0, at.indexOf("mutations")));
@@ -530,19 +576,22 @@ function useChangeable(at: Path) {
   }
   return {
     read,
-    options: listPlaces(value.schema, value.schema?.defaultValue, read),
+    options: offerPlaces(value.schema, read),
     getSchema: (path: string) => getMutatedSchema(value.schema, path, read),
     getFirst: (path: string) => getFirstChange(value.schema, path, read),
   };
 }
 
-/** A change on the line that it is read on: see `MutationView` */
+/** A change on the line that it is read on: see `ChangeLine` */
 function ChangeRow(props: {
   path: string;
   onRename: (path: string) => void;
-  /** Where their order may matter, which a hand can change */
+  /** Those of the others, where none can go to the same place */
+  taken?: string[];
+  /** Where another order would come to something else */
   number: number | undefined;
-  onMove: (from: number, to: number) => void;
+  /** Where there are others that it may be moved before or after */
+  onMove?: (from: number, to: number) => void;
   onRemove: () => void;
   schema: Schema | undefined;
   value: unknown;
@@ -551,31 +600,42 @@ function ChangeRow(props: {
   autoFocus: boolean;
   /** What it does not find, where that has it do nothing */
   missing: string | undefined;
+  /** What the value is that it changes */
+  base: Base | undefined;
 }) {
-  const { path, number, value, onRemove, onRename, missing } = props;
+  const { path, number, value, onRemove, onRename, onMove, missing } = props;
   const [isNaming, setNaming] = React.useState(false);
-  const { item, grip } = useSortable({ label: path, look: "loose", onMove: props.onMove });
+  const { item, grip } = useSortable({ label: path, look: "loose", onMove: onMove ?? (() => {}) });
   const [adder, adderPlace] = useAdder();
-  const { kind } = getShape(value);
-  const isWide = kind === "table" || kind === "items" || kind === "rows";
+  const { deed, place } = readChange(path);
+  const isWide = hasLines(value);
+  const base = partAt(props.base, path);
+  const remove = (className?: string) => (
+    <RemoveButton
+      ofPart
+      label={`Remove ${path}`}
+      // Without it there is what there was
+      tip={base?.value === undefined ? undefined : `Back to ${tellBrief(base.value)}`}
+      onClick={onRemove}
+      className={className}
+    />
+  );
   return (
     <li
       {...item}
       data-part="property"
-      className="relative col-span-full grid min-w-0 grid-cols-subgrid items-baseline"
+      data-same={isBase(base, value) || undefined}
+      className={`relative ${CHANGE_CLASS}`}
     >
-      {number !== undefined && (
-        <>
-          <Grip {...grip} className="-left-4" />
-          <span className={NUMBER_CLASS}>{number}.</span>
-        </>
-      )}
-      <span data-own="" className={`${NAME_CLASS} ${number === undefined ? "" : "pr-6"}`}>
+      {onMove && <Grip {...grip} className="-left-4" />}
+      {number !== undefined && <span className={NUMBER_CLASS}>{number}.</span>}
+      <span data-own="" className={`${NAME_CLASS} ${place || isNaming ? "pr-3" : ""}`}>
         {isNaming ? (
           <span className="text-text">
             <NameInput
               label="Where the change goes"
               value={path}
+              taken={props.taken}
               onDone={(name) => {
                 setNaming(false);
                 if (name) onRename(name);
@@ -591,17 +651,17 @@ function ChangeRow(props: {
             className={`${INLINE_BUTTON_CLASS} [overflow-wrap:anywhere]`}
           >
             <span className="min-w-0">
-              <PathText path={path} />
+              <Place path={path} />
             </span>
           </button>
         )}
         {isWide && adderPlace}
       </span>
-      <div data-own="" className={isWide ? WIDE_CLASS : "flex min-w-0 items-start"}>
+      <Sign deed={deed} className="pr-2.5" />
+      <div data-own="" className={isWide ? WIDE_CHANGE_CLASS : "flex min-w-0 items-start"}>
         <div className="min-w-0">
-          {/:remove$/.test(path) ? (
-            // Where it is says all there is to it
-            <PlainValue value={value} isQuiet />
+          {deed === "remove" ? (
+            <Removed />
           ) : (
             <ValueInput
               isPart
@@ -611,48 +671,67 @@ function ChangeRow(props: {
               onChange={props.onChange}
               read={props.read}
               adder={adder}
-              autoFocus={props.autoFocus}
+              autoFocus={props.autoFocus ? "all" : false}
+              base={base}
             />
           )}
           {missing && <Missing>{missing}</Missing>}
         </div>
-        {!isWide && (
-          <RemoveButton ofPart label={`Remove ${path}`} onClick={onRemove} className="-mr-7 ml-1" />
-        )}
+        {!isWide && remove("-mr-7 ml-1")}
       </div>
       {isWide && (
         <span data-own="" className="absolute right-0 top-0 [ol>li>&]:-right-7">
-          <RemoveButton ofPart label={`Remove ${path}`} onClick={onRemove} />
+          {remove()}
         </span>
       )}
     </li>
   );
 }
 
-function ChangesEditor(props: { at: Path; field: Field; changes: Change[] }) {
-  const { at, field, changes } = props;
-  const { options, getSchema, getFirst, read } = useChangeable(at);
+function ChangesEditor(props: {
+  at: Path;
+  of?: string;
+  changes: Change[];
+  put: (changes: Change[], step?: string) => void;
+  base?: Base;
+  wanted?: string;
+}) {
+  const { at, of, changes, put } = props;
+  const { options, getSchema, getFirst, read } = useChangeable(at, of);
   const getMissing = useMissing();
-  const variable = at.includes("variableOverrides") ? String(at[at.length - 3]) : undefined;
-  const ref = useReached<HTMLDivElement>(at, () => ":scope > button");
-  const [added, setAdded] = React.useState<number>();
-  const put = (next: Change[], step?: string) => field.set(writeChanges(next, field.value), step);
+  const variable = of ?? (at.includes("variableOverrides") ? String(at[at.length - 3]) : undefined);
+  const ref = useReached<HTMLDivElement>([...at, of ?? "", "add"], () => ":scope > button");
+  const [added, setAdded] = React.useState(props.wanted);
+  React.useEffect(() => {
+    const index = changes.map(([path]) => path).lastIndexOf(added ?? "");
+    const line = ref.current?.querySelectorAll(":scope > ol > li")[index];
+    // One with parts has no field of its own that took the keyboard as it came
+    if (line && !line.contains(document.activeElement)) focusFirst(line.lastElementChild);
+  }, [added]);
   // A schema's changes are told apart by where they go, and none of them waits for another
   const isUnordered = useShown().detail.type === "schema";
-  const hasNumbers = changes.length > 1 && !isUnordered;
+  const paths = changes.map(([path]) => path);
+  const hasNumbers = !isUnordered && isOrdered(paths);
+  // Those in `variables` have a key each
+  const isFree = (path: string) => of === undefined || !paths.includes(path);
 
   return (
     <div ref={ref}>
       <ol className={`mb-1 empty:hidden ${hasNumbers ? NUMBERED_CHANGES_CLASS : CHANGES_CLASS}`}>
-        {changes.map(([key, value], index) => (
+        {changes.map(([path, value], index) => (
           <ChangeRow
             key={index}
-            path={key}
+            path={path}
             onRename={(name) => put(changeAt(changes, [index, 0], () => name) as Change[])}
+            taken={of === undefined ? undefined : paths}
             number={hasNumbers ? index + 1 : undefined}
-            onMove={(from, to) => put(moveItem(changes, from, to))}
+            onMove={
+              changes.length > 1 && !isUnordered
+                ? (from, to) => put(moveItem(changes, from, to))
+                : undefined
+            }
             onRemove={() => put(changes.filter((_, position) => position !== index))}
-            schema={getSchema(key)}
+            schema={getSchema(path)}
             value={value}
             onChange={(next) => {
               const step = stepOf(value, next);
@@ -662,19 +741,24 @@ function ChangesEditor(props: { at: Path; field: Field; changes: Change[] }) {
               );
             }}
             read={read}
-            autoFocus={added === index}
-            missing={getMissing(key, variable)}
+            autoFocus={added === path && index === paths.lastIndexOf(path)}
+            missing={getMissing(path, variable)}
+            base={props.base}
           />
         ))}
       </ol>
       <Picker
         label="What changes?"
-        options={options}
-        create={(typed) => `Change ${typed}`}
+        options={options.filter(({ value }) => isFree(value))}
+        create={(typed) =>
+          isFree(typed) && getSchema(typed) !== undefined ? `Change ${typed}` : undefined
+        }
         empty="Type where, such as labels.title"
-        onChoose={(key) => {
-          setAdded(changes.length);
-          put([...changes, [key, getFirst(key)]]);
+        // Without any it was opened to add the first
+        initiallyOpen={of !== undefined && changes.length === 0}
+        onChoose={(path) => {
+          setAdded(path);
+          put([...changes, [path, getFirst(path)]]);
         }}
         className={`-ml-1.5 ${ADD_CLASS}`}
       >

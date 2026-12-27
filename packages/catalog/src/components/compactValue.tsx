@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { ColorSwatch, isColor } from "./colorSwatch";
+import { joinPath } from "./mutationPath";
 import { cut, getShown, type Piece } from "./valuePieces";
 import type { Difference } from "./valueShape";
 
@@ -52,9 +53,7 @@ export function DifferenceLines(props: { differences: Difference[]; most: number
           className={`block min-w-0 ${missing ? "line-through decoration-faint opacity-60" : ""}`}
         >
           {path.length > 0 && (
-            <code className="font-mono text-xs text-muted">
-              {path.map((name) => name || '""').join(".")}{" "}
-            </code>
+            <code className="font-mono text-xs text-muted">{joinPath(path.map(nameOf))} </code>
           )}
           {"value" in difference ? (
             <CompactValue value={difference.value} />
@@ -62,7 +61,7 @@ export function DifferenceLines(props: { differences: Difference[]; most: number
             <>
               <span className="text-muted">{added ? "with" : "without"} </span>
               <code className="font-mono text-xs">
-                {(added || without)!.map((name) => name || '""').join(", ")}
+                {(added || without)!.map(nameOf).join(", ")}
               </code>
             </>
           )}
@@ -72,3 +71,5 @@ export function DifferenceLines(props: { differences: Difference[]; most: number
     </>
   );
 }
+
+const nameOf = (name: string) => name || '""';

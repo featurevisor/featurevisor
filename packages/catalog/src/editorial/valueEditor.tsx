@@ -9,13 +9,16 @@ import {
   getColumnWidths,
   isBrief,
   getStep,
+  isBase,
   isNumeric,
   ITEM_CLASS,
+  itemOf,
   ItemRows,
   ITEMS_CLASS,
   listNested,
   NAME_CLASS,
   NUMBER_CLASS,
+  partOf,
   ROW_CLASS,
   ROWS_CLASS,
   TABLE_HEAD_CLASS,
@@ -26,6 +29,7 @@ import {
   VALUE_FRAME_CLASS,
   ValueCorner,
   WIDE_CLASS,
+  type Base,
 } from "../components/value";
 import {
   getColumns,
@@ -78,6 +82,7 @@ import {
   parseNumber,
   PlainList,
   RemoveButton,
+  ResetButton,
 } from "./valueInputs";
 import { changeAt, isObject, omit, type Value } from "./values";
 
@@ -104,6 +109,8 @@ export interface ValueInputProps {
   adder?: HTMLElement | null;
   /** What stands there for a choice that was not made */
   empty?: React.ReactNode;
+  /** What there is without it: see `Base` */
+  base?: Base;
 }
 
 const isTemplate = (value: unknown) => typeof value === "string" && value.includes("${{");
@@ -495,6 +502,7 @@ function Rows(
           onRename={key in properties ? undefined : (name) => onChange(renameKey(value, key, name))}
           taken={Object.keys(value)}
           read={props.read}
+          base={partOf(props.base, key)}
         />
       ))}
       {more && <div className={ROW_CLASS}>{more}</div>}
@@ -553,7 +561,7 @@ function Property(
   },
 ) {
   const { name, depth, taken, onRemove, onRename, ...input } = props;
-  const { value } = props;
+  const { value, base } = props;
   const [adder, adderPlace] = useAdder();
   const { kind } = getShape(value);
   // An object has its own properties below its name, on the same lines
@@ -572,7 +580,10 @@ function Property(
           {hasRows ? (
             adderPlace
           ) : (
-            <div className={isWide ? "min-w-0 flex-1" : "min-w-0"}>
+            <div
+              data-same={isBase(base, value) || undefined}
+              className={isWide ? "min-w-0 flex-1" : "min-w-0"}
+            >
               {value === undefined ? (
                 <Unsaid {...input} />
               ) : (
@@ -580,15 +591,11 @@ function Property(
               )}
             </div>
           )}
-          {onRemove && (
-            <RemoveButton
-              ofPart
-              label={`Remove ${name}`}
-              onClick={onRemove}
-              // Takes no room, as what is beside it must not move
-              className={hasRows ? "" : "ml-1 -mr-7"}
-            />
-          )}
+          {/* Takes no room, as what is beside it must not move */}
+          <span className={`flex w-0 shrink-0 ${hasRows ? "" : "ml-1"}`}>
+            <ResetButton label={name} base={base} value={value} onReset={input.onChange} />
+            {onRemove && <RemoveButton ofPart label={`Remove ${name}`} onClick={onRemove} />}
+          </span>
         </div>
       </div>
       {hasRows && <ValueInput {...input} depth={depth + 1} isPart adder={adder} />}
@@ -632,6 +639,7 @@ function ListInput(props: ValueInputProps) {
         items={items}
         onChange={onChange}
         read={read}
+        base={props.base}
         suggestions={Array.isArray(schema?.suggestions) ? schema.suggestions : undefined}
         autoFocus={props.autoFocus}
         isPart={props.isPart}
@@ -739,6 +747,7 @@ function ItemsInput(props: ValueInputProps & { items: unknown[]; itemSchema?: Sc
           value={item}
           onChange={(next) => onChange(changeAt(items, [index], () => next))}
           read={read}
+          base={itemOf(props.base, items, index)}
         />
       ))}
       {more && <li className="col-span-full pt-1">{more}</li>}
@@ -777,7 +786,12 @@ function Item(
   const [adder, adderPlace] = useAdder();
   const hasRows = isObject(props.value) && getShape(props.value).kind !== "table";
   return (
-    <li {...item} data-part="item" className={ITEM_CLASS}>
+    <li
+      {...item}
+      data-part="item"
+      data-same={isBase(props.base, props.value) || undefined}
+      className={ITEM_CLASS}
+    >
       {canMove && <Grip {...grip} className="-left-4" />}
       <span className={NUMBER_CLASS}>{number}</span>
       {hasRows ? (
@@ -974,6 +988,7 @@ function TableInput(props: ValueInputProps & { shape: TableShape }) {
             ((index) => onChange(changeAt(value, [names[index]], () => undefined) as Value))
           }
           depth={0}
+          base={props.base}
         />
         {more && <div className="col-span-full border-t border-border px-4 py-1.5">{more}</div>}
       </TableFrame>
@@ -1041,6 +1056,7 @@ interface TableRowsProps {
   onLift?: (index: number) => void;
   innerRef?: React.Ref<HTMLDivElement>;
   goTo?: (index: number) => void;
+  base?: Base;
 }
 
 function TableRows(props: TableRowsProps) {
@@ -1080,6 +1096,7 @@ function TableRows(props: TableRowsProps) {
             index={index}
             item={item}
             depth={depth}
+            base={name === undefined ? itemOf(props.base, items, index) : partOf(props.base, name)}
             canMove={(items.length > 1 || Boolean(onLift)) && name === undefined}
             onMove={(from, to) => onChange(moveItem(items, from, to))}
             shift={shift}
@@ -1126,8 +1143,9 @@ function TableRow(props: {
   onChange: (item: Value) => void;
   onCopy?: () => void;
   onRemove?: () => void;
+  base?: Base;
 }) {
-  const { table, label, index, item, depth, onChange } = props;
+  const { table, label, index, item, depth, onChange, base } = props;
   const { columns, numeric, read, nest, names } = table;
   const schema = table.schemaOf(item, names?.[index]);
   const properties = getProperties(schema);
@@ -1166,6 +1184,7 @@ function TableRow(props: {
             label: `${label} › ${column}`,
             schema: properties[column] ?? additional(schema),
             read,
+            base: partOf(base, column),
             onChange: (next: unknown) =>
               onChange(table.settle(item, changeAt(item, [column], () => next) as Value)),
           };
@@ -1174,6 +1193,7 @@ function TableRow(props: {
               key={column}
               role="cell"
               data-cell=""
+              data-same={isBase(cell.base, item[column]) || undefined}
               // With nothing left in it to delete, it goes itself
               onKeyDown={(event) => {
                 const { currentTarget: cell, target } = event;
@@ -1241,6 +1261,7 @@ function TableRow(props: {
           onChange={setInner}
           onLift={(position) => props.onLift(position, required.includes(nest!))}
           depth={depth + 1}
+          base={partOf(base, nest!)}
         />
       )}
     </div>

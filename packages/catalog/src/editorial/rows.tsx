@@ -1,22 +1,11 @@
 import * as React from "react";
 
-import { Icon } from "../components/icons";
+import { getOverridden } from "../components/changes";
 import { useOptionalCatalog } from "../context/CatalogContext";
 import { getLastKey } from "../platform";
 import type { Listed, Path, Places } from "../editable";
-import { useConditionView } from "../conditionView";
 import { getInheritedFrom } from "../environmentInheritance";
 import { useCatalogIndex } from "../useCatalogIndex";
-import {
-  getAudiences,
-  getSubjects,
-  isExpression,
-  nameSubject,
-  startConditions,
-  startTyped,
-  useInputs,
-} from "./conditions";
-import { BUTTON_CLASS } from "../components/ui";
 import { EditIcon } from "./icons";
 import { NewContext, RowMarks, VariableMarks } from "./marks";
 import {
@@ -24,19 +13,18 @@ import {
   ADD_CLASS,
   AddButton,
   ICON_BUTTON_CLASS,
-  Picker,
   OVER_ROW_CLASS,
   WITH_ROW_CLASS,
   type Action,
-  type Option,
 } from "./parts";
 import { moveItem } from "./arrange";
+import { asChanges, writeChanges } from "./asChanges";
+import { AddEntry, insert, startEntry, useOverridden } from "./entries";
+import { Setter } from "./ownVariables";
 import { removeNamed } from "./references";
-import { getFirstValue, type Schema } from "./schemas";
 import {
   drafts,
   openAt,
-  openNext,
   useChange,
   useConfig,
   useField,
@@ -52,8 +40,7 @@ import { getFirstAssertion } from "./shapes";
 import { useSwitch } from "./rollout";
 import { getDisabledActions, getExposeActions, getPromotableActions } from "./settings";
 import { Grip, useSortable } from "./sortable";
-import { getAt, isObject, omit, type Value } from "./values";
-import { isKey, openCreate } from "./wanted";
+import { isObject, omit, type Value } from "./values";
 import { useShares } from "./outcome";
 import { round, splitEvenly } from "./weights";
 
@@ -74,18 +61,6 @@ const NOUNS: Record<Listed, string> = {
 const staysEmpty = ([field, environment]: Path) =>
   ["rules", "assertions"].includes(String(field)) ||
   (["mutations", "issues"].includes(String(field)) && typeof environment === "string");
-
-/** Whether a rule or an override is for everyone, so that none after it is ever looked at */
-const isForEveryone = (item: unknown) =>
-  isObject(item) && (item.conditions === "*" || item.segments === "*");
-
-/** Before the one for everyone at the end, as nothing after that one is reached */
-export function insert(list: unknown[], item: unknown): unknown[] {
-  const last = list.length - 1;
-  return !isForEveryone(item) && isForEveryone(list[last])
-    ? [...list.slice(0, last), item, list[last]]
-    : [...list, item];
-}
 
 /** The list with an item at a place, over the one there or before it */
 const putAt = (list: unknown[], index: number, item: unknown, over = false) => [
@@ -113,6 +88,7 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
   const items = Array.isArray(list.value) ? list.value : [];
   const item = field.value || {};
   const copyTo = useCopyTo(at, item, what);
+  const getBase = useOverridden();
   // One within another stands on the line beside it, with no room of its own around it
   const isNested = listAt.some((part) => typeof part === "number") && !at.includes("oneOf");
   const isCard = !isNested && (what === "mutation" || what === "issue");
@@ -127,26 +103,29 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
       {...sortable.item}
       data-row=""
       // Where its buttons are always there, what a rule does is said beside them, not beneath
-      className={`group/row relative ${what === "rule" || what === "force" ? "pointer-coarse:@2xl:[&_dl]:pr-18" : what === "override" ? "[--menu:1.25rem]" : ""}`}
+      className={`group/row relative ${what === "rule" || what === "force" ? "pointer-coarse:@2xl:[&_dl]:pr-18" : what === "override" ? "[--menu:2.75rem]" : ""}`}
     >
       <RowMarks
         at={at}
         field={field}
         // Beside the card, or where it is a row within one, beside what takes it by the hand
-        className={isNested ? "!-left-7" : "!-left-3.5"}
+        className={isNested ? "!left-[calc(var(--step,0rem)-1.75rem)]" : "!-left-3.5"}
       />
       {items.length > 1 && (
         <Grip
           {...sortable.grip}
-          className={isNested ? "-left-4" : undefined}
+          className={isNested ? "left-[calc(var(--step,0rem)-1rem)]" : undefined}
           dotsClassName={isNested ? "" : what === "assertion" ? "mt-2" : "mt-4"}
         />
       )}
       <NewContext.Provider value={field.added}>{props.children}</NewContext.Provider>
       <div
-        className={`absolute flex gap-0.5 ${OVER_ROW_CLASS} ${isNested ? "right-0 top-0" : what === "assertion" ? "right-2 top-2" : "right-2 top-4"}`}
+        className={`absolute flex gap-0.5 ${OVER_ROW_CLASS} ${isNested ? "-right-2 top-0" : what === "assertion" ? "right-2 top-2" : "right-2 top-4"}`}
       >
-        {(what === "rule" || what === "force") && <Setter at={at} isRule={what === "rule"} />}
+        {(what === "rule" || what === "force") && <Setter at={at} what={what} />}
+        {what === "override" && (
+          <AddEntry at={[...at, "overrides"]} what="override" beside="Who gets another one?" />
+        )}
         <ActionMenu
           label={`More for this ${NOUNS[what]}`}
           align="right"
@@ -157,7 +136,12 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
                 label: "Add a description",
                 run: () => openAt([...at, "description"]),
               },
-            ...(what === "override" ? getOverrideActions(at, item, field.update) : []),
+            ...(what === "override" || what === "variableOverride"
+              ? getOverrideSayings(item, getBase(at), (change) =>
+                  field.update((now) => change(now || {})),
+                )
+              : []),
+            ...(what === "override" ? getOverrideActions(item, field.update) : []),
             (what === "mutation" || what === "issue") &&
               item[`${what}s`] === undefined && {
                 label: `Add ${what === "issue" ? "an issue" : "a mutation"} within it`,
@@ -236,26 +220,58 @@ function goOnNearby() {
   });
 }
 
+/** Another way to say what an override gives: whole, or by what it changes of what there is */
+function getOverrideSayings(
+  item: Value,
+  base: unknown,
+  change: (next: (now: Value) => Value) => void,
+): Action[] {
+  const say = (field: "value" | "mutate", said: unknown) =>
+    change((now) => {
+      const other = field === "value" ? "mutate" : "value";
+      // In the place of what says it so far
+      const entries = Object.entries(now).map(([key, own]) =>
+        key === other ? [field, said] : [key, own],
+      );
+      return other in now ? Object.fromEntries(entries) : { ...now, [field]: said };
+    });
+  if (item.mutate !== undefined) {
+    const value = getOverridden(item, base);
+    return value === undefined
+      ? []
+      : [
+          {
+            label: "Write it in full",
+            detail: "A value of its own, whatever becomes of the rest",
+            run: () => say("value", value),
+          },
+        ];
+  }
+  const isPlainValue = item.value === null || typeof item.value !== "object";
+  if (isPlainValue && item.value !== undefined) return [];
+  const changes = asChanges(item.value, base);
+  const count = changes?.length;
+  return [
+    changes
+      ? {
+          label: "Keep only what differs",
+          detail: `${count} ${count === 1 ? "change" : "changes"}, and the rest follows what the others get`,
+          run: () => say("mutate", writeChanges(changes)),
+        }
+      : {
+          label: "Change parts of it instead",
+          detail: "Of what there is without this override",
+          run: () => say("mutate", {}),
+        },
+  ];
+}
+
 function getOverrideActions(
-  at: Path,
   item: Value,
   update: (change: (value: Value | undefined) => Value | undefined) => void,
 ): Action[] {
   const change = (next: (now: Value) => Value) => update((now) => next(now || {}));
   return [
-    item.mutate === undefined && item.overrides === undefined
-      ? {
-          label: "Change parts of the value",
-          detail: "Instead of putting another in its place",
-          run: () => change((now) => ({ ...omit(now, "value"), mutate: {} })),
-        }
-      : {
-          label: "Set the whole value",
-          run: () => {
-            change((now) => omit(now, "mutate"));
-            openAt([...at, "value"]);
-          },
-        },
     {
       label: item.continue === true ? "Stop at this one" : "Continue after this one",
       detail:
@@ -301,91 +317,6 @@ function useCopyTo(at: Path, item: Value, what: Listed): Action[] {
     run: () => copy(to),
   }));
   return actions.length > 1 ? [{ label: "Copy to", actions }] : actions;
-}
-
-/** What else a rule or a force entry gives those it matches */
-function Setter(props: { at: Path; isRule: boolean }) {
-  const { at, isRule } = props;
-  const row = useField<Value>(at);
-  const read = useRead();
-  const readOther = useReader(row.definition.set);
-  const value = row.value || {};
-  const variations = getNames(read(["variations"]), "value");
-  const schemas = (read(["variablesSchema"]) || {}) as Record<string, Schema>;
-  const set = (value.variables || {}) as Value;
-  const options: Option[] = [
-    ...(isRule || value.enabled !== undefined
-      ? []
-      : [{ value: "enabled", label: "enabled", detail: "on or off for them" }]),
-    ...variations
-      .filter((name) => name !== value.variation)
-      .map((name) => ({ value: `variation:${name}`, label: name, detail: "variation" })),
-    ...(isRule && variations.length > 1 && value.variationWeights === undefined
-      ? [{ value: "weights", label: "weights", detail: "split them another way" }]
-      : []),
-    ...Object.keys(schemas)
-      .filter((name) => !(name in set))
-      .map((name) => ({
-        value: `variable:${name}`,
-        label: name,
-        detail: String(schemas[name].type ?? schemas[name].schema ?? "variable"),
-        kind: "variable" as const,
-      })),
-    ...Object.keys(schemas).map((name) => ({
-      value: `override:${name}`,
-      label: name,
-      detail: "only for some of them",
-      kind: "variable" as const,
-    })),
-  ];
-  if (options.length === 0) return null;
-
-  return (
-    <Picker
-      label="What else do they get?"
-      tip="Set a variation or a variable"
-      align="right"
-      options={options}
-      className={`${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}`}
-      onChoose={(chosen) => {
-        const [kind, ...rest] = chosen.split(":");
-        const name = rest.join(":");
-        const schema = schemas[name];
-        const initial = () => schema?.defaultValue ?? getFirstValue(schema, readOther);
-        const change = (next: (now: Value) => Value) => row.update((now) => next(now || {}));
-        if (kind === "enabled") change((now) => ({ ...now, enabled: true }));
-        if (kind === "variation") {
-          change((now) => ({ ...omit(now, "variationWeights"), variation: name }));
-        }
-        if (kind === "weights") {
-          const weights = Object.fromEntries(
-            ((read(["variations"]) as Value[]) || []).map(({ value, weight }) => [value, weight]),
-          );
-          change((now) => ({ ...omit(now, "variation"), variationWeights: weights }));
-        }
-        if (kind === "variable") {
-          change((now) => ({
-            ...now,
-            variables: { ...((now.variables as Value) || {}), [name]: initial() },
-          }));
-          openAt([...at, "variables", name]);
-        }
-        if (kind === "override") {
-          const list = (getAt(value, ["variableOverrides", name]) as unknown[]) || [];
-          change((now) => ({
-            ...now,
-            variableOverrides: {
-              ...((now.variableOverrides as Value) || {}),
-              [name]: [...list, { conditions: "*", value: initial() }],
-            },
-          }));
-          openAt([...at, "variableOverrides", name, list.length, "conditions"]);
-        }
-      }}
-    >
-      <Icon name="plus" className="h-3.5 w-3.5" />
-    </Picker>
-  );
 }
 
 /** Variations and variables, which the rest of the definition knows by their names */
@@ -515,7 +446,12 @@ function VariationRow({ at, field, name, menu, children }: NamedRowProps) {
       <RowMarks at={at} field={field} without={withoutVariations} className="!-left-3.5" />
       {(list.value?.length || 0) > 1 && <Grip {...sortable.grip} dotsClassName="mt-2" />}
       {children}
-      <div className={`absolute right-2 top-3 flex ${OVER_ROW_CLASS}`}>{menu}</div>
+      <div className={`absolute right-2 top-3 flex gap-0.5 ${OVER_ROW_CLASS}`}>
+        <span className="-my-1 flex">
+          <Setter at={at} what="variation" />
+        </span>
+        {menu}
+      </div>
     </div>
   );
 }
@@ -574,132 +510,6 @@ function useEmptied({ at, what }: Places["add"]) {
           putBack([], (file) => names.reduce((rest, name) => removeNamed(rest, what, name), file))
         : list.putBack(),
   };
-}
-
-/** One more of a schema's mutations or issues, which are about a field where one is what it reads */
-function startEntry(
-  what: "mutation" | "issue",
-  subject: string,
-  conditions: unknown,
-  items: unknown,
-): Value {
-  const [kind, ...rest] = subject.split(":");
-  const key = getFreeName(
-    subject === "*" ? "always" : nameSubject(subject),
-    getNames(items, "key"),
-  );
-  return what === "mutation"
-    ? { key, conditions, mutate: {} }
-    : { key, conditions, ...(kind === "input" ? { path: rest.join(":") } : {}), message: "" };
-}
-
-const ADDED: Partial<Record<Listed, string>> = {
-  rule: "a rule",
-  force: "a force entry",
-  mutation: "a mutation",
-  issue: "an issue",
-  override: "an override",
-  variableOverride: "an override",
-};
-
-/** Who a new rule is for says all there is to know of it to begin with, its name included */
-function AddEntry({ at, what, first }: Places["add"]) {
-  const list = useField<unknown[]>(at);
-  const { setKey } = useShown();
-  const { index } = useCatalogIndex(setKey);
-  const read = useRead();
-  const readOther = useReader(list.definition.set);
-  const config = useConfig();
-  const inputs = useInputs(at);
-  const [view] = useConditionView();
-  const items = Array.isArray(list.value) ? list.value : [];
-  // Every one of a schema's applies, where only the first of the others does
-  const isOfSchema = what === "mutation" || what === "issue";
-  const options: Option[] = [
-    ...(isOfSchema
-      ? what === "mutation"
-        ? [{ value: "*", label: "always", detail: "whatever the value" }]
-        : []
-      : items.some(isForEveryone)
-        ? []
-        : [{ value: "*", label: "everyone", detail: "whoever nothing above matches" }]),
-    ...(isOfSchema ? getSubjects(index, inputs) : getAudiences(index)),
-  ];
-
-  return (
-    <div className={first ? undefined : "-ml-1.5"}>
-      <Picker
-        label={isOfSchema ? "What does it depend on?" : "Who is it for?"}
-        options={options}
-        create={(typed) =>
-          isExpression(typed)
-            ? `For ${typed}`
-            : !isOfSchema && isKey(typed)
-              ? `New segment ${typed}`
-              : undefined
-        }
-        className={first ? BUTTON_CLASS : ADD_CLASS}
-        onChoose={(chosen) => {
-          const isNew = !isExpression(chosen) && !options.some(({ value }) => value === chosen);
-          const subject = isNew ? `segment:${chosen}` : chosen;
-          const settings = {
-            namespaceCharacter: config?.namespaceCharacter,
-            conditionExpressions: config?.conditionExpressions,
-          };
-          const isTyped = isExpression(subject);
-          const { conditions, isWhole } = isTyped
-            ? startTyped(subject, settings)
-            : startConditions(subject, index, { ...settings, view, inputs });
-          // What is started in words goes on from there
-          const start = view === "expression" && !isTyped ? subject : undefined;
-          const add = (next: unknown[], item: Value) => {
-            const itemAt = [...at, next.indexOf(item)];
-            list.set(next);
-            if (isWhole) openNext(itemAt, item);
-            else openAt([...itemAt, "conditions"], start);
-          };
-          if (isOfSchema) {
-            const item = startEntry(what, subject, conditions, items);
-            return add([...items, item], item);
-          }
-          const key = getFreeName(nameSubject(subject), getNames(items, "key"));
-          const schema = getSchemaOf(at, read);
-          const item: Value =
-            what === "rule"
-              ? { key, conditions, percentage: subject === "*" ? 100 : 0 }
-              : what === "force"
-                ? { conditions, enabled: true }
-                : {
-                    ...(what === "override" ? { key } : {}),
-                    conditions,
-                    // What is made of others mostly has a part of it changed
-                    ...(isObject(schema?.compose)
-                      ? { mutate: {} }
-                      : { value: schema?.defaultValue ?? getFirstValue(schema, readOther) }),
-                  };
-          if (!isNew) return add(insert(items, item), item);
-          // There is a rule for it as soon as there is one, and not where it is left at that
-          openCreate({
-            type: "segment",
-            name: chosen,
-            setKey,
-            onCreated: () => add(insert(items, item), item),
-          });
-        }}
-      >
-        <Icon name="plus" className="h-3.5 w-3.5" />
-        Add {ADDED[what]}
-      </Picker>
-    </div>
-  );
-}
-
-/** The schema of the variable that a list of overrides is about */
-export function getSchemaOf(at: Path, read: (at: Path) => unknown): Schema | undefined {
-  const position = at.indexOf("variableOverrides");
-  return (position === -1 ? read([]) : read(["variablesSchema", at[position + 1]])) as
-    | Schema
-    | undefined;
 }
 
 function AddVariation({ at, first }: Places["add"]) {

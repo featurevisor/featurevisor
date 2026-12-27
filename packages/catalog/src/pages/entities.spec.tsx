@@ -1029,10 +1029,9 @@ describe("Catalog entity surfaces", () => {
       // Text is bare, as in the variation below it
       expect(html).toMatch(/<code[^>]*data-tip="&quot;blue&quot;"[^>]*>blue<\/code>/);
       expect(html).toContain('href="/features/checkout/variations#treatment-variables-color"');
-      // A mutation links to its own entry under the full key.
-      expect(html).toContain(">mutated</a>");
-      expect(html).toContain("treatment-variables-methods-appendunique");
-      expect(html).toContain(">+1 override</a>");
+      // Changes of a part are said as such, and lead to all that is said of that variable
+      expect(html).toContain('href="/features/checkout/variations#treatment-variables-methods"');
+      expect(html).toContain("1 override<");
       // Control sets nothing the table does not already say, so it has no card of its own.
       expect(html.match(/<section class="card/g)).toHaveLength(1);
       // Short sections start open.
@@ -1054,12 +1053,12 @@ describe("Catalog entity surfaces", () => {
         setters.color.map((setter) =>
           [setter.kind, setter.name, setter.detail].filter(Boolean).join(" "),
         ),
-      ).toEqual(["variation treatment", "variation treatment overrides", "force #1 in production"]);
+      ).toEqual(["variation treatment", "force #1 in production"]);
       expect(setters.methods).toEqual([
         {
           kind: "variation",
           name: "treatment",
-          to: "/features/checkout/variations#treatment-variables-methods-appendunique",
+          to: "/features/checkout/variations#treatment-variables-methods",
         },
       ]);
       expect(setters.size).toEqual([
@@ -1067,14 +1066,14 @@ describe("Catalog entity surfaces", () => {
           kind: "rule",
           name: "everyone",
           detail: "in production",
-          to: "/features/checkout/rules/production#rules-production-everyone",
+          to: "/features/checkout/rules/production#rules-production-everyone-variables-size",
         },
       ]);
 
       const html = renderTab(<FeatureVariablesTab />, "/features/checkout/variables");
       expect(html).toContain("Set by");
       expect(html).toContain(
-        'href="/features/checkout/rules/production#rules-production-everyone"',
+        'href="/features/checkout/rules/production#rules-production-everyone-variables-size"',
       );
     });
   });

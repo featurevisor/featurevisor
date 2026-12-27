@@ -351,6 +351,8 @@ export function SortableRow(
 export function SortableWord(
   props: Omit<Parameters<typeof useSortable>[0], "layout" | "look"> & {
     canMove: boolean;
+    /** Whether it is there without this list as well: see `Base` */
+    isSame?: boolean;
     className?: string;
     children: React.ReactNode;
   },
@@ -359,6 +361,7 @@ export function SortableWord(
   return (
     <span
       {...item}
+      data-same={props.isSame || undefined}
       onPointerDown={(event) => {
         const { target } = event;
         if (props.canMove && target !== document.activeElement) grip.onPointerDown(event);

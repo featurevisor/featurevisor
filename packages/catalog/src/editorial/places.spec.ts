@@ -1,4 +1,4 @@
-import { getFirstChange, getMutatedSchema, listPlaces } from "./places";
+import { getFirstChange, getMutatedSchema, listPlaces, offerPlaces } from "./places";
 
 const read = () => undefined;
 const item = {
@@ -65,6 +65,21 @@ describe("listPlaces", () => {
     expect(at("rates.nl")?.detail).toBe("now 3");
     expect(at("tags:removeValue")).toBeDefined();
     expect(at("methods:removeValue")).toBeUndefined();
+  });
+});
+
+describe("offerPlaces", () => {
+  test("calls each what the page does", () => {
+    const labels = offerPlaces(schema, read, "checkout").map(({ label }) => label);
+    expect(labels).toContain("checkout.methods.card.fee");
+    expect(labels).toContain("checkout.title");
+  });
+
+  test("says what can be done to a list that is all there is", () => {
+    expect(offerPlaces(schema.properties.tags, read)[0]).toEqual({
+      value: ":append",
+      label: "one more at the end",
+    });
   });
 });
 

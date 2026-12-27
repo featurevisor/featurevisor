@@ -66,7 +66,10 @@ describe("ordered Catalog mutations", () => {
     "separates the path from its mutation value (%j)",
     (value) => {
       const html = renderToStaticMarkup(<MutationView value={{ "policy.limit": value }} />);
-      expect(join(html)).toMatch(/>policy\.limit<\/code><div data-mutation-value=""/);
+      expect(join(html)).toMatch(
+        />policy\.limit<\/span><\/code>[\s\S]*<div data-mutation-value=""/,
+      );
+      expect(html).toContain('<span class="sr-only">becomes</span>');
       // A single one has no order to tell
       expect(html).not.toContain("1.</span>");
     },
@@ -90,6 +93,40 @@ describe("ordered Catalog mutations", () => {
     ]);
     expect(getMutationEntries([])).toEqual([]);
     expect(getMutationEntries({})).toEqual([]);
+  });
+
+  it("tells changes by a sign, and items by what they go by", () => {
+    const told = renderToStaticMarkup(
+      <MutationView
+        value={{
+          "methods[key=card].fee": 2,
+          "methods:append": "ideal",
+          "methods:removeValue": "cheque",
+          "methods[key=cash]:remove": true,
+        }}
+      />,
+    )
+      .replace(/<svg[\s\S]*?<\/svg>/g, "")
+      .split("</li>")
+      .map((line) => line.replace(/<\/(span|code|div)>/g, " ").replace(/<[^>]+>/g, ""))
+      .map((line) => line.replace(/\s+/g, " ").trim());
+    expect(told.slice(0, 4)).toEqual([
+      "1. methods.card.fee becomes 2",
+      "2. methods with ideal",
+      "3. methods without cheque",
+      "4. methods.cash removed",
+    ]);
+  });
+
+  it("steps back where a change comes to what there is without it", () => {
+    const html = renderToStaticMarkup(
+      <MutationView
+        value={{ limit: 2, title: "Pay" }}
+        base={{ value: { limit: 2, title: "Buy" }, when: "by default" }}
+      />,
+    );
+    expect(html).toMatch(/data-tip="The same by default"[^>]*text-muted/);
+    expect(html).toMatch(/data-tip="By default: Buy"[^>]*text-text/);
   });
 
   it("says of a change that finds nothing that it does nothing", () => {
@@ -185,11 +222,16 @@ describe("ordered Catalog mutations", () => {
               conditions: "*",
               variableOverrides: { config: [{ conditions: "*", mutate }] },
             };
+      // A variable that is the same in both is only named
+      const other =
+        kind === "overrides"
+          ? { ...row, enabled: false }
+          : { ...row, variableOverrides: { config: [{ conditions: "*", mutate }, { value: 1 }] } };
       const html = renderToStaticMarkup(
         <EnvironmentComparison
           compared={["staging", "production"]}
           kind={kind}
-          rowsByEnvironment={{ staging: [row], production: [{ ...row, enabled: false }] }}
+          rowsByEnvironment={{ staging: [row], production: [other] }}
         />,
       );
       expect(html).toContain(`1 of 1 ${kind} differ.`);

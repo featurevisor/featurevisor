@@ -2,6 +2,7 @@ import * as React from "react";
 import type { DatafileContent } from "@featurevisor/types";
 
 import type { Command } from "./components/search";
+import type { Base } from "./components/value";
 import type { CatalogEntityType, EntityDetail } from "./types";
 
 /** Where something stands in a definition, such as `["rules", "production", 0, "percentage"]` */
@@ -92,10 +93,21 @@ export interface Places {
   weights: { at: Path; bare?: boolean };
   /** The share of one variation, by its place in the list */
   weight: { at: Path };
-  /** What a variable is, or is set to. In a `cell` there is only room for a short one. */
-  value: { at: Path; label: string; cell?: boolean };
-  /** The changes made to a value, rather than one in its place */
-  mutation: { at: Path };
+  /**
+   * What a variable is, or is set to, which `base` is what there is without. In a `cell` there is
+   * only room for a short one.
+   */
+  value: { at: Path; label: string; cell?: boolean; base?: Base };
+  /**
+   * The changes made to a value, which is their `base`, rather than one in its place. Those `of` a
+   * variable are among others in the `variables` that it is the place of.
+   */
+  mutation: { at: Path; base?: Base; of?: string };
+  /**
+   * Around all that a variation, a rule or a force entry says of one variable, by the place of that
+   * row: its value there, and what some get instead
+   */
+  setting: { at: Path; name: string; defaultValue: unknown };
   /** What kind of values something takes, and all that it asks of them */
   type: { at: Path };
   structure: { at: Path };

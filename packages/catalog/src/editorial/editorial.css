@@ -146,6 +146,37 @@ body:has(.save-bar) .project-error {
 }
 
 /*
+ * What is to be done with a row shows with it: with the one that is pointed at and those it is in,
+ * and not with the others in there.
+ */
+.over-row {
+  @media (pointer: coarse) {
+    background: color-mix(in oklab, var(--mv-color-elevated) 90%, transparent);
+  }
+}
+
+@media (pointer: fine) {
+  .with-row {
+    opacity: 0;
+    transition-property: color, background-color, opacity;
+  }
+
+  .with-row:is(:focus-visible, [aria-expanded="true"]) {
+    opacity: 1;
+  }
+
+  @scope (.group\/row:is(:hover, :focus-within)) to (.group\/row) {
+    .with-row {
+      opacity: 1;
+    }
+
+    .over-row {
+      background: color-mix(in oklab, var(--mv-color-elevated) 90%, transparent);
+    }
+  }
+}
+
+/*
  * What removes a part of a value, or adds to it, shows with that part alone. A property may have properties of its
  * own, and a list items, where everything around what is pointed at is pointed at as well.
  */
@@ -244,4 +275,10 @@ body:has(.save-bar) .project-error {
   margin: 0.5rem calc(-1 * var(--frame-x)) calc(-1 * var(--frame-y));
   padding: 0 0.375rem 0 var(--frame-x);
   border-top: 1px solid var(--mv-color-border);
+}
+
+/* A part of a value that says what there is without it steps back, as it does where it is read */
+[data-same],
+[data-same] .text-text {
+  color: var(--mv-color-muted);
 }

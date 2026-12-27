@@ -348,12 +348,10 @@ export const ICON_BUTTON_CLASS =
   "relative inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-faint outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent aria-expanded:bg-raised aria-expanded:text-text disabled:pointer-events-none disabled:opacity-40 pointer-coarse:w-9 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-2 pointer-coarse:before:inset-x-0";
 
 /** Shows with its row, by pointer or keyboard, and always where there is no pointer to bring near */
-export const WITH_ROW_CLASS =
-  "transition-opacity pointer-fine:opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 aria-expanded:opacity-100 focus-visible:opacity-100";
+export const WITH_ROW_CLASS = "with-row";
 
 /** What is beneath the buttons of a row shows through at rest, and makes room for them with it */
-export const OVER_ROW_CLASS =
-  "rounded-md pointer-coarse:bg-elevated/90 group-hover/row:bg-elevated/90 group-focus-within/row:bg-elevated/90";
+export const OVER_ROW_CLASS = "over-row rounded-md";
 
 export const ADD_CLASS =
   "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-faint outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent aria-expanded:bg-raised aria-expanded:text-text pointer-coarse:h-10";
@@ -394,6 +392,8 @@ export function OptionList(props: {
   chosen?: string[];
   onChoose: (value: string) => void;
   create?: (typed: string) => string | undefined;
+  /** Offered besides once something is typed, where they are too many to be read through */
+  listDeeper?: () => Option[];
   /** What to say when there is nothing to choose from */
   empty?: string;
   /** Where several can be chosen, Enter once more, which would only take back the last one */
@@ -403,7 +403,10 @@ export function OptionList(props: {
   const [typed, setTyped] = React.useState("");
   const [position, setPosition] = React.useState(0);
   const listRef = React.useRef<HTMLDivElement | null>(null);
-  const { options, chosen = [] } = props;
+  const { chosen = [], listDeeper } = props;
+  const isTyped = typed.trim() !== "";
+  const deeper = React.useMemo(() => (isTyped ? listDeeper?.() : undefined), [isTyped]);
+  const options = deeper ? [...props.options, ...deeper] : props.options;
 
   const found = React.useMemo(() => {
     const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
@@ -415,7 +418,7 @@ export function OptionList(props: {
     const starts = (option: Option) =>
       (option.label ?? option.value).toLowerCase().startsWith(words[0]) ? 0 : 1;
     return words.length > 0 ? matches.sort((a, b) => starts(a) - starts(b)) : matches;
-  }, [options, typed]);
+  }, [props.options, deeper, typed]);
   const made = typed.trim() && !options.some(({ value }) => value === typed.trim());
   const create = made ? props.create?.(typed.trim()) : undefined;
   const shown = found.slice(0, MOST_OPTIONS);

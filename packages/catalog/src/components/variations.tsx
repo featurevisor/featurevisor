@@ -1,99 +1,47 @@
 import * as React from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
-import { CompactValue } from "./compactValue";
+import { getSettings, type Setting } from "./changes";
+import { CompactValue, DifferenceLines } from "./compactValue";
 import { fitsCell } from "./valuePieces";
-import { Badge, EntityKey, TypeLabel } from "./ui";
-import { ConditionTree } from "./trees";
+import { Badge } from "./ui";
 import { isBrief, ValueView } from "./value";
-import { slugifyFragment, VariablePermalink } from "./variables";
-import { Missing, MutationView, useMissingKey } from "./mutations";
+import { slugifyFragment } from "./variables";
+import { useDefinition } from "./mutations";
 import { Icon } from "./icons";
+import { ConditionViewToggle, SharedConditionView, useConditionViews } from "./trees";
+import { getSettingId, Settings, useSettings } from "./settings";
+import { readMutation } from "./valueShape";
 import { Editable, useEditorial, type Path } from "../editable";
 
 type VariationRecord = Record<string, unknown>;
-type VariableOverrideRecord = {
-  key?: string;
-  description?: string;
-  value?: unknown;
-  mutate?: unknown;
-  conditions?: unknown;
-};
 
-const VARIABLES_PARAM = "variables";
-const OVERRIDES_PARAM = "overrides";
-/** Short sections start open. These list the ones a reader closed. */
-const CLOSED_PARAMS = {
-  [VARIABLES_PARAM]: "variables-closed",
-  [OVERRIDES_PARAM]: "overrides-closed",
-} as const;
-const OPEN_BY_DEFAULT_LIMIT = 5;
+/** Lists the variations that a reader opened, and those that were closed of what starts open */
+const OPENED_PARAM = "variables";
+const CLOSED_PARAM = "variables-closed";
+const OPEN_BY_DEFAULT_LIMIT = 8;
 
-function setSearchParam(searchParams: URLSearchParams, key: string, value?: string) {
+const readList = (searchParams: URLSearchParams, name: string) =>
+  new Set((searchParams.get(name) || "").split(",").filter(Boolean));
+
+function writeList(searchParams: URLSearchParams, name: string, values: Set<string>) {
+  if (values.size === 0) searchParams.delete(name);
+  else searchParams.set(name, [...values].sort().join(","));
+}
+
+/** The page's address with a variation opened or closed */
+function withOpen(searchParams: URLSearchParams, slug: string, open: boolean) {
   const next = new URLSearchParams(searchParams);
-
-  if (!value) {
-    next.delete(key);
-  } else {
-    next.set(key, value);
-  }
-
+  const [opened, closed] = [OPENED_PARAM, CLOSED_PARAM].map((name) => readList(next, name));
+  (open ? opened : closed).add(slug);
+  (open ? closed : opened).delete(slug);
+  writeList(next, OPENED_PARAM, opened);
+  writeList(next, CLOSED_PARAM, closed);
   return next;
-}
-
-function parseListParam(value: string | null) {
-  if (!value) {
-    return new Set<string>();
-  }
-
-  return new Set(
-    value
-      .split(",")
-      .map((item) => item.trim())
-      .filter(Boolean),
-  );
-}
-
-function formatListParam(values: Set<string>) {
-  if (values.size === 0) {
-    return undefined;
-  }
-
-  return Array.from(values).sort().join(",");
 }
 
 export function getVariationSlug(variation: VariationRecord) {
   return slugifyFragment(String(variation.value ?? "variation"));
-}
-
-export function getVariationVariableId(variationSlug: string, variableName: string) {
-  return `${variationSlug}-variables-${slugifyFragment(variableName)}`;
-}
-
-export function getVariationOverrideId(variationSlug: string, variableName: string) {
-  return `${variationSlug}-overrides-${slugifyFragment(variableName)}`;
-}
-
-function parseVariationHash(hash: string) {
-  const variablesMatch = hash.match(/^(.+)-variables-(.+)$/);
-
-  if (variablesMatch) {
-    return {
-      variationSlug: variablesMatch[1],
-      section: VARIABLES_PARAM as typeof VARIABLES_PARAM,
-    };
-  }
-
-  const overridesMatch = hash.match(/^(.+)-overrides-(.+)$/);
-
-  if (overridesMatch) {
-    return {
-      variationSlug: overridesMatch[1],
-      section: OVERRIDES_PARAM as typeof OVERRIDES_PARAM,
-    };
-  }
-
-  return null;
 }
 
 function useScrollToHash(dependencies: React.DependencyList) {
@@ -124,79 +72,26 @@ function useScrollToHash(dependencies: React.DependencyList) {
   }, dependencies);
 }
 
-function useExpandSectionsFromHash(props: {
-  variations: VariationRecord[];
-  searchParams: URLSearchParams;
-}) {
+/** Has the variation open that the address leads into */
+function useOpenedByHash(variations: VariationRecord[], searchParams: URLSearchParams) {
   const location = useLocation();
   const navigate = useNavigate();
 
   React.useEffect(() => {
     const hash = decodeURIComponent(location.hash.slice(1));
-    const parsed = parseVariationHash(hash);
-
-    if (!parsed) {
-      return;
-    }
-
-    const variationExists = props.variations.some(
-      (variation) => getVariationSlug(variation) === parsed.variationSlug,
-    );
-
-    if (!variationExists) {
-      return;
-    }
-
-    const expanded = parseListParam(props.searchParams.get(parsed.section));
-    const closedParam = CLOSED_PARAMS[parsed.section];
-    const closed = parseListParam(props.searchParams.get(closedParam));
-
-    if (expanded.has(parsed.variationSlug) && !closed.has(parsed.variationSlug)) {
-      return;
-    }
-
-    const next = new Set(expanded);
-    next.add(parsed.variationSlug);
-    closed.delete(parsed.variationSlug);
-    const search = setSearchParam(
-      setSearchParam(props.searchParams, parsed.section, formatListParam(next)),
-      closedParam,
-      formatListParam(closed),
-    );
-
+    const [, slug] = /^(.+)-variables-.+$/.exec(hash) || [];
+    if (!slug || !variations.some((variation) => getVariationSlug(variation) === slug)) return;
+    if (readList(searchParams, OPENED_PARAM).has(slug)) return;
     // Keep the anchor while expanding, so the scroll to it still happens afterwards.
     navigate(
-      { pathname: location.pathname, search: `?${search.toString()}`, hash: location.hash },
+      {
+        pathname: location.pathname,
+        search: `?${withOpen(searchParams, slug, true)}`,
+        hash: location.hash,
+      },
       { replace: true },
     );
-  }, [location.hash, location.pathname, navigate, props.searchParams, props.variations]);
-}
-
-function CollapsibleSection(props: {
-  title: string;
-  count: number;
-  expanded: boolean;
-  onToggle: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="px-4 py-3">
-      <button
-        type="button"
-        className="flex w-full items-center gap-2 rounded-md py-0.5 text-left hover:text-text"
-        onClick={props.onToggle}
-        aria-expanded={props.expanded}
-      >
-        <Icon
-          name="chevronRight"
-          className={`h-3.5 w-3.5 text-faint transition-transform ${props.expanded ? "rotate-90" : ""}`}
-        />
-        <span className="text-ui font-medium text-text">{props.title}</span>
-        <span className="text-ui tabular-nums text-faint">{props.count}</span>
-      </button>
-      {props.expanded ? <div className="mt-2 pl-[1.375rem]">{props.children}</div> : null}
-    </div>
-  );
+  }, [location.hash, location.pathname, navigate, searchParams, variations]);
 }
 
 function VariationValue(props: { value: unknown }) {
@@ -211,314 +106,115 @@ function VariationValue(props: { value: unknown }) {
   return <ValueView value={props.value} />;
 }
 
-export function VariableAssignment(props: {
-  id: string;
-  name: string;
-  value: unknown;
-  /** Where the variables are that it is one of */
-  at: Path;
-}) {
-  const missing = useMissingKey()(props.name);
-  return (
-    <div id={props.id} className="group @container scroll-mt-6 py-0.5">
-      <div className="grid gap-x-4 @lg:grid-cols-[minmax(7rem,14rem)_minmax(0,1fr)]">
-        <div className="flex min-w-0 items-start gap-1 self-start">
-          <a
-            href={`#${props.id}`}
-            className="min-w-0 font-mono text-xs leading-5 text-muted no-underline hover:text-primary [overflow-wrap:anywhere]"
-          >
-            <EntityKey value={props.name} />
-          </a>
-          <VariablePermalink targetId={props.id} />
-        </div>
-        <div className="min-w-0 text-xs leading-5">
-          <Editable kind="value" at={[...props.at, props.name]} label={props.name}>
-            <ValueView value={props.value} />
-          </Editable>
-          {missing && <Missing>{missing}</Missing>}
-        </div>
-      </div>
-    </div>
-  );
-}
+/** Whether a cell of the table has room for all there is to say of a variable */
+const fitsTable = ({ entries, overrides }: Setting) =>
+  overrides.length === 0 &&
+  entries.every(({ path }) => path === "") &&
+  entries.every(({ value }) => fitsCell(value));
 
-function VariableOverrideEntry(props: {
-  override: VariableOverrideRecord;
-  at: Path;
-  setKey?: string;
-}) {
-  const hasConditions = props.override.conditions !== undefined;
-  const usesMutation = props.override.mutate !== undefined;
-
-  return (
-    <Editable kind="row" at={props.at} what="variableOverride">
-      <div className="space-y-2 border-l border-edge pl-4">
-        {props.override.key && (
-          <div className="leading-5">
-            <div className="flex min-w-0 items-baseline gap-2">
-              <TypeLabel>override</TypeLabel>
-              <span className="font-mono text-ui font-medium text-text [overflow-wrap:anywhere]">
-                <Editable kind="name" at={props.at} what="variableOverride">
-                  <EntityKey value={props.override.key} />
-                </Editable>
-              </span>
-            </div>
-            {props.override.description && (
-              <p className="text-ui text-muted">
-                <Editable kind="text" at={[...props.at, "description"]} label="description">
-                  {props.override.description}
-                </Editable>
-              </p>
-            )}
-          </div>
-        )}
-        <div className="space-y-3">
-          {hasConditions && (
-            <div>
-              <div className="caption mb-1">Conditions</div>
-              <Editable kind="conditions" at={[...props.at, "conditions"]} everyone>
-                <ConditionTree
-                  conditions={props.override.conditions as any}
-                  setKey={props.setKey}
-                />
-              </Editable>
-            </div>
-          )}
-          <div>
-            <div className="caption mb-1">{usesMutation ? "Mutation" : "Value"}</div>
-            {usesMutation ? (
-              <Editable kind="mutation" at={[...props.at, "mutate"]}>
-                <MutationView
-                  value={props.override.mutate}
-                  variable={String(props.at[props.at.length - 2])}
-                />
-              </Editable>
-            ) : (
-              <Editable kind="value" at={[...props.at, "value"]} label="value">
-                <ValueView value={props.override.value} />
-              </Editable>
-            )}
-          </div>
-        </div>
-      </div>
-    </Editable>
-  );
-}
-
-export function VariableOverrideGroup(props: {
-  id: string;
-  name: string;
-  overrides: VariableOverrideRecord[];
-  /** Where its list of overrides is */
-  at: Path;
-  setKey?: string;
-}) {
-  return (
-    <div id={props.id} className="group scroll-mt-6">
-      <div className="mb-1.5 flex min-w-0 items-center gap-1">
-        <div className="min-w-0 font-mono text-xs leading-6 text-muted">
-          <a
-            href={`#${props.id}`}
-            className="no-underline hover:text-primary [overflow-wrap:anywhere]"
-          >
-            <EntityKey value={props.name} />
-          </a>
-        </div>
-        <VariablePermalink targetId={props.id} label="Link to this override" />
-      </div>
-      <div className="space-y-4">
-        {props.overrides.map((override, index) => (
-          <VariableOverrideEntry
-            key={override.key || index}
-            override={override}
-            at={[...props.at, index]}
-            setKey={props.setKey}
-          />
-        ))}
-        <Editable kind="add" at={props.at} what="variableOverride" />
-      </div>
-    </div>
-  );
-}
-
-function sortedRecordEntries(value: Record<string, unknown> | undefined) {
-  if (!value || typeof value !== "object") {
-    return [];
-  }
-
-  return Object.entries(value).sort(([left], [right]) => left.localeCompare(right));
-}
-
+/**
+ * What a variation sets that its column of the table cannot say whole: a value too large for a
+ * cell, a change of a part of one, or another one for some of those who get it.
+ */
 function VariationCard(props: {
   variation: VariationRecord;
   index: number;
-  variationSlug: string;
-  variablesExpanded: boolean;
-  overridesExpanded: boolean;
-  onToggleVariables: () => void;
-  onToggleOverrides: () => void;
+  settings: Setting[];
+  isOpen: boolean;
+  onToggle: () => void;
   setKey?: string;
 }) {
-  const variation = props.variation;
-  const at = ["variations", props.index];
-  const colorClass = WEIGHT_COLORS[props.index % WEIGHT_COLORS.length];
-  const variables = sortedRecordEntries(variation.variables as Record<string, unknown> | undefined);
-  const variableOverrides = sortedRecordEntries(
-    variation.variableOverrides as Record<string, unknown> | undefined,
-  );
+  const { settings, isOpen } = props;
   return (
     <section className="card overflow-hidden">
-      <header className="flex min-w-0 items-center gap-2.5 px-4 py-3">
-        <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-sm ${colorClass}`} />
-        <VariationValue value={variation.value} />
-      </header>
-
-      <div className="divide-y divide-border border-t border-border empty:hidden">
-        {variables.length > 0 && (
-          <CollapsibleSection
-            title="Variables"
-            count={variables.length}
-            expanded={props.variablesExpanded}
-            onToggle={props.onToggleVariables}
-          >
-            <div className="space-y-1">
-              {variables.map(([name, value]) => (
-                <VariableAssignment
-                  key={name}
-                  id={getVariationVariableId(props.variationSlug, name)}
-                  name={name}
-                  value={value}
-                  at={[...at, "variables"]}
-                />
-              ))}
-            </div>
-          </CollapsibleSection>
-        )}
-
-        {variableOverrides.length > 0 && (
-          <CollapsibleSection
-            title="Variable overrides"
-            count={variableOverrides.length}
-            expanded={props.overridesExpanded}
-            onToggle={props.onToggleOverrides}
-          >
-            <div className="space-y-4">
-              {variableOverrides.map(([name, overrides]) => (
-                <VariableOverrideGroup
-                  key={name}
-                  id={getVariationOverrideId(props.variationSlug, name)}
-                  name={name}
-                  overrides={
-                    Array.isArray(overrides) ? (overrides as VariableOverrideRecord[]) : []
-                  }
-                  at={[...at, "variableOverrides", name]}
-                  setKey={props.setKey}
-                />
-              ))}
-            </div>
-          </CollapsibleSection>
-        )}
-      </div>
+      <h3>
+        <button
+          type="button"
+          className="group/toggle flex w-full min-w-0 cursor-pointer items-center gap-2.5 px-4 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          onClick={props.onToggle}
+          aria-expanded={isOpen}
+        >
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 shrink-0 rounded-sm ${variationColor(props.index)}`}
+          />
+          <VariationValue value={props.variation.value} />
+          <span className="ml-auto flex items-center gap-2 text-ui text-faint transition-colors group-hover/toggle:text-text">
+            {!isOpen && (
+              <>
+                {settings.length} {settings.length === 1 ? "variable" : "variables"}
+              </>
+            )}
+            <Icon
+              name="chevronRight"
+              className={`h-3.5 w-3.5 transition-transform ${isOpen ? "rotate-90" : ""}`}
+            />
+          </span>
+        </button>
+      </h3>
+      {isOpen && (
+        <div className="border-t border-border p-4">
+          <Settings
+            settings={settings}
+            at={["variations", props.index]}
+            idPrefix={getVariationSlug(props.variation)}
+            setKey={props.setKey}
+          />
+        </div>
+      )}
     </section>
-  );
-}
-
-/**
- * Whether a variation sets something its column of the table cannot say: a value too large for a
- * cell, a change to a value or overrides.
- */
-function saysMoreThanTable(variation: VariationRecord) {
-  return (
-    Object.keys((variation.variableOverrides as object) || {}).length > 0 ||
-    Object.entries((variation.variables as object) || {}).some(
-      ([key, value]) => rootVariableKey(key) !== key || !fitsCell(value),
-    )
   );
 }
 
 export function FeatureVariationsList(props: { variations: VariationRecord[]; setKey?: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const listParam = (name: string) => parseListParam(searchParams.get(name));
+  const definition = useDefinition();
+  const hasViews = useConditionViews();
 
-  useExpandSectionsFromHash({
-    variations: props.variations,
-    searchParams,
-  });
+  useOpenedByHash(props.variations, searchParams);
   useScrollToHash([props.variations.length, searchParams.toString(), location.hash]);
 
-  if (props.variations.length === 0) {
-    return null;
-  }
-
-  // Open when the URL asks for it, or when the list is short and the reader has not closed it.
-  function isOpen(
-    param: typeof VARIABLES_PARAM | typeof OVERRIDES_PARAM,
-    slug: string,
-    count: number,
-  ) {
-    return (
-      listParam(param).has(slug) ||
-      (count <= OPEN_BY_DEFAULT_LIMIT && !listParam(CLOSED_PARAMS[param]).has(slug))
-    );
-  }
-
-  function toggleSection(
-    param: typeof VARIABLES_PARAM | typeof OVERRIDES_PARAM,
-    slug: string,
-    count: number,
-  ) {
-    const open = listParam(param);
-    const closed = listParam(CLOSED_PARAMS[param]);
-    if (isOpen(param, slug, count)) {
-      open.delete(slug);
-      if (count <= OPEN_BY_DEFAULT_LIMIT) closed.add(slug);
-    } else {
-      open.add(slug);
-      closed.delete(slug);
-    }
-    setSearchParams(
-      setSearchParam(
-        setSearchParam(searchParams, param, formatListParam(open)),
-        CLOSED_PARAMS[param],
-        formatListParam(closed),
-      ),
-    );
-  }
-
-  const detailed = props.variations.filter(saysMoreThanTable);
-  if (detailed.length === 0) return null;
+  const cards = props.variations.map((variation, index) => ({
+    variation,
+    index,
+    settings: getSettings(definition, variation).filter((setting) => !fitsTable(setting)),
+  }));
+  if (cards.every(({ settings }) => settings.length === 0)) return null;
+  const hasConditions = cards.some(({ settings }) =>
+    settings.some(({ overrides }) => overrides.length > 0),
+  );
 
   return (
-    <section className="space-y-3">
-      <h2 className="section-title">In full</h2>
-      {props.variations.map((variation, index) => {
-        if (!detailed.includes(variation)) return null;
-        const variationSlug = getVariationSlug(variation);
-        const variableCount = Object.keys((variation.variables as object) || {}).length;
-        const overrideCount = Object.keys((variation.variableOverrides as object) || {}).length;
+    <SharedConditionView.Provider value>
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="section-title">In full</h2>
+          {hasViews && hasConditions && <ConditionViewToggle />}
+        </div>
+        {cards.map(({ variation, index, settings }) => {
+          if (settings.length === 0) return null;
+          const slug = getVariationSlug(variation);
+          const isOpen =
+            readList(searchParams, OPENED_PARAM).has(slug) ||
+            (settings.length <= OPEN_BY_DEFAULT_LIMIT &&
+              !readList(searchParams, CLOSED_PARAM).has(slug));
 
-        return (
-          <VariationCard
-            key={String(variation.value ?? index)}
-            variation={variation}
-            index={index}
-            variationSlug={variationSlug}
-            variablesExpanded={isOpen(VARIABLES_PARAM, variationSlug, variableCount)}
-            overridesExpanded={isOpen(OVERRIDES_PARAM, variationSlug, overrideCount)}
-            onToggleVariables={() => toggleSection(VARIABLES_PARAM, variationSlug, variableCount)}
-            onToggleOverrides={() => toggleSection(OVERRIDES_PARAM, variationSlug, overrideCount)}
-            setKey={props.setKey}
-          />
-        );
-      })}
-    </section>
+          return (
+            <VariationCard
+              key={String(variation.value ?? index)}
+              variation={variation}
+              index={index}
+              settings={settings}
+              isOpen={isOpen}
+              onToggle={() => setSearchParams(withOpen(searchParams, slug, !isOpen))}
+              setKey={props.setKey}
+            />
+          );
+        })}
+      </section>
+    </SharedConditionView.Provider>
   );
-}
-
-/** The variable a key sets. Mutation keys such as "methods:appendUnique" belong to their root. */
-export function rootVariableKey(key: string) {
-  return key.split(/[.:[]/)[0];
 }
 
 function hasOwn(value: unknown, key: string) {
@@ -592,6 +288,35 @@ export function VariationRows(props: {
   );
 }
 
+/** As many changes of a value as a cell has room for */
+const MOST_CHANGES = 2;
+
+/** What is too much for a cell, as much as it has room for, and leads to the whole of it */
+function SettingBrief({ setting }: { setting: Setting }) {
+  const { entries, overrides } = setting;
+  const whole = entries.find(({ path }) => path === "");
+  const changes = entries.filter(({ path }) => path !== "");
+  return (
+    <span className="block text-xs leading-5 underline-offset-2 group-hover/cell:underline">
+      {whole && (
+        <span className="block">
+          <CompactValue value={whole.value} />
+        </span>
+      )}
+      <DifferenceLines
+        differences={changes.map(({ path, value }) => readMutation(path, value))}
+        most={MOST_CHANGES}
+      />
+      {overrides.length > 0 && (
+        <span className="block text-muted">
+          {entries.length === 0 && "default, "}
+          {overrides.length} {overrides.length === 1 ? "override" : "overrides"}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** In view as the variations scroll by, over the marks that their changes have */
 const NAME_COLUMN = "first-column !z-[3]";
 
@@ -607,14 +332,14 @@ export function VariableValuesTable(props: {
 }) {
   const location = useLocation();
   const isEditorial = useEditorial();
+  const definition = useDefinition();
+  const settings = props.variations.map(
+    (variation) =>
+      new Map(getSettings(definition, variation).map((setting) => [setting.name, setting])),
+  );
   const names = Object.keys(props.variablesSchema).sort((left, right) => left.localeCompare(right));
   // A variable no variation touches has nothing to compare, so it is a name below the table
-  const isSet = (name: string) =>
-    props.variations.some((variation) =>
-      [variation.variables, variation.variableOverrides].some((values) =>
-        Object.keys((values as object) || {}).some((key) => rootVariableKey(key) === name),
-      ),
-    );
+  const isSet = (name: string) => settings.some((each) => each.has(name));
   const compared = names.filter((name) => isEditorial || isSet(name));
   const untouched = names.filter((name) => !compared.includes(name));
   const checked = props.variations.some((variation) =>
@@ -684,53 +409,34 @@ export function VariableValuesTable(props: {
                     </td>
                     {props.variations.map((variation, index) => {
                       const slug = getVariationSlug(variation);
+                      const setting = settings[index].get(name);
                       // With no card below, a link to this value lands on its cell
-                      const inCard = saysMoreThanTable(variation);
-                      const own = variation.variables as Record<string, unknown> | undefined;
-                      const mutation = Object.keys(own || {}).find(
-                        (key) => key !== name && rootVariableKey(key) === name,
-                      );
-                      const overrides = (
-                        variation.variableOverrides as Record<string, unknown[]>
-                      )?.[name];
+                      const isWhole = !setting || fitsTable(setting);
                       return (
                         <td
                           key={index}
-                          id={inCard ? undefined : getVariationVariableId(slug, name)}
+                          id={isWhole ? getSettingId(slug, name) : undefined}
                           className="scroll-mt-20 px-3 py-2 align-top last:pr-4 target:bg-accent-surface"
                         >
-                          <Editable
-                            kind="value"
-                            at={["variations", index, "variables", mutation ?? name]}
-                            label={`${name} of ${String(variation.value)}`}
-                            cell
-                          >
-                            {hasOwn(own, name) && !inCard ? (
-                              <CompactValue value={own![name]} />
-                            ) : hasOwn(own, name) ? (
-                              <Link
-                                to={anchor(getVariationVariableId(slug, name))}
-                                className="text-text underline-offset-2 hover:text-primary hover:underline"
-                              >
-                                <CompactValue value={own![name]} />
-                              </Link>
-                            ) : mutation ? (
-                              <Link
-                                to={anchor(getVariationVariableId(slug, mutation))}
-                                className="text-xs text-text underline-offset-2 hover:text-primary hover:underline"
-                              >
-                                mutated
-                              </Link>
-                            ) : (
-                              <span className="text-xs leading-5 text-faint">default</span>
-                            )}
-                          </Editable>
-                          {Array.isArray(overrides) && overrides.length > 0 && (
-                            <Link
-                              to={anchor(getVariationOverrideId(slug, name))}
-                              className="mt-0.5 block text-xs text-muted hover:text-text hover:underline"
+                          {isWhole ? (
+                            <Editable
+                              kind="value"
+                              at={["variations", index, "variables", name]}
+                              label={`${name} of ${String(variation.value)}`}
+                              cell
                             >
-                              +{overrides.length} override{overrides.length === 1 ? "" : "s"}
+                              {setting ? (
+                                <CompactValue value={setting.entries[0].value} />
+                              ) : (
+                                <span className="text-xs leading-5 text-faint">default</span>
+                              )}
+                            </Editable>
+                          ) : (
+                            <Link
+                              to={anchor(getSettingId(slug, name))}
+                              className="group/cell block text-text"
+                            >
+                              <SettingBrief setting={setting} />
                             </Link>
                           )}
                         </td>
@@ -871,10 +577,6 @@ export function AllocationBar(props: {
   );
 }
 
-function OutcomeLabel(props: { children: React.ReactNode }) {
-  return <div className="caption mb-1">{props.children}</div>;
-}
-
 /** What a force entry gives those it matches, besides variables */
 export function ForceOutcome(props: {
   row: Record<string, unknown>;
@@ -990,7 +692,7 @@ export function orderVariations(names: string[], variations: string[]) {
   );
 }
 
-/** The variables a matching rule or force entry sets, and those it overrides under conditions */
+/** The variables that a matching rule or force entry sets */
 export function RuleValues(props: {
   row: Record<string, unknown>;
   at: Path;
@@ -998,49 +700,13 @@ export function RuleValues(props: {
   setKey?: string;
   className?: string;
 }) {
-  const { row } = props;
-  const variables = sortedRecordEntries(row.variables as Record<string, unknown> | undefined);
-  const variableOverrides = sortedRecordEntries(
-    row.variableOverrides as Record<string, unknown> | undefined,
-  );
-
-  if (!variables.length && !variableOverrides.length) return null;
+  const settings = useSettings(props.row);
+  if (settings.length === 0) return null;
 
   return (
-    <div className={`space-y-4 ${props.className || ""}`}>
-      {variables.length > 0 && (
-        <div>
-          <OutcomeLabel>Variables</OutcomeLabel>
-          <div className="space-y-1">
-            {variables.map(([name, value]) => (
-              <VariableAssignment
-                key={name}
-                id={`${props.idPrefix}-variables-${slugifyFragment(name)}`}
-                name={name}
-                value={value}
-                at={[...props.at, "variables"]}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-      {variableOverrides.length > 0 && (
-        <div>
-          <OutcomeLabel>Variable overrides</OutcomeLabel>
-          <div className="space-y-4">
-            {variableOverrides.map(([name, overrides]) => (
-              <VariableOverrideGroup
-                key={name}
-                id={`${props.idPrefix}-overrides-${slugifyFragment(name)}`}
-                name={name}
-                overrides={Array.isArray(overrides) ? (overrides as VariableOverrideRecord[]) : []}
-                at={[...props.at, "variableOverrides", name]}
-                setKey={props.setKey}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+    <div className={props.className}>
+      <h3 className="caption mb-1">Variables</h3>
+      <Settings settings={settings} at={props.at} idPrefix={props.idPrefix} setKey={props.setKey} />
     </div>
   );
 }

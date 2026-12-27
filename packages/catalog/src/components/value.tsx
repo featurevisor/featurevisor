@@ -6,7 +6,19 @@ import { ColorSwatch } from "./colorSwatch";
 import { CopyButton } from "./copyButton";
 import { Icon } from "./icons";
 import { JsonText } from "./json";
-import { getShape, isEntries, needsQuotes, readJson, type Entries, type Shape } from "./valueShape";
+import { getPlace } from "./mutationPath";
+import { cut, tell } from "./valuePieces";
+import {
+  getIdentity,
+  getShape,
+  isEntries,
+  isPlain,
+  isSame,
+  needsQuotes,
+  readJson,
+  type Entries,
+  type Shape,
+} from "./valueShape";
 
 /*
  * Every value of the Catalog is drawn here, and where it can be changed, by `editorial/valueInputs`
@@ -40,11 +52,15 @@ export const ITEMS_CLASS =
   "grid min-w-0 grid-cols-[auto_fit-content(40%)_minmax(0,1fr)] pr-14 text-xs leading-6";
 export const ITEM_CLASS =
   "relative col-span-full grid min-w-0 grid-cols-subgrid items-baseline border-t border-border py-2 first:border-t-0 first:pt-0 last:pb-0";
-/** Where changes go is often longer than what they put there */
+/** Where a change goes, which is often longer than what it puts there, its sign, and what that is */
 export const CHANGES_CLASS =
-  "grid min-w-0 grid-cols-[fit-content(60%)_minmax(0,1fr)] gap-x-6 pr-7 text-xs leading-6 @max-3xs:pr-0";
+  "grid min-w-0 grid-cols-[fit-content(60%)_auto_minmax(0,1fr)] pr-7 text-xs leading-6 @max-3xs:pr-0";
 export const NUMBERED_CHANGES_CLASS =
-  "grid min-w-0 grid-cols-[auto_fit-content(60%)_minmax(0,1fr)] pr-7 text-xs leading-6 @max-3xs:pr-0";
+  "grid min-w-0 grid-cols-[auto_fit-content(60%)_auto_minmax(0,1fr)] pr-7 text-xs leading-6 @max-3xs:pr-0";
+export const CHANGE_CLASS = "col-span-full grid min-w-0 grid-cols-subgrid items-baseline";
+/** What it puts there is below the two others where there is no room beside them, as with a value */
+export const WIDE_CHANGE_CLASS = "min-w-0 @max-2xl:[grid-column:-4/-1] @max-2xl:pl-3";
+export const TIGHT_CHANGE_CLASS = "min-w-0 @max-3xs:[grid-column:-4/-1] @max-3xs:pl-3";
 export const NUMBER_CLASS = "w-7 text-faint tabular-nums";
 const TABLE_CLASS = "grid max-w-none text-xs leading-6";
 /** Its lines go from edge to edge where the table is all there is in a box */
@@ -87,19 +103,67 @@ export const isNumeric = (rows: Entries[], column: string) =>
   rows.some((row) => typeof row[column] === "number") &&
   rows.every((row) => row[column] === undefined || typeof row[column] === "number");
 
+/**
+ * What a value is read against, which is what is there without it. What it says that is the same
+ * steps back, so that what it changes is what stands out.
+ */
+export interface Base {
+  value: unknown;
+  /** When that is so */
+  when: "by default" | "otherwise";
+}
+
+/** What a property of a value is read against */
+export const partOf = (base: Base | undefined, key: string): Base | undefined =>
+  base && { ...base, value: isEntries(base.value) ? base.value[key] : undefined };
+
+/** What a change puts another in the place of. One that adds or removes has nothing to be read against. */
+export const partAt = (base: Base | undefined, path: string): Base | undefined =>
+  base && !/:[a-zA-Z]+$/.test(path) ? { ...base, value: getPlace(base.value, path) } : undefined;
+
+/** What an item is read against: the one of the same name, or in the same place where they have none */
+export function itemOf(base: Base | undefined, items: unknown[], index: number): Base | undefined {
+  if (!base) return undefined;
+  const others = Array.isArray(base.value) ? base.value : [];
+  const identity = getIdentity(items);
+  const value =
+    identity && getIdentity(others) === identity
+      ? others.find((other) => (other as Entries)[identity] === (items[index] as Entries)[identity])
+      : others.length === items.length
+        ? others[index]
+        : undefined;
+  return { ...base, value };
+}
+
+/** Whether a value says no more than there is without it */
+export const isBase = (base: Base | undefined, value: unknown) =>
+  base !== undefined && isSame(base.value, value);
+
+/** What there is without a value, in as many words as a tooltip needs */
+export function tellBase(base: Base | undefined, value: unknown): string | undefined {
+  if (!base || base.value === undefined) return undefined;
+  if (isBase(base, value)) return `The same ${base.when}`;
+  const [first, ...rest] = base.when;
+  return `${first.toUpperCase()}${rest.join("")}: ${tellBrief(base.value)}`;
+}
+
+/** Any value in as many words as a tooltip needs */
+export const tellBrief = (value: unknown) =>
+  isPlain(value) ? cut(String(value) || "empty", 200) : tell(value);
+
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
 
 /** Text, a number and the like, as an application gets it */
-export function PlainValue(props: { value: unknown; isQuiet?: boolean }) {
-  const { value, isQuiet } = props;
+export function PlainValue(props: { value: unknown; isQuiet?: boolean; base?: Base }) {
+  const { value, isQuiet, base } = props;
   const isBare = typeof value === "string" && !needsQuotes(value);
   const isTime = isBare && TIME.test(value);
   // Among many of them, what is on stands out from what is not
   const isFaint = value === null || value === "" || (isQuiet && value === false);
   return (
     <span
-      data-tip={isTime ? `${formatDateTime(value)}, where you are` : undefined}
-      className={`font-mono whitespace-pre-wrap [overflow-wrap:anywhere] ${isFaint ? "text-faint" : "text-text"}`}
+      data-tip={isTime ? `${formatDateTime(value)}, where you are` : tellBase(base, value)}
+      className={`font-mono whitespace-pre-wrap [overflow-wrap:anywhere] ${isFaint ? "text-faint" : isBase(base, value) ? "text-muted" : "text-text"}`}
     >
       <ColorSwatch value={value} />
       {isBare ? value : JSON.stringify(value)}
@@ -122,13 +186,18 @@ export const areLines = (items: unknown[]) =>
 export const getWordsClass = (items: unknown[]) =>
   `flex min-w-0 max-w-full gap-x-1 ${areLines(items) ? "flex-col items-start" : "flex-wrap items-center"}`;
 
-function Words(props: { items: unknown[] }) {
+function Words(props: { items: unknown[]; base?: Base }) {
+  const { base } = props;
   const [shown, more] = useMost(props.items, 100);
+  const others = Array.isArray(base?.value) ? base.value : [];
   return (
     <ul className={getWordsClass(shown)}>
       {shown.map((item, index) => (
         <li key={index} className={WORD_CLASS}>
-          <PlainValue value={item} />
+          <PlainValue
+            value={item}
+            base={base && { ...base, value: others.includes(item) ? item : undefined }}
+          />
         </li>
       ))}
       {more && <li>{more}</li>}
@@ -159,32 +228,33 @@ export function ValueParts(props: {
   isOuter?: boolean;
   /** Among many of its kind */
   isQuiet?: boolean;
+  base?: Base;
 }) {
-  const { value } = props;
+  const { value, base } = props;
   const shape = getShape(value);
   switch (shape.kind) {
     case "plain":
-      return <PlainValue value={value} isQuiet={props.isQuiet} />;
+      return <PlainValue value={value} isQuiet={props.isQuiet} base={base} />;
     case "empty":
       return <Nothing value={value} />;
     case "words":
-      return <Words items={value as unknown[]} />;
+      return <Words items={value as unknown[]} base={base} />;
     case "rows":
       return (
         <div className={ROWS_CLASS}>
-          <Rows value={value as Entries} depth={0} />
+          <Rows value={value as Entries} depth={0} base={base} />
         </div>
       );
     case "table":
-      return <Table value={value} shape={shape} isOuter={props.isOuter} />;
+      return <Table value={value} shape={shape} isOuter={props.isOuter} base={base} />;
     case "items":
-      return <Items items={value as unknown[]} />;
+      return <Items items={value as unknown[]} base={base} />;
   }
 }
 
 /** The properties of an object, with those of the objects in it below them and further in */
-function Rows(props: { value: Entries; depth: number }) {
-  const { value, depth } = props;
+function Rows(props: { value: Entries; depth: number; base?: Base }) {
+  const { value, depth, base } = props;
   const [keys, more] = useMost(Object.keys(value), 200);
   return (
     <>
@@ -199,11 +269,13 @@ function Rows(props: { value: Entries; depth: number }) {
               </span>
               {kind !== "rows" && (
                 <div className={isWide ? `py-1 ${WIDE_CLASS}` : TIGHT_CLASS}>
-                  <ValueParts value={value[key]} />
+                  <ValueParts value={value[key]} base={partOf(base, key)} />
                 </div>
               )}
             </div>
-            {kind === "rows" && <Rows value={value[key] as Entries} depth={depth + 1} />}
+            {kind === "rows" && (
+              <Rows value={value[key] as Entries} depth={depth + 1} base={partOf(base, key)} />
+            )}
           </React.Fragment>
         );
       })}
@@ -212,8 +284,9 @@ function Rows(props: { value: Entries; depth: number }) {
   );
 }
 
-function Items(props: { items: unknown[] }) {
+function Items(props: { items: unknown[]; base?: Base }) {
   const [items, more] = useMost(props.items, 50);
+  const baseOf = (index: number) => itemOf(props.base, props.items, index);
   return (
     <ol className={ITEMS_CLASS}>
       {items.map((item, index) => (
@@ -221,11 +294,11 @@ function Items(props: { items: unknown[] }) {
           <span className={NUMBER_CLASS}>{index + 1}</span>
           {getShape(item).kind === "rows" ? (
             <ItemRows>
-              <Rows value={item as Entries} depth={0} />
+              <Rows value={item as Entries} depth={0} base={baseOf(index)} />
             </ItemRows>
           ) : (
             <div className="col-span-2 min-w-0">
-              <ValueParts value={item} />
+              <ValueParts value={item} base={baseOf(index)} />
             </div>
           )}
         </li>
@@ -291,7 +364,7 @@ export const getCellClass = (isNumber: boolean, isFirst = false) =>
 export const isBrief = (names: unknown[]) =>
   names.every((name) => name === undefined || String(name).length <= 18);
 
-function Table(props: { value: unknown; shape: TableShape; isOuter?: boolean }) {
+function Table(props: { value: unknown; shape: TableShape; isOuter?: boolean; base?: Base }) {
   const { shape } = props;
   const { columns, names, nest } = shape;
   const all = (names ? Object.values(props.value as Entries) : props.value) as Entries[];
@@ -299,29 +372,39 @@ function Table(props: { value: unknown; shape: TableShape; isOuter?: boolean }) 
   const everything = listNested(all, nest);
   const numeric = columns.map((column) => isNumeric(everything, column));
 
-  const draw = (items: Entries[], depth: number): React.ReactNode =>
-    items.map((row, index) => (
-      <React.Fragment key={index}>
-        <div role="row" className={TABLE_ROW_CLASS}>
-          {names && (
-            <span role="rowheader" className={`${getCellClass(false, true)} font-mono text-muted`}>
-              {names[index]}
-            </span>
-          )}
-          {columns.map((column, position) => (
-            <span
-              key={column}
-              role="cell"
-              className={getCellClass(numeric[position], !names && position === 0)}
-              style={position === 0 && depth > 0 ? getStep(depth) : undefined}
-            >
-              {column in row && <ValueParts value={row[column]} isQuiet />}
-            </span>
-          ))}
-        </div>
-        {nest !== undefined && Array.isArray(row[nest]) && draw(row[nest] as Entries[], depth + 1)}
-      </React.Fragment>
-    ));
+  const draw = (items: Entries[], depth: number, base?: Base): React.ReactNode =>
+    items.map((row, index) => {
+      const own = names ? partOf(base, names[index]) : itemOf(base, items, index);
+      return (
+        <React.Fragment key={index}>
+          <div role="row" className={TABLE_ROW_CLASS}>
+            {names && (
+              <span
+                role="rowheader"
+                className={`${getCellClass(false, true)} font-mono text-muted`}
+              >
+                {names[index]}
+              </span>
+            )}
+            {columns.map((column, position) => (
+              <span
+                key={column}
+                role="cell"
+                className={getCellClass(numeric[position], !names && position === 0)}
+                style={position === 0 && depth > 0 ? getStep(depth) : undefined}
+              >
+                {column in row && (
+                  <ValueParts value={row[column]} isQuiet base={partOf(own, column)} />
+                )}
+              </span>
+            ))}
+          </div>
+          {nest !== undefined &&
+            Array.isArray(row[nest]) &&
+            draw(row[nest] as Entries[], depth + 1, partOf(own, nest))}
+        </React.Fragment>
+      );
+    });
 
   return (
     <TableFrame
@@ -343,7 +426,7 @@ function Table(props: { value: unknown; shape: TableShape; isOuter?: boolean }) 
           </span>
         ))}
       </div>
-      {draw(rows, 0)}
+      {draw(rows, 0, props.base)}
       {more && <div className="col-span-full border-t border-border pt-1">{more}</div>}
     </TableFrame>
   );
@@ -393,10 +476,13 @@ export const VALUE_FRAME_CLASS = "group/value well @container relative w-full mi
 const WRITTEN_CLASS =
   "whitespace-pre-wrap font-mono text-xs leading-5 text-text [overflow-wrap:anywhere]";
 
-/** A value in full: text and what has parts in a box of its own, and anything else as it is */
-export function ValueView(props: { value: unknown }) {
+/** Text that is read at a glance, and needs no box to tell where it ends */
+export const isShort = (text: string) => text.length <= 120 && !text.includes("\n");
+
+/** A value in full: long text and what has parts in a box of its own, and anything else as it is */
+export function ValueView(props: { value: unknown; base?: Base }) {
   const [look] = useValueLook();
-  const text = props.value;
+  const { value: text, base } = props;
   const value = readJson(text) ?? text;
 
   if (value === undefined || value === null) return <span className="text-muted">none</span>;
@@ -408,7 +494,7 @@ export function ValueView(props: { value: unknown }) {
       </span>
     );
   }
-  if (typeof value === "string") {
+  if (typeof value === "string" && !isShort(value)) {
     return (
       <pre className={`well w-full px-4 py-3 ${WRITTEN_CLASS}`}>
         <code>
@@ -420,7 +506,11 @@ export function ValueView(props: { value: unknown }) {
   }
   const { kind } = getShape(value);
   if (kind === "plain") {
-    return <code className="font-mono text-xs leading-6 text-text">{String(value)}</code>;
+    return (
+      <code className="block text-xs leading-6">
+        <PlainValue value={value} base={base} />
+      </code>
+    );
   }
   if (kind === "empty") {
     return (
@@ -437,7 +527,7 @@ export function ValueView(props: { value: unknown }) {
           <code>{typeof text === "string" ? text : <JsonText value={value} />}</code>
         </pre>
       ) : (
-        <ValueParts value={value} isOuter />
+        <ValueParts value={value} isOuter base={base} />
       )}
       {hasLooks && <ValueCorner value={text} />}
     </div>

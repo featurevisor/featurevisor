@@ -759,7 +759,7 @@ async function runCase({ base, hash, sets, environments }, index) {
     const checkMutationSpacing = async (path) => {
       const measurements = await evaluate(`(() => {
         return [...document.querySelectorAll('[data-mutation-value]')].map(value => {
-          const path = value.previousElementSibling;
+          const path = value.closest('li').querySelector('code');
           // The words themselves, as their box may have the space beside them in it
           const words = document.createRange();
           words.selectNodeContents(path);
@@ -939,7 +939,7 @@ async function runCase({ base, hash, sets, environments }, index) {
         await assertConditionLinks();
       }
       await navigate(entity + "/variations", loadedEntity);
-      await waitFor("document.querySelector('main')?.textContent.includes('Conditions')");
+      await waitFor("document.querySelector('main')?.textContent.includes('In full')");
       await assertConditionLinks();
       await navigate(
         scope + "/segments/" + encode("audience/premium") + "/usage",
@@ -1001,7 +1001,7 @@ async function runCase({ base, hash, sets, environments }, index) {
           "force" + (environments ? " › staging" : "") + " › entry 1",
         );
         await assertUsageTarget(
-          entity + "/variations#on-overrides-button-label",
+          entity + "/variations#on-variables-button-label",
           "variation on › variable button.label › override 1",
         );
         await checkPageFits();

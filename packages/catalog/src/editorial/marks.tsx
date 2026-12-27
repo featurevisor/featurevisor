@@ -220,7 +220,7 @@ export function VariableMarks(props: { at: Path; field: Field; className: string
 }
 
 /** A dash on the line between two rows, where the file has others */
-function GoneMark(props: Missing & { className: string; isAfter?: boolean }) {
+export function GoneMark(props: Missing & { className: string; isAfter?: boolean }) {
   const { names } = props;
   if (names.length === 0) return null;
   const [be, them] = names.length === 1 ? ["was", "it"] : ["were", "them"];

@@ -3,7 +3,8 @@ import * as React from "react";
 import { EmptyState, EntityKey } from "../../components/ui";
 import { CompactValue } from "../../components/compactValue";
 import { fitsCell } from "../../components/valuePieces";
-import { MutationView } from "../../components/mutations";
+import { getSettings, type Setting } from "../../components/changes";
+import { MutationView, useDefinition } from "../../components/mutations";
 import { ValueView } from "../../components/value";
 import { useConditionLine } from "../../components/trees";
 import { formatPercentage, Ticks } from "../../components/rollout";
@@ -62,6 +63,23 @@ const Name = (props: { children: React.ReactNode }) => (
   <code className="font-mono text-xs [overflow-wrap:anywhere]">{props.children}</code>
 );
 
+/** What a variable is set to: all of it, parts of it, or both */
+function Entries(props: { of: string; entries: Setting["entries"] }) {
+  const whole = props.entries.find(({ path }) => path === "");
+  const changes = props.entries.filter(({ path }) => path !== "");
+  return (
+    <>
+      {whole && <Value value={whole.value} />}
+      {changes.length > 0 && (
+        <MutationView
+          value={Object.fromEntries(changes.map(({ path, value }) => [path, value]))}
+          variable={props.of}
+        />
+      )}
+    </>
+  );
+}
+
 /** What decides the variation: one, weights of its own, or neither, which leaves it to the feature */
 function Allocation(props: { row: Row }) {
   const { variation, variationWeights } = props.row;
@@ -94,7 +112,7 @@ const DESCRIBED = new Set([
 ]);
 
 /** Everything an entry says that its own row does not, in the order its tab says it */
-function getProperties(row: Row, kind: Kind, other: Row | undefined): Property[] {
+function getProperties(row: Row, kind: Kind, other: Row | undefined, feature: unknown): Property[] {
   const properties: Property[] = [];
   const add = (id: string, label: React.ReactNode, value: unknown, content: React.ReactNode) =>
     properties.push({ id, label, value, content });
@@ -111,47 +129,48 @@ function getProperties(row: Row, kind: Kind, other: Row | undefined): Property[]
       row.enabled === false ? null : <Allocation row={row} />,
     );
 
-  // Variables with the same value on both sides need no more than their names
-  const variables = asRecord(row.variables);
-  const others = asRecord(other?.variables);
-  const same = Object.keys(variables).filter(
-    (name) => name in others && isSame(variables[name], others[name]),
-  );
-  for (const name of Object.keys(variables))
-    if (!same.includes(name))
+  // Variables that both sides say the same of need no more than their names
+  const others = new Map(getSettings(feature, other).map((setting) => [setting.name, setting]));
+  const same: string[] = [];
+  for (const setting of getSettings(feature, row)) {
+    const { name, entries, overrides } = setting;
+    if (isSame(setting, others.get(name))) {
+      same.push(name);
+      continue;
+    }
+    if (entries.length > 0) {
       add(
         `variable ${name}`,
         <Name>{name}</Name>,
-        variables[name],
-        <Value value={variables[name]} />,
+        entries,
+        <Entries of={name} entries={entries} />,
       );
+    }
+    overrides.forEach((override, index) =>
+      add(
+        `override ${name} ${index}`,
+        <>
+          <Name>{name}</Name> override {index + 1}
+        </>,
+        override,
+        <div className="space-y-1">
+          <div>
+            <Conditions value={override.conditions ?? asRecord(override).segments} />
+          </div>
+          {override.mutate !== undefined ? (
+            <MutationView value={override.mutate} variable={name} />
+          ) : (
+            <Value value={override.value} />
+          )}
+        </div>,
+      ),
+    );
+  }
   if (same.length > 0) add("variables", "Same variables", same, <Name>{same.join(", ")}</Name>);
 
   if (row.value !== undefined) add("value", "Value", row.value, <Value value={row.value} />);
   if (row.mutate !== undefined)
-    add("mutate", "Mutation", row.mutate, <MutationView value={row.mutate} />);
-  for (const [name, overrides] of Object.entries(asRecord(row.variableOverrides)))
-    if (Array.isArray(overrides))
-      overrides.forEach((override, index) => {
-        const { conditions, segments, mutate, value } = asRecord(override);
-        add(
-          `override ${name} ${index}`,
-          <>
-            <Name>{name}</Name> override {index + 1}
-          </>,
-          override,
-          <div className="space-y-1">
-            <div>
-              <Conditions value={conditions ?? segments} />
-            </div>
-            {mutate !== undefined ? (
-              <MutationView value={mutate} variable={name} />
-            ) : (
-              <Value value={value} />
-            )}
-          </div>,
-        );
-      });
+    add("value", "Value", { mutate: row.mutate }, <MutationView value={row.mutate} />);
   if (row.continue === true) add("continue", "Continue", true, <CompactValue value={true} />);
   if (Array.isArray(row.overrides))
     add("overrides", "Nested overrides", row.overrides, <Value value={row.overrides} />);
@@ -206,6 +225,7 @@ export function EnvironmentComparison(props: {
   inherit?: InheritEnvironments;
 }) {
   const { compared, kind } = props;
+  const definition = useDefinition();
   const inherited = compared.flatMap((environment) => {
     const from = getInheritedFrom(props.authored, environment, props.inherit);
     return from ? [`${environment} inherits these from ${from}.`] : [];
@@ -274,7 +294,7 @@ export function EnvironmentComparison(props: {
             const [a, b] = sides;
             const both = Boolean(a && b);
             const properties = sides.map((row, side) =>
-              row ? getProperties(row, kind, sides[1 - side]) : [],
+              row ? getProperties(row, kind, sides[1 - side], definition) : [],
             );
             if (both && isMoved(key))
               properties.forEach((list, side) => {

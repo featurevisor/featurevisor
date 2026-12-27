@@ -3,10 +3,11 @@ import * as React from "react";
 import { CodeEditor } from "../components/codeEditor";
 import { ColorSwatch } from "../components/colorSwatch";
 import { Icon } from "../components/icons";
-import { getWordsClass, WORD_CLASS } from "../components/value";
+import { getWordsClass, isBase, tellBrief, WORD_CLASS, type Base } from "../components/value";
 import { isPlain } from "../components/valueShape";
 import { moveItem } from "./arrange";
 import { highlightSource } from "./highlightSource";
+import { EditIcon } from "./icons";
 import {
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
@@ -95,7 +96,7 @@ export function BooleanInput(props: {
       aria-label={props.label}
       data-tip={`Change to ${!isOn}`}
       onClick={() => props.onChange(!isOn)}
-      className={`${INLINE_BUTTON_CLASS} font-mono text-xs leading-[inherit] ${props.isQuiet && !isOn ? "text-faint" : "text-text"}`}
+      className={`${INLINE_BUTTON_CLASS} font-mono text-xs leading-[inherit] ${props.isQuiet && !isOn ? "text-faint" : ""}`}
     >
       {String(isOn)}
     </button>
@@ -121,7 +122,7 @@ export function ChoiceInput(props: {
   );
   const chosen = choices.findIndex((choice) => equal(choice, value));
   if (choices.length === 1 && chosen === 0) {
-    return <span className="font-mono text-xs leading-[inherit] text-text">{texts[0]}</span>;
+    return <span className="font-mono text-xs leading-[inherit]">{texts[0]}</span>;
   }
   return (
     <Picker
@@ -134,7 +135,7 @@ export function ChoiceInput(props: {
       create={props.schema?.isOpen ? (typed) => `Use ${typed}` : undefined}
       initiallyOpen={Boolean(props.autoFocus) && value === undefined}
       className={`${INLINE_BUTTON_CLASS} font-mono text-xs leading-[inherit] ${
-        isChoice(choices, value) ? "text-text" : "text-faint"
+        isChoice(choices, value) ? "" : "text-faint"
       }`}
     >
       {value === undefined || (value === "" && chosen < 0) ? (
@@ -248,6 +249,28 @@ export function RemoveButton(props: {
   );
 }
 
+/** Brings back what there is without it, where that is something else */
+export function ResetButton(props: {
+  label: string;
+  base: Base | undefined;
+  value: unknown;
+  onReset: (value: unknown) => void;
+}) {
+  const { base, value } = props;
+  if (!base || base.value === undefined || isBase(base, value)) return null;
+  return (
+    <button
+      type="button"
+      aria-label={`${props.label} as it is ${base.when}`}
+      data-tip={`Back to ${tellBrief(base.value)}`}
+      onClick={() => props.onReset(base.value)}
+      className={`${ICON_BUTTON_CLASS} with-part`}
+    >
+      <EditIcon name="undo" className="h-3.5 w-3.5" />
+    </button>
+  );
+}
+
 /** One of a list, typed over as what it is. Emptied, it is one less. */
 function Word(props: {
   label: string;
@@ -311,6 +334,7 @@ export function PlainList(props: {
   autoFocus?: Focus;
   /** Among other values, where a way to add to it shows with it alone: see `with-part` */
   isPart?: boolean;
+  base?: Base;
 }) {
   const { items, onChange, read, adder = "Add a value" } = props;
   const schema = resolveSchema(props.schema, read);
@@ -347,6 +371,7 @@ export function PlainList(props: {
   };
   const isRefused = draft.trim() !== "" && parse(draft.trim()) === undefined;
   const texts = items.map((item) => (typeof item === "string" ? item : JSON.stringify(item)));
+  const others = Array.isArray(props.base?.value) ? props.base.value : [];
 
   return (
     <span className={getWordsClass(items)}>
@@ -354,6 +379,7 @@ export function PlainList(props: {
         <SortableWord
           key={index}
           label={texts[index]}
+          isSame={isChoice(others, items[index])}
           canMove={items.length > 1}
           onMove={(from, to) => onChange(moveItem(items, from, to))}
           className={`group/word ${WORD_CLASS} pointer-coarse:pr-0 focus-within:ring-1 focus-within:ring-accent`}

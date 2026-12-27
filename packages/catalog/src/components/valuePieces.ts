@@ -84,6 +84,12 @@ export function getShown(value: unknown): Piece[] {
   return wrap(value, [...join(first), ...rest], false);
 }
 
+/** The same as text alone */
+export const tell = (value: unknown) =>
+  getShown(value)
+    .map(({ text }) => text)
+    .join("");
+
 /** Whether a cell shows the value whole */
 export function fitsCell(value: unknown) {
   const names = Array.isArray(value) && getIdentity(value) !== undefined;

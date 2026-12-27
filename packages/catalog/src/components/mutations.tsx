@@ -1,28 +1,34 @@
 import * as React from "react";
 
+import { isOrdered, readChange, type Deed } from "./changes";
 import { Icon } from "./icons";
+import type { IconName } from "./iconSets/shapes";
 import {
   getMutationEntries,
   getReached,
   getReachedIn,
-  readKey,
   tellMissing,
   type Reached,
 } from "./mutationPath";
 import {
+  CHANGE_CLASS,
   CHANGES_CLASS,
   NAME_CLASS,
   NUMBER_CLASS,
   NUMBERED_CHANGES_CLASS,
-  TIGHT_CLASS,
-  TIGHT_NAME_CLASS,
+  partAt,
   PathText,
+  TIGHT_CHANGE_CLASS,
   ValueParts,
-  WIDE_CLASS,
+  WIDE_CHANGE_CLASS,
+  type Base,
 } from "./value";
-import { getShape } from "./valueShape";
+import { isLarge } from "./valueShape";
 
 const DefinitionContext = React.createContext<unknown>(undefined);
+
+/** The definition that is shown, for what is said of one part of it by another */
+export const useDefinition = () => React.useContext(DefinitionContext);
 
 /** Has every change below be looked at in the definition it is part of */
 export const ChangesOf = (props: React.PropsWithChildren<{ definition: unknown }>) => (
@@ -50,16 +56,6 @@ export function useMissing() {
   }, [definition]);
 }
 
-/** The same for what a feature sets by a key such as `hero.title`, which has the variable in it */
-export function useMissingKey() {
-  const definition = React.useContext(DefinitionContext);
-  const getMissing = useMissing();
-  return (key: string) => {
-    const [name, path] = readKey(definition, key) || [];
-    return path ? getMissing(path, name) : undefined;
-  };
-}
-
 /** Under a change that does nothing, so that nobody takes it for one that does */
 export const Missing = (props: { children: string }) => (
   <p className="flex items-start gap-1.5 font-sans text-xs leading-6 text-warning">
@@ -68,45 +64,98 @@ export const Missing = (props: { children: string }) => (
   </p>
 );
 
+const SIGNS: Record<Deed, [icon: IconName, said: string]> = {
+  set: ["arrowRight", "becomes"],
+  add: ["plus", "with"],
+  take: ["minus", "without"],
+  remove: ["minus", ""],
+};
+
+/** What a change does there, as every change of the Catalog has it: another value, more or less */
+export function Sign(props: { deed: Deed; className?: string }) {
+  const [icon, said] = SIGNS[props.deed];
+  return (
+    <span className={`inline-flex h-6 items-center self-start text-faint ${props.className || ""}`}>
+      <Icon name={icon} className="h-3 w-3" />
+      <span className="sr-only">{said}</span>
+    </span>
+  );
+}
+
+/** Where a change goes, with how its file writes that a hover away */
+export function Place(props: { path: string }) {
+  const { place, side } = readChange(props.path);
+  const isWritten = place === props.path;
+  return (
+    <span data-tip={isWritten ? undefined : props.path || undefined}>
+      {side && <span className="font-sans text-faint">{side} </span>}
+      <PathText path={place} />
+    </span>
+  );
+}
+
+/** Instead of what a change puts there, for one that only takes away */
+export const Removed = () => <span className="font-sans text-ui text-muted">removed</span>;
+
+/** One change on a line of its own: where, what it does there, and with what */
+export function ChangeLine(props: {
+  path: string;
+  value: unknown;
+  /** Where the order of all of them matters */
+  number?: number;
+  missing?: string;
+  /** What the value is that it changes */
+  base?: Base;
+}) {
+  const { path, value, number, missing, base } = props;
+  const { deed, place } = readChange(path);
+  const isWide = isLarge(value);
+  return (
+    <li className={CHANGE_CLASS}>
+      {number !== undefined && <span className={NUMBER_CLASS}>{number}.</span>}
+      <code className={`${NAME_CLASS} ${place ? "pr-3" : ""}`}>
+        <Place path={path} />
+      </code>
+      <Sign deed={deed} className="pr-2.5" />
+      <div data-mutation-value="" className={isWide ? WIDE_CHANGE_CLASS : TIGHT_CHANGE_CLASS}>
+        {deed === "remove" ? <Removed /> : <ValueParts value={value} base={partAt(base, path)} />}
+        {missing && <Missing>{missing}</Missing>}
+      </div>
+    </li>
+  );
+}
+
 /**
- * What a mutation sets: where, as its file writes it, and what is there then, on the same lines as
- * the parts of a value. They have numbers where their order may matter.
+ * What a mutation changes, a line for each: where, and what is there then. They have numbers only
+ * where another order would come to something else.
  */
 export function MutationView(props: {
   value: unknown;
   isUnordered?: boolean;
   /** Of a feature, which one it is made to */
   variable?: string;
+  base?: Base;
 }) {
   const getMissing = useMissing();
   const entries = getMutationEntries(props.value);
   if (entries.length === 0) return <ValueParts value={props.value} />;
-  const hasNumbers = entries.length > 1 && !props.isUnordered;
+  const hasNumbers = !props.isUnordered && isOrdered(entries.map(([path]) => path));
 
   return (
     <ol
       aria-label={props.isUnordered ? undefined : "Mutations in application order"}
       className={hasNumbers ? NUMBERED_CHANGES_CLASS : CHANGES_CLASS}
     >
-      {entries.map(([path, value], index) => {
-        const { kind } = getShape(value);
-        const isWide = kind === "table" || kind === "items" || kind === "rows";
-        const missing = getMissing(path, props.variable);
-        return (
-          <li key={index} className="col-span-full grid min-w-0 grid-cols-subgrid items-baseline">
-            {hasNumbers && <span className={NUMBER_CLASS}>{index + 1}.</span>}
-            <code
-              className={`${NAME_CLASS} ${TIGHT_NAME_CLASS} ${hasNumbers ? "pr-6 @max-3xs:pr-0" : ""}`}
-            >
-              <PathText path={path} />
-            </code>
-            <div data-mutation-value="" className={isWide ? WIDE_CLASS : TIGHT_CLASS}>
-              <ValueParts value={value} />
-              {missing && <Missing>{missing}</Missing>}
-            </div>
-          </li>
-        );
-      })}
+      {entries.map(([path, value], index) => (
+        <ChangeLine
+          key={index}
+          path={path}
+          value={value}
+          number={hasNumbers ? index + 1 : undefined}
+          missing={getMissing(path, props.variable)}
+          base={props.base}
+        />
+      ))}
     </ol>
   );
 }

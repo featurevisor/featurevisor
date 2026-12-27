@@ -1,3 +1,4 @@
+import { readChange } from "../components/changes";
 import { getPlace, joinPath, splitPath } from "../components/mutationPath";
 import { getIdentity, isPlain } from "../components/valueShape";
 import type { Option } from "./parts";
@@ -54,6 +55,19 @@ export function listPlaces(
           { value: joinPath(next), detail: tellNow(has[name], property) },
           ...listPlaces(property, has[name], read, next),
         ];
+  });
+}
+
+/**
+ * The same to choose from, each called what it is on the page once it is chosen, with its variable
+ * before it where there are those of others
+ */
+export function offerPlaces(schema: Schema | undefined, read: Read, variable = ""): Option[] {
+  return listPlaces(schema, schema?.defaultValue, read).map(({ value, detail }) => {
+    const { place } = readChange(value);
+    const label = joinPath([variable, place].filter(Boolean));
+    // Of a list as a whole there is only what can be done to it to say
+    return label ? { value, label, detail } : { value, label: detail };
   });
 }
 

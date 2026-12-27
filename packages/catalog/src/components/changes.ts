@@ -1,0 +1,157 @@
+import { applyVariableOperations } from "@featurevisor/sdk";
+import type { VariableMutationOperation, VariableValue } from "@featurevisor/types";
+
+import { getMutationEntries, readKey, readSelector, splitPath } from "./mutationPath";
+import { isEntries } from "./valueShape";
+
+/** A change of a value: where it goes, as its file writes it, and what it puts there */
+export type Change = [path: string, value: unknown];
+
+const isOperation = (part: string | undefined) => /^:/.test(part ?? "");
+
+/** What an item is chosen by may be a number or the like, though it is always written as text */
+function readChosen(text: string): Array<string | number | boolean | null> {
+  const isNumber = text !== "" && Number.isFinite(Number(text)) && String(Number(text)) === text;
+  return [
+    text,
+    ...(isNumber ? [Number(text)] : []),
+    ...(text === "true" || text === "false" ? [text === "true"] : []),
+    ...(text === "null" ? [null] : []),
+  ];
+}
+
+function toOperation([path, value]: Change): VariableMutationOperation {
+  const parts = splitPath(path);
+  const op = isOperation(parts[parts.length - 1]) ? parts.pop()!.slice(1) : "set";
+  const way = parts.map((part) => {
+    const selector = readSelector(part);
+    if (selector) return { select: { property: selector[0], values: readChosen(selector[1]) } };
+    return /^\[\d+\]$/.test(part) ? Number(part.slice(1, -1)) : part;
+  });
+  return { op, path: way, value } as VariableMutationOperation;
+}
+
+/** What a value is once it is changed, as datafiles have it. What cannot be done is left out. */
+export function applyChanges(value: unknown, changes: Change[]): unknown {
+  return changes.reduce<unknown>((current, change) => {
+    if (change[0] === "") return change[1];
+    if (current === undefined) return current;
+    try {
+      return applyVariableOperations(current as VariableValue, [toOperation(change)]);
+    } catch {
+      // Lint has a word for it
+      return current;
+    }
+  }, value);
+}
+
+/** What a change does there, which a sign says before what it does it with */
+export type Deed = "set" | "add" | "take" | "remove";
+
+/** A change as it is read, rather than as it is written */
+export interface ReadChange {
+  /** Where, with items of a list by what they go by */
+  place: string;
+  deed: Deed;
+  /** What of the place it is, where that is not all of it */
+  side?: string;
+}
+
+const SIDES: Record<string, string> = { before: "before", after: "after", prepend: "start of" };
+
+export function readChange(path: string): ReadChange {
+  const parts = splitPath(path);
+  const operation = isOperation(parts[parts.length - 1]) ? parts.pop()!.slice(1) : undefined;
+  const place = parts
+    .map((part) => readSelector(part)?.[1] ?? part)
+    .reduce((all, part) => all + (all && !part.startsWith("[") ? "." : "") + part, "");
+  const deed =
+    operation === undefined
+      ? "set"
+      : operation === "remove"
+        ? "remove"
+        : operation === "removeValue"
+          ? "take"
+          : "add";
+  return { place, deed, side: operation && SIDES[operation] };
+}
+
+/** One of an array's items may be another one once the changes before it are made */
+const isMovable = (part: string) => /^\[\d+\]$/.test(part);
+
+/** Whether changes come to something else in another order, as those of one place do */
+export function isOrdered(paths: string[]): boolean {
+  const ways = paths.map((path) => splitPath(path).filter((part) => !isOperation(part)));
+  return ways.some((way, index) =>
+    ways.slice(index + 1).some((other) => {
+      const shared = Math.min(way.length, other.length);
+      for (let position = 0; position < shared; position++) {
+        if (way[position] === other[position]) continue;
+        return isMovable(way[position]) || isMovable(other[position]);
+      }
+      return true;
+    }),
+  );
+}
+
+export interface VariableOverrideRecord {
+  key?: string;
+  description?: string;
+  value?: unknown;
+  mutate?: unknown;
+  conditions?: unknown;
+}
+
+/** All that a variation, a rule or a force entry says of one variable */
+export interface Setting {
+  name: string;
+  /** In `variables`, each with the key it has there. A whole value is one without a path. */
+  entries: Array<{ key: string; path: string; value: unknown }>;
+  /** In `variableOverrides`: another value for some of those it is given to */
+  overrides: VariableOverrideRecord[];
+}
+
+/** The variable that a key sets, for one that the feature does not have */
+const guessKey = (key: string): [string, string] => {
+  const [name] = key.split(/[.:[]/);
+  return [name, key.slice(name.length).replace(/^\./, "")];
+};
+
+/**
+ * What a variation, a rule or a force entry sets, a variable at a time and in the order of its
+ * file. That has their values in one place and what some get instead in another, and changes to a
+ * part of one under keys of their own.
+ */
+export function getSettings(feature: unknown, row: unknown): Setting[] {
+  const { variables, variableOverrides } = (isEntries(row) ? row : {}) as {
+    variables?: unknown;
+    variableOverrides?: unknown;
+  };
+  const settings = new Map<string, Setting>();
+  const settingOf = (name: string) => {
+    if (!settings.has(name)) settings.set(name, { name, entries: [], overrides: [] });
+    return settings.get(name)!;
+  };
+  for (const [key, value] of Object.entries(isEntries(variables) ? variables : {})) {
+    const [name, path] = readKey(feature, key) ?? guessKey(key);
+    settingOf(name).entries.push({ key, path, value });
+  }
+  for (const [name, list] of Object.entries(
+    isEntries(variableOverrides) ? variableOverrides : {},
+  )) {
+    settingOf(name).overrides.push(...(Array.isArray(list) ? list : []));
+  }
+  return [...settings.values()];
+}
+
+/** What an override makes of the value there is without it */
+export function getOverridden({ value, mutate }: VariableOverrideRecord, base: unknown): unknown {
+  return mutate === undefined ? (value ?? base) : applyChanges(base, getMutationEntries(mutate));
+}
+
+/** What those get of a variable that none of its overrides matches */
+export const getGiven = (setting: Setting, defaultValue: unknown): unknown =>
+  applyChanges(
+    defaultValue,
+    setting.entries.map(({ path, value }): Change => [path, value]),
+  );

@@ -14,6 +14,7 @@ import { ActionsControl, KeyControl } from "./header";
 import { EnabledControl, VariationControl, WeightControl, WeightsControl } from "./outcome";
 import { PercentageControl } from "./rollout";
 import { QueryControl, useQueryDraft, useUnsaved } from "./query";
+import { SettingControl } from "./ownVariables";
 import { AddControl, EnvironmentControl, RowControl } from "./rows";
 import { SaveBar } from "./SaveBar";
 import { SourceControl } from "./source";
@@ -81,6 +82,7 @@ export const editorial: Editorial = {
     weight: WeightControl,
     value: ValueControl,
     mutation: MutationControl,
+    setting: SettingControl,
     type: TypeControl,
     structure: StructureControl,
     assertion: AssertionControl,
