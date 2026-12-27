@@ -75,9 +75,11 @@ export interface Places {
   name: { at: Path; what: Listed; again?: boolean };
   /** Around one of a list, for its place in it and all that is to be done with it */
   row: { at: Path; what: Listed };
-  /** Where a list ends, for one more */
-  add: { at: Path; what: Listed; first?: boolean };
+  /** Where a list ends, for one more, with what it is `to` where there are other lists */
+  add: { at: Path; what: Listed; first?: boolean; to?: string };
 
+  /** What the message of an issue has for its names */
+  issueValues: { at: Path };
   /** Who something is for. With `everyone`, that is what having no condition means. */
   conditions: { at: Path; everyone?: boolean; label?: string };
   /** A rule's share of the users it matches */

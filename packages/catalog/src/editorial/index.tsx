@@ -25,6 +25,7 @@ import { ConfigProvider, drafts, ShownDefinition, useDraft } from "./state";
 import { StructureControl } from "./structure";
 import { NameControl, TextControl } from "./texts";
 import { Recent, UnsavedIn } from "./Unsaved";
+import { IssueValuesControl } from "./issueValues";
 import { TypeControl, ValueControl } from "./variables";
 
 preferExpressions();
@@ -97,6 +98,7 @@ export const editorial: Editorial = {
     weight: WeightControl,
     value: ValueControl,
     mutation: MutationControl,
+    issueValues: IssueValuesControl,
     given: GivenControl,
     setting: SettingControl,
     type: TypeControl,

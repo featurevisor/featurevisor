@@ -11,8 +11,8 @@ import {
 import { isNode, mutateEntries, walkSchemaNodes } from "../../components/schemaNodes";
 import type { Node } from "../../components/schemaNodes";
 import { AsItIs, Editable, type Path } from "../../editable";
-import { MutationView } from "../../components/mutations";
-import { ValueView } from "../../components/value";
+import { getUnsaidNames, IssueValues } from "../../components/issueValues";
+import { RuleChangesView } from "../../components/ruleChanges";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import { getEntityRoute } from "../../entityTypes";
 import { getEmbeddedByEnvironment } from "../../environmentInheritance";
@@ -174,11 +174,11 @@ export function countSchemaIssues(schema: unknown, embedded?: Record<string, unk
   );
 }
 
-function Changes(props: { mutate: unknown }) {
+function Changes(props: { mutate: unknown; schema: Node }) {
   return mutateEntries(props.mutate).length === 0 ? (
     <p className="text-muted">Changes nothing.</p>
   ) : (
-    <MutationView value={props.mutate} isUnordered />
+    <RuleChangesView value={props.mutate} schema={props.schema} />
   );
 }
 
@@ -254,6 +254,8 @@ function entryKey(record: Node, index: number): string {
 
 interface EntryProps {
   entry: unknown;
+  /** What it is about, which is what its list is in */
+  node: Node;
   /** Where the file writes it */
   at: Path;
   path: string;
@@ -279,10 +281,10 @@ function NestedEntries(props: Omit<EntryProps, "entry" | "index"> & { entries: u
 /** Every list there is on a tab: the root's in the environment shown, then those of its parts */
 function getEntryLists(schema: Node, what: "mutations" | "issues", rootAt: Path, root: unknown[]) {
   return [
-    ...(root.length > 0 ? [{ path: "", at: rootAt, list: root }] : []),
+    ...(root.length > 0 ? [{ path: "", node: schema, at: rootAt, list: root }] : []),
     ...getSchemaEntryNodes(schema).flatMap(({ path, node, at }) => {
       const list = node[what];
-      return Array.isArray(list) ? [{ path, at: [...at, what], list }] : [];
+      return Array.isArray(list) ? [{ path, node, at: [...at, what], list }] : [];
     }),
   ];
 }
@@ -298,11 +300,17 @@ function EntryLists(props: {
   const { lists, rootAt, embeds, setKey } = props;
   const all = lists.some(({ path }) => path === "")
     ? lists
-    : [...lists, { path: "", at: rootAt, list: [] }];
-  const shown = all.map(({ path, at, list }) => (
+    : [...lists, { path: "", node: {}, at: rootAt, list: [] }];
+  const shown = all.map(({ path, node, at, list }) => (
     <div key={at.join("/")} className="space-y-4 empty:hidden">
-      <EntryList list={list} at={at} path={path} setKey={setKey} />
-      <Editable kind="add" at={at} what={whatIn(at)} />
+      <EntryList list={list} node={node} at={at} path={path} setKey={setKey} />
+      <Editable
+        kind="add"
+        at={at}
+        what={whatIn(at)}
+        // One of several lists says which, unless it is that of the whole
+        to={path || undefined}
+      />
     </div>
   ));
   return embeds ? <AsItIs>{shown}</AsItIs> : shown;
@@ -313,12 +321,13 @@ const whatIn = (at: Path) => (at.includes("issues") ? "issue" : "mutation");
 
 /** One list of mutations or issues, in the order they are checked */
 function EntryList(props: Omit<EntryProps, "entry" | "index"> & { list: unknown[] }) {
-  const { list, at, path, setKey } = props;
+  const { list, node, at, path, setKey } = props;
   const Card = whatIn(at) === "issue" ? IssueCard : MutationCard;
   return list.map((entry, index) => (
     <Card
       key={`${path}:${index}`}
       entry={entry}
+      node={node}
       at={[...at, index]}
       path={path}
       index={index}
@@ -361,12 +370,13 @@ function MutationCard(props: EntryProps) {
       {record.mutate !== undefined && (
         <Labelled label="Changes">
           <Editable kind="mutation" at={[...at, "mutate"]}>
-            <Changes mutate={record.mutate} />
+            <Changes mutate={record.mutate} schema={props.node} />
           </Editable>
         </Labelled>
       )}
       <NestedEntries
         entries={record.mutations}
+        node={props.node}
         at={[...at, "mutations"]}
         path={path}
         setKey={setKey}
@@ -381,6 +391,8 @@ function IssueCard(props: EntryProps) {
   const record = isNode(props.entry) ? props.entry : {};
   const key = entryKey(record, props.index);
   const reports = typeof record.message === "string";
+  const values = isNode(record.params) ? record.params : {};
+  const unsaid = getUnsaidNames(record.message, values);
   return (
     <EntryCard
       id={`issue-${slugifyFragment(`${path} ${key}`)}`}
@@ -413,16 +425,22 @@ function IssueCard(props: EntryProps) {
               </p>
             </Editable>
           </Labelled>
-          {isNode(record.params) && (
+          {(isNode(record.params) || unsaid.length > 0) && (
             <Labelled label="With">
-              <Editable kind="value" at={[...at, "params"]} label="values of its message">
-                <ValueView value={record.params} />
+              <Editable kind="issueValues" at={[...at, "params"]}>
+                <IssueValues values={values} unsaid={unsaid} />
               </Editable>
             </Labelled>
           )}
         </>
       )}
-      <NestedEntries entries={record.issues} at={[...at, "issues"]} path={path} setKey={setKey} />
+      <NestedEntries
+        entries={record.issues}
+        node={props.node}
+        at={[...at, "issues"]}
+        path={path}
+        setKey={setKey}
+      />
     </EntryCard>
   );
 }

@@ -389,6 +389,8 @@ export interface Option {
   kind?: Kind;
   /** Something to do, said in words rather than by a name */
   icon?: EditIconName;
+  /** Told in words, which a name never is */
+  inWords?: boolean;
   /** Says how to choose rather than being a choice, so the list stays open after it */
   isMode?: boolean;
 }
@@ -405,6 +407,10 @@ export function OptionList(props: {
   create?: (typed: string) => string | undefined;
   /** Offered besides once something is typed, where they are too many to be read through */
   listDeeper?: () => Option[];
+  /** As wide as what is said of any of them may need, for one of several lists in one place */
+  isWide?: boolean;
+  /** What was chosen on the way here, with a way back to choosing that */
+  within?: { label: string; onLeave: () => void };
   /** What to say when there is nothing to choose from */
   empty?: string;
   /** Where several can be chosen, Enter once more, which would only take back the last one */
@@ -439,7 +445,7 @@ export function OptionList(props: {
   const active = Math.min(position, count - 1);
   // Names alone need little, and what is told from others by a description has room to be read
   const isDescribed = React.useMemo(
-    () => props.options.some(({ detail = "" }) => detail.length > 24),
+    () => props.isWide || props.options.some(({ detail = "" }) => detail.length > 24),
     [props.options],
   );
 
@@ -471,7 +477,23 @@ export function OptionList(props: {
       className={`flex min-h-0 max-w-[calc(100vw-1rem)] flex-col ${isDescribed ? "w-[26rem]" : "w-80"}`}
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 text-faint">
-        <Icon name="search" className="h-3.5 w-3.5" />
+        {props.within ? (
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={`Not ${props.within.label}, but another`}
+            data-tip="Another"
+            // Whoever is about to type goes on typing
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={props.within.onLeave}
+            className="group/within inline-flex h-5 min-w-0 max-w-[50%] shrink-0 cursor-pointer items-center gap-1 rounded bg-raised pl-1.5 pr-1 font-mono text-xs text-text"
+          >
+            <span className="truncate">{props.within.label}</span>
+            <Icon name="close" className="h-3 w-3 text-faint group-hover/within:text-text" />
+          </button>
+        ) : (
+          <Icon name="search" className="h-3.5 w-3.5" />
+        )}
         <input
           autoFocus
           role="combobox"
@@ -494,6 +516,9 @@ export function OptionList(props: {
               const step = event.key === "ArrowDown" ? 1 : -1;
               const from = active < 0 && step < 0 ? 0 : active;
               setPosition((from + step + count) % Math.max(count, 1));
+            } else if (event.key === "Backspace" && !typed && props.within) {
+              event.preventDefault();
+              props.within.onLeave();
             } else if (event.key === "Enter") {
               event.preventDefault();
               const isDone = event.metaKey || event.ctrlKey;
@@ -524,7 +549,7 @@ export function OptionList(props: {
               {option.icon && <EditIcon name={option.icon} className="h-3.5 w-3.5 text-faint" />}
               {/* What it says of itself gives way to its name, down to nothing */}
               <span
-                className={`max-w-full shrink-0 truncate leading-5 ${option.icon ? "" : "font-mono text-xs"}`}
+                className={`max-w-full shrink-0 truncate leading-5 ${option.icon || option.inWords ? "" : "font-mono text-xs"}`}
               >
                 {option.label ?? option.value}
               </span>
@@ -967,6 +992,7 @@ export function EditArea(props: {
         role="group"
         data-clip={props["data-clip"]}
         data-open=""
+        data-in-reading=""
         aria-label={props.label}
         onPointerDownCapture={noteInside}
         onClickCapture={(event) => {

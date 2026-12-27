@@ -3,6 +3,7 @@ import * as React from "react";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { INLINE_BUTTON_CLASS, Picker, type Option } from "./parts";
 import {
+  ANY_VALUE,
   getPart,
   getSource,
   getSourceSchema,
@@ -20,6 +21,7 @@ import { ValueInput } from "./valueEditor";
 import { isObject, type Path, type Value } from "./values";
 
 const HERE = "here";
+const isDigits = (typed: string) => /^\d+(\.\d+)?$/.test(typed);
 const NAME_CLASS = `${INLINE_BUTTON_CLASS} font-mono text-xs text-text`;
 
 /**
@@ -38,51 +40,60 @@ export function ReadInput(props: {
   /** What it is written as where it is read no longer */
   initial: unknown;
   initiallyOpen?: boolean;
+  /** The fields that it can be read from as well */
+  inputs?: Record<string, Schema>;
+  /** What stands there while nothing is chosen */
+  empty?: React.ReactNode;
 }) {
-  const { rule, at, root, value, onChange, read, setKey } = props;
+  const { rule, at, root, value, onChange, read, setKey, inputs } = props;
   const { index } = useCatalogIndex(setKey);
   const source = getSource(value);
-  const isNumber = rule !== "enum";
+  const isAny = rule === ANY_VALUE;
+  const isNumber = rule !== "enum" && !isAny;
+  const here = isAny ? "a value written here" : isNumber ? "a number written here" : undefined;
   const options: Option[] = React.useMemo(
     () => [
-      { value: HERE, label: isNumber ? "a number written here" : "choices written here" },
-      ...listSources(index, rule),
+      { value: HERE, label: here ?? "choices written here", inWords: true },
+      ...listSources(index, rule, inputs),
     ],
-    [index, rule, isNumber],
+    [index, rule, here, inputs],
   );
   const part = isObject(value) ? getPart(value) : {};
   const parts = listPartsOf(
     rule,
     getSourceSchema(source, read),
     read,
-    getFieldsAround(root, at, read),
+    inputs ?? getFieldsAround(root, at, read),
     index,
   );
-  const name = source.attribute ?? source.variable;
-  const kind = source.attribute === undefined ? "variable" : "attribute";
+  const name = source.input ?? source.attribute ?? source.variable;
+  const [kind] = ["input", "attribute", "variable"].filter((each) => source[each] !== undefined);
   const isKeyed = part.key !== undefined;
 
   return (
     <>
-      {name !== undefined && <span>{kind}</span>}
+      {name !== undefined && <span>{kind === "input" ? "field" : kind}</span>}
       <Picker
         label={`Find what “${props.label.toLowerCase()}” is read from`}
         options={options}
-        chosen={[name === undefined ? HERE : writeSource(source)]}
+        chosen={name !== undefined ? [writeSource(source)] : props.empty ? [] : [HERE]}
         initiallyOpen={props.initiallyOpen}
         create={(typed) =>
-          isNumber && /^\d+(\.\d+)?$/.test(typed) ? `Write ${typed} here` : undefined
+          isAny || (isNumber && isDigits(typed)) ? `Write ${typed} here` : undefined
         }
         onChoose={(chosen) => {
+          const isListed = options.some((option) => option.value === chosen);
           if (chosen === HERE) onChange(name === undefined ? value : props.initial);
-          else if (chosen.startsWith("{")) onChange(readFrom(value, JSON.parse(chosen) as Value));
-          else onChange(Number(chosen));
+          else if (isListed) onChange(readFrom(value, JSON.parse(chosen) as Value));
+          else onChange(isDigits(chosen) ? Number(chosen) : chosen);
         }}
         className={NAME_CLASS}
       >
         <span className="min-w-0 [overflow-wrap:anywhere]">
           {source.feature === undefined ? "" : `${String(source.feature)} › `}
-          {name === undefined ? String(isNumber ? value : "choose") : getName(String(name), kind)}
+          {name === undefined
+            ? (props.empty ?? String(isNumber ? value : "choose"))
+            : getName(String(name), kind)}
         </span>
       </Picker>
       {(parts.length > 0 || Object.keys(part).length > 0) && (

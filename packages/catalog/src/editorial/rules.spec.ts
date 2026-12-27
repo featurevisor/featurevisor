@@ -1,10 +1,4 @@
-import {
-  getMutatedRuleSchema,
-  getRuleSchema,
-  listRulePaths,
-  listRules,
-  resolveRulePath,
-} from "./rules";
+import { getMutatedRuleSchema, getRuleSchema, listRules, resolveRulePath } from "./rules";
 import type { Read } from "./schemas";
 
 const country = { type: "string", enum: ["nl", "de"] };
@@ -51,6 +45,11 @@ describe("a path of a mutation", () => {
     expect(
       resolveRulePath(signUp, "properties.phones.items.properties.code.minimum", read),
     ).toMatchObject({ node: { type: "integer" }, rule: ["minimum"] });
+    const payment = { oneOf: [{ type: "object" }, { properties: { iban: { type: "string" } } }] };
+    expect(resolveRulePath(payment, "oneOf[1].properties.iban.pattern", read)).toMatchObject({
+      node: { type: "string" },
+      rule: ["pattern"],
+    });
   });
 
   test("takes what the rule does, or one of it", () => {
@@ -58,20 +57,12 @@ describe("a path of a mutation", () => {
     expect(get("properties.phones.maxItems")).toEqual({ type: "integer" });
     expect(get("properties.country.enum")).toMatchObject({ type: "array" });
     expect(get("properties.country.enum:append")).toEqual({ type: "string" });
+    expect(get("properties.country.enum:removeValue")).toEqual({
+      type: "string",
+      enum: ["nl", "de"],
+    });
     expect(get("required:appendUnique")).toEqual({ type: "string", enum: ["country", "phones"] });
     expect(get("properties.unknown.minimum")).toEqual({ type: "any", first: {} });
-  });
-
-  test("is offered for every property, those of others included", () => {
-    const paths = listRulePaths(signUp, read).map(({ value }) => value);
-    expect(paths).toEqual(
-      expect.arrayContaining([
-        "required:appendUnique",
-        "properties.country.enum",
-        "properties.phones.items.properties.code.minimum",
-      ]),
-    );
-    expect(new Set(paths).size).toBe(paths.length);
   });
 });
 

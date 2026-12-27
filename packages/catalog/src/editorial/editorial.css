@@ -228,6 +228,11 @@ html {
     opacity: 1;
   }
 
+  /* A choice amid what is read looks as it does to who only reads, until it is pointed at */
+  [data-in-reading]:not(:hover, :focus-within) .choice-mark {
+    opacity: 0;
+  }
+
   /* and what is about one cell of a line, with that cell */
   .with-cell {
     opacity: 0;

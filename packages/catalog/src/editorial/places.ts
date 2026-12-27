@@ -20,7 +20,7 @@ const MOST_ITEMS = 50;
 /** Short enough to be read beside its place */
 const LONGEST = 40;
 
-function tellNow(value: unknown, schema: Schema | undefined): string | undefined {
+export function tellNow(value: unknown, schema: Schema | undefined): string | undefined {
   if (isPlain(value) && value !== undefined) {
     const text = String(value);
     return `now ${text === "" ? "empty" : text.length > LONGEST ? `${text.slice(0, LONGEST)}…` : text}`;

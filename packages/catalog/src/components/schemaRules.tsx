@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { getEntityRoute } from "../entityTypes";
 import { ValueParts, WORD_CLASS } from "./value";
+import { RULE_CHOICES, RULE_WORDS } from "./ruleWords";
 import { describeRead, isNode, READ_KEYWORDS, readParts, type Node } from "./schemaNodes";
 
 /**
@@ -197,7 +198,7 @@ function Name(props: { children: React.ReactNode }) {
 }
 
 /** A read in words, as `describeRead` says it, with what it names set apart */
-function ReadText(props: { read: unknown }) {
+export function ReadText(props: { read: unknown }) {
   return (
     <>
       {readParts(props.read)?.map((part, index) =>
@@ -209,26 +210,15 @@ function ReadText(props: { read: unknown }) {
 
 type ReadKeyword = (typeof READ_KEYWORDS)[number];
 
-/** What each keyword asks with what it reads, as `range` words a written one: `at least variable minimumOrderTotal`. */
-const READ_RULES: Record<ReadKeyword, (read: React.ReactNode) => React.ReactNode> = {
-  minimum: (read) => <>at least {read}</>,
-  maximum: (read) => <>at most {read}</>,
-  exclusiveMinimum: (read) => <>above {read}</>,
-  exclusiveMaximum: (read) => <>below {read}</>,
-  minLength: (read) => <>at least {read} characters</>,
-  maxLength: (read) => <>up to {read} characters</>,
-  minItems: (read) => <>at least {read} items</>,
-  maxItems: (read) => <>up to {read} items</>,
-  enum: (read) => <>one of {read}</>,
-};
-
 /** A keyword's rule where it reads its value, with what goes while there is nothing to read */
-function readRule(keyword: ReadKeyword, read: unknown): React.ReactNode {
+export function readRule(keyword: string, read: unknown): React.ReactNode {
   if (!isNode(read) || !describeRead(read)) return undefined;
   const { ifMissing } = read;
+  const [before, after] = RULE_WORDS[keyword];
   return (
     <>
-      {READ_RULES[keyword](<ReadText read={read} />)}
+      {before} <ReadText read={read} />
+      {after && ` ${after}`}
       {ifMissing === "skip" && ", if there is one"}
       {isNode(ifMissing) && (
         <>
@@ -238,13 +228,6 @@ function readRule(keyword: ReadKeyword, read: unknown): React.ReactNode {
     </>
   );
 }
-
-/** What each `format` asks of text, as a person reads it. */
-const FORMAT_RULES: Record<string, string> = {
-  date: "a date",
-  "date-time": "a timestamp",
-  semver: "a version",
-};
 
 /** A node's rules as a person reads them, rather than as keywords. */
 export function rulesOf(node: Node): React.ReactNode[] {
@@ -277,8 +260,8 @@ export function rulesOf(node: Node): React.ReactNode[] {
       </>,
     );
   }
-  const format = typeof node.format === "string" ? FORMAT_RULES[node.format] : undefined;
-  if (format) rules.push(format);
+  const format = RULE_CHOICES.format.find(({ value }) => value === node.format);
+  if (format) rules.push(format.label);
   bounds("minItems", "maxItems", "item");
   if (node.uniqueItems === true) rules.push("no item twice");
   if ("const" in node && !isChoiceList(node)) {

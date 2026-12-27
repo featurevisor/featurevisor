@@ -148,7 +148,7 @@ export function ChoiceInput(props: {
       )}
       <Icon
         name="chevronDown"
-        className={`h-3 w-3 shrink-0 text-faint ${props.isQuiet ? "-mr-4" : ""}`}
+        className={`choice-mark h-3 w-3 shrink-0 text-faint ${props.isQuiet ? "-mr-4" : ""}`}
       />
     </Picker>
   );

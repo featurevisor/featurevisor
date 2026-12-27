@@ -44,10 +44,10 @@ import {
 } from "./parts";
 import { fromPointer } from "./patch";
 import { getFirstChange, getMutatedSchema, offerPlaces } from "./places";
-import { getMutatedRuleSchema, listRulePaths } from "./rules";
-import { getFirstValue, type Read, type Schema } from "./schemas";
+import { RuleChangesEditor } from "./ruleChanges";
+import type { Read, Schema } from "./schemas";
 import { Grip, useSortable } from "./sortable";
-import { useField, useOpened, useReached, useRead, useShown } from "./state";
+import { useField, useOpened, useReached, useShown } from "./state";
 import { NameInput } from "./texts";
 import { takeValue, useClip } from "./clipboard";
 import { useAdder, ValueFrame, ValueInput } from "./valueEditor";
@@ -60,13 +60,14 @@ import { useSchemaAt, ValueControl } from "./variables";
  * as what they get another part of. Whatever is changed, only what differs is written.
  */
 
-/** The changes a schema makes to its own rules, one after another: where, and what is there then */
+/** The changes that one of the mutations of a schema or a variable makes, one after another */
 export function MutationControl({
   at,
   base,
   children,
 }: Places["mutation"] & React.PropsWithChildren) {
   const field = useField(at);
+  const isOfSchema = useShown().detail.type === "schema";
   const changes = getMutationEntries(field.value) as Change[];
   const [open, setOpen] = React.useState(false);
   // Which of them is to be said next, by where it goes
@@ -86,19 +87,19 @@ export function MutationControl({
         else setOpen(next);
         if (!next) setWanted(undefined);
       }}
-      editor={() => (
-        <ChangesEditor
-          at={at}
-          changes={changes}
-          base={base}
-          wanted={wanted}
-          put={(next, step) => {
-            // Open for having nothing in it so far, it stays that way with the first of them
-            setOpen(true);
-            field.set(writeChanges(next, Array.isArray(field.value)), step);
-          }}
-        />
-      )}
+      editor={() => {
+        const put = (next: Change[], step?: string) => {
+          // Open for having nothing in it so far, it stays that way with the first of them
+          setOpen(true);
+          field.set(writeChanges(next, Array.isArray(field.value)), step);
+        };
+        const shared = { at, changes, wanted, put };
+        return isOfSchema ? (
+          <RuleChangesEditor {...shared} />
+        ) : (
+          <ChangesEditor {...shared} base={base} />
+        );
+      }}
     >
       {children}
     </EditArea>
@@ -295,31 +296,16 @@ function GivenArea(
   );
 }
 
-/** What a list of changes can lead to: parts of a value, or the rules of a schema */
+/** What a list of changes can lead to in the value that they are made to */
 function useChangeable(at: Path, of?: string) {
-  const { detail } = useShown();
-  const page = useRead();
-  const value = useSchemaAt(
+  const { schema, read } = useSchemaAt(
     of === undefined ? [...at.slice(0, -1), "value"] : ["variablesSchema", of],
   );
-  const { read } = value;
-  if (detail.type === "schema") {
-    const own = at.slice(0, Math.max(0, at.indexOf("mutations")));
-    const schema = page(own) as Schema | undefined;
-    const root = (page([]) || {}) as Schema;
-    return {
-      read,
-      options: listRulePaths(schema, read),
-      getSchema: (path: string) => getMutatedRuleSchema(schema, path, root, read),
-      getFirst: (path: string) =>
-        getFirstValue(getMutatedRuleSchema(schema, path, root, read), read),
-    };
-  }
   return {
     read,
-    options: offerPlaces(value.schema, read),
-    getSchema: (path: string) => getMutatedSchema(value.schema, path, read),
-    getFirst: (path: string) => getFirstChange(value.schema, path, read),
+    options: offerPlaces(schema, read),
+    getSchema: (path: string) => getMutatedSchema(schema, path, read),
+    getFirst: (path: string) => getFirstChange(schema, path, read),
   };
 }
 
@@ -462,10 +448,8 @@ function ChangesEditor(props: {
     }
     bringIntoView(line);
   }, [added]);
-  // A schema's changes are told apart by where they go, and none of them waits for another
-  const isUnordered = useShown().detail.type === "schema";
   const paths = changes.map(([path]) => path);
-  const hasNumbers = !isUnordered && isOrdered(paths);
+  const hasNumbers = isOrdered(paths);
   // Those in `variables` have a key each
   const isFree = (path: string) => of === undefined || !paths.includes(path);
 
@@ -479,11 +463,7 @@ function ChangesEditor(props: {
             onRename={(name) => put(changeAt(changes, [index, 0], () => name) as Change[])}
             taken={of === undefined ? undefined : paths}
             number={hasNumbers ? index + 1 : undefined}
-            onMove={
-              changes.length > 1 && !isUnordered
-                ? (from, to) => put(moveItem(changes, from, to))
-                : undefined
-            }
+            onMove={changes.length > 1 ? (from, to) => put(moveItem(changes, from, to)) : undefined}
             onRemove={() => put(changes.filter((_, position) => position !== index))}
             schema={getSchema(path)}
             value={value}

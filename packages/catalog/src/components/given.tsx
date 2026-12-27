@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { Editable, type Path } from "../editable";
+import { Editable, useIsEditorial, type Path } from "../editable";
 import { applyChanges, type Change } from "./changes";
 import { Icon } from "./icons";
 import { getMutationEntries } from "./mutationPath";
@@ -35,9 +35,10 @@ export function Given(props: {
 }) {
   const { at, of, value, mutate, base } = props;
   const isChanged = mutate !== undefined;
-  // One that changes nothing yet has only that to show
+  // One that changes nothing yet is about to be made of all there is
+  const isEditorial = useIsEditorial();
   const [isWhole, setWhole] = React.useState(
-    () => isChanged && getMutationEntries(mutate).length === 0,
+    () => isEditorial && isChanged && getMutationEntries(mutate).length === 0,
   );
   const from = value === undefined ? base?.value : value;
   const result = React.useMemo(

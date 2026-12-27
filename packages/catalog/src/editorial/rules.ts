@@ -1,3 +1,4 @@
+import { RULE_CHOICES, RULE_WORDS } from "../components/ruleWords";
 import {
   anything,
   getChoices,
@@ -19,31 +20,35 @@ export interface Rule {
   /** What stands before and after it in a sentence, as its page has it */
   words?: [before: string, after?: string];
   /** The only values it takes, in words */
-  options?: Array<{ value: string; label: string; detail?: string }>;
+  options?: Array<{ value: string; label: string; detail?: string; inWords?: boolean }>;
   /** What it starts as */
   initial: unknown;
   /** Only offered in a schema of the project, where forms go by it */
   ofForms?: boolean;
 }
 
-export const FORMATS = [
-  { value: "date", label: "a date", detail: "such as 2027-01-31" },
-  { value: "date-time", label: "a timestamp", detail: "a moment, with its time zone" },
-  { value: "semver", label: "a version", detail: "such as 2.1.0" },
-];
-const BLANKS = [
-  { value: "absent", label: "missing", detail: "as if nothing was entered" },
-  { value: "value", label: "entered", detail: "as text with nothing in it" },
-];
+const optionsOf = (key: string) =>
+  RULE_CHOICES[key].map(({ value, label, detail }) => ({
+    value: String(value),
+    label,
+    detail,
+    inWords: true,
+  }));
 
 const CHOICES: Rule = { key: "enum", label: "Choices", words: [""], initial: [] };
 const RULES: Record<string, Rule[]> = {
   string: [
     CHOICES,
-    { key: "minLength", label: "Shortest", words: ["at least", "characters"], initial: 1 },
-    { key: "maxLength", label: "Longest", words: ["up to", "characters"], initial: 100 },
-    { key: "pattern", label: "Pattern", words: ["matches"], initial: "" },
-    { key: "format", label: "Format", words: [""], initial: "date-time", options: FORMATS },
+    { key: "minLength", label: "Shortest", words: RULE_WORDS.minLength, initial: 1 },
+    { key: "maxLength", label: "Longest", words: RULE_WORDS.maxLength, initial: 100 },
+    { key: "pattern", label: "Pattern", words: RULE_WORDS.pattern, initial: "" },
+    {
+      key: "format",
+      label: "Format",
+      words: [""],
+      initial: "date-time",
+      options: optionsOf("format"),
+    },
     {
       key: "trim",
       label: "Trimmed",
@@ -54,23 +59,28 @@ const RULES: Record<string, Rule[]> = {
     {
       key: "blank",
       label: "When blank",
-      words: ["empty counts as"],
+      words: RULE_WORDS.blank,
       initial: "value",
-      options: BLANKS,
+      options: optionsOf("blank"),
       ofForms: true,
     },
   ],
   number: [
     CHOICES,
-    { key: "minimum", label: "At least", words: ["at least"], initial: 0 },
-    { key: "maximum", label: "At most", words: ["at most"], initial: 100 },
-    { key: "exclusiveMinimum", label: "More than", words: ["above"], initial: 0 },
-    { key: "exclusiveMaximum", label: "Less than", words: ["below"], initial: 100 },
-    { key: "multipleOf", label: "In steps of", words: ["a multiple of"], initial: 1 },
+    { key: "minimum", label: "At least", words: RULE_WORDS.minimum, initial: 0 },
+    { key: "maximum", label: "At most", words: RULE_WORDS.maximum, initial: 100 },
+    { key: "exclusiveMinimum", label: "More than", words: RULE_WORDS.exclusiveMinimum, initial: 0 },
+    {
+      key: "exclusiveMaximum",
+      label: "Less than",
+      words: RULE_WORDS.exclusiveMaximum,
+      initial: 100,
+    },
+    { key: "multipleOf", label: "In steps of", words: RULE_WORDS.multipleOf, initial: 1 },
   ],
   array: [
-    { key: "minItems", label: "Fewest items", words: ["at least", "items"], initial: 1 },
-    { key: "maxItems", label: "Most items", words: ["up to", "items"], initial: 10 },
+    { key: "minItems", label: "Fewest items", words: RULE_WORDS.minItems, initial: 1 },
+    { key: "maxItems", label: "Most items", words: RULE_WORDS.maxItems, initial: 10 },
     { key: "uniqueItems", label: "No item twice", words: ["no item twice"], initial: true },
   ],
   boolean: [{ key: "const", label: "Always", initial: true, ofForms: true }],
@@ -177,7 +187,7 @@ export function getRuleSchema(
     case "blank":
       return { type: "string", enum: ["absent", "value"] };
     case "format":
-      return { type: "string", enum: FORMATS.map(({ value }) => value) };
+      return { type: "string", enum: RULE_CHOICES.format.map(({ value }) => value) };
     case "pattern":
       return { ...STRING, placeholder: "^[a-z]+$" };
     case "const":
@@ -276,8 +286,8 @@ export const MESSAGES: Record<string, string> = {
   minItems: "Too few items",
   maxItems: "Too many items",
   uniqueItems: "An item is there twice",
-  dependentRequired: "Something that goes with it is missing",
   additionalProperties: "Something it has no place for",
+  oneOf: "None of its forms",
 };
 
 /** What each type can be told it lacks, by the names a message goes by */
@@ -285,7 +295,7 @@ const CODES: Record<string, string[]> = {
   string: ["enum", "pattern", "minLength", "maxLength", "format"],
   number: ["enum", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"],
   array: ["minItems", "maxItems", "uniqueItems"],
-  object: ["dependentRequired", "additionalProperties"],
+  object: ["additionalProperties", "oneOf"],
   boolean: ["const"],
 };
 
@@ -333,6 +343,10 @@ export function resolveRulePath(schema: Schema | undefined, notation: string, re
     } else if ((part === "items" || part === "additionalProperties") && !isLast) {
       node = resolveSchema(isObject(node?.[part]) ? (node[part] as Schema) : undefined, read);
       index += 1;
+    } else if (/^oneOf\[\d+\]$/.test(part) && !isLast) {
+      const forms = Array.isArray(node?.oneOf) ? (node.oneOf as Schema[]) : [];
+      node = resolveSchema(forms[Number(part.slice(6, -1))], read);
+      index += 1;
     } else break;
   }
   return { node, rule: parts.slice(index), operation };
@@ -352,48 +366,10 @@ export function getMutatedRuleSchema(
   const takesItem = operation && operation !== "remove" && isObject(result?.items);
   if (!takesItem) return result;
   const items = result!.items as Schema;
+  // Only what is there can be taken out
+  if (operation === "removeValue" && rule[0] === "enum" && Array.isArray(node.enum)) {
+    return { ...items, enum: node.enum };
+  }
   const { suggestions } = result!;
   return Array.isArray(suggestions) ? { ...items, enum: suggestions } : items;
-}
-
-/** What a mutation is likely to change: each property's own rules, and what the whole asks for */
-export function listRulePaths(
-  schema: Schema | undefined,
-  read: Read,
-  prefix = "",
-  depth = 3,
-): Array<{ value: string; detail: string; label?: string }> {
-  const node = resolveSchema(schema, read);
-  if (!node || depth === 0) return [];
-  const names = Object.keys(propertiesOf(node));
-  const listOwn = (own: Schema, at: string) => {
-    const { has, could } = listRules(own);
-    return [...has, ...could]
-      .filter(({ key }) => key !== "oneOf" && key !== "additionalProperties")
-      .map(({ key, label }) =>
-        key === "annotations"
-          ? { value: `${at}annotations.default`, detail: "Default" }
-          : { value: `${at}${key}`, detail: label },
-      );
-  };
-  return [
-    ...(prefix === "" && names.length === 0 ? listOwn(node, "") : []),
-    ...(names.length > 0
-      ? [
-          { value: `${prefix}required:appendUnique`, detail: "one more that has to be there" },
-          { value: `${prefix}required:removeValue`, detail: "one that no longer has to be" },
-        ]
-      : []),
-    ...names.flatMap((name) => {
-      const property = propertiesOf(node)[name];
-      const at = `${prefix}properties.${name}.`;
-      return [
-        ...listOwn(resolveSchema(property, read) || property, at),
-        ...listRulePaths(property, read, at, depth - 1),
-      ];
-    }),
-    ...(isObject(node.items)
-      ? listRulePaths(node.items as Schema, read, `${prefix}items.`, depth - 1)
-      : []),
-  ];
 }

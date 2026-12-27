@@ -189,7 +189,17 @@ export function AddEntry(props: Places["add"] & { beside?: string }) {
         }}
       >
         <Icon name="plus" className="h-3.5 w-3.5" />
-        {!beside && `Add ${ADDED[what]}`}
+        {!beside && (
+          <span>
+            Add {ADDED[what]}
+            {props.to && (
+              <>
+                {" "}
+                at <code className="font-mono text-xs">{props.to}</code>
+              </>
+            )}
+          </span>
+        )}
       </Picker>
     </div>
   );

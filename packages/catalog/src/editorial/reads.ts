@@ -28,12 +28,17 @@ export const isRead = (key: string, value: unknown): value is Value =>
 export const getSource = (value: unknown): Value =>
   !isObject(value) ? {} : isObject(value.lookup) ? value.lookup : value;
 
+/** In place of a rule, for what takes anything at all, such as a value of a message */
+export const ANY_VALUE = "*";
+
 const COUNTED = /Length$|Items$/;
 /** Whether something of this type can be what a rule takes: a list for choices, or else a number */
 const fits = (key: string, type: unknown) =>
-  key === "enum"
-    ? type === "array"
-    : type === "integer" || (!COUNTED.test(key) && (type === "number" || type === "double"));
+  key === ANY_VALUE
+    ? type !== "object"
+    : key === "enum"
+      ? type === "array"
+      : type === "integer" || (!COUNTED.test(key) && (type === "number" || type === "double"));
 /** Which may have what fits within it, or say nothing of what they are yet */
 const mayHold = (type: unknown) =>
   !["string", "boolean", "number", "integer", "double", "array", "date", "semver"].includes(
@@ -42,19 +47,35 @@ const mayHold = (type: unknown) =>
 
 /** One place to read from is told by what a file has for it */
 export const write = (value: Value) => JSON.stringify(value);
-export const writeSource = (source: Value) =>
-  write(pick(source, "attribute", "feature", "variable"));
+const SOURCES = ["input", "attribute", "feature", "variable"];
+export const writeSource = (source: Value) => write(pick(source, ...SOURCES));
 
 const pick = (value: Value, ...keys: string[]): Value =>
   Object.fromEntries(keys.flatMap((key) => (value[key] === undefined ? [] : [[key, value[key]]])));
 
-/** Everything in a project that a rule can take its value from */
-export function listSources(index: CatalogIndex | null, key: string): Option[] {
-  if (!index) return [];
+/** What a rule can take its value from: anything in a project, after any of these fields */
+export function listSources(
+  index: CatalogIndex | null,
+  key: string,
+  inputs: Record<string, Schema> = {},
+): Option[] {
+  const fields = Object.entries(inputs).map(
+    ([path, { annotations }]): Option => ({
+      value: write({ input: path }),
+      label: path,
+      detail:
+        isObject(annotations) && annotations.title
+          ? `field, ${String(annotations.title)}`
+          : "field",
+      kind: "schema",
+    }),
+  );
+  if (!index) return fields;
   const { variable, attribute, feature } = index.entities;
   const there = <T extends { archived?: boolean }>(entities: T[]) =>
     entities.filter(({ archived }) => !archived);
   return [
+    ...fields,
     ...there(variable)
       .filter(({ variableType: type }) => fits(key, type) || mayHold(type))
       .map(
@@ -145,7 +166,7 @@ export function listPartsOf(
 /** A read of another place, or of another part of it, with what goes while there is nothing there */
 export function readFrom(value: unknown, source: Value, part: Value = {}): Value {
   const missing = isObject(value) ? pick(value, "ifMissing") : {};
-  const own = pick(source, "attribute", "feature", "variable");
+  const own = pick(source, ...SOURCES);
   if (part.key !== undefined) return { lookup: own, key: part.key, ...missing };
   if (typeof own.attribute === "string" && part.path !== undefined) {
     return { attribute: `${own.attribute.split(".")[0]}.${String(part.path)}`, ...missing };
@@ -193,9 +214,24 @@ export function getFieldsAround(root: Schema, at: Path, read: Read): Record<stri
 }
 
 export const IF_MISSING: Option[] = [
-  { value: "fail", label: "nothing passes", detail: "Every value fails until there is one" },
-  { value: "skip", label: "it goes without", detail: "The limit is left out until there is one" },
-  { value: "value", label: "another value", detail: "One that is written here goes instead" },
+  {
+    value: "fail",
+    label: "nothing passes",
+    inWords: true,
+    detail: "Every value fails until there is one",
+  },
+  {
+    value: "skip",
+    label: "it goes without",
+    inWords: true,
+    detail: "The limit is left out until there is one",
+  },
+  {
+    value: "value",
+    label: "another value",
+    inWords: true,
+    detail: "One that is written here goes instead",
+  },
 ];
 
 /** What a rule says of nothing being there, for a choice of `IF_MISSING` */

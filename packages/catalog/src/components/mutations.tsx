@@ -125,25 +125,29 @@ export function ChangeLine(props: {
   );
 }
 
+/** What an override comes to that has yet to say what differs */
+export const ChangesNothing = () => (
+  <span className="text-xs leading-6 text-faint">changes nothing</span>
+);
+
 /**
  * What a mutation changes, a line for each: where, and what is there then. They have numbers only
  * where another order would come to something else.
  */
 export function MutationView(props: {
   value: unknown;
-  isUnordered?: boolean;
   /** Of a feature, which one it is made to */
   variable?: string;
   base?: Base;
 }) {
   const getMissing = useMissing();
   const entries = getMutationEntries(props.value);
-  if (entries.length === 0) return <ValueParts value={props.value} />;
-  const hasNumbers = !props.isUnordered && isOrdered(entries.map(([path]) => path));
+  if (entries.length === 0) return <ChangesNothing />;
+  const hasNumbers = isOrdered(entries.map(([path]) => path));
 
   return (
     <ol
-      aria-label={props.isUnordered ? undefined : "Mutations in application order"}
+      aria-label="Mutations in application order"
       className={hasNumbers ? NUMBERED_CHANGES_CLASS : CHANGES_CLASS}
     >
       {entries.map(([path, value], index) => (

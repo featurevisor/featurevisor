@@ -174,7 +174,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
 
   if (cell) {
     return (
-      <span className="group/row relative flex min-w-0 items-start gap-0.5">
+      <span data-in-reading="" className="group/row relative flex min-w-0 items-start gap-0.5">
         <ChangeMark field={field} was={was} />
         {field.value === undefined && getChoices(resolved) ? (
           <ValueInput
