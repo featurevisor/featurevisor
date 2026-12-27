@@ -19,16 +19,33 @@ import {
   type Action,
   type Option,
 } from "./parts";
+import { getMetadataFields, getOwnerSchema } from "./metadataFields";
+import { getChoices, getFirstValue, type Schema } from "./schemas";
 import { getDisabledActions } from "./settings";
-import { openAt, useChange, useConfig, useField, useShown } from "./state";
+import {
+  openAt,
+  useChange,
+  useConfig,
+  useCurrentFile,
+  useField,
+  useShown,
+  useTargets,
+  valueOf,
+} from "./state";
+import { getTargetsNow, goesByTags, isSelectable } from "./targets";
 import { getFreeName, NameInput } from "./texts";
-import { isObject, omit, type Value } from "./values";
+import { equal, isObject, omit, type Value } from "./values";
 import { DateInput } from "./valueInputs";
 
 /** Which of its facts is being given for the first time */
-const AddingContext = React.createContext<{ adding?: Fact; stop: () => void }>({
-  stop: () => undefined,
-});
+const AddingContext = React.createContext<{
+  adding?: Fact;
+  start: (fact: Fact) => void;
+  stop: () => void;
+}>({ start: () => undefined, stop: () => undefined });
+
+/** Metadata with a place of its own on the page */
+const SHOWN_APART = ["owner", "deadlines"];
 
 /** Facts each kind of definition can have, besides those it always has */
 const TAGGED: CatalogEntityType[] = ["feature", "variable", "schema"];
@@ -43,11 +60,15 @@ export function FactsControl(props: { children?: React.ReactNode }) {
   const { detail } = useShown();
   const { manifest } = useCatalog();
   const change = useChange();
+  const { fields, isOpen } = getMetadataFields(useConfig());
   // Redrawn with each change, as it offers what is not there yet
   const { value: entity } = useField<Value>([]);
   const [adding, setAdding] = React.useState<Fact>();
   const [isNaming, setNaming] = React.useState(false);
-  const context = React.useMemo(() => ({ adding, stop: () => setAdding(undefined) }), [adding]);
+  const context = React.useMemo(
+    () => ({ adding, start: setAdding, stop: () => setAdding(undefined) }),
+    [adding],
+  );
   if (!entity) return props.children;
 
   const metadata = (isObject(entity.metadata) ? entity.metadata : {}) as Value;
@@ -58,6 +79,23 @@ export function FactsControl(props: { children?: React.ReactNode }) {
   const addDeadline = (type: string) => {
     change(["metadata", "deadlines", type], () => ({ by: inDays(30) }));
     openAt(["metadata", "deadlines", type, "by"]);
+  };
+  // Those the project names, and any other where it takes one
+  const named = Object.keys(fields)
+    .filter((name) => !SHOWN_APART.includes(name) && !(name in metadata))
+    .map(
+      (name): Action => ({
+        label: name,
+        detail: fields[name].description as string | undefined,
+        run: () => {
+          change(["metadata", name], () => getFirstValue(fields[name], () => undefined));
+          openAt(["metadata", name]);
+        },
+      }),
+    );
+  const addMetadata = {
+    label: named.length > 0 ? "Something else" : "Metadata",
+    run: () => setNaming(true),
   };
   const isGated = detail.type === "feature" || detail.type === "variable";
 
@@ -100,7 +138,8 @@ export function FactsControl(props: { children?: React.ReactNode }) {
           edit: () => openAt(["disabledValue"]),
         })
       : []),
-    detail.type !== "test" && { label: "Metadata", run: () => setNaming(true) },
+    ...(detail.type === "test" ? [] : named),
+    detail.type !== "test" && isOpen && addMetadata,
   ];
 
   return (
@@ -112,7 +151,7 @@ export function FactsControl(props: { children?: React.ReactNode }) {
             <NameInput
               label="Name of the metadata"
               value=""
-              taken={["owner", "deadlines", ...Object.keys(metadata)]}
+              taken={[...SHOWN_APART, ...Object.keys(metadata)]}
               onDone={(name) => {
                 setNaming(false);
                 if (!name) return;
@@ -220,17 +259,24 @@ export function FactControl({ name, label, children }: Places["fact"] & React.Pr
   const { read, write } = VALUES[name];
   const names = read(field.value);
   const isAny = isObject(field.value);
+  const ownerSchema = getOwnerSchema(getMetadataFields(config), []);
+  // One or several of them, where the project says which there are
+  const namedOwners =
+    getChoices(ownerSchema) ?? getChoices(ownerSchema.items as Schema | undefined);
   const options: Option[] =
     name === "tags"
-      ? getTagOptions(
+      ? withUnused(
           config?.tags || [],
           collect(index, TAGGED, ({ tags }) => tags),
         )
       : name === "owner"
-        ? collect(
-            index,
-            Object.keys(index?.entities || {}) as CatalogEntityType[],
-            ({ owners }) => owners,
+        ? withUnused(
+            namedOwners?.map(String),
+            collect(
+              index,
+              Object.keys(index?.entities || {}) as CatalogEntityType[],
+              ({ owners }) => owners,
+            ),
           )
         : name === "bucketBy"
           ? [
@@ -273,7 +319,6 @@ export function FactControl({ name, label, children }: Places["fact"] & React.Pr
         </OverviewMetaRow>
       )}
       <Picker
-        key={String(isAdding)}
         label={PROMPTS[name]}
         tip={`Edit ${label.toLowerCase()}`}
         align="right"
@@ -283,7 +328,7 @@ export function FactControl({ name, label, children }: Places["fact"] & React.Pr
         chosen={names}
         onChoose={toggle}
         create={
-          name === "owner"
+          name === "owner" && !namedOwners
             ? (typed) => `Add ${typed}`
             : name === "bucketBy"
               ? (typed) => `Use ${typed}`
@@ -305,13 +350,41 @@ const PROMPTS: Record<Exclude<Fact, "type">, string> = {
   schema: "Which schema says what it is?",
 };
 
-/** The tags a project has, which its configuration lists, and none besides */
-function getTagOptions(tags: string[], used: Option[]): Option[] {
-  const usage = new Map(used.map((option) => [option.value, option]));
+/** Those the project names, with the used ones first and none besides, or else all that are used */
+function withUnused(named: string[] | undefined, used: Option[]): Option[] {
+  if (!named) return used;
   return [
-    ...used.filter(({ value }) => tags.includes(value)),
-    ...tags.filter((tag) => !usage.has(tag)).map((value) => ({ value })),
+    ...used.filter(({ value }) => named.includes(value)),
+    ...named
+      .filter((name) => !used.some(({ value }) => value === name))
+      .map((value) => ({ value })),
   ];
+}
+
+/** The targets it is in, going by its tags as they are now, and a way into one if it is in none */
+export function TargetsControl(props: Places["targets"] & React.PropsWithChildren) {
+  const { targets, draw } = props;
+  const { detail } = useShown();
+  const { definition, entry } = useCurrentFile();
+  const selections = useTargets(definition.set);
+  const { start } = React.useContext(AddingContext);
+  const before = entry?.draft?.base.value ?? entry?.file?.value;
+  const now = valueOf(entry);
+  const { type, key } = detail;
+  if (!selections || !before || !now || !isSelectable(type)) return props.children;
+
+  const next = getTargetsNow(targets, selections, { type, key, before, now });
+  if (next.length > 0 && equal(next, targets)) return props.children;
+  const isTagged = Boolean((now.tags as unknown[] | undefined)?.length);
+  return draw(
+    next,
+    goesByTags(selections) && !isTagged && (
+      <button type="button" onClick={() => start("tags")} className={`-ml-1.5 ${ADD_CLASS}`}>
+        <Icon name="plus" className="h-3.5 w-3.5" />
+        Add a tag
+      </button>
+    ),
+  );
 }
 
 /** A deadline, with its date and whether it was met a press away */

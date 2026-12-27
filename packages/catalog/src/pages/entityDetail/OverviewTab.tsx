@@ -901,6 +901,36 @@ function hasDependencies(detail: EntityDetail, dependencies: EntityDependencies)
   );
 }
 
+/** The targets a feature or a variable is in, or that it is in none, so that nothing gets it */
+function TargetsRow(props: { detail: EntityDetail; setKey?: string }) {
+  const { detail, setKey } = props;
+  const { manifest } = useCatalog();
+  const { index } = useCatalogIndex(setKey);
+  const targets = detail.relationships?.targets || [];
+  // Not while they are still being read, nor for what is archived or a project without any
+  const isInNone =
+    !manifest.dev?.pending?.includes("targets") &&
+    detail.entity.archived !== true &&
+    Boolean(index?.entities.target?.length);
+  const draw = (keys: string[], offer?: React.ReactNode) =>
+    keys.length > 0 ? (
+      <OverviewMetaRow label="Targets">
+        <LinkedEntityChips type="target" values={keys} setKey={setKey} />
+      </OverviewMetaRow>
+    ) : isInNone ? (
+      <OverviewMetaRow label="Targets">
+        <Badge>none</Badge>
+        <span className="text-xs text-muted">so no application gets it</span>
+        {offer}
+      </OverviewMetaRow>
+    ) : null;
+  return (
+    <Editable kind="targets" targets={targets} draw={draw}>
+      {draw(targets)}
+    </Editable>
+  );
+}
+
 function EntityOverviewMeta(props: {
   detail: EntityDetail;
   entity: Record<string, unknown>;
@@ -911,6 +941,7 @@ function EntityOverviewMeta(props: {
   const dependencies = useEntityDependencies(detail, setKey);
   const tags = asStringArray(entity.tags);
   const targets = detail.relationships?.targets;
+  const targetsRow = <TargetsRow detail={detail} setKey={setKey} />;
   const hasStatus =
     entity.archived === true || entity.deprecated === true || entity.promotable === false;
   const owners = getOwners(entity.metadata);
@@ -971,11 +1002,7 @@ function EntityOverviewMeta(props: {
           </Editable>
         )}
         {tagsRow}
-        {targets?.length ? (
-          <OverviewMetaRow label="Targets">
-            <LinkedEntityChips type="target" values={targets} setKey={setKey} />
-          </OverviewMetaRow>
-        ) : null}
+        {targetsRow}
         <DependencyRows detail={detail} dependencies={dependencies} setKey={setKey} />
       </OverviewMetaPanel>
     );
@@ -1031,11 +1058,7 @@ function EntityOverviewMeta(props: {
           </Editable>
         ) : null}
         {tagsRow}
-        {targets?.length ? (
-          <OverviewMetaRow label="Targets">
-            <LinkedEntityChips type="target" values={targets} setKey={setKey} />
-          </OverviewMetaRow>
-        ) : null}
+        {targetsRow}
         <DependencyRows detail={detail} dependencies={dependencies} setKey={setKey} />
       </OverviewMetaPanel>
     );

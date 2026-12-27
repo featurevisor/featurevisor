@@ -8,7 +8,7 @@ import { AssertionControl, EmbedControl, SelectionControl } from "./records";
 import { CompositionControl } from "./composition";
 import { ConditionsControl } from "./conditions";
 import { CreateControl, CreateDialog, getCreateCommands } from "./create";
-import { DeadlineControl, FactControl, FactsControl } from "./facts";
+import { DeadlineControl, FactControl, FactsControl, TargetsControl } from "./facts";
 import { ActionsControl, KeyControl } from "./header";
 import { EnabledControl, VariationControl, WeightsControl } from "./outcome";
 import { PercentageControl } from "./rollout";
@@ -63,6 +63,7 @@ export const editorial: Editorial = {
     source: SourceControl,
     facts: FactsControl,
     fact: FactControl,
+    targets: TargetsControl,
     deadline: DeadlineControl,
     environment: EnvironmentControl,
     text: TextControl,

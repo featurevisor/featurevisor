@@ -39,8 +39,9 @@ function isFirstAt(issue: InstructionIssue, index: number, issues: InstructionIs
   );
 }
 
-/** Both ways a missing field is told in a terminal, one of them with the type it has */
-const MISSING = /^(?:Required|Missing required `[^`]+`\. Expected \w+\.)$/;
+/** The ways a missing field is told in a terminal, with the type it has or with who asks for it */
+const MISSING =
+  /^(?:Required|Missing required `[^`]+`\. Expected \w+\.|Missing `[^`]+`, which this project's metadataSchema requires\.)$/;
 
 /** On a page a problem stands without the path that a terminal has beside it */
 function sayWhat(issue: InstructionIssue): InstructionIssue {

@@ -44,6 +44,14 @@ export interface Places {
   /** Around the facts, for one that is not there yet */
   facts: object;
   fact: { name: Fact; label: string };
+  /**
+   * The targets it is in, drawn again as what they select by is changed, with an `offer` of a way
+   * into one where it is in none
+   */
+  targets: {
+    targets: string[];
+    draw: (targets: string[], offer?: React.ReactNode) => React.ReactNode;
+  };
   /** Around its deadlines, and around one of them */
   deadline: { at: Path };
   /** After the environments of a list, for all of the list in the one that is chosen */
@@ -147,7 +155,17 @@ export function Editable<Kind extends keyof Places>(
 
 /** Around what belongs to another definition, which is shown here and changed on its own page */
 export function AsItIs(props: { children: React.ReactNode }) {
-  return <EditorialContext.Provider value={undefined}>{props.children}</EditorialContext.Provider>;
+  return <EditableWhen ready={false}>{props.children}</EditableWhen>;
+}
+
+/** Around what is only for reading until it is ready, and stays in place as it becomes so */
+export function EditableWhen(props: { ready: boolean; children?: React.ReactNode }) {
+  const editorial = React.useContext(EditorialContext);
+  return (
+    <EditorialContext.Provider value={props.ready ? editorial : undefined}>
+      {props.children}
+    </EditorialContext.Provider>
+  );
 }
 
 const asItIs: Editorial["useDraft"] = (detail) => detail;

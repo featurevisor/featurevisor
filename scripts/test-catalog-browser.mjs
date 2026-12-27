@@ -174,7 +174,7 @@ const keys = {
   ArrowDown: { code: "ArrowDown", keyCode: 40 },
   ArrowUp: { code: "ArrowUp", keyCode: 38 },
   Escape: { code: "Escape", keyCode: 27 },
-  Enter: { code: "Enter", keyCode: 13 },
+  Enter: { code: "Enter", keyCode: 13, text: "\r" },
   Tab: { code: "Tab", keyCode: 9 },
   "/": { code: "Slash", keyCode: 191, text: "/" },
   f: { code: "KeyF", keyCode: 70, text: "f" },
@@ -2274,7 +2274,7 @@ async function runEditorial() {
   for (const name of ["attributes", "features", "targets"]) {
     mkdirSync(file(name), { recursive: true });
   }
-  writeFileSync(file("featurevisor.config.js"), "module.exports = { tags: ['web'] };\n");
+  writeFileSync(file("featurevisor.config.js"), "module.exports = { tags: ['web', 'ios'] };\n");
   writeFileSync(file("attributes", "userId.yml"), "type: string\ndescription: Who it is\n");
   writeFileSync(
     file("attributes", "country.yml"),
@@ -2315,6 +2315,19 @@ async function runEditorial() {
       deviceScaleFactor: 1,
       mobile: false,
     });
+    // Until its file is here a page is only for reading, or what is typed that soon would be lost
+    const { identifier } = await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+      source:
+        "const ask = window.fetch; window.fetch = async (...request) => {" +
+        " if (String(request[0]).includes('/instructions')) await new Promise(later => setTimeout(later, 1000));" +
+        " return ask(...request); };",
+    });
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
+    await waitFor(has("The way to pay"));
+    const editable = "Boolean(document.querySelector('" + named("Edit description") + "'))";
+    assert.equal(await evaluate(editable), false, "It cannot be changed before its file is here");
+    await waitFor(editable, "It can be changed once its file is here");
+    await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
 
     // A change shows at once, and is only written once it is saved
@@ -2401,12 +2414,36 @@ async function runEditorial() {
     await type("giftWrap");
     await press("Enter");
     await waitFor("document.activeElement.ariaLabel === 'Description'", "Enter goes on");
-    await press("Enter");
+    await waitFor(has("No application gets it until it has a tag."), "It says what it starts as");
+    await evaluate("document.activeElement.blur()");
+    await clickText("button", "Create");
     await waitFor(has("It needs a description."), "It says what is missing");
+    await waitFor("document.activeElement.ariaLabel === 'Description'", "And leads there");
     await type("Wrapped as a gift");
     await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'Add a tag'", "Then to its tags");
+    await type("web");
+    await press("Enter");
+    await waitFor("Boolean(document.querySelector('" + named("Remove web") + "'))");
+    await press("Enter");
+    await waitFor("document.activeElement.innerText === 'Create'", "Enter is done choosing");
+    await press("Enter");
     await waitFor("location.pathname === '/features/giftWrap'", "It opens once it is there");
-    assert.match(read("features", "giftWrap.yml"), /bucketBy: userId/);
+    const gift = read("features", "giftWrap.yml");
+    assert.match(gift, /tags:\n {2}- web\n\nbucketBy: userId/);
+
+    // Without a tag no target has it, which its page says and offers to change
+    writeFileSync(file("features", "giftWrap.yml"), gift.replace("tags:\n  - web\n\n", ""));
+    await waitFor(has("so no application gets it"), "It is in no target");
+    await clickText("button", "Add a tag");
+    await waitFor("document.activeElement.ariaLabel === 'Find a tag'");
+    await type("web");
+    await press("Enter");
+    await press("Enter");
+    await waitFor("!" + has("so no application gets it"), "What it is in follows its tags");
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved features/giftWrap.yml"));
+    assert.equal(read("features", "giftWrap.yml"), gift);
     await click(named("More for this feature"));
     await clickText("[role=menuitem]", "Delete");
     await until(() => !existsSync(file("features", "giftWrap.yml")), "Its file is gone");

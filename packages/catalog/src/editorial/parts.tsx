@@ -188,7 +188,9 @@ export function ActionMenu(props: {
       <button
         {...floating.button}
         aria-haspopup="menu"
-        aria-label={props.label}
+        // Named by its words where it has some, as a picker is
+        aria-label={props.children ? undefined : props.label}
+        aria-description={props.children ? props.label : undefined}
         data-tip={props.children ? undefined : props.label}
         className={props.className || ICON_BUTTON_CLASS}
       >
@@ -297,6 +299,8 @@ export function OptionList(props: {
   create?: (typed: string) => string | undefined;
   /** What to say when there is nothing to choose from */
   empty?: string;
+  /** Where several can be chosen, Enter once more, which would only take back the last one */
+  onDone?: () => void;
 }) {
   const id = React.useId();
   const [typed, setTyped] = React.useState("");
@@ -353,7 +357,7 @@ export function OptionList(props: {
           aria-label={props.label}
           aria-expanded
           aria-controls={id}
-          aria-activedescendant={count > 0 ? `${id}-${active}` : undefined}
+          aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
           value={typed}
           placeholder={props.label}
           onChange={(event) => {
@@ -364,10 +368,13 @@ export function OptionList(props: {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
               const step = event.key === "ArrowDown" ? 1 : -1;
-              setPosition((active + step + count) % Math.max(count, 1));
-            } else if (event.key === "Enter") {
+              const from = active < 0 && step < 0 ? 0 : active;
+              setPosition((from + step + count) % Math.max(count, 1));
+            } else if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
               event.preventDefault();
+              if (active < 0 && !typed) return props.onDone?.();
               choose(active);
+              if (props.onDone) setPosition(-1);
             }
           }}
           {...SEARCH_INPUT}
@@ -451,6 +458,7 @@ export function Picker(
             if (!several) floating.layer.onClose(true);
             onChoose(value);
           }}
+          onDone={several ? () => floating.layer.onClose(true) : undefined}
         />
       </Floating>
     </>

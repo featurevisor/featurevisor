@@ -32,19 +32,31 @@ export function StructureControl({ at, children }: Places["structure"] & React.P
   const field = useField<Schema>(at);
   const read = useReader(field.definition.set);
   const ofForms = detail.type === "schema";
-  const [open, setOpen] = React.useState(false);
-  useOpened([...at, "structure"], () => setOpen(true));
+  // With what is said first in it, where that is known as it opens
+  const [opened, setOpened] = React.useState<string>();
+  const open = opened !== undefined;
+  const setOpen = (next: boolean) => setOpened(next ? "" : undefined);
+  useOpened([...at, "structure"], (first = "") => setOpened(first));
   const schema = field.value;
   const isAtRoot = at.length === 0;
 
   if (!schema || (!children && !open && !isAtRoot)) return null;
   if (!children && !open) {
     // Only an object without properties and the like has nothing to show and all to say
-    return listRules(schema).could.every(({ ofForms }) => ofForms) &&
-      getValueKind(schema) !== "object" ? null : (
-      <AddButton className="-ml-1.5" onClick={() => setOpen(true)}>
-        {getValueKind(schema) === "object" ? "Add properties" : "Limit its values"}
+    return getValueKind(schema) === "object" ? (
+      <AddButton className="-ml-1.5" onClick={() => setOpened(PROPERTIES)}>
+        Add properties
       </AddButton>
+    ) : (
+      <RuleMenu
+        schema={schema}
+        root={schema}
+        ofForms={ofForms}
+        onAdd={(key, initial) => {
+          field.set({ ...schema, [key]: initial });
+          setOpened(key);
+        }}
+      />
     );
   }
   const editor = (
@@ -69,6 +81,7 @@ export function StructureControl({ at, children }: Places["structure"] & React.P
         schema={schema}
         root={schema}
         ofForms={ofForms}
+        startWith={opened}
         onChange={(next) => {
           // Its own values keep up with what they have to have
           const kept = { ...next };
@@ -109,6 +122,9 @@ export function StructureControl({ at, children }: Places["structure"] & React.P
   );
 }
 
+/** Not a rule, but as much something to begin with */
+const PROPERTIES = "properties";
+
 interface EditorProps {
   schema: Schema;
   /** All of it, whose words for annotations go for every part */
@@ -121,21 +137,23 @@ interface EditorProps {
 }
 
 /** Everything a schema asks for, a line each, with the properties of objects one inside another */
-export function SchemaEditor(props: EditorProps) {
+export function SchemaEditor({
+  startWith,
+  ...props
+}: EditorProps & {
+  /** The rule that was only just added, or `properties` for naming the first one */
+  startWith?: string;
+}) {
   const { schema, onChange, read, root, ofForms } = props;
-  const [added, setAdded] = React.useState<string>();
-  const { has, could } = listRules(schema);
+  const [added, setAdded] = React.useState(startWith);
+  const { has } = listRules(schema);
   const set = (key: string, value: unknown) =>
     onChange(value === undefined ? omit(schema, key) : { ...schema, [key]: value });
   const items = isObject(schema.items) ? (schema.items as Schema) : undefined;
   const others = schema.additionalProperties;
   const branches =
     Array.isArray(schema.oneOf) && !getChoices(schema) ? (schema.oneOf as Schema[]) : undefined;
-  const vocabularies = ofForms && schema === root ? VOCABULARIES : [];
-  const offered = [
-    ...could.filter((rule) => ofForms || !rule.ofForms),
-    ...vocabularies.filter(({ key }) => schema[key] === undefined),
-  ];
+  const vocabularies = getVocabularies(schema, root, ofForms);
   // These are schemas themselves, and are changed as one
   const isPart = (key: string) =>
     key === "additionalProperties" || (key === "oneOf" && branches !== undefined);
@@ -145,7 +163,7 @@ export function SchemaEditor(props: EditorProps) {
       {items && (
         <Part {...props} label="Items" of={items} onChange={(next) => set("items", next)} />
       )}
-      {schema.type === "object" && <Properties {...props} />}
+      {schema.type === "object" && <Properties {...props} isStarting={startWith === PROPERTIES} />}
       {others !== undefined && (
         <Part
           {...props}
@@ -223,27 +241,50 @@ export function SchemaEditor(props: EditorProps) {
             autoFocus={added === key}
           />
         ))}
-      {offered.length > 0 && (
-        <ActionMenu
-          label="Say more of its values"
-          className={`-ml-1.5 ${ADD_CLASS}`}
-          actions={offered.map(({ key, label, initial }) => ({
-            label,
-            run: () => {
-              setAdded(key);
-              set(key, initial);
-            },
-          }))}
-        >
-          <Icon name="plus" className="h-3.5 w-3.5" />
-          {ofForms
-            ? "Add a rule or a text"
-            : schema.type === "array"
-              ? "Limit how many"
-              : "Limit its values"}
-        </ActionMenu>
-      )}
+      <RuleMenu
+        schema={schema}
+        root={root}
+        ofForms={ofForms}
+        onAdd={(key, initial) => {
+          setAdded(key);
+          set(key, initial);
+        }}
+      />
     </div>
+  );
+}
+
+const getVocabularies = (schema: Schema, root: Schema, ofForms: boolean) =>
+  ofForms && schema === root ? VOCABULARIES : [];
+
+/** What a schema does not say of its values yet, for saying it */
+function RuleMenu(
+  props: Pick<EditorProps, "schema" | "root" | "ofForms"> & {
+    onAdd: (key: string, initial: unknown) => void;
+  },
+) {
+  const { schema, root, ofForms, onAdd } = props;
+  const offered = [
+    ...listRules(schema).could.filter((rule) => ofForms || !rule.ofForms),
+    ...getVocabularies(schema, root, ofForms).filter(({ key }) => schema[key] === undefined),
+  ];
+  if (offered.length === 0) return null;
+  return (
+    <ActionMenu
+      label="Say more of its values"
+      className={`-ml-1.5 ${ADD_CLASS}`}
+      actions={offered.map(({ key, label, initial }) => ({
+        label,
+        run: () => onAdd(key, initial),
+      }))}
+    >
+      <Icon name="plus" className="h-3.5 w-3.5" />
+      {ofForms
+        ? "Add a rule or a text"
+        : schema.type === "array"
+          ? "Limit how many"
+          : "Limit its values"}
+    </ActionMenu>
   );
 }
 
@@ -404,7 +445,7 @@ const canSayMore = (schema: Schema, ofForms: boolean) =>
 const hasRules = (schema: Schema) =>
   typeof schema.schema !== "string" && Boolean(schema.type) && schema.type !== "boolean";
 
-function Properties(props: EditorProps) {
+function Properties(props: EditorProps & { isStarting: boolean }) {
   const { schema, onChange, read, ofForms } = props;
   const properties = (isObject(schema.properties) ? schema.properties : {}) as Record<
     string,
@@ -414,7 +455,7 @@ function Properties(props: EditorProps) {
   const required = Array.isArray(schema.required) ? schema.required.map(String) : [];
   const [opened, setOpened] = React.useState<string>();
   const [naming, setNaming] = React.useState<string>();
-  const [isAdding, setAdding] = React.useState(false);
+  const [isAdding, setAdding] = React.useState(props.isStarting);
   const [added, setAdded] = React.useState<string>();
 
   const setRequired = (next: string[]) =>

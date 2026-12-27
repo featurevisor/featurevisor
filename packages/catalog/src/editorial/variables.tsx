@@ -432,7 +432,9 @@ export function TypeControl({ at, children }: Places["type"] & React.PropsWithCh
       onChange={(next) => {
         field.set(next);
         // Neither of these says anything until its properties do, or where it comes from
-        if (next.type === "object" || next.oneOf) openAt([...at, "structure"]);
+        if (next.type === "object" || next.oneOf) {
+          openAt([...at, "structure"], next.type === "object" ? "properties" : undefined);
+        }
         if (next.compose !== undefined) openAt(["compose"]);
       }}
       read={read}

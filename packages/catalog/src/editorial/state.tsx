@@ -1,14 +1,20 @@
 import * as React from "react";
-import type { DescribedConfig, DescribeResult, InstructionIssue } from "@featurevisor/types";
+import type {
+  DescribedConfig,
+  DescribeResult,
+  InstructionIssue,
+  ListResult,
+} from "@featurevisor/types";
 
 import { useOptionalCatalog, useRevision } from "../context/CatalogContext";
-import type { Editorial } from "../editable";
+import { EditableWhen, type Editorial } from "../editable";
 import { ENVIRONMENT_FIELDS } from "../environmentSets";
 import type { CatalogEntityType, CatalogManifest, EntityDetail } from "../types";
 import { execute, idOf, type Definition } from "./client";
 import { createDrafts, type Drafts, type Entry } from "./drafts";
 import { fromPointer } from "./patch";
 import type { Read } from "./schemas";
+import { SELECTOR_POINTERS, toSelection, type Selection } from "./targets";
 import {
   changeAt,
   equal,
@@ -56,6 +62,31 @@ export function ConfigProvider(props: { children: React.ReactNode }) {
 
 export function useConfig() {
   return React.useContext(ConfigContext);
+}
+
+/** What each target of a set selects by, once that is here */
+export function useTargets(set: string | undefined): Selection[] | undefined {
+  const revision = useRevision();
+  const [targets, setTargets] = React.useState<Selection[]>();
+
+  React.useEffect(() => {
+    let active = true;
+    execute({ set, instructions: [{ op: "list", type: "target", values: SELECTOR_POINTERS }] })
+      .then(({ results }) => {
+        const result = results[0] as ListResult | undefined;
+        if (!active || !result) return;
+        const next = result.items.map((item) =>
+          toSelection((item as { target: string }).target, item.values),
+        );
+        setTargets((now) => (equal(now, next) ? now : next));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [revision, set]);
+
+  return targets;
 }
 
 export function useEntry(definition: Definition): Entry | undefined {
@@ -147,7 +178,13 @@ export function ShownDefinition(props: Shown & { children?: React.ReactNode }) {
   const { detail, setKey } = props;
   const manifest = useOptionalCatalog()?.manifest;
   const value = React.useMemo(() => ({ detail, setKey }), [detail, setKey]);
-  const files = JSON.stringify(getFiles(value, manifest));
+  const definitions = getFiles(value, manifest);
+  const files = JSON.stringify(definitions);
+  // What is typed before its file is here, or when it is gone, would have nothing to go on top of
+  const entries = useEntries(definitions);
+  const isRead =
+    entries.every((entry) => entry?.file || entry?.draft || entry?.missing) &&
+    !entries.every((entry) => entry?.missing);
 
   React.useEffect(() => {
     const owner = {};
@@ -155,7 +192,11 @@ export function ShownDefinition(props: Shown & { children?: React.ReactNode }) {
     return () => putOpened(owner, undefined);
   }, [files]);
 
-  return <ShownContext.Provider value={value}>{props.children}</ShownContext.Provider>;
+  return (
+    <ShownContext.Provider value={value}>
+      <EditableWhen ready={isRead}>{props.children}</EditableWhen>
+    </ShownContext.Provider>
+  );
 }
 
 /** What is unsaved on the page that is open, along with what is to be saved with it */

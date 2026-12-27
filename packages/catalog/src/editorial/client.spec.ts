@@ -43,6 +43,7 @@ describe("execute", () => {
       issue("Required", "/description"),
       issue("Missing required `operator`. Expected string.", "/conditions/0/operator"),
       issue("Missing required `values`. Expected array.", "/values"),
+      issue("Missing `owner`, which this project's metadataSchema requires.", "/metadata/owner"),
       issue("Missing required `rules`. Expected a list of rules.", "/rules"),
     ]);
     const { errors } = await execute({ instructions: [] });
@@ -50,6 +51,7 @@ describe("execute", () => {
       "It needs a description.",
       "It needs an operator.",
       "It needs values.",
+      "It needs an owner.",
       // It says more than that something is missing
       "Missing required `rules`. Expected a list of rules.",
     ]);

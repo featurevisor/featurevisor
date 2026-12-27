@@ -542,9 +542,11 @@ export function PlainList(props: {
   read: Read;
   /** Values likely to be wanted, though others are as good */
   suggestions?: unknown[];
+  /** What adding one is called, where they have a name */
+  adder?: string;
   autoFocus?: boolean | number | "all";
 }) {
-  const { items, onChange, read } = props;
+  const { items, onChange, read, adder = "Add a value" } = props;
   const schema = resolveSchema(props.schema, read);
   const choices = getChoices(schema);
   const kind = getValueKind(schema) ?? guessKind(items[0]);
@@ -609,8 +611,8 @@ export function PlainList(props: {
       {offered ? (
         <Picker
           several
-          label="Add a value"
-          tip="Add a value"
+          label={adder}
+          tip={adder}
           options={offered.map((choice) => ({ value: String(choice) }))}
           chosen={texts}
           onChoose={(text) => {

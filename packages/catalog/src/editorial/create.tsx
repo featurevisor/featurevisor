@@ -7,21 +7,24 @@ import type { Command } from "../components/search";
 import { BUTTON_CLASS, DIALOG_CLASS, OVERLAY_CLASS } from "../components/ui";
 import { useCatalog } from "../context/CatalogContext";
 import type { Places } from "../editable";
-import { isMac } from "../platform";
+import { entityTypeToPath } from "../entityTypes";
+import { getLastKey, isMac } from "../platform";
 import type { CatalogEntityType } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { refer, type Definition } from "./client";
 import { CompositionInput, type Composition } from "./composition";
 import { useConditionView } from "../conditionView";
 import { getSubjects, startConditions } from "./conditions";
-import { INLINE_BUTTON_CLASS, Picker, TypedText, usePressElsewhere } from "./parts";
+import { getRequiredMetadata } from "./metadataFields";
+import { INLINE_BUTTON_CLASS, Picker, TypedText, usePressElsewhere, type Option } from "./parts";
 import { getNoun, getRoute } from "./routes";
-import { getFirstValue, type Read, type Schema } from "./schemas";
-import { getFirstAssertion, type Project } from "./shapes";
-import { drafts, openAt, useConfig, useReader } from "./state";
+import { getChoices, getFirstValue, type Read, type Schema } from "./schemas";
+import { getFirstAssertion, oneOf, type Project } from "./shapes";
+import { drafts, openAt, useConfig, useReader, useTargets } from "./state";
+import { goesByTags, isSelectable, selects } from "./targets";
 import { getTypeName, TypePicker } from "./variables";
 import { omit, type Value } from "./values";
-import { ValueInput } from "./valueInputs";
+import { PlainList, ValueInput } from "./valueInputs";
 
 /** What is to be made, of nothing or of another one like it */
 interface Wanted {
@@ -98,6 +101,8 @@ export function CreateDialog() {
 interface Asked {
   schema: Schema;
   subject?: string;
+  tags?: string[];
+  metadata: Value;
 }
 
 /** The least a definition of a kind has in it, which its page takes from there */
@@ -143,8 +148,35 @@ function getStart(
 const getDefault = (schema: Schema, read: Read) =>
   schema.defaultValue ?? getFirstValue(schema, read);
 
+/** One of others takes theirs, and an object has none to say before its properties */
+const hasDefault = ({ compose, type, properties }: Schema) =>
+  compose === undefined && (type !== "object" || Object.keys(properties || {}).length > 0);
+
+/** Everyone who owns something, most of it first */
+function getOwnersOf(index: Project["index"]): string[] {
+  const counts = new Map<string, number>();
+  for (const { owners } of Object.values(index?.entities || {}).flat())
+    for (const owner of owners || []) counts.set(owner, (counts.get(owner) || 0) + 1);
+  return [...counts].sort(([, a], [, b]) => b - a).map(([owner]) => owner);
+}
+
 /** Among what a test can be of, for one that is about no single definition */
 const SCENARIO = "scenario:";
+
+/** What a test can be of, with what most of them are of first */
+const getTestable = (index: Project["index"]): Option[] => [
+  ...(["feature", "variable", "segment", "schema"] as const).flatMap((kind) =>
+    (index?.entities[kind] || [])
+      .filter(({ archived }) => !archived)
+      .map(({ key, description }) => ({
+        value: `${kind}:${key}`,
+        label: key,
+        detail: description,
+        kind,
+      })),
+  ),
+  { value: SCENARIO, label: "a scenario", detail: "several of them together" },
+];
 
 /** Kinds whose files say what they are for, or lint asks why they do not */
 const DESCRIBED: Array<Wanted["type"]> = [
@@ -169,14 +201,18 @@ function Dialog(props: Wanted & { onClose: () => void }) {
   const lanes = manifest.projectConfig.environmentSets
     ? manifest.projectConfig.environments
     : undefined;
-  const set = lanes ? lanes[0] : props.setKey;
-  const { index } = useCatalogIndex(props.setKey);
+  // Asked for from a page about all of them, it goes to the first unless another one is chosen
+  const isSetAsked = manifest.sets && !lanes && props.setKey === undefined;
+  const [setKey, chooseSet] = React.useState(isSetAsked ? manifest.setKeys[0] : props.setKey);
+  const set = lanes ? lanes[0] : setKey;
+  const { index } = useCatalogIndex(setKey);
   const read = useReader(set);
-  const [key, setKey] = React.useState(from ? `${from.key}Copy` : "");
+  const [key, setText] = React.useState(from ? `${from.key}Copy` : "");
   const [description, setDescription] = React.useState(String(from?.value.description ?? ""));
   const [asked, setAsked] = React.useState<Asked>({
     schema: { type: "string", ...(type === "variable" ? { defaultValue: "" } : {}) },
     subject: props.subject,
+    metadata: {},
   });
   const [problems, setProblems] = React.useState<InstructionIssue[]>([]);
   const [isTried, setTried] = React.useState(false);
@@ -184,6 +220,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
   const noun = getNoun(type);
   const noteInside = usePressElsewhere(true, onClose);
   const formRef = React.useRef<HTMLFormElement | null>(null);
+  const passed = React.useRef(new Set<Element>());
 
   const project = { index, config, read };
   const isScenario = type === "test" && asked.subject === SCENARIO;
@@ -200,9 +237,30 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     (type === "test" && asked.subject && !isScenario
       ? getTestKey(asked.subject, config?.namespaceCharacter)
       : "");
+
+  const targets = useTargets(set);
+  const isTarget = type === "target";
+  const tagSchema =
+    !from && (isTarget || (isSelectable(type) && targets && goesByTags(targets)))
+      ? oneOf(config?.tags)
+      : undefined;
+  // Where there is one tag to have, everything has it
+  const tags = !tagSchema
+    ? []
+    : (asked.tags ?? (!isTarget && config?.tags.length === 1 ? config.tags : []));
+  const metadata = from
+    ? []
+    : getRequiredMetadata(
+        config,
+        type === "query" ? "queries" : entityTypeToPath[type],
+        getOwnersOf(index),
+      );
+  const unsaid = metadata.map(([field]) => field).filter((field) => !(field in asked.metadata));
   const definition: Definition = { kind: isScenario ? "scenario" : type, key: name, set };
   const value: Value = {
     ...(isDescribed && description ? { description } : {}),
+    ...(Object.keys(asked.metadata).length > 0 ? { metadata: asked.metadata } : {}),
+    ...(tags.length === 0 ? {} : isTarget && tags.length === 1 ? { tag: tags[0] } : { tags }),
     ...(from
       ? omit(from.value, "description")
       : props.value || getStart(type, asked, project, start?.isWhole ? start.conditions : "*")),
@@ -227,14 +285,20 @@ function Dialog(props: Wanted & { onClose: () => void }) {
 
   async function create() {
     setTried(true);
-    if (!name || isSaving) return;
+    if (isSaving) return;
+    if (!name) return focus("Key");
+    if (unsaid.length > 0) return goTo(getUnsaid().find(isNeeded));
     setSaving(true);
     const response = await drafts.run([JSON.parse(instruction) as Instruction], {
       set,
       isTold: true,
     });
     setSaving(false);
-    if (!response.ok) return setProblems(response.errors);
+    if (!response.ok) {
+      setProblems(response.errors);
+      if (response.errors[0]?.path === "/description") focus("Description");
+      return;
+    }
     onClose();
     drafts.setNotice({
       text: `Created ${response.changes[0]?.file ?? name}`,
@@ -245,20 +309,76 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     });
     if (start && !start.isWhole) openAt(["conditions"], asked.subject);
     if (type === "test") openAt(isScenario ? [] : ["assertions", 0]);
-    navigate(getRoute(type, name, props.setKey));
+    // Neither of these says anything until more is said of it
+    if (value.type === "object") openAt(["structure"], "properties");
+    if (value.oneOf) openAt(["structure"]);
+    navigate(getRoute(type, name, setKey));
   }
 
-  /** Enter goes on to what is not said yet, and creates it from there */
-  function goOn() {
-    const next =
-      isDescribed && !description
-        ? formRef.current?.querySelector<HTMLElement>("[aria-label=Description]")
-        : undefined;
-    if (next) next.focus();
-    else void create();
+  const focus = (label: string) =>
+    formRef.current?.querySelector<HTMLElement>(`[aria-label=${label}]`)?.focus();
+
+  const isNeeded = (row: HTMLElement) => row.dataset.unsaid === "needed";
+  const getUnsaid = () => [
+    ...(formRef.current?.querySelectorAll<HTMLElement>("[data-unsaid]") || []),
+  ];
+
+  function goTo(row: HTMLElement | undefined) {
+    const control = row?.querySelector<HTMLElement>("textarea, button");
+    control?.focus();
+    if (control?.hasAttribute("aria-haspopup")) control.click();
   }
 
-  const shown = problems.filter((problem) => isTried || !isAboutMissing(problem));
+  /**
+   * Enter goes on to what is not said yet, once to each, and creates it from there. Once that was
+   * tried, what it needs comes first. After a choice it ends on the button instead, as nobody meant
+   * to be done by choosing.
+   */
+  function goOn(isChoice = false) {
+    const rows = getUnsaid();
+    const next = (isTried && rows.find(isNeeded)) || rows.find((row) => !passed.current.has(row));
+    if (!next) {
+      if (isChoice) formRef.current?.querySelector<HTMLElement>("[type=submit]")?.focus();
+      else void create();
+      return;
+    }
+    passed.current.add(next);
+    goTo(next);
+  }
+
+  /** Once what was chosen is on the page, for whoever got here with the keyboard */
+  function goOnFromChoice() {
+    if (getLastKey() !== undefined) window.setTimeout(() => goOn(true));
+  }
+
+  const isUnreached =
+    isSelectable(type) &&
+    Boolean(targets?.length) &&
+    Boolean(name || tagSchema) &&
+    !targets!.some((target) => selects(target, type, name, value));
+  const note = isUnreached
+    ? tagSchema && tags.length === 0
+      ? "No application gets it until it has a tag."
+      : "In no target, so no application gets it."
+    : lanes
+      ? `Starts in ${set}.`
+      : from
+        ? ""
+        : type === "feature"
+          ? "Off for everyone until its rules say otherwise."
+          : type === "segment" && !asked.subject
+            ? "Everyone until its conditions say otherwise."
+            : isTarget && tags.length === 0
+              ? "Takes everything until it selects by something."
+              : "";
+
+  const shown = isTried
+    ? !name
+      ? "It needs a key."
+      : unsaid.length > 0
+        ? `It needs ${unsaid.join(" and ")}, which this project requires.`
+        : problems[0]?.message
+    : problems.find((problem) => !isAboutMissing(problem))?.message;
 
   return (
     <div className={OVERLAY_CLASS}>
@@ -286,18 +406,36 @@ function Dialog(props: Wanted & { onClose: () => void }) {
             <KindIcon kind={type} className="h-3.5 w-3.5" />
             {from ? `New ${noun}, from ${from.key}` : `New ${noun}`}
           </p>
+          {isSetAsked && (
+            <Ask label="Set">
+              <Picker
+                label="Which set is it for?"
+                options={manifest.setKeys.map((value) => ({ value }))}
+                chosen={[setKey!]}
+                onChoose={(next) => {
+                  chooseSet(next);
+                  // What it was to be of is in the other one
+                  setAsked({ ...asked, subject: undefined });
+                }}
+                className={`${CHOICE_CLASS} text-text`}
+              >
+                {setKey}
+                <Icon name="chevronDown" className="h-3 w-3 text-faint" />
+              </Picker>
+            </Ask>
+          )}
           {type === "test" && !from && (
             <Ask label="Of">
               <Picker
                 label="What does it test?"
-                options={[
-                  ...getSubjects(index).filter(({ kind }) => kind !== "attribute"),
-                  { value: SCENARIO, label: "a scenario", detail: "several of them together" },
-                ]}
+                options={getTestable(index)}
                 chosen={asked.subject ? [asked.subject] : []}
                 initiallyOpen={!asked.subject}
-                onChoose={(subject) => setAsked({ ...asked, subject })}
-                className={CHOICE_CLASS}
+                onChoose={(subject) => {
+                  setAsked({ ...asked, subject });
+                  goOnFromChoice();
+                }}
+                className={`${CHOICE_CLASS} ${asked.subject ? "text-text" : "text-faint"}`}
               >
                 {isScenario
                   ? "a scenario"
@@ -312,21 +450,21 @@ function Dialog(props: Wanted & { onClose: () => void }) {
             <TypedText
               label="Key"
               value={key}
-              placeholder={PLACEHOLDERS[type] ?? "key"}
+              placeholder={name || (PLACEHOLDERS[type] ?? "key")}
               autoFocus={type !== "test" || asked.subject ? "all" : undefined}
-              onChange={(text) => setKey(text.replace(/\s+/g, "-"))}
+              onChange={(text) => setText(text.replace(/\s+/g, "-"))}
               onDone={(kept) => (kept ? goOn() : onClose())}
               className="w-full"
             />
           </div>
           {isDescribed && (
-            <div className="text-ui leading-5 text-text">
+            <div data-unsaid={description ? undefined : ""} className="text-ui leading-5 text-text">
               <TypedText
                 label="Description"
                 value={description}
                 placeholder="What is it for?"
                 onChange={setDescription}
-                onDone={(kept) => (kept ? void create() : onClose())}
+                onDone={(kept) => (kept ? goOn() : onClose())}
                 className="w-full"
               />
             </div>
@@ -337,13 +475,13 @@ function Dialog(props: Wanted & { onClose: () => void }) {
                 schema={asked.schema}
                 onChange={(schema) => setAsked({ ...asked, schema })}
                 read={read}
-                setKey={props.setKey}
+                setKey={setKey}
                 withJson={type === "variable"}
                 withSchemas={type === "variable"}
                 withComposed={type === "variable"}
-                className={CHOICE_CLASS}
+                className={`${CHOICE_CLASS} text-text`}
               >
-                {getTypeName(asked.schema)}
+                {asked.schema.oneOf ? "one of several" : getTypeName(asked.schema)}
                 <Icon name="chevronDown" className="h-3 w-3 text-faint" />
               </TypePicker>
             </Ask>
@@ -353,11 +491,11 @@ function Dialog(props: Wanted & { onClose: () => void }) {
               <CompositionInput
                 value={asked.schema.compose as Composition}
                 onChange={(compose) => setAsked({ ...asked, schema: { compose } })}
-                setKey={props.setKey}
+                setKey={setKey}
               />
             </Ask>
           )}
-          {!from && type === "variable" && asked.schema.compose === undefined && (
+          {!from && type === "variable" && hasDefault(asked.schema) && (
             <Ask label="Default">
               <ValueInput
                 label="Default value"
@@ -371,35 +509,67 @@ function Dialog(props: Wanted & { onClose: () => void }) {
             </Ask>
           )}
           {!from && type === "segment" && (
-            <Ask label="Goes by">
+            <Ask label="Goes by" isUnsaid={!asked.subject}>
               <Picker
                 label="What tells its people apart?"
                 options={getSubjects(index)}
                 chosen={asked.subject ? [asked.subject] : []}
-                onChoose={(subject) => setAsked({ ...asked, subject })}
-                className={CHOICE_CLASS}
+                onChoose={(subject) => {
+                  setAsked({ ...asked, subject });
+                  goOnFromChoice();
+                }}
+                className={`${CHOICE_CLASS} ${asked.subject ? "text-text" : "text-faint"}`}
               >
                 {asked.subject ? asked.subject.split(":").slice(1).join(":") : "choose"}
                 <Icon name="chevronDown" className="h-3 w-3 text-faint" />
               </Picker>
             </Ask>
           )}
+          {tagSchema && (
+            <Ask label="Tags" isUnsaid={tags.length === 0} onDone={goOn}>
+              <PlainList
+                label="Tags"
+                adder="Add a tag"
+                schema={tagSchema}
+                items={tags}
+                onChange={(next) => setAsked({ ...asked, tags: next as string[] })}
+                read={read}
+              />
+            </Ask>
+          )}
+          {metadata.map(([field, schema]) => (
+            <Ask
+              key={field}
+              label={field === "owner" ? "Owner" : field}
+              isUnsaid={asked.metadata[field] === undefined}
+              isNeeded
+              onDone={goOn}
+            >
+              <ValueInput
+                label={field === "owner" ? "Whose is it?" : field}
+                schema={schema}
+                value={asked.metadata[field]}
+                onChange={(next) => {
+                  const others = omit(asked.metadata, field);
+                  setAsked({
+                    ...asked,
+                    metadata: next === "" ? others : { ...others, [field]: next },
+                  });
+                  if (getChoices(schema)) goOnFromChoice();
+                }}
+                read={read}
+              />
+            </Ask>
+          ))}
         </div>
         <div className="flex min-h-13 items-center gap-3 border-t border-border py-2.5 pl-5 pr-3">
           <p
-            role={shown.length > 0 ? "alert" : undefined}
+            role={shown ? "alert" : undefined}
             className={`min-w-0 flex-1 text-xs leading-4 [overflow-wrap:anywhere] ${
-              shown.length > 0 ? "text-danger" : "text-faint"
+              shown ? "text-danger" : "text-faint"
             }`}
           >
-            {shown[0]?.message ??
-              (isTried && !name
-                ? "It needs a key."
-                : lanes
-                  ? `Starts in ${set}.`
-                  : type === "feature"
-                    ? "Off for everyone until its rules say otherwise."
-                    : "")}
+            {shown ?? note}
           </p>
           <button type="button" onClick={onClose} className={QUIET_CLASS}>
             Cancel
@@ -424,16 +594,39 @@ const PLACEHOLDERS: Partial<Record<Wanted["type"], string>> = {
   query: "key, such as rollouts.inProgress",
 };
 
-const CHOICE_CLASS = `${INLINE_BUTTON_CLASS} font-mono text-xs leading-6 text-text`;
+const CHOICE_CLASS = `${INLINE_BUTTON_CLASS} font-mono text-xs leading-6`;
 const QUIET_CLASS =
   "h-8 cursor-pointer rounded-md px-3 text-ui font-medium text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent";
 export const PRIMARY_CLASS =
   "pressable inline-flex h-8 cursor-pointer items-center gap-2 rounded-md bg-accent px-3 text-ui font-medium text-white outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-elevated disabled:opacity-60 dark:text-slate-950";
 
-function Ask(props: { label: string; children: React.ReactNode }) {
+function Ask(props: {
+  label: string;
+  /** Enter stops here on its way to creating it */
+  isUnsaid?: boolean;
+  /** It cannot be created without */
+  isNeeded?: boolean;
+  /** Enter where it was typed in, or in a list once enough was chosen from it */
+  onDone?: (isChoice: boolean) => void;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="flex min-h-6 items-start gap-4 text-ui">
-      <span className="caption w-14 shrink-0 leading-6">{props.label}</span>
+    <div
+      data-unsaid={props.isUnsaid ? (props.isNeeded ? "needed" : "") : undefined}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" || event.metaKey || event.ctrlKey) return;
+        const { target } = event;
+        const isList =
+          target instanceof HTMLInputElement &&
+          !target.value &&
+          !target.hasAttribute("aria-activedescendant");
+        if (isList || target instanceof HTMLTextAreaElement) props.onDone?.(isList);
+      }}
+      className="flex min-h-6 items-start gap-4 text-ui"
+    >
+      <span className="caption w-16 shrink-0 leading-6 [overflow-wrap:anywhere]">
+        {props.label}
+      </span>
       <span className="flex min-h-6 min-w-0 flex-1 items-center">{props.children}</span>
     </div>
   );
