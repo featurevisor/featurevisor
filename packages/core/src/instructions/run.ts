@@ -19,12 +19,9 @@ async function readStandardInput(): Promise<string> {
 async function readInput(
   source: string | undefined,
 ): Promise<{ input: unknown } | { problem: string }> {
-  if (source === undefined && process.stdin.isTTY) {
-    return {
-      problem:
-        'Give a request: a JSON file, - for standard input, or the JSON itself, such as \'{"op":"describe"}\'.',
-    };
-  }
+  const nothing =
+    'Give a request: a JSON file, - for standard input, or the JSON itself, such as \'{"op":"describe"}\'.';
+  if (source === undefined && process.stdin.isTTY) return { problem: nothing };
   let text: string;
   try {
     text =
@@ -39,6 +36,7 @@ async function readInput(
       problem: `Could not read the request: ${messageOf(error)}`,
     };
   }
+  if (!text.trim()) return { problem: nothing };
   try {
     // PowerShell starts a file it writes with a byte order mark
     return { input: JSON.parse(text.replace(/^\uFEFF/, "")) };

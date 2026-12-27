@@ -78,11 +78,21 @@ export function typeName(value: unknown): string {
   return typeof value === "object" ? "an object" : `a ${typeof value}`;
 }
 
-/** What a value is, for messages, with a string, number or boolean itself */
+/** A value itself, for messages: a string in quotes, and a list or an object by its kind */
+export function show(value: unknown): string {
+  if (typeof value === "string") return JSON.stringify(value);
+  return typeof value === "object" ? typeName(value) : String(value);
+}
+
+/** What a value is, for messages: `a list`, or `the string "nl"` */
 export function describeValue(value: unknown): string {
-  return value === null || typeof value === "object"
-    ? typeName(value)
-    : `the ${typeof value} ${JSON.stringify(value)}`;
+  return typeof value === "object" ? typeName(value) : `the ${typeof value} ${show(value)}`;
+}
+
+/** A value as JSON, for messages, cut when it is long */
+export function brief(value: unknown): string {
+  const text = JSON.stringify(value);
+  return text.length > 200 ? `${text.slice(0, 200)}…` : text;
 }
 
 /** A regular expression, as text, that matches one string and nothing else */

@@ -64,7 +64,10 @@ export interface ListInstruction {
   type?: EntityType | EntityType[];
   /** Patterns over keys, where `*` matches any characters, as in Targets */
   keys?: string | string[];
-  /** Pointers and the values found there, or contained there when the value is a list */
+  /**
+   * Pointers and the values found there, or contained there when the value is a list. `null` also
+   * finds definitions with nothing there.
+   */
   where?: Record<JsonPointer, unknown>;
   /** Include each definition's value */
   values?: boolean;
@@ -149,7 +152,7 @@ export interface InstructionsRequest {
 export type InstructionIssue = {
   code: string;
   message: string;
-  /** The instruction it came from */
+  /** The instruction behind it: the last to change the definition, or what the definition names */
   instruction?: number;
   /** Where in the definition, or in the request for `invalid_request` and `context_value_mismatch` */
   path?: JsonPointer;
@@ -172,7 +175,7 @@ export type EntityChange = EntityReference & {
   previousFile?: string;
   hash?: InstructionHash;
   previousHash?: InstructionHash;
-  /** A unified diff of the file */
+  /** The file's unified diff, as Git prints it. All of them joined are a patch for `git apply`. */
   diff: string;
 };
 
@@ -301,8 +304,9 @@ export interface InstructionsResponse {
   ok: boolean;
   dryRun: boolean;
   /**
-   * Definitions changed. Also true with `ok` false when a project's own adapter failed part way,
-   * since only a project kept in files is written all or nothing.
+   * Definitions changed. Also true with `ok` false when a write failed part way and could not be
+   * undone: in a project with its own adapter, which nothing can undo, or when a file could not be
+   * put back.
    */
   written: boolean;
   /** One per instruction, in order, up to the first that failed */

@@ -193,8 +193,15 @@ async function run(
     if (stage.fileBacked) {
       // a deletion never removes a definition directory, even one it empties
       const keep = KINDS.map(([, setting]) => projectConfig[setting as keyof ProjectConfig]);
-      writeFiles(deps.rootDirectoryPath, stage.writes(changes), keep as string[]);
-      response.written = true;
+      try {
+        writeFiles(deps.rootDirectoryPath, stage.writes(changes), keep as string[]);
+        response.written = true;
+      } catch (error) {
+        // a file that could not be put back stays changed
+        response.written =
+          error instanceof InstructionError && error.extra.details?.left !== undefined;
+        throw error;
+      }
     } else {
       await writeThroughAdapter(stage, changes, response);
     }

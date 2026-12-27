@@ -1,3 +1,4 @@
+import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -7,7 +8,12 @@ import { parsers } from "@featurevisor/parsers";
 
 import { getProjectConfig } from "../config/projectConfig";
 import { Datasource } from "../datasource";
+import { InstructionError } from "./errors";
 import { executeInstructions } from "./execute";
+import * as writing from "./write";
+
+// as it is, but open to jest.spyOn
+jest.mock("./write", () => ({ __esModule: true, ...jest.requireActual("./write") }));
 
 /** A small project of its own files, for what the examples do not have */
 const FILES = {
@@ -114,6 +120,24 @@ describe("a staged project", () => {
     expect(read("features/checkout.yml")).toBe(before.replace("percentage: 20", "percentage: 25"));
   });
 
+  it("keeps every folded text it does not change as it is broken into lines", async () => {
+    const text = `description: >-
+  A text over
+  two lines
+
+type: string
+`;
+    write("attributes/plan.yml", text);
+    write("segments/paying.yml", "description: >-\n  Teams that\n  pay\nconditions: '*'\n");
+    const response = await run([
+      { op: "update", attribute: "plan", patch: replace("/type", "integer") },
+      { op: "update", segment: "paying", patch: replace("/description", "Paying") },
+    ]);
+    expect(response).toMatchObject({ ok: true, warnings: [] });
+    expect(read("attributes/plan.yml")).toBe(text.replace("string", "integer"));
+    expect(read("segments/paying.yml")).toBe("description: Paying\nconditions: '*'\n");
+  });
+
   it("refuses a value the project's format cannot hold", async () => {
     // as a TOML parser does, since TOML has no null
     const stringify = (value: unknown) =>
@@ -127,6 +151,16 @@ describe("a staged project", () => {
       }),
     ).toEqual([
       'invalid_value: Attribute "plan" cannot be written: written as yml, it reads back as another value.',
+    ]);
+  });
+
+  it("refuses a patch that nests values deeper than a request may", async () => {
+    const nested = JSON.parse(`${'{"a":'.repeat(90)}1${"}".repeat(90)}`);
+    const patch = Array.from({ length: 50 }, (_, i) => {
+      return { op: "add", path: "/a".repeat(90 * i + 1), value: nested };
+    });
+    expect(await problems([{ op: "update", feature: "checkout", patch }])).toEqual([
+      "invalid_value: The patch makes a value that goes over 100 levels deep.",
     ]);
   });
 
@@ -219,8 +253,111 @@ describe("a staged project", () => {
         message: `Target "web" still names feature "checkout", which this request deletes.`,
         target: "web",
         path: "/includeFeatures/@checkout",
+        file: "targets/web.yml",
+        hint: "Change or delete it in the same request.",
         instruction: 1,
       },
+    ]);
+  });
+
+  it("says a definition still names what is deleted, never what follows from it", async () => {
+    write("schemas/plan.yml", "type: string\nenum: [free, pro]\n");
+    write("variables/plan.yml", "description: Plan\nschema: plan\ndefaultValue: free\n");
+    const response = await run([
+      { op: "update", attribute: "userId", patch: replace("/description", "Who it is") },
+      { op: "delete", schema: "plan" },
+      { op: "delete", feature: "checkout" },
+    ]);
+    expect(response.errors).toMatchObject([
+      { code: "dangling_reference", variable: "plan", path: "/schema", instruction: 1 },
+      { code: "dangling_reference", test: "checkout", path: "/feature", instruction: 2 },
+    ]);
+  });
+
+  it("names the instruction that breaks a definition the request leaves alone", async () => {
+    write("schemas/plan.yml", "type: string\nenum: [free, pro]\n");
+    write("variables/plan.yml", "description: Plan\nschema: plan\ndefaultValue: free\n");
+    const response = await run([
+      { op: "update", attribute: "userId", patch: replace("/description", "Who it is") },
+      { op: "update", schema: "plan", patch: replace("/enum", ["pro"]) },
+      {
+        op: "update",
+        segment: "countries.nl",
+        patch: [{ op: "add", path: "/archived", value: true }],
+      },
+    ]);
+    expect(response.errors).toMatchObject([
+      {
+        code: "archived_reference",
+        path: "/rules/@first/conditions/@countries.nl",
+        instruction: 2,
+      },
+      {
+        code: "archived_reference",
+        path: "/rules/@second/conditions/@countries.nl",
+        instruction: 2,
+      },
+      { variable: "plan", path: "/defaultValue", instruction: 1 },
+    ]);
+  });
+
+  it("gives diffs that Git takes back and makes again", async () => {
+    write("segments/bare.yml", "description: Bare\r\nconditions: '*'");
+    write("segments/old.yml", "description: Old\nconditions: '*'\n");
+    const files = () =>
+      Object.fromEntries(
+        ["segments", "features", "tests"].flatMap((directory) =>
+          (fs.readdirSync(at(directory), { recursive: true }) as string[])
+            .filter((file) => file.endsWith(".yml"))
+            .map((file) => [file, read(path.join(directory, file))]),
+        ),
+      );
+    const before = files();
+    const { written, changes } = await run([
+      { op: "rename", segment: "countries.nl", to: "dutch" },
+      { op: "copy", segment: "dutch", to: "countries.be" },
+      { op: "update", segment: "bare", patch: replace("/description", "Changed") },
+      { op: "delete", segment: "old" },
+    ]);
+    const after = files();
+    expect(written).toBe(true);
+    expect(after).not.toEqual(before);
+
+    const input = changes.map(({ diff }) => diff).join("");
+    execFileSync("git", ["apply", "-R", "--whitespace=nowarn", "-"], { cwd: root, input });
+    expect(files()).toEqual(before);
+    execFileSync("git", ["apply", "--whitespace=nowarn", "-"], { cwd: root, input });
+    expect(files()).toEqual(after);
+  });
+
+  it("says it wrote when a write that failed part way could not be undone", async () => {
+    const left = ["attributes/userId.yml"];
+    const failing = jest.spyOn(writing, "writeFiles").mockImplementationOnce(() => {
+      throw new InstructionError("write_failed", "The disk is full.", { details: { left } });
+    });
+    const patch = replace("/description", "Who it is");
+    const response = await run({ op: "update", attribute: "userId", patch });
+    failing.mockRestore();
+    expect(response).toMatchObject({ ok: false, written: true });
+    expect(response.errors).toMatchObject([{ code: "write_failed", details: { left } }]);
+  });
+
+  it("tells a definition renamed and deleted from another created at its key", async () => {
+    const response = await run([
+      { op: "delete", test: "checkout" },
+      { op: "rename", feature: "checkout", to: "basket" },
+      { op: "delete", feature: "basket" },
+      {
+        op: "create",
+        feature: "basket",
+        value: { description: "Another", tags: ["all"], bucketBy: "userId", rules: [] },
+      },
+    ]);
+    expect(response.errors).toEqual([]);
+    expect(response.changes.map(({ change, feature, test }) => [change, feature ?? test])).toEqual([
+      ["delete", "checkout"],
+      ["create", "basket"],
+      ["delete", "checkout"],
     ]);
   });
 
@@ -377,6 +514,32 @@ describe("a staged project", () => {
       { segment: "countries.nl", path: "/conditions/0/attribute" },
       { test: "checkout", path: "/assertions/0/context/country" },
     ]);
+  });
+
+  it("says what a missing key may stand for", async () => {
+    const reads = ["feature:chekout", "segment:nl", "feature:country", "feature:unlike"];
+    const messages = [];
+    for (const read of reads) {
+      const [kind, key] = read.split(":");
+      messages.push(...(await problems({ op: "read", [kind]: key })));
+    }
+    expect(messages).toEqual([
+      'not_found: Feature "chekout" does not exist. Did you mean "checkout"?',
+      'not_found: Segment "nl" does not exist. Did you mean "countries.nl"?',
+      'not_found: Feature "country" does not exist. There is an attribute with this key.',
+      'not_found: Feature "unlike" does not exist.',
+    ]);
+  });
+
+  it("finds definitions by what they have, or do not have", async () => {
+    write("attributes/plan.yml", "description: Plan\ntype: string\narchived: true\n");
+    const list = async (where: object) => {
+      const { results } = await run({ op: "list", type: "attribute", where });
+      return (results[0] as InstructionResult<"list">).items.map((item) => item.attribute);
+    };
+    expect(await list({ "/archived": true })).toEqual(["plan"]);
+    expect(await list({ "/archived": null })).toEqual(["country", "userId"]);
+    expect(await list({ "/metadata/owner": null })).toEqual(["country", "plan", "userId"]);
   });
 
   it("describes the settings an author has to follow, without paths or code", async () => {

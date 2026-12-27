@@ -6,6 +6,7 @@ import type {
   InstructionResult,
   InstructionsResponse,
   ReferenceLocation,
+  RenameInstruction,
 } from "@featurevisor/types";
 
 import {
@@ -18,6 +19,7 @@ import {
 } from "../tester/cliFormat";
 import { count } from "./errors";
 import { entityOf } from "./request";
+import { isObject } from "./values";
 
 /**
  * The terminal report of a response: each instruction and what it gave, each change as a diff,
@@ -152,7 +154,6 @@ function paintDiff(diff: string) {
     .replace(/\n$/, "")
     .split("\n")
     .map((line) => {
-      if (line.startsWith("+++") || line.startsWith("---")) return dim(line);
       if (line.startsWith("@@")) return cyan(line);
       if (line.startsWith("+")) return green(line);
       if (line.startsWith("-")) return red(line);
@@ -163,28 +164,26 @@ function paintDiff(diff: string) {
 
 export function formatReport(instructions: Instruction[], response: InstructionsResponse): string {
   const out: string[] = [""];
-  const failedAt = response.errors.find(
-    (issue) => issue.instruction !== undefined && response.results.length <= issue.instruction,
-  )?.instruction;
+  const others = new Set(response.errors);
 
-  instructions.forEach((instruction, index) => {
+  instructions.forEach((given, index) => {
     const result = response.results[index];
-    const subject = named(instruction);
-    const target =
-      "to" in instruction && typeof instruction.to === "string"
-        ? ` ${dim("→")} ${instruction.to}`
-        : "";
-    const mark = result ? green("✓") : index === failedAt ? red("✗") : dim("·");
-    const op = instruction.op.padEnd(10);
-    out.push(
-      `  ${mark} ${result || index === failedAt ? bold(op) : dim(op)} ${subject}${target}`.trimEnd(),
-    );
-    if (result)
-      for (const line of details(instruction.op, result)) out.push(indent(line, "      "));
-    if (index === failedAt) {
-      for (const issue of response.errors.filter((item) => item.instruction === index)) {
-        out.push(indent(issueLine(issue, red), "      "));
-      }
+    // why an instruction gave no result is said below it, and what is wrong with changes at the end
+    const errors = result ? [] : response.errors.filter((issue) => issue.instruction === index);
+    // one in a request that was refused may be anything
+    const instruction = (isObject(given) ? given : {}) as Partial<RenameInstruction>;
+    const op = (typeof instruction.op === "string" ? instruction.op : "?").padEnd(10);
+    const target = typeof instruction.to === "string" ? ` ${dim("→")} ${instruction.to}` : "";
+    const [mark, paint] = result
+      ? [green("✓"), bold]
+      : errors.length
+        ? [red("✗"), bold]
+        : [dim("·"), dim];
+    out.push(`  ${mark} ${paint(op)} ${named(instruction)}${target}`.trimEnd());
+    if (result) for (const line of details(given.op, result)) out.push(indent(line, "      "));
+    for (const issue of errors) {
+      out.push(indent(issueLine(issue, red), "      "));
+      others.delete(issue);
     }
   });
 
@@ -204,20 +203,19 @@ export function formatReport(instructions: Instruction[], response: Instructions
         delete: red("delete"),
         rename: cyan("rename"),
       }[change.change];
+      // the line above names the files, so the diff's own header would only say it again
+      const hunks = change.diff.indexOf("\n@@") + 1;
       out.push(
         `  ${verb}  ${change.previousFile ? `${change.previousFile} ${dim("→")} ` : ""}${change.file ?? named(change)}`,
       );
       out.push(
-        change.diff.includes("\n@@") ? indent(paintDiff(change.diff)) : dim("    same content"),
+        hunks > 0 ? indent(paintDiff(change.diff.slice(hunks))) : dim("    same content"),
         "",
       );
     }
   }
 
-  const others = response.errors.filter(
-    (issue) => issue.instruction === undefined || issue.instruction !== failedAt,
-  );
-  if (others.length) {
+  if (others.size) {
     section("Errors");
     for (const issue of others) out.push(indent(issueLine(issue, red)));
   }
@@ -234,6 +232,7 @@ export function formatReport(instructions: Instruction[], response: Instructions
 function summary(response: InstructionsResponse): string {
   const changed = response.changes.length;
   const files = count(changed, "file");
+  if (!response.ok && response.written) return red("Written in part. See the errors above.");
   if (!response.ok) return red("Nothing was written. Fix the errors above, then run it again.");
   if (response.written) return green(`Written: ${files}.`);
   if (response.dryRun && changed)

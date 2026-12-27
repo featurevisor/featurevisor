@@ -14,7 +14,15 @@ import type { Dependencies } from "../dependencies";
 import { suggestKey } from "../linter/diagnostics";
 import { unifiedDiff } from "../rewrite/diff";
 import { BUILT_IN_PARSERS } from "../rewrite/lines";
-import { InstructionError, describe, messageOf, notFound, plural, reference } from "./errors";
+import {
+  InstructionError,
+  describe,
+  kindName,
+  messageOf,
+  notFound,
+  plural,
+  reference,
+} from "./errors";
 import { hashText, isFormatted, renderFile } from "./files";
 import { ENTITY_TYPES } from "./request";
 import { stagedDatasource } from "./stagedDatasource";
@@ -255,10 +263,30 @@ export class Stage {
     return (await this.current(type, key)) !== undefined;
   }
 
+  /** What a missing key may stand for: one spelt almost the same, or in a namespace, or of another kind */
+  private async suggestion(type: EntityType, key: string): Promise<string> {
+    const keys = await this.keys(type);
+    const close = suggestKey(key, keys);
+    if (close) return close;
+    const longer = keys.filter((each) => each.endsWith(`${this.config.namespaceCharacter}${key}`));
+    if (longer.length) {
+      return ` Did you mean ${longer
+        .slice(0, 3)
+        .map((each) => `"${each}"`)
+        .join(" or ")}?`;
+    }
+    for (const kind of ENTITY_TYPES) {
+      if ((await this.keys(kind)).includes(key)) {
+        return ` There is ${kind === "attribute" ? "an" : "a"} ${kindName(kind)} with this key.`;
+      }
+    }
+    return "";
+  }
+
   /** Requires a definition, and with `ifMatch`, that it is still as the client read it */
   async expect(type: EntityType, key: string, ifMatch?: string) {
     if (!(await this.exists(type, key))) {
-      throw notFound(type, key, suggestKey(key, await this.keys(type)));
+      throw notFound(type, key, await this.suggestion(type, key));
     }
     if (ifMatch === undefined) return;
     // guards compare with the definition as it was read, before this request
@@ -456,6 +484,8 @@ export class Stage {
 
   async delete(type: EntityType, key: string, instruction: number) {
     await this.source(type, key);
+    // one renamed and then deleted is gone, and what takes its key later is something else
+    this.renames.delete(id(type, key));
     this.stage(type, key, { deleted: true, instruction });
   }
 
@@ -464,10 +494,10 @@ export class Stage {
     this.derived.clear();
   }
 
-  /** Records that `to` was renamed from `from`, so the change reads as one rename */
-  renamed(type: EntityType, from: string, to: string) {
+  /** Deletes one key of a definition staged at another, so the two changes read as one rename */
+  async renamed(type: EntityType, from: string, to: string, instruction: number) {
     const origin = this.renames.get(id(type, from))?.from ?? from;
-    this.renames.delete(id(type, from));
+    await this.delete(type, from, instruction);
     this.renames.set(id(type, to), { type, from: origin });
   }
 
@@ -561,7 +591,10 @@ export class Stage {
     return [...writes.values()];
   }
 
-  /** A unified diff, naming each side by its file, or for definitions without one, its key */
+  /**
+   * A unified diff as Git prints it, so `git apply` makes a response's changes from their diffs
+   * joined together, and with -R takes them back. A definition without a file is named by its key.
+   */
   private diff(
     type: EntityType,
     key: string,
@@ -569,16 +602,21 @@ export class Stage {
     after: { file?: string; text?: string; value?: unknown } | undefined,
     previousKey = key,
   ) {
-    const name = (side: { file?: string }, sideKey: string) =>
-      this.relative(side.file) ?? `${type}/${sideKey}`;
+    const name = (side: { file?: string } | undefined, sideKey: string) =>
+      side && (this.relative(side.file) ?? `${type}/${sideKey}`);
     const text = (side: { text?: string; value?: unknown } | undefined) =>
       side === undefined ? "" : (side.text ?? `${JSON.stringify(side.value, null, 2)}\n`);
-    return unifiedDiff(
-      before ? `a/${name(before, previousKey)}` : "/dev/null",
-      after ? `b/${name(after, key)}` : "/dev/null",
-      text(before),
-      text(after),
-    );
+    const [from, to] = [name(before, previousKey), name(after, key)];
+    const header = [`diff --git a/${from ?? to} b/${to ?? from}`];
+    if (!from) header.push("new file mode 100644");
+    else if (!to) header.push("deleted file mode 100644");
+    else if (from !== to) header.push(`rename from ${from}`, `rename to ${to}`);
+    const [was, is] = [text(before), text(after)];
+    const lines =
+      was === is
+        ? ""
+        : unifiedDiff(from ? `a/${from}` : "/dev/null", to ? `b/${to}` : "/dev/null", was, is);
+    return `${header.join("\n")}\n${lines}`;
   }
 
   /** What Core's commands take, to run on the project as the request leaves it */

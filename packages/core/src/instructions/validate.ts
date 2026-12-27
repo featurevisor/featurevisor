@@ -5,7 +5,7 @@ import { count, describe, reference } from "./errors";
 import { keyedPointer } from "./pointer";
 import { entityOf } from "./request";
 import type { Stage, StagedChange } from "./stage";
-import { usedBy } from "./usages";
+import { usedBy, usesOf } from "./usages";
 import { exactly } from "./values";
 
 /** A definition as the request leaves it, or undefined when it cannot be read */
@@ -55,9 +55,15 @@ export function lintStaged(stage: Stage, type?: EntityType, key = "") {
   );
 }
 
+/** The definition an issue or a place is about, to look it up by */
+function definitionOf(at: object): string {
+  const { type, key } = entityOf(at)!;
+  return `${type} ${key}`;
+}
+
 /**
- * What still names a definition the request deletes where lint allows it, such as a Target that
- * includes the feature or a saved query about it
+ * What still names a definition the request deletes. Lint allows it in some places, such as a
+ * Target that includes the feature or a saved query about it.
  */
 async function leftBehind(stage: Stage, changes: StagedChange[]): Promise<InstructionIssue[]> {
   const issues: InstructionIssue[] = [];
@@ -69,11 +75,38 @@ async function leftBehind(stage: Stage, changes: StagedChange[]): Promise<Instru
         code: "dangling_reference",
         message: `${describe(kind, name, true)} still names ${describe(type, key)}, which this request deletes.`,
         ...place,
+        file: await stage.file(kind, name),
+        hint: "Change or delete it in the same request.",
         instruction,
       });
     }
   }
   return issues;
+}
+
+/**
+ * A new error in a definition the request leaves alone comes from a change to something else, so
+ * it carries that change's instruction: to what is named where the error is, to anything the
+ * definition names, or to anything at all, as long as only one instruction can be meant
+ */
+async function withCause(
+  stage: Stage,
+  changes: StagedChange[],
+  issue: InstructionIssue,
+): Promise<InstructionIssue> {
+  if (issue.instruction !== undefined) return issue;
+  const { type, key } = entityOf(issue)!;
+  const places = await usesOf(stage, type, key).catch(() => []);
+  const named = places.flatMap((place) => {
+    const { type: kind, key: name } = entityOf(place)!;
+    const instruction = stage.touchedBy(kind, name);
+    return instruction === undefined ? [] : [{ at: `${place.path}/`, instruction }];
+  });
+  const at = `${issue.path ?? ""}/`;
+  const there = named.filter((place) => place.at.startsWith(at) || at.startsWith(place.at));
+  const candidates = [there, named, changes].find((some) => some.length) ?? [];
+  const [instruction, ...others] = new Set(candidates.map((each) => each.instruction));
+  return instruction === undefined || others.length ? issue : { ...issue, instruction };
 }
 
 /**
@@ -89,15 +122,26 @@ export async function validate(
   const touched = (item: LintErrorItem) =>
     stage.touchedBy(item.entityType as EntityType, item.key) !== undefined;
 
-  const errors = after.errors.filter(touched);
+  const errors = await lintIssues(after.errors.filter(touched), stage);
   const untouched = after.errors.filter((item) => !touched(item));
   const warnings = await lintIssues((after.warnings || []).filter(touched), stage);
+
+  const dangling = await leftBehind(stage, changes);
+  const naming = new Set(dangling.map(definitionOf));
+  const broken = new Set(errors.map(definitionOf));
 
   if (untouched.length) {
     const asRead = { ...stage.dependencies, datasource: stage.deps.datasource };
     const before = new Set((await lintProject(asRead, { json: true })).errors.map(signature));
     const existing = untouched.filter((item) => before.has(signature(item)));
-    errors.push(...untouched.filter((item) => !before.has(signature(item))));
+    const caused = untouched.filter((item) => !before.has(signature(item)));
+    for (const issue of await lintIssues(caused, stage)) {
+      broken.add(definitionOf(issue));
+      // all that is wrong with one that names what is deleted is that it does
+      if (!naming.has(definitionOf(issue))) {
+        errors.push(await withCause(stage, changes, issue));
+      }
+    }
     if (existing.length) {
       const files = [...new Set(existing.map((item) => stage.relative(item.filePath) || item.key))];
       warnings.push({
@@ -107,6 +151,6 @@ export async function validate(
       });
     }
   }
-  if (!errors.length) warnings.push(...(await leftBehind(stage, changes)));
-  return { errors: await lintIssues(errors, stage), warnings };
+  for (const issue of dangling) (broken.has(definitionOf(issue)) ? errors : warnings).push(issue);
+  return { errors, warnings };
 }

@@ -10,6 +10,7 @@ import {
   isScalar,
   isSeq,
   visit,
+  type Alias,
   type Node,
   type Pair,
 } from "yaml";
@@ -19,7 +20,7 @@ import { formatDefinition, isIgnoredFile } from "../formatter/formatDefinition";
 import { getFormatExpressionOptions } from "../formatter/expressions";
 import { load, render } from "../rewrite/documents";
 import { lineEndings, yamlOptions } from "../rewrite/lines";
-import { isDate, isObject, jsonEqual } from "./values";
+import { isDate, isObject, jsonEqual, own } from "./values";
 
 /** The version of a file's bytes: the first 16 hexadecimal characters of their SHA-256 */
 export function hashText(text: string | Buffer): string {
@@ -36,9 +37,12 @@ export interface RenderedFile {
 
 interface Written {
   anchor?: string;
+  /** How a scalar is written, such as in double quotes or as a folded block */
+  type?: unknown;
   spaceBefore?: boolean;
   comment?: string | null;
   commentBefore?: string | null;
+  flow?: boolean;
 }
 
 /**
@@ -111,10 +115,24 @@ function ownFirstComment(source: string, doc: Document) {
   });
 }
 
+/** Passes the heading above an item that goes, which a blank line sets apart, to the next kept */
+function keepHeadings(items: Written[], kept: (index: number) => boolean) {
+  let next: Written | undefined;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    const heading = /^[^]*\n(?=\n|$)/.exec(item?.commentBefore ?? "")?.[0];
+    if (kept(i)) {
+      next = item;
+    } else if (next && heading) {
+      next.commentBefore = [heading, next.commentBefore].filter(Boolean).join("\n");
+      next.spaceBefore = item.spaceBefore;
+    }
+  }
+}
+
 /** What an alias stands for, as nodes of its own to change. Comments stay with the anchor. */
-function writtenOut(doc: Document, node: unknown): unknown {
-  if (!isAlias(node)) return node;
-  const target = node.resolve(doc)?.clone() as Node | undefined;
+function writtenOut(doc: Document, alias: Alias): Node | undefined {
+  const target = alias.resolve(doc)?.clone() as Node | undefined;
   if (target) {
     visit(target, {
       Node(_, inside: Written) {
@@ -127,33 +145,47 @@ function writtenOut(doc: Document, node: unknown): unknown {
 }
 
 /**
+ * A new node where another was. A text stays in the quotes, or with several lines in the kind of
+ * block, the last was in, and the comments beside it stay, above a list or map it becomes.
+ */
+function create(doc: Document, value: unknown, old: unknown): unknown {
+  const node = doc.createNode(value) as Written;
+  if (!old || typeof old !== "object") return node;
+  const { comment, commentBefore, flow, type } = old as Written;
+  if (typeof value === "string" && (value.includes("\n") || /^QUOTE/.test(String(type)))) {
+    node.type = type;
+  }
+  if ((isScalar(old) || flow) && !isScalar(node)) {
+    node.commentBefore = [commentBefore, comment].filter(Boolean).join("\n") || undefined;
+  } else {
+    Object.assign(node, { comment, commentBefore });
+  }
+  return node;
+}
+
+/**
  * The node for a value, reusing `node` wherever the value is unchanged, so a scalar keeps how it
  * is written, such as `4.0` or its quotes, a comment stays with what it describes, and an alias
  * stays one while it stands for the same.
  */
 function assign(doc: Document, current: unknown, value: unknown): unknown {
   if (isAlias(current) && jsonEqual(current.toJS(doc), value)) return current;
-  const node = writtenOut(doc, current);
+  const node = isAlias(current) ? writtenOut(doc, current) : current;
 
   if (value === null || typeof value !== "object" || isDate(value)) {
-    if (isScalar(node) && jsonEqual(node.value, value)) return node;
-    const scalar = doc.createNode(value) as Written;
-    const old = node as Written | undefined;
-    if (old && typeof old === "object") {
-      if (old.comment != null) scalar.comment = old.comment;
-      if (old.commentBefore != null) scalar.commentBefore = old.commentBefore;
-    }
-    return scalar;
+    return isScalar(node) && jsonEqual(node.value, value) ? node : create(doc, value, node);
   }
 
   if (Array.isArray(value)) {
-    if (!isSeq(node)) return doc.createNode(value);
+    if (!isSeq(node)) return create(doc, value, node);
     const items = node.items as Written[];
     const respace = spacing(items);
     const taken = matchItems(
       node.items.map((item) => (item as Node).toJS(doc)),
       value,
     );
+    const kept = new Set(taken);
+    keepHeadings(items, (i) => kept.has(i));
     node.items = value.map((item, i) => {
       const from = taken[i];
       return assign(doc, from === undefined ? undefined : items[from], item);
@@ -162,14 +194,24 @@ function assign(doc: Document, current: unknown, value: unknown): unknown {
     return node;
   }
 
-  if (!isMap(node)) return doc.createNode(value);
+  if (!isMap(node)) return create(doc, value, node);
   const pairs = node.items as Pair[];
   const keyName = (pair: Pair) => (isScalar(pair.key) ? String(pair.key.value) : String(pair.key));
-  const respace = spacing(pairs.map((pair) => pair.key as Written));
+  const keys = pairs.map((pair) => pair.key as Written);
+  const respace = spacing(keys);
+  keepHeadings(keys, (i) => own(value, keyName(pairs[i])));
   const byKey = new Map(pairs.map((pair) => [keyName(pair), pair]));
   node.items = Object.entries(value).map(([key, item]) => {
     const pair = byKey.get(key) ?? doc.createPair(key, item);
-    if (byKey.has(key)) pair.value = assign(doc, pair.value, item) as Node;
+    if (byKey.has(key)) {
+      const next = assign(doc, pair.value, item) as Node & Written;
+      // the comment between a key and its list goes beside a text that takes the list's place
+      if (isScalar(next) && !isScalar(pair.value) && !next.comment) {
+        next.comment = next.commentBefore;
+        next.commentBefore = undefined;
+      }
+      pair.value = next;
+    }
     return pair;
   });
   respace(node.items.map((pair) => pair.key as Written));
@@ -184,8 +226,12 @@ function assign(doc: Document, current: unknown, value: unknown): unknown {
 function edit(original: string, value: unknown, parser: CustomParser) {
   for (const aliases of [true, false]) {
     try {
-      const { doc } = load(original, parser, { aliases });
+      const { doc } = load(original, parser, { aliases: true });
       if (parser === parsers.yml) ownFirstComment(lineEndings(original).text, doc);
+      if (!aliases) {
+        visit(doc, { Alias: (_, alias) => writtenOut(doc, alias) ?? visit.REMOVE });
+        visit(doc, { Node: (_, node: Written) => void delete node.anchor });
+      }
       doc.contents = assign(doc, doc.contents, value) as Document["contents"];
       if (jsonEqual(doc.toJS(), value)) return render(original, doc, parser);
     } catch {

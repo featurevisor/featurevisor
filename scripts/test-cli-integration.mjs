@@ -931,8 +931,9 @@ function testInstructions() {
   fail(
     project,
     ["execute", '[{"op":"delete","segment":"blackFridayWeekend"}]'],
-    /Unknown segment \\?"blackFridayWeekend\\?"/,
+    /still names segment \\?"blackFridayWeekend\\?"/,
   );
+  fail(project, ["execute"], /Give a request: a JSON file/);
   fail(project, ["execute", "{ not json"], /The request is not JSON/);
   fail(project, ["execute", "missing.json"], /Could not read the request/);
 }

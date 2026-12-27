@@ -2,7 +2,7 @@ import type { PatchOperation } from "@featurevisor/types";
 
 import { messageOf } from "./errors";
 import { PointerError, formatPointer, getPointer, parsePointer, resolveIndex } from "./pointer";
-import { clone, describeValue, isObject, jsonEqual, own } from "./values";
+import { brief, clone, describeValue, isObject, jsonEqual, own } from "./values";
 
 /**
  * JSON Patch, RFC 6902, over pointers that may name list items by identity. Every valid JSON Patch
@@ -69,9 +69,13 @@ function edit(
   return { root, removed };
 }
 
+/** The most text the copies of one patch may add, far past what any definition holds */
+const MOST_COPIED = 10_000_000;
+
 /** The value with every operation applied in order. Throws PatchError at the first that fails. */
 export function applyPatch(value: unknown, operations: PatchOperation[]): unknown {
   let root = clone(value);
+  let copied = 0;
   operations.forEach((operation, index) => {
     try {
       switch (operation.op) {
@@ -94,14 +98,21 @@ export function applyPatch(value: unknown, operations: PatchOperation[]): unknow
           root = edit(moved.root, operation.path, "add", moved.removed).root;
           break;
         }
-        case "copy":
-          root = edit(root, operation.path, "add", clone(getPointer(root, operation.from))).root;
+        case "copy": {
+          const copy = clone(getPointer(root, operation.from));
+          // a copy of what holds earlier copies doubles it, so a few dozen could fill any memory
+          copied += JSON.stringify(copy).length;
+          if (copied > MOST_COPIED) {
+            throw new PointerError(`The patch copies too much to hold.`, operation.path);
+          }
+          root = edit(root, operation.path, "add", copy).root;
           break;
+        }
         case "test": {
           const actual = getPointer(root, operation.path);
           if (!jsonEqual(actual, operation.value)) {
             throw new PatchError(
-              `"${operation.path || "/"}" is ${JSON.stringify(actual)}, not ${JSON.stringify(operation.value)}.`,
+              `"${operation.path || "/"}" is ${brief(actual)}, not ${brief(operation.value)}.`,
               index,
               operation.path,
               "patch_test_failed",
@@ -112,7 +123,8 @@ export function applyPatch(value: unknown, operations: PatchOperation[]): unknow
       }
     } catch (error) {
       if (error instanceof PatchError) throw error;
-      throw new PatchError(messageOf(error), index, operation.path);
+      const at = error instanceof PointerError ? error.path : operation.path;
+      throw new PatchError(messageOf(error), index, at);
     }
   });
   return root;

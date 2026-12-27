@@ -56,13 +56,13 @@ describe("the terminal report", () => {
             from: "beta",
             file: "segments/betaTesters.yml",
             previousFile: "segments/beta.yml",
-            diff: "--- a/segments/beta.yml\n+++ b/segments/betaTesters.yml\n",
+            diff: "diff --git a/segments/beta.yml b/segments/betaTesters.yml\nrename from segments/beta.yml\nrename to segments/betaTesters.yml\n",
           },
           {
             feature: "checkout",
             change: "update",
             file: "features/checkout.yml",
-            diff: "--- a/features/checkout.yml\n+++ b/features/checkout.yml\n@@ -3,1 +3,1 @@\n-    - beta\n+    - betaTesters\n",
+            diff: "diff --git a/features/checkout.yml b/features/checkout.yml\n--- a/features/checkout.yml\n+++ b/features/checkout.yml\n@@ -3,1 +3,1 @@\n-    - beta\n+    - betaTesters\n",
           },
         ],
         warnings: [
@@ -95,8 +95,6 @@ describe("the terminal report", () => {
         "    same content",
         "",
         "  update  features/checkout.yml",
-        "    --- a/features/checkout.yml",
-        "    +++ b/features/checkout.yml",
         "    @@ -3,1 +3,1 @@",
         "    -    - beta",
         "    +    - betaTesters",
@@ -132,5 +130,59 @@ describe("the terminal report", () => {
     expect(
       report.trimEnd().endsWith("Nothing was written. Fix the errors above, then run it again."),
     ).toBe(true);
+  });
+
+  it("puts each problem of a malformed request below its instruction, whatever that is", () => {
+    const given = [null, { op: "lst" }, { op: ["read"], feature: 1 }, { op: "lint" }];
+    const issue = (instruction: number, message: string) => ({
+      code: "invalid_request",
+      message,
+      path: `/instructions/${instruction}`,
+      instruction,
+    });
+    const report = formatReport(
+      given as unknown as Instruction[],
+      response({
+        ok: false,
+        errors: [
+          issue(0, "Not an object."),
+          issue(1, "Unknown op."),
+          issue(2, "No op."),
+          { code: "invalid_request", message: "Unknown field.", path: "/dryrun" },
+        ],
+      }),
+    );
+    expect(report).toBe(
+      [
+        "",
+        "  ✗ ?",
+        "      invalid_request  /instructions/0  Not an object.",
+        "  ✗ lst",
+        "      invalid_request  /instructions/1  Unknown op.",
+        "  ✗ ?",
+        "      invalid_request  /instructions/2  No op.",
+        "  · lint",
+        "",
+        "  Errors",
+        "    invalid_request  /dryrun  Unknown field.",
+        "",
+        "  Nothing was written. Fix the errors above, then run it again.",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("never says nothing was written when a write failed part way", () => {
+    const report = formatReport(
+      [{ op: "delete", segment: "qa" }],
+      response({
+        ok: false,
+        written: true,
+        results: [{ segment: "qa" }],
+        errors: [{ code: "write_failed", message: "Only some changes were written." }],
+      }),
+    );
+    expect(report).toContain("Written in part. See the errors above.");
+    expect(report).not.toContain("Nothing was written");
   });
 });

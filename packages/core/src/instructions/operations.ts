@@ -21,7 +21,7 @@ import { ENTITY_TYPES, OPS, entityOf } from "./request";
 import { test } from "./specs";
 import type { Stage } from "./stage";
 import { referenceOptions, usedBy, usesOf } from "./usages";
-import { isObject, jsonEqual } from "./values";
+import { brief, isObject, jsonEqual, notJson } from "./values";
 import { lintIssues, lintStaged } from "./validate";
 
 export interface OperationContext {
@@ -101,7 +101,7 @@ export function describeProject(
 function matchesWhere(value: unknown, where: Record<string, unknown>) {
   return Object.entries(where).every(([pointer, expected]) => {
     const found = readPointer(value, pointer);
-    if (!found.found) return false;
+    if (!found.found) return expected === null;
     if (jsonEqual(found.value, expected)) return true;
     return Array.isArray(found.value) && found.value.some((item) => jsonEqual(item, expected));
   });
@@ -232,7 +232,16 @@ const OPERATIONS: {
     if (!isObject(value)) {
       throw new InstructionError(
         "invalid_value",
-        `A definition's value is an object, so the patch cannot replace it with ${JSON.stringify(value)}.`,
+        `A definition's value is an object, so the patch cannot replace it with ${brief(value)}.`,
+        reference(type, key),
+      );
+    }
+    // each value in the patch is JSON, but together they may go deeper than a request's may
+    const unfit = notJson(value);
+    if (unfit) {
+      throw new InstructionError(
+        "invalid_value",
+        `The patch makes a value that ${unfit.why}.`,
         reference(type, key),
       );
     }
@@ -250,8 +259,7 @@ const OPERATIONS: {
     await stage.expect(type, key, ifMatch);
     await stage.expectFree(type, to, key);
     await stage.write(type, to, await stage.read(type, key), index, { template: { type, key } });
-    await stage.delete(type, key, index);
-    stage.renamed(type, key, to);
+    await stage.renamed(type, key, to, index);
 
     const warn = (code: string, about: EntityReference, message: string, path?: string) =>
       warnings.push({ code, message, ...about, ...(path ? { path } : {}), instruction: index });

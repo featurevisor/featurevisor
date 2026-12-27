@@ -54,7 +54,7 @@ import {
   featureFlagNode,
   variableNode,
 } from "../datasource/dependencies";
-import { getTargetSchemaKeys, getTargetsSchemaKeys } from "../targeting";
+import { getTargetSchemaKeys, getTargetsSchemaKeys, matchesFeaturePatterns } from "../targeting";
 
 type ConflictPolicy = "source" | "destination" | "fail";
 type PromotionAuditFormat = "json" | "markdown";
@@ -240,17 +240,6 @@ function mergeOverrideBody(
   return deepMergeWithPolicy(to, from, policy, conflicts, pathSegments);
 }
 
-function matchesPattern(key: string, patterns: string[]) {
-  if (patterns.length === 0) {
-    return false;
-  }
-
-  return patterns.some((pattern) => {
-    const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
-    return new RegExp(`^${escaped}$`).test(key);
-  });
-}
-
 function matchesTags(candidateTags: string[], selector: Target["tags"]): boolean {
   if (!selector) return true;
   if (Array.isArray(selector)) {
@@ -269,10 +258,10 @@ function matchesTarget(featureKey: string, feature: ParsedFeature, target: Targe
   if (target.tags && !matchesTags(featureTags, target.tags)) return false;
 
   const included = target.includeFeatures
-    ? matchesPattern(featureKey, toArray(target.includeFeatures))
+    ? matchesFeaturePatterns(featureKey, toArray(target.includeFeatures))
     : true;
   const excluded = target.excludeFeatures
-    ? matchesPattern(featureKey, toArray(target.excludeFeatures))
+    ? matchesFeaturePatterns(featureKey, toArray(target.excludeFeatures))
     : false;
 
   return included && !excluded;
@@ -287,10 +276,16 @@ function variableMatchesTarget(
   if (variable.archived === true) return false;
   if (target.tag && !tags.includes(target.tag)) return false;
   if (target.tags && !matchesTags(tags, target.tags)) return false;
-  if (target.includeVariables && !matchesPattern(variableKey, toArray(target.includeVariables))) {
+  if (
+    target.includeVariables &&
+    !matchesFeaturePatterns(variableKey, toArray(target.includeVariables))
+  ) {
     return false;
   }
-  if (target.excludeVariables && matchesPattern(variableKey, toArray(target.excludeVariables))) {
+  if (
+    target.excludeVariables &&
+    matchesFeaturePatterns(variableKey, toArray(target.excludeVariables))
+  ) {
     return false;
   }
   return true;
@@ -1270,8 +1265,9 @@ async function getPromotionPlan(
   } else {
     for (const key of featureKeys) {
       const feature = features[key];
-      const matchesIncludes = includeFeatures.length === 0 || matchesPattern(key, includeFeatures);
-      const matchesExcludes = matchesPattern(key, excludeFeatures);
+      const matchesIncludes =
+        includeFeatures.length === 0 || matchesFeaturePatterns(key, includeFeatures);
+      const matchesExcludes = matchesFeaturePatterns(key, excludeFeatures);
       const matchesSelectedTags =
         tagSelectors.length === 0 || tagSelectors.some((tag) => (feature.tags || []).includes(tag));
       const matchesSelectedTargets =

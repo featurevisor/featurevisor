@@ -7,6 +7,16 @@ describe("unifiedDiff", () => {
     );
   });
 
+  it("marks a last line without a newline, and one that gains it", () => {
+    const mark = "\\ No newline at end of file\n";
+    expect(unifiedDiff("f", "f", "a\nb", "c\nb")).toBe(
+      `--- f\n+++ f\n@@ -1,2 +1,2 @@\n-a\n+c\n b\n${mark}`,
+    );
+    expect(unifiedDiff("f", "f", "a", "a\n")).toBe(
+      `--- f\n+++ f\n@@ -1,1 +1,1 @@\n-a\n${mark}+a\n`,
+    );
+  });
+
   it("splits changes far apart into separate hunks", () => {
     const before = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n") + "\n";
     const after = before.replace("line 1\n", "line one\n").replace("line 18\n", "line eighteen\n");

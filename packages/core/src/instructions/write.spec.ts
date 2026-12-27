@@ -102,7 +102,7 @@ describe("writing files", () => {
     expect(fs.existsSync(file("segments/new.yml"))).toBe(false);
   });
 
-  it("puts a link back as a link, and says what it could not undo", () => {
+  it("puts a link back as a link", () => {
     fs.symlinkSync("countries/nl.yml", file("segments/linked.yml"));
     const linked = { file: file("segments/linked.yml"), text: null, hash: hashText("nl\n") };
     fs.mkdirSync(file("sealed"));

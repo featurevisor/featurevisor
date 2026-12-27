@@ -28,9 +28,11 @@ export function lineEdits(
   return edits;
 }
 
+/** A text's lines. A last one that no newline ends says so, as `diff -u` and Git mark it. */
 function splitLines(text: string): string[] {
   const lines = text.split("\n");
-  if (lines[lines.length - 1] === "") lines.pop();
+  const last = lines.pop();
+  if (last) lines.push(`${last}\n\\ No newline at end of file`);
   return lines;
 }
 

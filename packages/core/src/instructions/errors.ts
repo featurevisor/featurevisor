@@ -36,9 +36,12 @@ export const plural = (type: string) => (type === "query" ? "queries" : `${type}
 export const count = (number: number, name: string) =>
   `${number} ${number === 1 ? name : plural(name)}`;
 
+/** A kind of definition, for messages, where a feature has variables of its own */
+export const kindName = (type: EntityType) => (type === "variable" ? "global variable" : type);
+
 /** `feature "checkout"`, for messages, or `Feature "checkout"` to start one */
 export function describe(type: EntityType, key: string, start = false) {
-  const text = `${type === "variable" ? "global variable" : type} "${key}"`;
+  const text = `${kindName(type)} "${key}"`;
   return start ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 

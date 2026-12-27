@@ -8,7 +8,7 @@ import type {
 
 import { suggestKey } from "../linter/diagnostics";
 import { PointerError, formatPointer, parsePointer } from "./pointer";
-import { isObject, notJson, own, typeName } from "./values";
+import { isObject, notJson, own, show, typeName } from "./values";
 
 /**
  * Reading a request. One table of operations says what each instruction takes, so checking a
@@ -139,8 +139,11 @@ export function asRequest(input: unknown): unknown {
 /** Checks a request, and returns it with its defaults. Throws RequestError with every problem. */
 export function readRequest(input: unknown): InstructionsRequest & { version: 1 } {
   const issues: InstructionIssue[] = [];
-  const problem = (path: Path, message: string) =>
-    issues.push({ code: "invalid_request", message, path: formatPointer(path) });
+  const problem = (path: Path, message: string) => {
+    const [field, index] = path;
+    const at = field === "instructions" && index !== undefined ? { instruction: +index } : {};
+    issues.push({ code: "invalid_request", message, path: formatPointer(path), ...at });
+  };
 
   const pointer = (value: unknown, at: Path) => {
     if (typeof value !== "string") {
@@ -171,7 +174,7 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
     if (typeof op !== "string" || !PATCH_OPS.includes(op)) {
       return problem(
         [...at, "op"],
-        `Unknown patch op ${JSON.stringify(op)}.${typeof op === "string" ? suggestKey(op, PATCH_OPS) : ""} JSON Patch has ${PATCH_OPS.join(", ")}.`,
+        `Unknown patch op ${show(op)}.${typeof op === "string" ? suggestKey(op, PATCH_OPS) : ""} JSON Patch has ${PATCH_OPS.join(", ")}.`,
       );
     }
     const fields = PATCH_FIELDS[op];
@@ -215,7 +218,7 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
           if (typeof kind !== "string" || !ENTITY_TYPES.includes(kind as EntityType)) {
             problem(
               Array.isArray(value) ? [...at, i] : at,
-              `Unknown kind ${JSON.stringify(kind)}.${typeof kind === "string" ? suggestKey(kind, [...ENTITY_TYPES]) : ""} The kinds are ${ENTITY_TYPES.join(", ")}.`,
+              `Unknown kind ${show(kind)}.${typeof kind === "string" ? suggestKey(kind, [...ENTITY_TYPES]) : ""} The kinds are ${ENTITY_TYPES.join(", ")}.`,
             );
           }
         });
@@ -233,7 +236,10 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
             `"where" is an object of pointers and values, such as { "/archived": true }.`,
           );
         }
-        return Object.keys(value).forEach((key) => pointer(key, [...at, key]));
+        return Object.entries(value).forEach(([key, expected]) => {
+          pointer(key, [...at, key]);
+          json(expected, [...at, key]);
+        });
       case "patch":
         if (!Array.isArray(value) || value.length === 0) {
           return problem(
@@ -241,7 +247,7 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
             `"patch" is a list of JSON Patch operations, not ${Array.isArray(value) ? "an empty one" : typeName(value)}. Add one such as { "op": "replace", "path": "/description", "value": "…" }.`,
           );
         }
-        return value.forEach((operation, i) => patchOperation(operation, [...at, i]));
+        return Array.from(value).forEach((operation, i) => patchOperation(operation, [...at, i]));
     }
   };
 
@@ -325,7 +331,7 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
   if (request.version !== undefined && request.version !== 1) {
     problem(
       ["version"],
-      `This version of Featurevisor speaks version 1 of instructions, not ${JSON.stringify(request.version)}.`,
+      `This version of Featurevisor speaks version 1 of instructions, not ${show(request.version)}.`,
     );
   }
   if (request.dryRun !== undefined && typeof request.dryRun !== "boolean") {
@@ -345,7 +351,7 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
         : `A request needs "instructions", a list of instructions.`,
     );
   } else {
-    instructions.forEach((item, index) => instruction(item, ["instructions", index]));
+    Array.from(instructions).forEach((item, i) => instruction(item, ["instructions", i]));
   }
 
   if (issues.length) throw new RequestError(issues);

@@ -124,6 +124,8 @@ describe("readRequest", () => {
           ],
         },
         { op: "update", feature: "x", patch: [] },
+        { op: "list", where: { "/age": NaN, "/tags": [undefined] } },
+        ...Array(1),
       ]),
     ).toEqual([
       "/instructions/0/value/rules/0/percentage: The value is NaN, which JSON has no value for.",
@@ -132,6 +134,9 @@ describe("readRequest", () => {
       "/instructions/3/patch/0/value/1: The value is undefined, which JSON has no value for.",
       '/instructions/3/patch/1/value: Patch op "add" needs "value".',
       '/instructions/4/patch: "patch" is a list of JSON Patch operations, not an empty one. Add one such as { "op": "replace", "path": "/description", "value": "…" }.',
+      "/instructions/5/where/~1age: The value is NaN, which JSON has no value for.",
+      "/instructions/5/where/~1tags/0: The value is undefined, which JSON has no value for.",
+      '/instructions/6: An instruction is an object with an "op", not undefined.',
     ]);
     const deletion = { op: "delete", feature: "x", segment: undefined, ifMatch: undefined };
     expect(problems({ set: undefined, ifMatch: undefined, instructions: [deletion] })).toEqual([]);

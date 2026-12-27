@@ -103,9 +103,10 @@ describe("instructions with a datasource adapter that keeps no files", () => {
     ]);
     expect(response.changes[0].diff).toContain('+  "description": "All users",');
     // without files, each side of a diff is named by its key
-    expect(response.changes[0].diff.split("\n").slice(0, 2)).toEqual([
-      "--- a/segment/everyone",
-      "+++ b/segment/all",
+    expect(response.changes[0].diff.split("\n").slice(0, 3)).toEqual([
+      "diff --git a/segment/everyone b/segment/all",
+      "rename from segment/everyone",
+      "rename to segment/all",
     ]);
     // the new one is there before the old one goes, should the adapter fail in between
     expect(writes).toEqual(["write segment all", "delete segment everyone"]);

@@ -1,3 +1,4 @@
+import { suggestKey } from "../linter/diagnostics";
 import { describeValue, isObject, own } from "./values";
 
 /**
@@ -45,14 +46,21 @@ export function parsePointer(pointer: string): string[] {
     });
 }
 
+const escape = (token: string | number) => String(token).replace(/~/g, "~0").replace(/\//g, "~1");
+
 /** A pointer from tokens, escaped */
 export function formatPointer(tokens: (string | number)[]): string {
-  return tokens
-    .map((token) => `/${String(token).replace(/~/g, "~0").replace(/\//g, "~1")}`)
-    .join("");
+  return tokens.map((token) => `/${escape(token)}`).join("");
 }
 
-/** How an item in a list is named, for messages */
+/** The names there are, for messages, or the first of them when they are many */
+function listed(names: string[]): string {
+  const shown = names.slice(0, 12).map((name) => `"${name}"`);
+  if (names.length > shown.length) shown.push(`and ${names.length - shown.length} more`);
+  return shown.join(", ");
+}
+
+/** What names an item in a list */
 function identityOf(item: unknown, inVariations: boolean): string | undefined {
   if (typeof item === "string") return item;
   if (!isObject(item)) return undefined;
@@ -106,10 +114,11 @@ export function resolveIndex(
     );
   }
   const named = inVariations ? "variation" : "item";
+  const tokens = identities.map((each) => escape(`@${each}`));
   const available = identities.includes(token)
     ? ` To name the ${named} "${token}", write "@${token}".`
     : identities.length
-      ? ` The list has ${identities.map((each) => `"@${each}"`).join(", ")}.`
+      ? suggestKey(token, tokens) || ` The list has ${listed(tokens)}.`
       : list.length
         ? " Its items have no keys, so name them by index."
         : " The list is empty.";
@@ -128,9 +137,10 @@ export function getPointer(root: unknown, pointer: string): unknown {
     } else if (isObject(current) && own(current, token)) {
       current = current[token];
     } else if (isObject(current)) {
-      const keys = Object.keys(current);
+      const keys = Object.keys(current).map(escape);
+      const there = keys.length ? ` ${i ? `"${upTo(i)}"` : "The root"} has ${listed(keys)}.` : "";
       throw new PointerError(
-        `"${upTo(i + 1)}" does not exist.${keys.length ? ` ${describeKeys(keys, upTo(i))}` : ""}`,
+        `"${upTo(i + 1)}" does not exist.${suggestKey(escape(token), keys) || there}`,
         upTo(i + 1),
       );
     } else {
@@ -183,10 +193,4 @@ export function keyedPointer(root: unknown, path: readonly (string | number)[]):
     }
   }
   return formatPointer(tokens);
-}
-
-function describeKeys(keys: string[], at: string): string {
-  const shown = keys.slice(0, 12).map((key) => `"${key}"`);
-  if (keys.length > 12) shown.push(`and ${keys.length - 12} more`);
-  return `${at ? `"${at}"` : "The root"} has ${shown.join(", ")}.`;
 }

@@ -227,6 +227,7 @@ export function writeFiles(rootDirectoryPath: string, writes: FileWrite[], keep:
     throw new InstructionError(
       "write_failed",
       `Writing failed, and ${left.length ? `could not be undone in ${left.join(", ")}` : "every file already written was restored"}: ${messageOf(error)}`,
+      left.length ? { details: { left } } : {},
     );
   }
 }

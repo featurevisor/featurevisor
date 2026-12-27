@@ -1,3 +1,5 @@
+import type { PatchOperation } from "@featurevisor/types";
+
 import { PatchError, applyPatch } from "./patch";
 import { formatPointer, getPointer, keyedPointer, parsePointer, readPointer } from "./pointer";
 import { jsonEqual } from "./values";
@@ -54,6 +56,17 @@ describe("JSON Pointer", () => {
     expect(() => getPointer(feature, "/tags/0/name")).toThrow(
       'since "/tags/0" is the string "web"',
     );
+  });
+
+  it("suggests a close name, and lists only the first of many", () => {
+    expect(() => getPointer(feature, "/rules/production/@everyon")).toThrow(
+      'names no item "everyon". Did you mean "@everyone"?',
+    );
+    expect(() => getPointer(feature, "/rules/prodction")).toThrow(
+      '"/rules/prodction" does not exist. Did you mean "production"?',
+    );
+    const many = Array.from({ length: 5000 }, (_, i) => ({ key: `rule/${i}` }));
+    expect(() => getPointer(many, "/@none")).toThrow(/"@rule~10", .*"@rule~111", and 4988 more\.$/);
   });
 
   it("refuses an identity many items share", () => {
@@ -241,9 +254,33 @@ describe("JSON Patch", () => {
       throw new Error("expected a failure");
     } catch (error) {
       expect((error as PatchError).operation).toBe(1);
-      expect((error as PatchError).path).toBe("/baz/bat");
+      expect((error as PatchError).path).toBe("/baz");
       expect((error as PatchError).code).toBe("patch_failed");
     }
+  });
+
+  it("names the pointer that failed, and shows no more of a value than is read", () => {
+    const failure = (operation: PatchOperation) => {
+      try {
+        applyPatch({ rules: { production: [] }, notes: "x".repeat(5000) }, [operation]);
+      } catch (error) {
+        return error as PatchError;
+      }
+      throw new Error("expected a failure");
+    };
+    expect(
+      failure({ op: "move", from: "/rules/staging/0", path: "/rules/production/-" }).path,
+    ).toBe("/rules/staging");
+    const { message, code } = failure({ op: "test", path: "/notes", value: "y" });
+    expect(code).toBe("patch_test_failed");
+    expect(message).toMatch(/^"\/notes" is "x{199}…, not "y"\.$/);
+  });
+
+  it("refuses copies of copies that would fill the memory", () => {
+    const patch = Array.from({ length: 60 }, (_, i): PatchOperation => {
+      return { op: "copy", from: "", path: `/copy${i}` };
+    });
+    expect(() => applyPatch({ description: "Checkout" }, patch)).toThrow("copies too much to hold");
   });
 
   it("compares objects whatever the order of their keys, as the RFC says", () => {

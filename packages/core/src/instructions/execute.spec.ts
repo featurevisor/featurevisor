@@ -562,17 +562,15 @@ describe("instructions on Example 1", () => {
     );
     expect((await example.lint()).errors).toEqual([]);
 
-    // a query is project configuration, so it breaks, and is linted, like the rest
+    // a query is project configuration, so it breaks like the rest
     const broken = await example.run([{ op: "delete", variable: "oldestAppVersion" }]);
     expect(broken.written).toBe(false);
     expect(broken.errors).toContainEqual(
       expect.objectContaining({
-        code: "invalid_query",
+        code: "dangling_reference",
         query: "sales",
         file: "queries/sales.yml",
         path: "/query",
-        line: 9,
-        message: expect.stringContaining("No global variable called oldestAppVersion"),
       }),
     );
   });
@@ -605,13 +603,17 @@ describe("instructions on Example 1", () => {
     expect(response.ok).toBe(false);
     expect(response.written).toBe(false);
     expect(response.errors).toEqual([
-      expect.objectContaining({
-        code: "lint_error",
+      {
+        code: "dangling_reference",
         feature: "discount",
         // keyed, so it still names this condition after rules move, and patches as it is
         path: "/rules/production/@2/conditions/@blackFridayWeekend",
-        message: 'Unknown segment "blackFridayWeekend".',
-      }),
+        file: "features/discount.yml",
+        message:
+          'Feature "discount" still names segment "blackFridayWeekend", which this request deletes.',
+        hint: "Change or delete it in the same request.",
+        instruction: 0,
+      },
     ]);
     expect(response.changes).toEqual([
       expect.objectContaining({ segment: "blackFridayWeekend", change: "delete" }),
@@ -776,6 +778,7 @@ describe("instructions on Example 1", () => {
       {
         code: "invalid_request",
         path: "/instructions/0/op",
+        instruction: 0,
         message: 'Unknown op "delet". Did you mean "delete"?',
       },
     ]);
