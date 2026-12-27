@@ -3,7 +3,7 @@ import type { RepositoryResponse } from "@featurevisor/catalog";
 import type { Git, GitAnswer } from "./git";
 
 /** What came of something that was asked of the repository */
-export type Outcome = Pick<RepositoryResponse, "committed" | "error">;
+export type Outcome = Pick<RepositoryResponse, "committed" | "pulled" | "undo" | "error">;
 
 /** What a hook prints may be more than anybody reads, and its last words say what went wrong */
 const MOST_SAID = 8000;
@@ -17,9 +17,9 @@ export function refuse(message: string, answer?: GitAnswer): Outcome {
   return { error: { message, ...(output && { output: output.slice(-MOST_SAID) }) } };
 }
 
-/** The commit that is checked out, which a new repository has none of */
-export async function readHead(git: Git) {
-  const { ok, output } = await git(["rev-parse", "--verify", "--quiet", "HEAD"]);
+/** The commit that a name leads to. A new repository has none that is checked out. */
+export async function readCommit(git: Git, name = "HEAD") {
+  const { ok, output } = await git(["rev-parse", "--verify", "--quiet", `${name}^{commit}`]);
   return ok ? output.toString("utf8").trim() : undefined;
 }
 

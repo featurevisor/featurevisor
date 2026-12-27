@@ -27,8 +27,10 @@ describe("a Catalog that edits", () => {
         async (request, response) => response.end(request.method + " " + rootDirectoryPath),
         { close: async () => require("fs").writeFileSync(${JSON.stringify(path.join(root, "closed"))}, "") },
       );
-      exports.createRepositoryHandler = ({ rootDirectoryPath }) => async (request, response) =>
-        response.end("repository of " + rootDirectoryPath);`,
+      exports.createRepositoryHandler = ({ rootDirectoryPath }) => Object.assign(
+        async (request, response) => response.end("repository of " + rootDirectoryPath),
+        { close: async () => {} },
+      );`,
     );
   });
 

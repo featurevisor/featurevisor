@@ -3,7 +3,7 @@ import * as React from "react";
 import { Icon } from "../components/icons";
 import { usePresence } from "../components/presence";
 import { isMac } from "../platform";
-import { BranchPicker, NextStep } from "./branch";
+import { BranchPicker, NextStep, StopButton } from "./branch";
 import { PRIMARY_CLASS } from "./create";
 import { committing, useCommitting } from "./repository";
 import { LEAVE, plural, Said, useIsSlow, useNoticeTime } from "./SaveBar";
@@ -163,12 +163,14 @@ export function CommitBar() {
             <div className="flex min-h-12 shrink-0 items-center gap-2 p-2">
               <BranchPicker />
               <NextStep />
+              <span className="ml-auto" />
+              <StopButton />
               <button
                 type="button"
                 aria-busy={isCommitting}
                 disabled={chosen.length === 0 || !subject.trim()}
                 onClick={() => void committing.commit()}
-                className={`${PRIMARY_CLASS} ml-auto shrink-0 pointer-coarse:h-10`}
+                className={`${PRIMARY_CLASS} shrink-0 pointer-coarse:h-10`}
               >
                 {isSlow
                   ? "Committing"

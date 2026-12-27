@@ -5,28 +5,40 @@ export interface GitAnswer {
   output: Buffer;
   /** All that it said, in the order it said it, with what the hooks of the repository said */
   said: string;
+  /** Why it was ended before it was done, where it was */
+  stopped?: string;
 }
 
 export interface GitOptions {
   input?: string;
   /** It changes the repository, so it may wait for hooks, and for the locks that Git takes */
   writes?: boolean;
-  /** Nothing it runs may ask in the terminal of whoever started this, as SSH would for a password */
-  isApart?: boolean;
 }
 
 export type Git = (args: string[], options?: GitOptions) => Promise<GitAnswer>;
 
 /** Hooks may run every test there is, and one that waits for an answer would wait forever */
-const WRITE_MS = 10 * 60_000;
-const READ_MS = 60_000;
+const WRITE_MINUTES = 10;
+const READ_MINUTES = 1;
 /** How long what a hook left running may hold on to what Git writes to, after Git has ended */
 const LEFT_OPEN_MS = 500;
 
-/** Runs Git in a directory without waiting for it, and without a terminal that it could ask in */
-export function createGit(directory: string): Git {
-  return (args, { input = "", writes = false, isApart = false } = {}) =>
+/**
+ * Runs Git in a directory without waiting for it. What changes the repository runs in a session of
+ * its own, so neither SSH nor a hook finds the terminal of whoever started this to ask in, where
+ * nobody would see it.
+ */
+export function createGit(
+  directory: string,
+  /** Is told once something is being changed, and once nothing is any more */
+  onWorking: (isWorking: boolean) => void = () => undefined,
+): { git: Git; stop: () => void } {
+  const running = new Set<(why: string) => void>();
+
+  const git: Git = (args, { input = "", writes = false } = {}) =>
     new Promise((resolve) => {
+      // Windows would open a window for it
+      const isApart = writes && process.platform !== "win32";
       const child = spawn("git", args, {
         cwd: directory,
         env: {
@@ -35,18 +47,43 @@ export function createGit(directory: string): Git {
           // Looking must not get in the way of whoever is at work in the same repository
           ...(!writes && { GIT_OPTIONAL_LOCKS: "0" }),
         },
-        timeout: writes ? WRITE_MS : READ_MS,
-        // In a session of its own there is no terminal to find
         detached: isApart,
+        windowsHide: true,
       });
       const output: Buffer[] = [];
       const said: Buffer[] = [];
-      const answer = (ok: boolean) =>
+      let stopped: string | undefined;
+
+      const end = () => {
+        if (child.pid === undefined) return;
+        try {
+          // Along with the hooks that it waits for
+          process.kill(isApart ? -child.pid : child.pid, "SIGTERM");
+        } catch {
+          // It ended by itself
+        }
+      };
+      const stop = (why: string) => {
+        stopped = why;
+        end();
+      };
+      const minutes = writes ? WRITE_MINUTES : READ_MINUTES;
+      const timer = setTimeout(
+        () => stop(`it was not done after ${minutes} minute${minutes === 1 ? "" : "s"}`),
+        minutes * 60_000,
+      );
+      if (writes && running.add(stop).size === 1) onWorking(true);
+
+      const answer = (ok: boolean) => {
+        clearTimeout(timer);
+        if (running.delete(stop) && running.size === 0) onWorking(false);
         resolve({
           ok,
           output: Buffer.concat(output),
           said: Buffer.concat(said).toString("utf8"),
+          ...(stopped !== undefined && { stopped }),
         });
+      };
       child.stdout.on("data", (chunk) => {
         output.push(chunk);
         if (writes) said.push(chunk);
@@ -66,4 +103,6 @@ export function createGit(directory: string): Git {
       });
       child.stdin.end(input);
     });
+
+  return { git, stop: () => running.forEach((stop) => stop("it was stopped")) };
 }

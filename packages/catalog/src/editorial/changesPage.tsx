@@ -16,12 +16,13 @@ import { joinWords } from "../environmentSets";
 import { isMac } from "../platform";
 import type { RepositoryState, UncommittedFile } from "../repository";
 import { useDocumentTitle } from "../useDocumentTitle";
-import { BranchPicker, NextStep } from "./branch";
+import { BranchPicker, NextStep, PullButton, StopButton } from "./branch";
 import { definitionOf, execute, idOf, type Definition } from "./client";
 import { useOffer } from "./commands";
 import { Diff, readDiff } from "./diff";
 import { PLAIN_HINTS } from "./drafts";
 import { EditIcon } from "./icons";
+import { ICON_BUTTON_CLASS, WITH_ROW_CLASS } from "./parts";
 import { committing, useCommitting, useRepository } from "./repository";
 import { CHANGES_ROUTE, getRoute } from "./routes";
 import { plural } from "./SaveBar";
@@ -44,7 +45,7 @@ export function Uncommitted() {
   const navigate = useNavigate();
   useRepository(useRevision());
   const { files = [], branch, remote } = state ?? {};
-  const unpushed = remote?.unpushed ?? 0;
+  const { unpushed = 0, unpulled = 0 } = remote ?? {};
   const icon = { kind: "history" } as const;
   useOffer("repository", [
     ...(files.length > 0
@@ -68,15 +69,32 @@ export function Uncommitted() {
           },
         ]
       : []),
+    ...(remote?.isPushed
+      ? [
+          {
+            label: `Pull ${unpulled > 0 ? plural(unpulled, "commit") : "what is new"} from ${remote.name}`,
+            icon,
+            run: () => {
+              navigate(CHANGES_ROUTE);
+              void committing.pull();
+            },
+          },
+        ]
+      : []),
   ]);
   if (!state) return null;
   // What there is to do next, or else only where this is
-  const [count, what] = files.length > 0 ? [files.length, "uncommitted"] : [unpushed, "to push"];
+  const [count, what] =
+    files.length > 0
+      ? [files.length, "uncommitted"]
+      : unpulled > 0
+        ? [unpulled, "to pull"]
+        : [unpushed, "to push"];
   return (
     <NavLink
       to={CHANGES_ROUTE}
       data-tip={
-        files.length > 0 ? countKinds(files) : unpushed > 0 ? undefined : "Everything is committed"
+        files.length > 0 ? countKinds(files) : count > 0 ? undefined : "Everything is committed"
       }
       data-tip-side="bottom"
       className="pressable mr-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui text-muted outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:bg-raised aria-[current=page]:text-text pointer-coarse:h-10"
@@ -150,6 +168,18 @@ function FileChange(props: {
   const hints = file.hints.filter(({ code }) => !PLAIN_HINTS.includes(code));
   const kind = definition?.kind === "scenario" ? "test" : definition?.kind;
 
+  async function discard() {
+    const listButtons = () => [...document.querySelectorAll<HTMLElement>("[data-discards]")];
+    const at = listButtons().indexOf(document.activeElement as HTMLElement);
+    if (!(await committing.discard(file)) || at === -1) return;
+    // It is gone, along with the button that has the keyboard
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      const left = listButtons();
+      left[Math.min(at, left.length - 1)]?.focus();
+    });
+  }
+
   return (
     <section
       aria-label={name}
@@ -158,7 +188,7 @@ function FileChange(props: {
       data-in={isIn}
     >
       <header
-        className="flex min-h-11 items-center gap-1 pr-1"
+        className="group/row flex min-h-11 items-center gap-1 pr-1"
         onClick={({ target }) => {
           if (!(target as Element).closest("a, button")) setOpen(!isOpen);
         }}
@@ -204,6 +234,16 @@ function FileChange(props: {
             </span>
           )}
         </div>
+        <button
+          type="button"
+          aria-label={`Discard ${change === "create" ? name : `what changed in ${name}`}`}
+          data-tip="Discard"
+          data-discards=""
+          onClick={() => void discard()}
+          className={`${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}`}
+        >
+          <EditIcon name="undo" className="h-3.5 w-3.5" />
+        </button>
         {lines.length > 0 && (
           <button
             type="button"
@@ -295,13 +335,11 @@ function Unsaved() {
 /** What there is to know once nothing is left to commit */
 function describeCommitted({ branch, remote }: RepositoryState) {
   if (branch === undefined) return "No branch is checked out. Choose one before you go on.";
-  if (remote && remote.unpushed > 0) {
-    const [commits, are] = [
-      plural(remote.unpushed, "commit"),
-      remote.unpushed === 1 ? "is" : "are",
-    ];
-    return `${commits} ${are} not on ${remote.name} yet.`;
+  const tell = (count: number) => `${plural(count, "commit")} ${count === 1 ? "is" : "are"}`;
+  if (remote && remote.unpulled > 0) {
+    return `${tell(remote.unpulled)} on ${remote.name} and not here yet.`;
   }
+  if (remote && remote.unpushed > 0) return `${tell(remote.unpushed)} not on ${remote.name} yet.`;
   return "What you save from here on goes on this branch.";
 }
 
@@ -395,9 +433,11 @@ export function ChangesPage() {
             <>
               <BranchPicker className="max-w-72" />
               <NextStep isPrimary />
-              <Link to="/history" className={BUTTON_CLASS}>
+              <PullButton />
+              <Link to="/history" className={`${BUTTON_CLASS} pointer-coarse:h-10`}>
                 History
               </Link>
+              <StopButton />
             </>
           }
         />

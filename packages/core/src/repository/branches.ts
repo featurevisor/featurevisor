@@ -1,7 +1,7 @@
 import type { RepositoryBranch, RepositoryRequest } from "@featurevisor/catalog";
 
 import type { Git } from "./git";
-import { readHead, refuse, type Outcome } from "./outcome";
+import { readCommit, refuse, type Outcome } from "./outcome";
 import type { Repository } from "./read";
 
 /** Every branch there is to go on with, the one that was committed to last first */
@@ -34,23 +34,27 @@ export async function listBranches(git: Git): Promise<RepositoryBranch[]> {
 export async function switchBranch(
   git: Git,
   { state }: Repository,
-  { name, isNew }: NonNullable<RepositoryRequest["branch"]>,
+  { name, isNew, remote }: NonNullable<RepositoryRequest["branch"]>,
 ): Promise<Outcome> {
   if (state.blocked !== undefined) return refuse(state.blocked);
   // It must not be taken for an option, or for one of the ways Git has to say "the last one"
   const { ok: isName } = await git(["check-ref-format", `refs/heads/${name}`]);
   if (!isName || name.startsWith("-")) return refuse(`A branch cannot be called “${name}”.`);
-  const answer = (await readHead(git))
-    ? await git(["switch", ...(isNew ? ["--no-track", "--create"] : ["--guess"]), name], {
-        writes: true,
-      })
+  const how = isNew
+    ? ["--no-track", "--create", name]
+    : remote !== undefined
+      ? // More than one may have it, as where somebody works in a fork
+        ["--track", "--create", name, `refs/remotes/${remote}/${name}`]
+      : ["--no-guess", name];
+  const answer = (await readCommit(git))
+    ? await git(["switch", ...how], { writes: true })
     : // Before the first commit a branch is no more than what that will be on
       await git(["symbolic-ref", "HEAD", `refs/heads/${name}`], { writes: true });
-  const { output } = await git(["symbolic-ref", "--short", "--quiet", "HEAD"]);
+  const { output } = await git(["symbolic-ref", "--quiet", "HEAD"]);
   // A hook that runs after it may fail, which changes nothing about where this is
-  if (output.toString("utf8").trim() === name) return {};
+  if (output.toString("utf8").trim() === `refs/heads/${name}`) return {};
   const stays = state.branch === undefined ? "Nothing was checked out" : `Still on ${state.branch}`;
-  return refuse(`${stays}, as Git did not switch to ${name}.`, answer);
+  return refuse(`${stays}, as ${answer.stopped ?? `Git did not switch to ${name}`}.`, answer);
 }
 
 /** Removes a branch that has nothing of its own */

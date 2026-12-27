@@ -30,8 +30,9 @@ export interface CatalogEditorialSettings {
 }
 
 /** What Core's handlers are, as far as a server needs to know */
-type Handler = (request: http.IncomingMessage, response: http.ServerResponse) => Promise<void>;
-type InstructionsHandler = Handler & { close: () => Promise<void> };
+type Handler = ((request: http.IncomingMessage, response: http.ServerResponse) => Promise<void>) & {
+  close: () => Promise<void>;
+};
 
 /** Where the editing code is, in the package and in the address alike */
 export const EDITORIAL_DIRECTORY = "editorial";
@@ -236,6 +237,8 @@ export async function resolveCatalogRequestPath(outputDirectoryPath: string, req
 export async function startCatalogServer(
   settings: CatalogServerSettings,
   onError: (error: Error) => void,
+  /** Is told while something is being done that would go on without this process */
+  onWorking?: (isWorking: boolean) => void,
 ): Promise<CatalogServerHandle> {
   const { port, liveReload, editorial } = settings;
   let { outputDirectoryPath, basePath, waiting } = settings;
@@ -244,7 +247,7 @@ export async function startCatalogServer(
   let blocks: Map<string, string> | undefined;
   let release: Array<() => void> = [];
   const liveReloadClients = new Set<http.ServerResponse>();
-  let instructions: InstructionsHandler | undefined;
+  let instructions: Handler | undefined;
   let repository: Handler | undefined;
 
   /** The page as this server serves it, which the file in the output directory knows nothing of */
@@ -438,6 +441,7 @@ export async function startCatalogServer(
     });
     repository = require(editorial.repositoryHandlerPath).createRepositoryHandler({
       rootDirectoryPath,
+      onWorking,
     });
   }
 
@@ -461,7 +465,9 @@ export async function startCatalogServer(
         // Closing the Catalog also releases browser preconnections and unfinished requests.
         server.closeAllConnections?.();
       });
-      closing = Promise.all([closed, instructions?.close()]).then(() => undefined);
+      closing = Promise.all([closed, instructions?.close(), repository?.close()]).then(
+        () => undefined,
+      );
       return closing;
     },
     setOutputDirectoryPath: (nextOutputDirectoryPath: string) => {
@@ -481,9 +487,12 @@ export async function startCatalogServer(
   };
 }
 
+const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
 /** What the thread says to the one that started it */
 export type CatalogServerMessage =
   | { type: "listening" }
+  | { type: "working"; isWorking: boolean }
   | { type: "error"; message: string; code?: string; listening: boolean };
 
 export type CatalogServerCall = {
@@ -526,19 +535,29 @@ export async function startCatalogServerThread(
     });
   });
   worker.on("error", onError);
+
+  // Only this thread hears of Ctrl+C, and Git would go on without it
+  const onSignal = (signal: NodeJS.Signals) => {
+    listenForSignals(false);
+    void close().finally(() => process.kill(process.pid, signal));
+  };
+  const listenForSignals = (isWorking: boolean) =>
+    STOP_SIGNALS.forEach((signal) => process[isWorking ? "on" : "off"](signal, onSignal));
   worker.on("message", (message: CatalogServerMessage) => {
     if (message.type === "error") onError(toError(message));
+    if (message.type === "working") listenForSignals(message.isWorking);
   });
 
   // From the start, as it may be gone before anyone asks it to close
   const exited = new Promise<void>((resolve) => worker.once("exit", () => resolve()));
 
   const call = (message: CatalogServerCall) => worker.postMessage(message);
+  const close = () => {
+    call({ method: "close", args: [] });
+    return exited;
+  };
   return {
-    close: () => {
-      call({ method: "close", args: [] });
-      return exited;
-    },
+    close,
     setOutputDirectoryPath: (...args) => call({ method: "setOutputDirectoryPath", args }),
     setBasePath: (...args) => call({ method: "setBasePath", args }),
     show: (...args) => call({ method: "show", args }),

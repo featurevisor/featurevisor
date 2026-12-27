@@ -43,8 +43,10 @@ export function BranchPicker({ className = "" }: { className?: string }) {
         );
       }}
       onChoose={(value) => {
-        const isKnown = names.includes(value);
-        void committing.switchTo(isKnown ? value : toBranchName(value)!, !isKnown);
+        const known = branches.find(({ name }) => name === value);
+        void (known
+          ? committing.switchTo(known.name, { remote: known.remote })
+          : committing.switchTo(toBranchName(value)!, { isNew: true }));
       }}
       className={`${BUTTON_CLASS} min-w-0 !px-2.5 aria-expanded:border-edge aria-expanded:bg-raised pointer-coarse:h-10 ${className}`}
     >
@@ -74,31 +76,71 @@ function getRequestUrl(links: CatalogManifest["links"], branch: string): string 
   }[provider];
 }
 
-/** What comes after a commit: to push it, and then to have it merged */
+/** Commits on their way, of which there are so many */
+function StepButton(props: {
+  verb: "Push" | "Pull";
+  doing: string;
+  isBusy: boolean;
+  count?: number;
+  tip: string;
+  isPrimary?: boolean;
+  onClick: () => void;
+}) {
+  const { verb, doing, isBusy, count, isPrimary } = props;
+  const isSlow = useIsSlow(isBusy);
+  return (
+    <button
+      type="button"
+      aria-busy={isBusy}
+      aria-label={count === undefined ? verb : `${verb} ${plural(count, "commit")}`}
+      data-tip={props.tip}
+      onClick={props.onClick}
+      className={`${isPrimary ? PRIMARY_CLASS : BUTTON_CLASS} shrink-0 tabular-nums pointer-coarse:h-10`}
+    >
+      <EditIcon name={verb === "Push" ? "push" : "pull"} className="h-3.5 w-3.5" />
+      {isSlow ? doing : count === undefined ? verb : `${verb} ${count}`}
+      {!isSlow && count !== undefined && (
+        <span className={isPrimary ? "-ml-1" : "-ml-1 max-sm:hidden"}>
+          {count === 1 ? "commit" : "commits"}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/**
+ * What comes after a commit: to push it, and then to have it merged. What others pushed comes first,
+ * as nothing is taken there before it is here.
+ */
 export function NextStep({ isPrimary }: { isPrimary?: boolean }) {
   const { state, busy } = useCommitting();
   const { manifest } = useCatalog();
-  const isSlow = useIsSlow(busy === "push");
   const { branch, remote } = state ?? {};
   if (!branch || !remote) return null;
+  if (remote.unpulled > 0) {
+    return (
+      <StepButton
+        verb="Pull"
+        doing="Pulling"
+        isBusy={busy === "pull"}
+        count={remote.unpulled}
+        tip={`From ${remote.name}`}
+        isPrimary={isPrimary}
+        onClick={() => void committing.pull()}
+      />
+    );
+  }
   if (remote.unpushed > 0) {
     return (
-      <button
-        type="button"
-        aria-busy={busy === "push"}
-        aria-label={`Push ${plural(remote.unpushed, "commit")}`}
-        data-tip={`To ${remote.name}`}
+      <StepButton
+        verb="Push"
+        doing="Pushing"
+        isBusy={busy === "push"}
+        count={remote.unpushed}
+        tip={`To ${remote.name}`}
+        isPrimary={isPrimary}
         onClick={() => void committing.push()}
-        className={`${isPrimary ? PRIMARY_CLASS : BUTTON_CLASS} shrink-0 tabular-nums pointer-coarse:h-10`}
-      >
-        <EditIcon name="push" className="h-3.5 w-3.5" />
-        {isSlow ? "Pushing" : `Push ${remote.unpushed}`}
-        {!isSlow && (
-          <span className={isPrimary ? "-ml-1" : "-ml-1 max-sm:hidden"}>
-            {remote.unpushed === 1 ? "commit" : "commits"}
-          </span>
-        )}
-      </button>
+      />
     );
   }
   // The links are those of the one that is called so
@@ -110,11 +152,48 @@ export function NextStep({ isPrimary }: { isPrimary?: boolean }) {
       href={url}
       target="_blank"
       rel="noreferrer"
-      className={`${isPrimary ? PRIMARY_CLASS : `${BUTTON_CLASS} max-sm:hidden`} shrink-0`}
+      className={`${isPrimary ? PRIMARY_CLASS : `${BUTTON_CLASS} max-sm:hidden`} shrink-0 pointer-coarse:h-10`}
     >
       Open a {manifest.links?.provider === "gitlab" ? "merge" : "pull"} request
       <Icon name="external" className={`h-3.5 w-3.5 ${isPrimary ? "" : "text-faint"}`} />
       <span className="sr-only"> (opens in a new tab)</span>
     </a>
+  );
+}
+
+/** Where there is nothing else to do, looks whether others pushed anything, as Git has to be asked */
+export function PullButton() {
+  const { state, busy } = useCommitting();
+  const { remote } = state ?? {};
+  if (!remote?.isPushed || remote.unpulled + remote.unpushed > 0) return null;
+  return (
+    <StepButton
+      verb="Pull"
+      doing="Pulling"
+      isBusy={busy === "pull"}
+      tip={`What is new on ${remote.name}`}
+      onClick={() => void committing.pull()}
+    />
+  );
+}
+
+/** How long something may take before it may as well never end, as a hook that waits for an answer */
+const LONG = 5000;
+
+export function StopButton() {
+  const { busy } = useCommitting();
+  if (!useIsSlow(busy !== undefined, LONG)) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        // This one goes with what it stops
+        document.querySelector<HTMLElement>('main [aria-busy="true"]')?.focus();
+        void committing.stop();
+      }}
+      className={`${BUTTON_CLASS} shrink-0 pointer-coarse:h-10`}
+    >
+      Stop
+    </button>
   );
 }

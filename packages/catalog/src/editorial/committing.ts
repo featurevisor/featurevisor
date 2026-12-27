@@ -1,4 +1,9 @@
-import type { RepositoryRequest, RepositoryResponse, RepositoryState } from "../repository";
+import type {
+  RepositoryRequest,
+  RepositoryResponse,
+  RepositoryState,
+  UncommittedFile,
+} from "../repository";
 import type { Notice } from "./drafts";
 import { suggestMessage } from "./suggest";
 
@@ -17,7 +22,7 @@ export interface Committing {
   subject?: string;
   body: string;
   /** What is being done, one thing at a time */
-  busy?: "commit" | "branch" | "push";
+  busy?: "commit" | "discard" | "branch" | "push" | "pull";
   error?: RepositoryResponse["error"];
 }
 
@@ -27,6 +32,15 @@ type Say = (notice: Notice | undefined) => void;
 const NOBODY = "The Catalog’s server does not answer. Is it still running?";
 
 const countOf = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** What tells one state of the repository from another */
+const identify = (state: RepositoryState | undefined) =>
+  JSON.stringify([
+    state?.branch,
+    state?.blocked,
+    state?.remote,
+    state?.files.map(({ file, hash }) => [file, hash]),
+  ]);
 
 export function createCommitting(ask: Ask, say: Say) {
   let now: Committing = { isKnown: false, left: new Set(), body: "" };
@@ -44,6 +58,8 @@ export function createCommitting(ask: Ask, say: Say) {
     put({
       state,
       isKnown: true,
+      // What went wrong is about how it was
+      ...(identify(state) !== identify(now.state) && { error: undefined }),
       // One that is there again was changed anew
       left: new Set([...now.left].filter((file) => files.includes(file))),
     });
@@ -58,13 +74,14 @@ export function createCommitting(ask: Ask, say: Say) {
         error: { message: NOBODY },
       }),
     );
-    put({ busy: undefined, error: answer.error });
     if (answer.repository) take(answer.repository);
+    put({ busy: undefined, error: answer.error });
     return answer;
   }
 
   /** From wherever somebody went on to by then, so what keeps it from being so is told there */
   async function takeBack(request: RepositoryRequest, then?: () => void) {
+    if (now.busy) return;
     const { error } = await act(request.branch ? "branch" : "commit", request);
     if (!error) return then?.();
     put({ error: undefined });
@@ -106,7 +123,7 @@ export function createCommitting(ask: Ask, say: Say) {
       const subject = store.getSubject().trim();
       if (now.busy || now.state?.blocked || chosen.length === 0 || !subject) return false;
       const { subject: typed, body, left } = now;
-      const { committed } = await act("commit", {
+      const { committed, undo } = await act("commit", {
         commit: {
           message: [subject, body.trim()].filter(Boolean).join("\n\n"),
           files: chosen.map(({ file, hash }) => ({ file, hash })),
@@ -117,21 +134,38 @@ export function createCommitting(ask: Ask, say: Say) {
       say({
         text: `Committed ${countOf(chosen.length, "file")} as ${committed.slice(0, 7)}`,
         // As it was, to go on from there
-        undo: () => takeBack({ undo: committed }, () => put({ subject: typed, body, left })),
+        undo: () => takeBack({ undo }, () => put({ subject: typed, body, left })),
+      });
+      return true;
+    },
+
+    /** Puts a file back as the last commit has it */
+    async discard({ file, hash, change, definition }: UncommittedFile) {
+      if (now.busy) return false;
+      const { error, undo } = await act("discard", { discard: { file, hash } });
+      if (error) return false;
+      const name = definition?.key ?? file;
+      say({
+        text:
+          change === "create"
+            ? `Discarded ${name}, which was new`
+            : `Discarded what changed in ${name}`,
+        undo: () => takeBack({ undo }),
       });
       return true;
     },
 
     /** Goes on on another branch with whatever is not committed */
-    async switchTo(name: string, isNew = false) {
+    async switchTo(name: string, how: { isNew?: boolean; remote?: string } = {}) {
       const from = now.state?.branch;
       if (now.busy || name === from) return false;
-      const { error } = await act("branch", { branch: { name, isNew } });
+      const { error } = await act("branch", { branch: { name, ...how } });
       if (error) return false;
+      const isMade = how.isNew || how.remote !== undefined;
       say({
-        text: `Switched to ${isNew ? "the new branch " : ""}${name}`,
+        text: `Switched to ${how.isNew ? "the new branch " : ""}${name}`,
         ...(from !== undefined && {
-          undo: () => takeBack({ branch: { name: from, ...(isNew && { remove: name }) } }),
+          undo: () => takeBack({ branch: { name: from, ...(isMade && { remove: name }) } }),
         }),
       });
       return true;
@@ -144,6 +178,27 @@ export function createCommitting(ask: Ask, say: Say) {
       if (error) return false;
       say({ text: `Pushed ${countOf(remote.unpushed, "commit")} to ${remote.name}` });
       return true;
+    },
+
+    async pull() {
+      const { branch, remote } = now.state ?? {};
+      if (now.busy || !branch || !remote) return false;
+      const { error, pulled = 0, undo } = await act("pull", { pull: branch });
+      if (error) return false;
+      say(
+        pulled > 0
+          ? {
+              text: `Pulled ${countOf(pulled, "commit")} from ${remote.name}`,
+              undo: () => takeBack({ undo }),
+            }
+          : { text: `Nothing new on ${remote.name}` },
+      );
+      return true;
+    },
+
+    /** Ends what is being done, which is then answered as such */
+    async stop() {
+      await ask({ stop: true }).catch(() => undefined);
     },
   };
   return store;

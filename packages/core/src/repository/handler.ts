@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { RepositoryRequest, RepositoryResponse } from "@featurevisor/catalog";
@@ -7,68 +8,103 @@ import { messageOf } from "../instructions/errors";
 import { HttpError, readJson, refuseOthers } from "../utils/localRequests";
 import { listBranches, removeBranch, switchBranch } from "./branches";
 import { commitFiles, undoCommit } from "./commit";
+import { discardFile } from "./discard";
 import { createGit } from "./git";
-import { refuse, type Outcome } from "./outcome";
-import { readRepository, type Repository } from "./read";
-import { pushBranch } from "./remote";
+import { readCommit, refuse, type Outcome } from "./outcome";
+import { getDefinitionDirectories, readRepository, type Repository } from "./read";
+import { pullBranch, pushBranch, undoPull } from "./remote";
 
 /**
  * The Git repository of a project over HTTP, for the Catalog that edits: GET says what is not
- * committed, or with `?branches` which branches there are. POST commits, takes back what was
- * committed here, checks out a branch or pushes it. It is apart from instructions, which only ever
- * write definitions.
+ * committed, or with `?branches` which branches there are. POST commits, discards, checks out a
+ * branch, pushes and pulls, and takes back what was done here. It is apart from instructions, which
+ * only ever write definitions.
  */
 
 const isText = (value: unknown): value is string => typeof value === "string";
 
+const isFile = (value: unknown): value is { file: string; hash: string } => {
+  const { file, hash } = (value ?? {}) as Record<string, unknown>;
+  return isText(file) && isText(hash);
+};
+
 function readRequest(input: unknown): RepositoryRequest {
-  const { commit, undo, branch, push } = (input ?? {}) as Partial<RepositoryRequest>;
+  const asked = (input ?? {}) as Partial<RepositoryRequest>;
+  const { commit, discard, branch, push, pull, undo, stop } = asked;
+  if (stop === true) return { stop };
   if (isText(undo)) return { undo };
   if (isText(push)) return { push };
-  if (isText(branch?.name)) return { branch };
-  if (
-    isText(commit?.message) &&
-    Array.isArray(commit.files) &&
-    commit.files.every((each) => isText(each?.file) && isText(each.hash))
-  ) {
+  if (isText(pull)) return { pull };
+  if (isFile(discard)) return { discard };
+  if (isText(branch?.name) && (branch.remote === undefined || isText(branch.remote))) {
+    return { branch };
+  }
+  if (isText(commit?.message) && Array.isArray(commit.files) && commit.files.every(isFile)) {
     return { commit };
   }
   throw new HttpError(
     400,
-    "Ask to commit files with a message, to undo a commit, or for a branch or a push.",
+    "Ask to commit files with a message, to discard one, for a branch, a push, a pull or an undo.",
   );
 }
 
-export function createRepositoryHandler(options: { rootDirectoryPath: string }) {
-  const { rootDirectoryPath } = options;
-  const git = createGit(rootDirectoryPath);
+export function createRepositoryHandler(options: {
+  rootDirectoryPath: string;
+  /**
+   * Is told while Git changes the repository, along with its hooks. It does so in a session of its
+   * own, so whoever is stopped by then has to `close` this first, or Git goes on without them.
+   */
+  onWorking?: (isWorking: boolean) => void;
+}) {
+  const { rootDirectoryPath, onWorking } = options;
+  const { git, stop } = createGit(rootDirectoryPath, onWorking);
   // The configuration is as whoever serves instructions beside this loaded it last
-  const read = () => readRepository(git, rootDirectoryPath, getProjectConfig(rootDirectoryPath));
-  /** Commits and branches that were made here, which are the only ones that are taken back */
-  const made = { commits: new Set<string>(), branches: new Set<string>() };
+  const readConfig = () => getProjectConfig(rootDirectoryPath);
+  const read = () => readRepository(git, rootDirectoryPath, readConfig());
+  /** What takes back what was done here, and only that is ever taken back */
+  const done = new Map<string, (before: Repository) => Promise<Outcome>>();
+  const madeBranches = new Set<string>();
   let last: Promise<unknown> = Promise.resolve();
 
-  async function act(
-    before: Repository,
-    { commit, undo, branch, push }: RepositoryRequest,
-  ): Promise<Outcome> {
+  async function act(before: Repository, asked: RepositoryRequest): Promise<Outcome> {
+    const { commit, discard, branch, push, pull, undo } = asked;
     if (commit) {
       const outcome = await commitFiles(git, before, commit.message, commit.files);
-      if (outcome.committed) made.commits.add(outcome.committed);
-      return outcome;
+      const { committed } = outcome;
+      if (committed === undefined) return outcome;
+      done.set(committed, (now) => undoCommit(git, now, committed));
+      return { ...outcome, undo: committed };
+    }
+    if (discard) {
+      const where = { root: rootDirectoryPath, keep: getDefinitionDirectories(readConfig()) };
+      const { takeBack, ...outcome } = await discardFile(git, where, before, discard);
+      if (!takeBack) return outcome;
+      const id = randomUUID();
+      done.set(id, takeBack);
+      return { ...outcome, undo: id };
     }
     if (branch) {
+      const { name, isNew, remote, remove } = branch;
       const outcome = await switchBranch(git, before, branch);
       if (outcome.error) return outcome;
-      if (branch.isNew) made.branches.add(branch.name);
-      if (branch.remove && made.branches.delete(branch.remove)) {
-        await removeBranch(git, branch.remove);
-      }
+      if (isNew || remote !== undefined) madeBranches.add(name);
+      if (remove && madeBranches.delete(remove)) await removeBranch(git, remove);
       return outcome;
     }
     if (push !== undefined) return pushBranch(git, before, push);
-    if (made.commits.has(undo!)) return undoCommit(git, before, undo!);
-    return refuse("Only a commit that was made here is taken back here.");
+    if (pull !== undefined) {
+      const { before: from, ...outcome } = await pullBranch(git, before, pull);
+      const after = from && (await readCommit(git));
+      if (!from || !after) return outcome;
+      const id = randomUUID();
+      done.set(id, (now) => undoPull(git, now, { before: from, after }));
+      return { ...outcome, undo: id };
+    }
+    const takeBack = done.get(undo!);
+    if (!takeBack) return refuse("Only what was done here is taken back here.");
+    const outcome = await takeBack(before);
+    if (!outcome.error) done.delete(undo!);
+    return outcome;
   }
 
   async function run(request: RepositoryRequest): Promise<RepositoryResponse> {
@@ -78,7 +114,7 @@ export function createRepositoryHandler(options: { rootDirectoryPath: string }) 
     return { ...outcome, repository: (await read())?.state };
   }
 
-  return async function handler(request: IncomingMessage, response: ServerResponse) {
+  async function handler(request: IncomingMessage, response: ServerResponse) {
     const send = (status: number, body: RepositoryResponse) => {
       response.writeHead(status, {
         "Content-Type": "application/json",
@@ -95,17 +131,30 @@ export function createRepositoryHandler(options: { rootDirectoryPath: string }) 
       }
       if (request.method !== "POST") {
         response.setHeader("Allow", "GET, POST");
-        throw new HttpError(405, "GET what is not committed, or POST what to commit.");
+        throw new HttpError(405, "GET what is not committed, or POST what to do.");
       }
       const asked = readRequest(await readJson(request));
+      if (asked.stop) {
+        // Whoever asked for what is being done is answered that it was stopped
+        stop();
+        return send(200, {});
+      }
       // One after another, as Git has one index for all of them
-      const done = last.then(() => run(asked));
-      last = done.catch(() => undefined);
-      return send(200, await done);
+      const answer = last.then(() => run(asked));
+      last = answer.catch(() => undefined);
+      return send(200, await answer);
     } catch (error) {
       send(error instanceof HttpError ? error.status : 500, {
         error: { message: messageOf(error) },
       });
     }
-  };
+  }
+
+  return Object.assign(handler, {
+    /** Ends what is being done */
+    async close() {
+      stop();
+      await last;
+    },
+  });
 }

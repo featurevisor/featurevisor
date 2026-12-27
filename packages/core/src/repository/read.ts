@@ -23,6 +23,13 @@ export interface Repository {
   paths: Map<string, string[]>;
   /** Those of these paths that Git does not know of yet */
   untracked: Set<string>;
+  /** By file of the state, what the last commit has and what there is now, from the project's root */
+  versions: Map<string, { before?: Version; after?: Version }>;
+}
+
+export interface Version {
+  file: string;
+  text: string;
 }
 
 /** A path that Git says is not as the last commit has it, from the root of the repository */
@@ -199,6 +206,12 @@ function findRenames(found: Found[]): Map<Found, Found> {
   return renames;
 }
 
+/** Where the project keeps its definitions */
+export const getDefinitionDirectories = (config: ProjectConfig): string[] =>
+  config.sets
+    ? [config.setsDirectoryPath]
+    : KINDS.map((kind) => config[`${plural(kind)}DirectoryPath` as keyof ProjectConfig] as string);
+
 /** Other requests have their turn after each few files */
 const FILES_AT_ONCE = 20;
 
@@ -227,9 +240,7 @@ export async function readRepository(
   const toProject = (file: string) => path.posix.relative(prefix, file);
   const toDisk = (file: string) => path.join(rootDirectoryPath, ...toProject(file).split("/"));
 
-  const directories = config.sets
-    ? [config.setsDirectoryPath]
-    : KINDS.map((kind) => config[`${plural(kind)}DirectoryPath` as keyof ProjectConfig] as string);
+  const directories = getDefinitionDirectories(config);
   const configFile = path.join(rootDirectoryPath, CONFIG_MODULE_NAME);
   const own = [...directories, configFile]
     .map(toRepository)
@@ -303,6 +314,7 @@ export async function readRepository(
   const renames = findRenames(found);
   const renamed = new Set(renames.values());
   const paths: Repository["paths"] = new Map();
+  const versions: Repository["versions"] = new Map();
   const files: UncommittedFile[] = [];
   for (const each of found) {
     if (renamed.has(each)) continue;
@@ -315,6 +327,10 @@ export async function readRepository(
     const is = definition && parse(after, each.file);
     const [file, fromFile] = [toProject(each.file), toProject(from)];
     paths.set(file, previous ? [previous.file, each.file] : [each.file]);
+    versions.set(file, {
+      ...(before !== undefined && { before: { file: fromFile, text: before } }),
+      ...(after !== undefined && { after: { file, text: after } }),
+    });
     files.push({
       file,
       change: previous
@@ -370,5 +386,6 @@ export async function readRepository(
     untracked: new Set(
       [...changed.values()].filter(({ isUntracked }) => isUntracked).map(({ file }) => file),
     ),
+    versions,
   };
 }

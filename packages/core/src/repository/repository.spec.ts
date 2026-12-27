@@ -9,6 +9,9 @@ import type { RepositoryRequest, RepositoryResponse } from "@featurevisor/catalo
 
 import { createRepositoryHandler } from "./handler";
 
+// Git is started dozens of times in some of these
+jest.setTimeout(30_000);
+
 const ATTRIBUTE = "description: Country\ntype: string\n";
 const FEATURE = `description: Checkout
 tags: [all]
@@ -229,6 +232,25 @@ describe("the repository of a project", () => {
     expect(git("log", "--oneline").trim().split("\n")).toHaveLength(1);
   });
 
+  it("leaves nothing staged of what a hook changed on the way", async () => {
+    await startWithCommit();
+    write("features/payment.yml", FEATURE);
+    hook("pre-commit", [
+      "sed 's/Checkout/Payment/' features/payment.yml > formatted",
+      "mv formatted features/payment.yml",
+      "echo made > made.txt",
+      "git add features made.txt",
+    ]);
+    // The number of an issue is no comment, whatever is set up for messages that are typed in Git
+    git("config", "commit.cleanup", "strip");
+    const { committed } = await commit("#12 Add payment");
+    expect(git("log", "-1", "--format=%s").trim()).toBe("#12 Add payment");
+    expect(git("show", "HEAD:features/payment.yml")).toMatch(/^description: Payment/);
+    expect(status()).toEqual([]);
+    await ask({ undo: committed! });
+    expect(status()).toEqual(["?? features/payment.yml", "?? made.txt"]);
+  });
+
   it("does not wait for what a hook leaves running", async () => {
     await startWithCommit();
     write("attributes/city.yml", ATTRIBUTE);
@@ -369,18 +391,15 @@ describe("the repository of a project", () => {
     git("init", "--quiet", "--bare", "--initial-branch=main", remote);
     git("remote", "add", "origin", remote);
     const at = (branch: string) => git("--git-dir", remote, "rev-parse", branch).trim();
-    expect((await read()).remote).toEqual({ name: "origin", isPushed: false, unpushed: 1 });
-    expect((await ask({ push: "main" })).repository!.remote).toEqual({
-      name: "origin",
-      isPushed: true,
-      unpushed: 0,
-    });
+    const known = { name: "origin", isPushed: false, unpushed: 0, unpulled: 0 };
+    expect((await read()).remote).toEqual({ ...known, unpushed: 1 });
+    expect((await ask({ push: "main" })).repository!.remote).toEqual({ ...known, isPushed: true });
     git("fetch", "--quiet");
 
     // It follows main, as it does where whoever made it has Git set up so, and is not pushed there
     git("checkout", "--quiet", "--track", "-b", "city", "origin/main");
     write("attributes/city.yml", ATTRIBUTE);
-    expect((await read()).remote).toEqual({ name: "origin", isPushed: false, unpushed: 0 });
+    expect((await read()).remote).toEqual(known);
     expect((await commit("Add city")).repository!.remote).toMatchObject({ unpushed: 1 });
     const first = at("main");
     expect((await ask({ push: "main" })).error?.message).toMatch(/not checked out any more/);
@@ -394,11 +413,125 @@ describe("the repository of a project", () => {
     write("attributes/city.yml", ATTRIBUTE.replace("Country", "City"));
     await commit("Describe city");
     const { error, repository } = await ask({ push: "city" });
-    expect(error).toEqual({
+    expect(error).toEqual({ message: expect.stringMatching(/a commit on city that is not here/) });
+    expect(repository!.remote).toMatchObject({ isPushed: true, unpulled: 1 });
+    git("remote", "set-url", "origin", path.join(directory, "gone.git"));
+    expect((await ask({ push: "city" })).error).toEqual({
       message: "Nothing was pushed, as Git or origin did not take it.",
-      output: expect.stringMatching(/rejected/),
+      output: expect.stringMatching(/gone\.git/),
     });
-    expect(repository!.remote).toMatchObject({ isPushed: true, unpushed: 1 });
+  });
+
+  it("pulls what others pushed, and leaves everything as it was where it cannot", async () => {
+    await startWithCommit();
+    const remote = path.join(directory, "remote.git");
+    git("clone", "--quiet", "--bare", root, remote);
+    git("remote", "add", "origin", remote);
+    git("fetch", "--quiet");
+    /** As somebody else does it, so that it is only known here once it is asked for */
+    const push = (file: string, text: string) => {
+      const env = { ...process.env, GIT_INDEX_FILE: path.join(directory, "index") };
+      const other = (args: string[], input = "") =>
+        execFileSync("git", args, { cwd: root, env, input, encoding: "utf8" }).trim();
+      const parent = other(["--git-dir", remote, "rev-parse", "main"]);
+      const blob = other(["hash-object", "-w", "--stdin"], text);
+      other(["read-tree", parent]);
+      other(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`]);
+      const made = other(["commit-tree", other(["write-tree"]), "-p", parent, "-m", file]);
+      other(["push", "--quiet", remote, `${made}:refs/heads/main`]);
+    };
+    const log = () => git("log", "--format=%s").trim().split("\n");
+    expect(await ask({ pull: "main" })).toMatchObject({ pulled: 0 });
+
+    push("attributes/city.yml", ATTRIBUTE);
+    write("features/checkout.yml", FEATURE.replace("percentage: 5", "percentage: 10"));
+    const { pulled, undo, repository } = await ask({ pull: "main" });
+    expect(pulled).toBe(1);
+    expect(repository!.files).toHaveLength(1);
+    expect(log()[0]).toBe("attributes/city.yml");
+    expect((await ask({ undo })).repository!.remote).toMatchObject({ unpulled: 1 });
+    expect(log()).toEqual(["First"]);
+    expect(await listChanges()).toEqual({ "features/checkout.yml": "update" });
+
+    // Along with a commit of its own
+    await commit("Reach more");
+    expect((await ask({ pull: "main" })).error).toBeUndefined();
+    expect(log().slice(0, 2)).toEqual(["Merge branch 'main' of origin", "Reach more"]);
+    await ask({ push: "main" });
+
+    push("features/checkout.yml", FEATURE.replace("Checkout", "Theirs"));
+    write("features/checkout.yml", FEATURE.replace("Checkout", "Ours"));
+    const head = git("rev-parse", "HEAD");
+    expect((await ask({ pull: "main" })).error?.message).toMatch(
+      /checkout\.yml changed on origin too/,
+    );
+    await commit("Call it ours");
+    const refused = await ask({ pull: "main" });
+    expect(refused.error?.message).toMatch(/both sides changed the same lines/);
+    expect(refused.repository).toMatchObject({ files: [], remote: { unpulled: 1, unpushed: 1 } });
+    expect(refused.repository).not.toHaveProperty("blocked");
+    expect(git("rev-parse", "HEAD~1")).toBe(head);
+  });
+
+  it("puts a file back as it is committed, and takes that back", async () => {
+    await startWithCommit();
+    const edited = FEATURE.replace("percentage: 5", "percentage: 10");
+    write("features/checkout.yml", edited);
+    git("add", "features/checkout.yml");
+    write("features/more/beta.yml", ATTRIBUTE);
+    remove("attributes/country.yml");
+    const { files } = await read();
+    const find = (file: string) => files.find((each) => each.file === file)!;
+    const discard = ({ file, hash }: { file: string; hash: string }) =>
+      ask({ discard: { file, hash } });
+
+    expect((await discard({ ...find("features/checkout.yml"), hash: "" })).error?.message).toMatch(
+      /changed in the meantime/,
+    );
+    const { undo } = await discard(find("features/checkout.yml"));
+    expect(status()).toEqual([" D attributes/country.yml", "?? features/more/beta.yml"]);
+    const { undo: another } = await discard(find("features/more/beta.yml"));
+    expect(fs.existsSync(path.join(root, "features/more"))).toBe(false);
+    await discard(find("attributes/country.yml"));
+    expect(status()).toEqual([]);
+
+    await ask({ undo });
+    await ask({ undo: another });
+    expect(await listChanges()).toEqual({
+      "features/checkout.yml": "update",
+      "features/more/beta.yml": "create",
+    });
+    expect(fs.readFileSync(path.join(root, "features/checkout.yml"), "utf8")).toBe(edited);
+    expect((await ask({ undo })).error?.message).toMatch(/done here/);
+
+    const renamed = (await read()).files.find(({ change }) => change === "create")!;
+    const { undo: third } = await discard(renamed);
+    write("features/more/beta.yml", FEATURE);
+    expect((await ask({ undo: third })).error?.message).toMatch(/changed in the meantime/);
+  });
+
+  it("ends what waits, and says what came of it", async () => {
+    await startWithCommit();
+    const stopOnce = async (asked: Promise<RepositoryResponse>) => {
+      while (!fs.existsSync(path.join(root, "started"))) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await ask({ stop: true });
+      remove("started");
+      return asked;
+    };
+    hook("pre-commit", ["echo waiting", "touch started", "sleep 30"]);
+    write("attributes/city.yml", ATTRIBUTE);
+    expect((await stopOnce(commit("Add city"))).error).toEqual({
+      message: "Nothing was committed, as it was stopped.",
+      output: "waiting",
+    });
+    expect(status()).toEqual(["?? attributes/city.yml"]);
+
+    // The commit is made by the time that this one runs
+    hook("pre-commit", []);
+    hook("post-commit", ["touch started", "sleep 30"]);
+    expect((await stopOnce(commit("Add city"))).committed).toBe(git("rev-parse", "HEAD").trim());
   });
 
   it("knows the branches that are only on a remote", async () => {
@@ -407,14 +540,25 @@ describe("the repository of a project", () => {
     git("clone", "--quiet", "--bare", root, remote);
     git("remote", "add", "origin", remote);
     git("--git-dir", remote, "branch", "theirs/one");
-    git("fetch", "--quiet");
+    // Whoever works in a fork has two of them, and Git would not know which one is meant
+    git("remote", "add", "upstream", remote);
+    git("fetch", "--quiet", "--all");
     git("remote", "set-head", "origin", "main");
     expect(await askBranches()).toEqual([
       { name: "main" },
       { name: "theirs/one", remote: "origin" },
     ]);
-    const { repository } = await ask({ branch: { name: "theirs/one" } });
-    expect(repository).toMatchObject({ branch: "theirs/one", remote: { isPushed: true } });
+    const { repository } = await ask({ branch: { name: "theirs/one", remote: "origin" } });
+    expect(repository).toMatchObject({
+      branch: "theirs/one",
+      remote: { name: "origin", isPushed: true },
+    });
+    // Going back is as if it had never been here
+    await ask({ branch: { name: "main", remove: "theirs/one" } });
+    expect(await askBranches()).toHaveLength(2);
+    git("tag", "release");
+    await ask({ branch: { name: "release", isNew: true } });
+    expect((await read()).branch).toBe("release");
   });
 
   it("takes back the last commit made here while it is only here", async () => {
@@ -432,7 +576,7 @@ describe("the repository of a project", () => {
     expect((await ask({ undo: committed! })).repository!.files).toHaveLength(2);
     expect(status()).toEqual(before);
     expect((await ask({ undo: git("rev-parse", "HEAD").trim() })).error?.message).toMatch(
-      /made here/,
+      /done here/,
     );
 
     const { committed: second } = await commit("Roll out", ["attributes/city.yml"]);

@@ -119,16 +119,16 @@ function finishTyping() {
 }
 
 /** Whether something has been so for long enough to say it */
-export function useIsSlow(active: boolean) {
+export function useIsSlow(active: boolean, after = SLOW) {
   const [isSlow, setSlow] = React.useState(false);
   React.useEffect(() => {
     if (!active) return;
-    const timer = window.setTimeout(() => setSlow(true), SLOW);
+    const timer = window.setTimeout(() => setSlow(true), after);
     return () => {
       window.clearTimeout(timer);
       setSlow(false);
     };
-  }, [active]);
+  }, [active, after]);
   return isSlow;
 }
 

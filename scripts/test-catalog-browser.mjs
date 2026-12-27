@@ -3615,13 +3615,43 @@ async function runEditorial() {
     await press("Enter");
     await waitFor(has("Switched to main"));
     await until(async () => read("features", "checkout.yml") === written, "Files of main");
+
+    // Once the other one is merged there, this is behind it
+    git("--git-dir", remote, "update-ref", "refs/heads/main", "frodo/reach-more");
+    await commit("Pull");
+    await waitFor(has("Pulled 1 commit from origin"));
+    assert.equal(git("rev-parse", "HEAD"), there("main"));
+
+    // What nobody wants to commit is put back, unless they do after all
+    const committed = read("features", "checkout.yml");
+    const edited = committed.replace("percentage: 20", "percentage: 30");
+    writeFileSync(file("features", "checkout.yml"), edited);
+    await waitFor(has("1 uncommitted") + " && " + has("percentage: 30"));
+    await click(named("Discard what changed in checkout"));
+    await waitFor(has("Discarded what changed in checkout"));
+    assert.equal(read("features", "checkout.yml"), committed);
+    await commit("Undo");
+    await waitFor(has("1 uncommitted"));
+    assert.equal(read("features", "checkout.yml"), edited);
     assert.deepEqual(await evaluate("window.__errors"), []);
+
+    // Whoever stops the server ends a hook that waits as well, and with it what Git holds on to
+    writeFileSync(hook, "#!/bin/sh\nsleep 60\n", { mode: 0o755 });
+    await commit("Commit 1 file");
+    const lock = file(".git", "index.lock");
+    await until(async () => existsSync(lock), "Git is at work");
+    await until(async () => await evaluate(has("Committing")), "It says so");
+    const closed = once(running, "exit");
+    running.kill("SIGINT");
+    await closed;
+    assert.equal(existsSync(lock), false);
   } catch (error) {
     throw new Error(error.message + "\n" + output, { cause: error });
   } finally {
     await cdp.send("Emulation.clearDeviceMetricsOverride");
     await cdp.send("Page.navigate", { url: "about:blank" });
-    if (running.exitCode === null) {
+    // Ended by a signal it has no code
+    if (running.exitCode === null && running.signalCode === null) {
       const closed = once(running, "exit");
       running.kill("SIGINT");
       await closed;

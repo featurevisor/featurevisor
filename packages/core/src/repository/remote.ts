@@ -1,13 +1,15 @@
 import type { RepositoryState } from "@featurevisor/catalog";
 
 import type { Git } from "./git";
-import { refuse, type Outcome } from "./outcome";
+import { readCommit, refuse, type Outcome } from "./outcome";
 import type { Repository } from "./read";
 
 const readCount = async (git: Git, ...range: string[]) => {
   const { ok, output } = await git(["rev-list", "--count", ...range]);
   return ok ? Number(output.toString("utf8")) : 0;
 };
+
+const nameThere = (remote: string, branch: string) => `refs/remotes/${remote}/${branch}`;
 
 /**
  * Where a branch is pushed to. It is always one of the same name, also where the branch follows
@@ -29,11 +31,14 @@ export async function readRemote(git: Git, branch: string): Promise<RepositorySt
       "origin",
     ].find((each) => each !== undefined && names.includes(each)) ?? names[0];
   if (name === undefined) return undefined;
-  const there = `refs/remotes/${name}/${branch}`;
-  const { ok: isPushed } = await git(["rev-parse", "--verify", "--quiet", there]);
-  // A new branch has what the one that it was made from has there already
-  const unpushed = await readCount(git, "HEAD", "--not", isPushed ? there : `--remotes=${name}`);
-  return { name, isPushed, unpushed };
+  const there = nameThere(name, branch);
+  const isPushed = (await readCommit(git, there)) !== undefined;
+  const [unpushed, unpulled] = await Promise.all([
+    // A new branch has what the one that it was made from has there already
+    readCount(git, "HEAD", "--not", isPushed ? there : `--remotes=${name}`),
+    isPushed ? readCount(git, there, "--not", "HEAD") : 0,
+  ]);
+  return { name, isPushed, unpushed, unpulled };
 }
 
 /** Pushes the branch that is checked out, and never over anything that is there */
@@ -55,8 +60,107 @@ export async function pushBranch(
       name,
       `refs/heads/${branch}:refs/heads/${branch}`,
     ],
-    { writes: true, isApart: true },
+    { writes: true },
   );
   if (answer.ok) return {};
-  return refuse(`Nothing was pushed, as Git or ${name} did not take it.`, answer);
+  if (/\[rejected\]/.test(answer.said)) {
+    // Somebody else pushed to it, and what they did can be looked at once it is here
+    await git(["fetch", name], { writes: true });
+    const count = await readCount(git, nameThere(name, branch), "--not", "HEAD");
+    if (count > 0) {
+      return refuse(
+        `${name} has ${count === 1 ? "a commit" : `${count} commits`} on ${branch} that ${count === 1 ? "is" : "are"} not here yet, so nothing was pushed. Pull first.`,
+      );
+    }
+  }
+  return refuse(
+    `Nothing was pushed, as ${answer.stopped ?? `Git or ${name} did not take it`}.`,
+    answer,
+  );
+}
+
+/** Whether whoever set this up has their own commits put on top of the others, not merged with them */
+async function isRebased(git: Git, branch: string) {
+  for (const setting of [`branch.${branch}.rebase`, "pull.rebase"]) {
+    const { ok, output } = await git(["config", "--get", setting]);
+    if (ok) return !/^(false|no|off|0|)$/i.test(output.toString("utf8").trim());
+  }
+  return false;
+}
+
+/**
+ * Takes what others pushed to the branch that is checked out. What is not committed stays, and where
+ * both sides changed the same lines, or a file that is not committed, everything is left as it was.
+ */
+export async function pullBranch(
+  git: Git,
+  { state, paths }: Repository,
+  branch: string,
+): Promise<Outcome & { before?: string }> {
+  if (state.blocked !== undefined) return refuse(state.blocked);
+  if (state.branch !== branch) {
+    return refuse(`${branch} is not checked out any more, so nothing was pulled.`);
+  }
+  if (!state.remote) return refuse("The repository has no remote to pull from.");
+  const { name } = state.remote;
+  const fetched = await git(["fetch", name], { writes: true });
+  if (!fetched.ok) {
+    return refuse(
+      `Nothing was pulled, as ${fetched.stopped ?? `Git could not get it from ${name}`}.`,
+      fetched,
+    );
+  }
+  const there = nameThere(name, branch);
+  const [pulled, own, before] = await Promise.all([
+    readCount(git, there, "--not", "HEAD"),
+    readCount(git, "HEAD", "--not", there),
+    readCommit(git),
+  ]);
+  if (pulled === 0) return { pulled };
+  const rebases = own > 0 && (await isRebased(git, branch));
+  const answer = await git(
+    [
+      // It would try what is not committed on top, and could leave it with conflicts
+      ...["-c", "merge.autoStash=false", "-c", "rebase.autoStash=false"],
+      ...(rebases
+        ? ["rebase", there]
+        : own > 0
+          ? ["merge", "-m", `Merge branch '${branch}' of ${name}`, there]
+          : ["merge", "--ff-only", there]),
+    ],
+    { writes: true },
+  );
+  if (answer.ok) return { pulled, before };
+  const isUnderway = await readCommit(git, rebases ? "REBASE_HEAD" : "MERGE_HEAD");
+  if (isUnderway) await git([rebases ? "rebase" : "merge", "--abort"], { writes: true });
+  const { output } = await git(["diff", "--name-only", "--no-renames", "-z", `HEAD...${there}`]);
+  const theirs = output.toString("utf8").split("\0");
+  const inTheWay = state.files.find(({ file }) =>
+    paths.get(file)!.some((each) => theirs.includes(each)),
+  );
+  if (inTheWay && !isUnderway && !answer.stopped) {
+    return refuse(
+      `Nothing was pulled, as ${inTheWay.file} changed on ${name} too. Commit or discard yours first.`,
+    );
+  }
+  const why =
+    answer.stopped ??
+    (isUnderway
+      ? "both sides changed the same lines. Pull with Git, which lets you choose"
+      : "Git could not bring both together");
+  return refuse(`Nothing was pulled, as ${why}.`, answer);
+}
+
+/** Goes back to where the branch was before, along with what is not committed */
+export async function undoPull(
+  git: Git,
+  { state }: Repository,
+  { before, after }: { before: string; after: string },
+): Promise<Outcome> {
+  if (state.blocked !== undefined) return refuse(state.blocked);
+  if ((await readCommit(git)) !== after) {
+    return refuse("There is a newer commit by now, so what was pulled stays.");
+  }
+  const back = await git(["reset", "--keep", before], { writes: true });
+  return back.ok ? {} : refuse("What was pulled could not be taken back.", back);
 }
