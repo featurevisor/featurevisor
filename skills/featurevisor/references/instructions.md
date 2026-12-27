@@ -54,7 +54,7 @@ An instruction names its definition by kind: `"feature"`, `"segment"`, `"attribu
 | `create`, `replace` | A whole definition, new or existing, as a `value` or as `source`, the text of its file                                              |
 | `update`            | A JSON Patch                                                                                                                        |
 | `delete`            | Removes a definition. Fails while anything needs it, and warns of the rest that names it                                            |
-| `rename`            | Renames it and rewrites every reference, in conditions, expressions, schemas, tests and saved queries too                           |
+| `rename`            | Renames it and rewrites what names it in conditions, expressions, schemas, tests and saved queries, and warns of what it leaves     |
 | `copy`              | Copies it to a new key                                                                                                              |
 
 In `list`, `values: true` includes each definition, and a list of paths only what they find, as in `"values": ["/description", "/rules/production/@everyone/percentage"]`. `references: true` includes what each `uses` and is `usedBy`, so one request finds every segment nothing uses. In `where`, a list matches when it contains the value, and `null` also matches what is missing, so `{ "/metadata/owner": null }` finds definitions without an owner. A rename leaves the key of a spec as it is, so rename the `test` too when it is named after the definition.
