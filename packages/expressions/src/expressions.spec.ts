@@ -428,7 +428,7 @@ describe("errors", () => {
       ["plan != ['a']", "expression_list_value", "notIn"],
       ["tags includes ['a']", "expression_list_value", "includesAny"],
       ["email contains ['a']", "expression_list_value"],
-      ["country == nl", "expression_unquoted_value", "'nl'"],
+      ["country in [nl]", "expression_unquoted_value", "'nl'"],
       ["country == True", "expression_keyword_case"],
       ['country == "nl"', "expression_double_quotes", "'nl'"],
       ['country == "nl', "expression_double_quotes"],
@@ -903,5 +903,422 @@ describe("round trips", () => {
       const meaningConverted = toExpressions(value, { exact: false });
       expect(expandConditions(meaningConverted).hasErrors).toBe(false);
     }
+  });
+});
+
+describe("singleEquals", () => {
+  const sql = { singleEquals: true };
+  const read = (source: string) => tree(source, { ...sql, root: false });
+  const fails = (source: string) => error(source, sql);
+
+  it("compares with a single = and keeps the other symbols", () => {
+    expect(read("country = 'nl'")).toEqual({
+      attribute: "country",
+      operator: "equals",
+      value: "nl",
+    });
+    expect(read("appVersion = semver('5.5.0')")).toEqual({
+      attribute: "appVersion",
+      operator: "semverEquals",
+      value: "5.5.0",
+    });
+    expect(read("feature('checkout') = true")).toEqual({ feature: "checkout", enabled: true });
+    expect(read("owner = maintainer")).toEqual({
+      attribute: "owner",
+      operator: "equals",
+      valueFrom: { attribute: "maintainer" },
+    });
+    expect(read("count != 3")).toEqual({ attribute: "count", operator: "notEquals", value: 3 });
+    expect(read("count <= 3")).toEqual({
+      attribute: "count",
+      operator: "lessThanOrEquals",
+      value: 3,
+    });
+    expect(read("count >= 3")).toEqual({
+      attribute: "count",
+      operator: "greaterThanOrEquals",
+      value: 3,
+    });
+  });
+
+  it("refuses == and says to write =", () => {
+    expect(fails("country == 'nl'")).toMatchObject({
+      code: "expression_double_equals",
+      message: "Equality is a single `=` here, as SQL writes it.",
+      hint: "Write country = ...",
+      start: { offset: 8 },
+    });
+    expect(fails("country === 'nl'").message).toBe("`===` is written `=` in an expression.");
+  });
+
+  it("writes = in its messages", () => {
+    expect(fails("feature('checkout') = 'on'").message).toContain("= true or = false");
+    expect(fails("isPremium equals true").hint).toBe("Write isPremium = ....");
+    expect(fails("= 'nl'").message).toBe("Expected a name before `=`.");
+  });
+
+  it("leaves conditions with ==", () => {
+    expect(error("country = 'nl'").code).toBe("expression_single_equals");
+    expect(tree("country == 'nl'", { root: false })).toEqual({
+      attribute: "country",
+      operator: "equals",
+      value: "nl",
+    });
+  });
+});
+
+describe("input()", () => {
+  const input = { input: true };
+  const read = (source: string) => tree(source, { ...input, root: false });
+  const fails = (source: string) => error(source, input);
+
+  it("reads a field of the value a schema validates, compared with a value", () => {
+    expect(read("input('accountType') == 'business'")).toEqual({
+      input: "accountType",
+      operator: "equals",
+      value: "business",
+    });
+    expect(read("input('address.country') in ['NL', 'BE']")).toEqual({
+      input: "address.country",
+      operator: "in",
+      value: ["NL", "BE"],
+    });
+    expect(read("input('email') matches /^[a-z]+@/i")).toEqual({
+      input: "email",
+      operator: "matches",
+      value: "^[a-z]+@",
+      regexFlags: "i",
+    });
+    expect(read("input('appVersion') >= semver('5.5.0')")).toEqual({
+      input: "appVersion",
+      operator: "semverGreaterThanOrEquals",
+      value: "5.5.0",
+    });
+    expect(read("input('nickname') notExists")).toEqual({
+      input: "nickname",
+      operator: "notExists",
+    });
+  });
+
+  it("compiles input(...) after the operator to valueFrom", () => {
+    expect(read("input('password') == input('confirmPassword')")).toEqual({
+      input: "password",
+      operator: "equals",
+      valueFrom: { input: "confirmPassword" },
+    });
+    expect(read("input('shipping.country') != input('billing.country')")).toEqual({
+      input: "shipping.country",
+      operator: "notEquals",
+      valueFrom: { input: "billing.country" },
+    });
+    expect(read("input('primaryTag') in input('tags')")).toEqual({
+      input: "primaryTag",
+      operator: "in",
+      valueFrom: { input: "tags" },
+    });
+    expect(read("input('end') > input('start')")).toEqual({
+      input: "end",
+      operator: "greaterThan",
+      valueFrom: { input: "start" },
+    });
+    expect(read("input('email') notContains input('password')")).toEqual({
+      input: "email",
+      operator: "notContains",
+      valueFrom: { input: "password" },
+    });
+  });
+
+  it("combines with every other kind of condition", () => {
+    expect(
+      tree("plan == 'paid' and payingAccounts and input('accountType') == 'business'", input),
+    ).toEqual([
+      { attribute: "plan", operator: "equals", value: "paid" },
+      "payingAccounts",
+      { input: "accountType", operator: "equals", value: "business" },
+    ]);
+  });
+
+  it("records where the field and the other field are written", () => {
+    const source = "input('password') == input('confirmPassword')";
+    const [span] = compile(source, { ...input, root: false }).spans;
+    expect(source.slice(span.subject.start.offset, span.subject.end.offset)).toBe(
+      "input('password')",
+    );
+    expect(source.slice(span.value!.start.offset, span.value!.end.offset)).toBe(
+      "input('confirmPassword')",
+    );
+  });
+
+  it("goes only where the caller allows it, a schema's mutations in a project", () => {
+    expect(error("input('accountType') == 'business'")).toMatchObject({
+      code: "expression_input_location",
+      message:
+        "`input(...)` reads the value a schema validates, so it goes only in a schema's mutations and issues.",
+    });
+    expect(error("country == input('country')").code).toBe("expression_input_location");
+    // A name that happens to be `input`, with no call, is an attribute as before.
+    expect(tree("input == 'x'", { root: false })).toEqual({
+      attribute: "input",
+      operator: "equals",
+      value: "x",
+    });
+    expect(error("unknown('x')", input).hint).toBe(
+      "The calls are feature('...'), variable('...'), input('...') and semver('...').",
+    );
+  });
+
+  it("explains what it does not take", () => {
+    expect(fails("input('password') matches input('pattern')")).toMatchObject({
+      code: "expression_input_pattern",
+      message:
+        "`matches` never takes its pattern from `input(...)`, since a pattern from a user is one nobody reviewed.",
+    });
+    // Any comparison reads its other side, so an attribute compares with a field too.
+    expect(tree("country == input('country')", { ...input, root: false })).toEqual({
+      attribute: "country",
+      operator: "equals",
+      valueFrom: { input: "country" },
+    });
+    expect(fails("input('tag') in ['a', input('other')]").code).toBe("expression_list_item");
+    expect(fails("input('address').country == 'NL'")).toMatchObject({
+      code: "expression_input_path",
+      hint: "Join the names with dots, such as input('address.country').",
+    });
+    expect(fails("input('accountType')").code).toBe("expression_input_comparison");
+    expect(fails("input(accountType) == 'x'")).toMatchObject({
+      code: "expression_read_key",
+      message: "`input(...)` takes a path in single quotes.",
+    });
+    expect(fails("input('') == 'x'").message).toBe("`input(...)` needs a path.");
+  });
+
+  it("prints input leaves back, valueFrom as input(...) after the operator", () => {
+    const leaves = [
+      { input: "accountType", operator: "equals", value: "business" },
+      { input: "password", operator: "equals", valueFrom: { input: "confirmPassword" } },
+      { input: "primaryTag", operator: "in", valueFrom: { input: "tags" } },
+      { input: "nickname", operator: "exists" },
+    ];
+    expect(print(leaves as unknown as Conditions, { ...input, width: Infinity })).toBe(
+      "input('accountType') == 'business' and input('password') == input('confirmPassword') and input('primaryTag') in input('tags') and input('nickname') exists",
+    );
+    for (const value of leaves) {
+      expect(
+        expandConditions(toExpressions([value] as unknown as Conditions, input), input).conditions,
+      ).toEqual([value]);
+    }
+    // Without the option, or with no expression form, a leaf stays a tree.
+    expect(print(leaves.slice(0, 1) as unknown as Conditions)).toBeUndefined();
+    for (const value of [
+      { input: "a", operator: "matches", valueFrom: { input: "b" } },
+      { input: "a", operator: "equals", value: "x", valueFrom: { input: "b" } },
+    ]) {
+      expect(print([value] as unknown as Conditions, input)).toBeUndefined();
+    }
+    // Versions compare through semver(...) around the read, and a bare name reads an attribute.
+    expect(
+      print([{ input: "a", operator: "semverEquals", valueFrom: { input: "b" } }] as never, input),
+    ).toBe("input('a') == semver(input('b'))");
+    expect(
+      print([{ input: "a", operator: "equals", valueFrom: { attribute: "b" } }] as never, input),
+    ).toBe("input('a') == b");
+  });
+});
+
+describe("reads on the value side", () => {
+  const cases: Array<[string, unknown]> = [
+    [
+      "shippingCountry != billingCountry",
+      {
+        attribute: "shippingCountry",
+        operator: "notEquals",
+        valueFrom: { attribute: "billingCountry" },
+      },
+    ],
+    [
+      "shipping.country != billing.country",
+      {
+        attribute: "shipping.country",
+        operator: "notEquals",
+        valueFrom: { attribute: "billing.country" },
+      },
+    ],
+    [
+      "roles includes requiredRole",
+      { attribute: "roles", operator: "includes", valueFrom: { attribute: "requiredRole" } },
+    ],
+    [
+      "currentDate before trialEndsAt",
+      { attribute: "currentDate", operator: "before", valueFrom: { attribute: "trialEndsAt" } },
+    ],
+    [
+      "cartTotal >= variable('freeShippingThreshold')",
+      {
+        attribute: "cartTotal",
+        operator: "greaterThanOrEquals",
+        valueFrom: { variable: "freeShippingThreshold" },
+      },
+    ],
+    [
+      "seats > variable('plans').business.seats",
+      {
+        attribute: "seats",
+        operator: "greaterThan",
+        valueFrom: { variable: "plans", path: ["business", "seats"] },
+      },
+    ],
+    [
+      "cartTotal >= feature('freeShipping').threshold",
+      {
+        attribute: "cartTotal",
+        operator: "greaterThanOrEquals",
+        valueFrom: { feature: "freeShipping", variable: "threshold" },
+      },
+    ],
+    [
+      "country in variable('allowedCountries')",
+      { attribute: "country", operator: "in", valueFrom: { variable: "allowedCountries" } },
+    ],
+    [
+      "appVersion < semver(variable('minimumAppVersion'))",
+      {
+        attribute: "appVersion",
+        operator: "semverLessThan",
+        valueFrom: { variable: "minimumAppVersion" },
+      },
+    ],
+    [
+      "appVersion < semver(minimumAppVersion)",
+      {
+        attribute: "appVersion",
+        operator: "semverLessThan",
+        valueFrom: { attribute: "minimumAppVersion" },
+      },
+    ],
+    [
+      "appVersion < semver(variable('platforms').ios.minimum)",
+      {
+        attribute: "appVersion",
+        operator: "semverLessThan",
+        valueFrom: { variable: "platforms", path: ["ios", "minimum"] },
+      },
+    ],
+    [
+      "appVersion >= semver(feature('newEditor').minVersion)",
+      {
+        attribute: "appVersion",
+        operator: "semverGreaterThanOrEquals",
+        valueFrom: { feature: "newEditor", variable: "minVersion" },
+      },
+    ],
+    [
+      "variable('maxSeats') > seatsUsed",
+      { variable: "maxSeats", operator: "greaterThan", valueFrom: { attribute: "seatsUsed" } },
+    ],
+    [
+      "variable('minimumAppVersion') > semver(appVersion)",
+      {
+        variable: "minimumAppVersion",
+        operator: "semverGreaterThan",
+        valueFrom: { attribute: "appVersion" },
+      },
+    ],
+    [
+      "variable('supportUrl') startsWith baseUrl",
+      { variable: "supportUrl", operator: "startsWith", valueFrom: { attribute: "baseUrl" } },
+    ],
+    [
+      "feature('plan').seats > seatsUsed",
+      {
+        feature: "plan",
+        variable: "seats",
+        operator: "greaterThan",
+        valueFrom: { attribute: "seatsUsed" },
+      },
+    ],
+    [
+      "variable('minimumOrder') <= feature('freeShipping').threshold",
+      {
+        variable: "minimumOrder",
+        operator: "lessThanOrEquals",
+        valueFrom: { feature: "freeShipping", variable: "threshold" },
+      },
+    ],
+    ["x == _private", { attribute: "x", operator: "equals", valueFrom: { attribute: "_private" } }],
+    [
+      "appVersion >= semver(semver)",
+      {
+        attribute: "appVersion",
+        operator: "semverGreaterThanOrEquals",
+        valueFrom: { attribute: "semver" },
+      },
+    ],
+    [
+      "x == variable('v')['a.b'][0]",
+      { attribute: "x", operator: "equals", valueFrom: { variable: "v", path: ["a.b", 0] } },
+    ],
+    [
+      "x == feature('f')['variation']",
+      { attribute: "x", operator: "equals", valueFrom: { feature: "f", variable: "variation" } },
+    ],
+  ];
+
+  it.each(cases)("compiles %s and prints it back", (source, expected) => {
+    expect(leaf(source)).toEqual(expected);
+    expect(print([expected] as unknown as Conditions)).toBe(source);
+  });
+
+  it("keeps literals literal, and says what reads cannot do", () => {
+    expect(error("country in [nl, 'de']")).toMatchObject({
+      code: "expression_unquoted_value",
+      hint: "Write 'nl'. To compare with a list read from elsewhere, compare with it as a whole, such as country in variable('allowedCountries').",
+    });
+    expect(error("country in ['nl', variable('x')]").code).toBe("expression_list_item");
+    expect(error("appVersion in [semver('5.0'), semver('6.0')]").code).toBe("expression_list_item");
+    expect(error("email matches pattern")).toMatchObject({
+      code: "expression_read_pattern",
+      message:
+        "`matches` never takes its pattern from a read, since a pattern from a user is one nobody reviewed.",
+    });
+    expect(error("x == semver(semver('5.5.0'))")).toMatchObject({
+      code: "expression_semver_argument",
+      message: "`semver(...)` takes one version or one read.",
+    });
+    expect(error("x == semver(5)").code).toBe("expression_semver_argument");
+    expect(error("semver(variable('x')) > appVersion").code).toBe("expression_semver_subject");
+    expect(error("x == feature('a')").code).toBe("expression_feature_value");
+    expect(error("x == feature('a').variation").code).toBe("expression_feature_value");
+    expect(error("x == and").code).toBe("expression_unquoted_value");
+    expect(error("x contains semver(y)").code).toBe("expression_semver_operator");
+  });
+
+  it("gives the hint each mistake needs", () => {
+    expect(error("feature('checkout').variation == treatment")).toMatchObject({
+      code: "expression_unquoted_value",
+      hint: "Write feature('checkout').variation == 'treatment'.",
+    });
+    expect(error("x == attribute('y')")).toMatchObject({
+      code: "expression_unknown_call",
+      hint: "An attribute is named on its own after an operator too: ... == y",
+    });
+    expect(error("x == y(").code).toBe("expression_unknown_call");
+    expect(error("email matches admin").hint).toBe(
+      "Write a pattern, such as email matches /admin/.",
+    );
+    // A keyword in another case is refused on both sides, as print refuses it.
+    expect(error("x == NOT").code).toBe("expression_keyword_case");
+    expect(error("x == semver(y").code).toBe("expression_read_close");
+    // semver(...) moves to the other side, keeping the operator, or keeping a quoted version.
+    expect(error("semver(variable('x')) > appVersion").hint).toBe(
+      "Write variable('x') > semver(appVersion).",
+    );
+    expect(error("semver('5.5.0') < appVersion").hint).toBe("Write appVersion > semver('5.5.0').");
+  });
+
+  it("keeps a read as a tree when its name would not parse back", () => {
+    for (const attribute of ["3d", "-a", "NOT"])
+      expect(
+        print([{ attribute: "x", operator: "equals", valueFrom: { attribute } }] as never),
+      ).toBeUndefined();
   });
 });

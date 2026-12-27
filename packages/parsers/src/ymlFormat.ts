@@ -126,6 +126,18 @@ function keepKeyLineComment(pair: Pair, source: string) {
   value.commentBefore = rest.length > 0 ? rest.join("\n") : undefined;
 }
 
+/**
+ * A comment after a list or map written inline, such as `required: [a] # why`, is stored on
+ * the value, and would be written below the block it becomes, where it reads as another
+ * comment. Keep it on the key's line.
+ */
+function keepInlineLineComment({ key, value }: Pair) {
+  if (!isScalar(key) || !(isMap(value) || isSeq(value))) return;
+  if (!value.flow || value.items.length === 0 || !value.comment) return;
+  key.comment = key.comment ? `${key.comment}\n${value.comment}` : value.comment;
+  value.comment = undefined;
+}
+
 /** A scalar, or a list or map written inline, which a single line can hold */
 function isInline(node: unknown): node is Scalar | YAMLMap | YAMLSeq {
   return isScalar(node) || ((isMap(node) || isSeq(node)) && node.flow === true);
@@ -343,6 +355,7 @@ function walk(node: unknown, path: FormatPath, inSequence: boolean, context: Con
     const pairs = map.items as Pair[];
     pairs.forEach((pair) => keepKeyLineComment(pair, context.source));
     const ignored = new Set(pairs.filter(isIgnoredPair));
+    pairs.forEach((pair) => ignored.has(pair) || keepInlineLineComment(pair));
     // a blank line written above an entry moves with it
     const blank = new Set(
       pairs.filter((pair, index) => index > 0 && isScalar(pair.key) && pair.key.spaceBefore),

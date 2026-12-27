@@ -1,0 +1,40 @@
+feature: forceUpdate
+
+assertions:
+  - description: An older app version updates
+    environment: production
+    at: 50
+    context:
+      appVersion: 5.4.9
+    expectedToBeEnabled: true
+    expectedEvaluations:
+      flag:
+        ruleKey: unsupported
+
+  - description: The oldest supported version does not
+    environment: production
+    at: 50
+    context:
+      appVersion: 5.5.0
+    expectedToBeEnabled: false
+    expectedEvaluations:
+      flag:
+        ruleKey: everyone
+
+  - description: Staging supports from 5.6.0, so 5.5.0 updates there
+    environment: staging
+    at: 50
+    context:
+      appVersion: 5.5.0
+    expectedToBeEnabled: true
+    expectedEvaluations:
+      flag:
+        ruleKey: unsupported
+
+  - description: No app version to compare
+    environment: staging
+    at: 50
+    expectedToBeEnabled: false
+    expectedEvaluations:
+      flag:
+        ruleKey: everyone

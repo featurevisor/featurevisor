@@ -83,7 +83,7 @@ describe("instructions on Example 1", () => {
       namespaceCharacter: ".",
       extension: "yml",
       atomic: true,
-      counts: { feature: 45, segment: 29, scenario: 12 },
+      counts: { feature: 48, segment: 31, scenario: 12 },
     });
     expect((again.results[0] as Record<string, unknown>).hash).toBe(described.hash);
 

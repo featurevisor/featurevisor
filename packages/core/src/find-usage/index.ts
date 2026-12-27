@@ -1,3 +1,4 @@
+import { getComparisonReads } from "@featurevisor/expressions";
 import type {
   FeatureKey,
   SegmentKey,
@@ -22,6 +23,8 @@ import {
   segmentNode,
   variableNode,
 } from "../datasource/dependencies";
+import { getSchemaConditions, getSchemaDependencyRoots } from "../builder/schemas";
+import { getSchemaReadSources } from "../schemaReads";
 import { listTestSpecs } from "../list/scenarios";
 import { getCheckReferences } from "../tester/checks";
 import {
@@ -52,12 +55,16 @@ function addConditionUsage(
   leaves: ReturnType<typeof conditionLeaves>,
 ) {
   for (const leaf of leaves) {
-    if (typeof leaf === "string") usage.segments.add(leaf);
-    else if ("attribute" in leaf) usage.attributes.add(leaf.attribute.split(".")[0]);
-    else if ("variable" in leaf) {
-      if (leaf.feature) usage.features.add(leaf.feature);
-      else usage.variables?.add(leaf.variable);
-    } else if ("feature" in leaf) usage.features.add(leaf.feature);
+    if (typeof leaf === "string") {
+      usage.segments.add(leaf);
+      continue;
+    }
+    // Both sides of a comparison, so what `valueFrom` reads is used too.
+    for (const read of getComparisonReads(leaf)) {
+      if (read.kind === "attribute") usage.attributes.add(read.key.split(".")[0]);
+      else if (read.kind === "feature") usage.features.add(read.key);
+      else if (read.kind === "variable") usage.variables?.add(read.key);
+    }
   }
 }
 
@@ -226,6 +233,70 @@ export async function findAllUsageInSegments(deps: Dependencies): Promise<UsageI
   return result;
 }
 
+export interface UsageInSchemas {
+  [schemaKey: string]: {
+    features: Set<FeatureKey>;
+    segments: Set<SegmentKey>;
+    attributes: Set<AttributeKey>;
+    variables: Set<VariableKey>;
+  };
+}
+
+/**
+ * What each schema reads, in the conditions of its mutations and issues, its
+ * keywords and its issues' params, at any node: segments, attributes, features
+ * and global variables, with what those read in turn. Conditions on the value validated, `input`, read none of them.
+ */
+export async function findAllUsageInSchemas(deps: Dependencies): Promise<UsageInSchemas> {
+  const result: UsageInSchemas = {};
+  const datasource = deps.datasource as Partial<Dependencies["datasource"]>;
+  if (!datasource.listSchemas || !datasource.readSchema) return result;
+  const graph = await buildDependencyGraph(deps.datasource);
+  for (const key of await deps.datasource.listSchemas()) {
+    let schema: unknown;
+    try {
+      schema = await deps.datasource.readSchema(key);
+    } catch {
+      // Unreadable definitions are reported by lint, not here.
+      continue;
+    }
+    const usage = {
+      features: new Set<string>(),
+      segments: new Set<string>(),
+      attributes: new Set<string>(),
+      variables: new Set<string>(),
+    };
+    for (const conditions of getSchemaConditions(schema))
+      addConditionUsage(usage, conditionLeaves(conditions));
+    for (const { attribute, feature, variable } of getSchemaReadSources(schema)) {
+      if (typeof attribute === "string") usage.attributes.add(attribute.split(".")[0]);
+      else if (typeof feature === "string") usage.features.add(feature);
+      else if (typeof variable === "string") usage.variables.add(variable);
+    }
+    const roots = getSchemaDependencyRoots(schema);
+    if (roots.length > 0) {
+      const structural = await collectDependencyClosure(deps.datasource, roots, { graph });
+      structural.features.forEach((reference) => usage.features.add(reference));
+      structural.variables.forEach((reference) => usage.variables.add(reference));
+      structural.segments.forEach((reference) => usage.segments.add(reference));
+    }
+    await addReferencedSegmentUsage(deps, usage);
+    result[key] = usage;
+  }
+  return result;
+}
+
+/** The schemas whose conditions read a segment, attribute, feature or global variable. */
+function findSchemaUsage(
+  usageInSchemas: UsageInSchemas,
+  kind: keyof UsageInSchemas[string],
+  key: string,
+): string[] {
+  return Object.keys(usageInSchemas).filter((schemaKey) =>
+    usageInSchemas[schemaKey][kind].has(key),
+  );
+}
+
 export async function findFeatureUsage(
   usageInFeatures: UsageInFeatures,
   searchFeatureKey: FeatureKey,
@@ -290,6 +361,7 @@ export async function findUnusedSegments(
   deps: Dependencies,
   usageInFeatures: UsageInFeatures,
   usageInVariables: UsageInVariables = {},
+  usageInSchemas: UsageInSchemas = {},
 ): Promise<Set<SegmentKey>> {
   const { datasource } = deps;
   const unusedSegments = new Set<SegmentKey>();
@@ -306,6 +378,9 @@ export async function findUnusedSegments(
   }
   for (const [variableKey, usage] of Object.entries(usageInVariables)) {
     if (archived.variables.has(variableKey)) continue;
+    usage.segments.forEach((segmentKey) => usedSegmentKeys.add(segmentKey));
+  }
+  for (const usage of Object.values(usageInSchemas)) {
     usage.segments.forEach((segmentKey) => usedSegmentKeys.add(segmentKey));
   }
   for (const key of allSegmentKeys) {
@@ -329,6 +404,7 @@ export async function findUnusedAttributes(
   usageInFeatures: UsageInFeatures,
   usageInSegments: UsageInSegments,
   usageInVariables: UsageInVariables = {},
+  usageInSchemas: UsageInSchemas = {},
 ): Promise<Set<AttributeKey>> {
   const { datasource } = deps;
   const unusedAttributes = new Set<AttributeKey>();
@@ -352,6 +428,9 @@ export async function findUnusedAttributes(
   }
   for (const [variableKey, usage] of Object.entries(usageInVariables)) {
     if (archived.variables.has(variableKey)) continue;
+    usage.attributes.forEach((attributeKey) => usedAttributeKeys.add(attributeKey));
+  }
+  for (const usage of Object.values(usageInSchemas)) {
     usage.attributes.forEach((attributeKey) => usedAttributeKeys.add(attributeKey));
   }
 
@@ -399,14 +478,13 @@ export function assertFindUsageOptions(options: FindUsageOptions) {
   }
 }
 
+/** Whether a leaf reads the global variable, on either side of its comparison. */
+function readsVariable(leaf: unknown, key: string) {
+  return getComparisonReads(leaf).some((read) => read.kind === "variable" && read.key === key);
+}
+
 function requiresVariable(value: unknown, key: string) {
-  return conditionLeaves(value).some(
-    (required) =>
-      typeof required !== "string" &&
-      "variable" in required &&
-      !required.feature &&
-      required.variable === key,
-  );
+  return conditionLeaves(value).some((leaf) => readsVariable(leaf, key));
 }
 
 type MarkArchived = (type: "feature" | "segment" | "variable", key: string) => string;
@@ -423,22 +501,36 @@ async function findVariableReferenceSites(
   const aliasedBy = new Set<string>();
   const testChecks = new Set<string>();
   const requiredBySegments = new Set<string>();
+  const requiredBySchemas = new Set<string>();
   for (const key of await deps.datasource.listSegments()) {
     if (requiresVariable((await deps.datasource.readSegment(key)).conditions, variableKey))
       requiredBySegments.add(key);
   }
+  const datasource = deps.datasource as Partial<Dependencies["datasource"]>;
+  if (datasource.listSchemas && datasource.readSchema) {
+    for (const key of await deps.datasource.listSchemas()) {
+      let schema: unknown;
+      try {
+        schema = await deps.datasource.readSchema(key);
+      } catch {
+        // Unreadable definitions are reported by lint, not here.
+        continue;
+      }
+      if (
+        getSchemaConditions(schema).some((conditions) =>
+          requiresVariable(conditions, variableKey),
+        ) ||
+        getSchemaReadSources(schema).some(
+          ({ feature, variable }) => feature === undefined && variable === variableKey,
+        )
+      )
+        requiredBySchemas.add(key);
+    }
+  }
 
   for (const featureKey of await deps.datasource.listFeatures()) {
     const feature = await deps.datasource.readFeature(featureKey);
-    if (
-      definitionConditionLeaves(feature).some(
-        (leaf) =>
-          typeof leaf !== "string" &&
-          "variable" in leaf &&
-          !leaf.feature &&
-          leaf.variable === variableKey,
-      )
-    ) {
+    if (definitionConditionLeaves(feature).some((leaf) => readsVariable(leaf, variableKey))) {
       requiredByFeatures.add(featureKey);
     }
     const collect = (overrides: Record<string, VariableOverride[]> | undefined, site: string) => {
@@ -509,6 +601,7 @@ async function findVariableReferenceSites(
   return {
     overrideSites,
     requiredByFeatures,
+    requiredBySchemas,
     requiredBySegments,
     requiredByVariables,
     composedBy,
@@ -554,6 +647,7 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
   const usageInFeatures = await findAllUsageInFeatures(deps);
   const usageInSegments = await findAllUsageInSegments(deps);
   const usageInVariables = await findAllUsageInVariables(deps);
+  const usageInSchemas = await findAllUsageInSchemas(deps);
   const archived = await readArchivedKeys(deps);
   const mark: MarkArchived = (type, key) =>
     archived[type === "feature" ? "features" : type === "segment" ? "segments" : "variables"].has(
@@ -561,6 +655,25 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
     )
       ? `${key} ${colorize("(archived)", CLI_COLOR_DIM)}`
       : key;
+
+  /** Lists the schemas that read what is asked about, with their authors when asked. */
+  const printSchemas = async (subject: string, schemaKeys: string[]) => {
+    if (schemaKeys.length === 0) return;
+    console.log(CLI_FORMAT_BOLD, `${subject} is used in these schemas`);
+    console.log("");
+    for (const key of schemaKeys) {
+      if (options.authors) {
+        const entries = await datasource.listHistoryEntries("schema", key);
+        const authors = Array.from(new Set(entries.map((entry) => entry.author)));
+        console.log(
+          `  ${colorize("•", CLI_COLOR_CYAN)} ${key} ${colorize(`(Authors: ${authors.join(", ")})`, CLI_COLOR_DIM)}`,
+        );
+      } else {
+        console.log(`  ${colorize("•", CLI_COLOR_CYAN)} ${key}`);
+      }
+    }
+    console.log("");
+  };
 
   if (options.variable) {
     const usage = usageInVariables[options.variable];
@@ -592,6 +705,7 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
     const {
       overrideSites,
       requiredByFeatures,
+      requiredBySchemas,
       requiredBySegments,
       requiredByVariables,
       composedBy,
@@ -614,6 +728,7 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
         Array.from(requiredByVariables, (key) => mark("variable", key)),
         false,
       ],
+      ["Schemas", Array.from(requiredBySchemas), false],
       [
         "Conditions in segments",
         Array.from(requiredBySegments, (key) => mark("segment", key)),
@@ -647,6 +762,7 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
     const usedInSegments = Object.keys(usageInSegments).filter((key) =>
       usageInSegments[key].features?.has(options.feature!),
     );
+    const usedInSchemas = findSchemaUsage(usageInSchemas, "features", options.feature);
     if (usedInSegments.length) {
       console.log(CLI_FORMAT_BOLD, `Feature "${options.feature}" is used in these segments`);
       console.log("");
@@ -655,7 +771,12 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
       console.log("");
     }
 
-    if (usedInFeatures.size === 0 && usedInVariables.length === 0 && usedInSegments.length === 0) {
+    if (
+      usedInFeatures.size === 0 &&
+      usedInVariables.length === 0 &&
+      usedInSegments.length === 0 &&
+      usedInSchemas.length === 0
+    ) {
       console.log(CLI_FORMAT_GREEN, `Feature "${options.feature}" is not used by other entities.`);
     } else if (usedInFeatures.size > 0) {
       console.log(CLI_FORMAT_BOLD, `Feature "${options.feature}" is used in these features`);
@@ -692,6 +813,8 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
       console.log("");
     }
 
+    await printSchemas(`Feature "${options.feature}"`, usedInSchemas);
+
     return;
   }
 
@@ -704,6 +827,7 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
     const usedInSegments = Object.keys(usageInSegments).filter((key) =>
       usageInSegments[key].segments?.has(options.segment!),
     );
+    const usedInSchemas = findSchemaUsage(usageInSchemas, "segments", options.segment);
     if (usedInSegments.length) {
       console.log(CLI_FORMAT_BOLD, `Segment "${options.segment}" is used in these segments`);
       console.log("");
@@ -712,10 +836,15 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
       console.log("");
     }
 
-    if (usedInFeatures.size === 0 && usedInVariables.length === 0 && usedInSegments.length === 0) {
+    if (
+      usedInFeatures.size === 0 &&
+      usedInVariables.length === 0 &&
+      usedInSegments.length === 0 &&
+      usedInSchemas.length === 0
+    ) {
       console.log(
         CLI_FORMAT_GREEN,
-        `Segment "${options.segment}" is not used in any features, variables or segments.`,
+        `Segment "${options.segment}" is not used in any features, variables, segments or schemas.`,
       );
     } else if (usedInFeatures.size > 0) {
       console.log(CLI_FORMAT_BOLD, `Segment "${options.segment}" is used in these features`);
@@ -752,6 +881,8 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
       console.log("");
     }
 
+    await printSchemas(`Segment "${options.segment}"`, usedInSchemas);
+
     return;
   }
 
@@ -761,11 +892,17 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
     const usedInVariables = Object.keys(usageInVariables).filter((key) =>
       usageInVariables[key].attributes.has(options.attribute as string),
     );
+    const usedInSchemas = findSchemaUsage(usageInSchemas, "attributes", options.attribute);
 
-    if (usedIn.features.size === 0 && usedIn.segments.size === 0 && usedInVariables.length === 0) {
+    if (
+      usedIn.features.size === 0 &&
+      usedIn.segments.size === 0 &&
+      usedInVariables.length === 0 &&
+      usedInSchemas.length === 0
+    ) {
       console.log(
         CLI_FORMAT_GREEN,
-        `Attribute "${options.attribute}" is not used in any features, segments, or variables.`,
+        `Attribute "${options.attribute}" is not used in any features, segments, variables or schemas.`,
       );
 
       return;
@@ -858,12 +995,19 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
       console.log("");
     }
 
+    await printSchemas(`Attribute "${options.attribute}"`, usedInSchemas);
+
     return;
   }
 
   // unused segments
   if (options.unusedSegments) {
-    const unusedSegments = await findUnusedSegments(deps, usageInFeatures, usageInVariables);
+    const unusedSegments = await findUnusedSegments(
+      deps,
+      usageInFeatures,
+      usageInVariables,
+      usageInSchemas,
+    );
 
     if (unusedSegments.size === 0) {
       console.log(CLI_FORMAT_GREEN, "No unused segments found.");
@@ -895,6 +1039,7 @@ export async function findUsageInProject(deps: Dependencies, options: FindUsageO
       usageInFeatures,
       usageInSegments,
       usageInVariables,
+      usageInSchemas,
     );
 
     if (unusedAttributes.size === 0) {

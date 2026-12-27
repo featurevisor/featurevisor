@@ -1,0 +1,25 @@
+description: The cart total from which shipping is free, in cents
+
+tags:
+  - all
+
+metadata:
+  owner: checkout-team
+
+type: integer
+
+defaultValue: 5000
+
+overrides:
+  staging:
+    - key: staging
+      conditions: "*"
+      value: 1000
+
+  production:
+    - key: netherlands
+      conditions:
+        attribute: country
+        operator: equals
+        value: nl
+      value: 4000

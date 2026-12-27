@@ -1,0 +1,26 @@
+feature: showCookieBanner
+
+assertions:
+  - description: Enabled for users in the Netherlands at bucket position 10
+    at: 10
+    context:
+      country: nl
+    expectedToBeEnabled: true
+
+  - description: Enabled for users in the Netherlands at bucket position 70
+    at: 70
+    context:
+      country: nl
+    expectedToBeEnabled: true
+
+  - description: Disabled for users in the United States
+    at: 90
+    context:
+      country: us
+    expectedToBeEnabled: false
+
+  - description: Disabled for users in Canada
+    at: 90
+    context:
+      country: ca
+    expectedToBeEnabled: false

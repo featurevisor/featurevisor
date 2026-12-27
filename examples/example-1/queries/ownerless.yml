@@ -1,0 +1,6 @@
+description: Features nobody owns yet, which every feature should have
+
+query: |
+  FROM features
+  WHERE owner notExists
+  SELECT key, description

@@ -48,7 +48,7 @@ variablesSchema:
 
 | Type      | Notes                                                            |
 | --------- | ---------------------------------------------------------------- |
-| `string`  | optionally `format: date-time` or `format: semver`               |
+| `string`  | optionally with a `format`, such as `date-time` or `semver`      |
 | `boolean` |                                                                  |
 | `integer` |                                                                  |
 | `number`  | whole numbers and decimals                                       |
@@ -56,9 +56,9 @@ variablesSchema:
 | `object`  | `properties` may nest, unlike attributes                         |
 | `json`    | a JSON document stored as a string, decoded by `getVariableJSON` |
 
-Constraints follow JSON Schema: `enum`, `const`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `items`, `minItems`, `maxItems`, `uniqueItems`, `properties`, `required`, `additionalProperties` and `oneOf`. An object without `properties` has no required keys. `double`, `date` and `semver` are no longer types ([attributes.md](attributes.md#removed-types)).
+Constraints follow JSON Schema: `enum`, `const`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` on an integer, `dependentRequired`, `minLength`, `maxLength`, `pattern`, `items`, `minItems`, `maxItems`, `uniqueItems`, `properties`, `required`, `additionalProperties` and `oneOf`. An object without `properties` has no required keys. `double`, `date` and `semver` are no longer types ([attributes.md](attributes.md#removed-types)).
 
-`format: date-time` validates stored timestamps during lint. Date-time variables compare only with `before`, `after` and the presence operators in conditions. Plain strings can also use `before` and `after`.
+`format: date-time` validates stored timestamps during lint. The other formats are `date` and `semver`. There is none for email addresses, links or IDs: write a `pattern`, in a reusable schema when several places need it. Variables with `date-time` or `date` compare only with `before`, `after` and the presence operators in conditions. Plain strings can also use `before` and `after`.
 
 Applications read `number` variables with `getVariableNumber` in JavaScript, Python, Ruby, PHP and Elixir, and with `getVariableDouble` in Java, Kotlin, Swift, Go and Rust.
 
@@ -131,7 +131,7 @@ rules:
           value: red
 ```
 
-Each entry needs `conditions` and exactly one of `value` or `mutate`. Conditions take every leaf kind. A stable `key` is recommended. Feature variable overrides are flat: nesting and `continue` exist only for global variables.
+Each entry needs `conditions` and exactly one of `value` or `mutate`. Conditions take every leaf kind but `input`, which only a schema's mutations and issues take. A stable `key` is recommended. Feature variable overrides are flat: nesting and `continue` exist only for global variables.
 
 Precedence for a variable: force entry, then the matched rule's overrides and `variables`, then the selected variation's overrides and `variables`, then `defaultValue`.
 
@@ -169,6 +169,8 @@ variablesSchema:
 ```
 
 `npx featurevisor list --schemas --json` lists existing schemas. Lint checks every value against the resolved schema.
+
+A schema file can also reach applications, which validate their own data against it with `@featurevisor/schemas` ([schemas-runtime.md](schemas-runtime.md)). For that it can carry `tags`, `annotations`, `messages`, `mutations`, at the root listed by environment in a project with environments, and `issues`. A variable cannot use a schema with `mutations` or `issues`, at its root or anywhere inside, since a variable's schema, values and type stay the same in every environment and for everyone. Lint fails at the variable, so give it a schema that does not vary.
 
 ## Mutations
 

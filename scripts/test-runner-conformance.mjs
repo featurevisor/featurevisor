@@ -13,7 +13,12 @@ const temporary = mkdtempSync(join(tmpdir(), "featurevisor-runner-conformance-")
 const selected = process.argv.slice(2);
 const runners = {
   javascript: { cwd: root, command: process.execPath, args: [join(root, "packages/cli/bin.js")] },
-  go: { cwd: join(workspace, "featurevisor-go"), command: "go", args: ["run", "cmd/main.go"] },
+  go: {
+    cwd: join(workspace, "featurevisor-go/schemas"),
+    command: "go",
+    args: ["run", "./cmd/featurevisor"],
+    env: { GOWORK: "off" },
+  },
   swift: {
     cwd: join(workspace, "featurevisor-swift2"),
     command: "swift",
@@ -25,7 +30,7 @@ const runners = {
     args: [
       "-q",
       "-pl",
-      "featurevisor-sdk",
+      "featurevisor-schemas",
       "exec:java",
       "-Dexec.mainClass=com.featurevisor.cli.CLI",
     ],
@@ -45,11 +50,25 @@ const runners = {
   rust: {
     cwd: join(workspace, "featurevisor-rust"),
     command: "cargo",
-    args: ["run", "--quiet", "--features", "cli", "--bin", "featurevisor", "--"],
+    args: [
+      "run",
+      "--quiet",
+      "-p",
+      "featurevisor-schemas",
+      "--features",
+      "cli",
+      "--bin",
+      "featurevisor",
+      "--",
+    ],
   },
-  elixir: { cwd: join(workspace, "featurevisor-elixir"), command: "./featurevisor", args: [] },
+  elixir: {
+    cwd: join(workspace, "featurevisor-elixir/schemas"),
+    command: "./featurevisor",
+    args: [],
+  },
   dart: {
-    cwd: join(workspace, "featurevisor-dart/packages/featurevisor"),
+    cwd: join(workspace, "featurevisor-dart/packages/featurevisor_schemas"),
     command: "dart",
     args: ["run", "bin/featurevisor.dart"],
   },
@@ -320,6 +339,253 @@ function comparable(report) {
       }))
       .sort((a, b) => a.source.localeCompare(b.source)),
   };
+}
+
+/** Schema specs, which runners validate with their schemas package, as the JavaScript CLI does. */
+function schemaSpecsFixture() {
+  const project = fixture("schema specs");
+  write(project, "segments/business.json", {
+    description: "Business accounts",
+    conditions: [{ attribute: "plan", operator: "equals", value: "business" }],
+  });
+  write(project, "attributes/plan.json", { description: "Plan", type: "string" });
+  write(project, "targets/forms.json", {
+    description: "Forms",
+    includeSchemas: ["signUp", "address", "team"],
+  });
+  write(project, "schemas/address.json", {
+    description: "An address",
+    tags: ["all"],
+    type: "object",
+    properties: { street: { type: "string" }, city: { type: "string", minLength: 1 } },
+    required: ["city"],
+  });
+  write(project, "schemas/signUp.json", {
+    description: "A sign up form",
+    tags: ["all"],
+    type: "object",
+    properties: {
+      accountType: { type: "string", enum: ["personal", "business"] },
+      displayName: { type: "string", minLength: 2, annotations: { title: "Display name" } },
+      taxId: { type: "string", pattern: "^[A-Z]{2}[0-9]{9}$" },
+      address: { schema: "address" },
+    },
+    required: ["accountType", "displayName"],
+    mutations: [
+      {
+        key: "business",
+        conditions: [{ input: "accountType", operator: "equals", value: "business" }],
+        mutate: { "required:appendUnique": "taxId" },
+      },
+      {
+        key: "businessPlan",
+        conditions: ["business"],
+        mutate: { "properties.displayName.maxLength": 10 },
+      },
+    ],
+    issues: [
+      {
+        key: "noAda",
+        conditions: [{ input: "displayName", operator: "equals", value: "Ada" }],
+        path: "displayName",
+        message: "Pick another name",
+      },
+    ],
+  });
+  // Read from a flag and a variable, which a spec's sticky values stand in for.
+  write(project, "attributes/userId.json", { description: "User", type: "string" });
+  write(project, "variables/longestName.json", {
+    description: "How long a name can be",
+    type: "integer",
+    defaultValue: 5,
+  });
+  write(project, "features/strictNames.json", {
+    description: "Asks for longer names",
+    tags: ["all"],
+    bucketBy: "userId",
+    rules: { production: [{ key: "everyone", conditions: "*", percentage: 0 }] },
+  });
+  write(project, "schemas/team.json", {
+    description: "A team and its members",
+    tags: ["all"],
+    type: "object",
+    properties: {
+      name: { type: "string", maxLength: { variable: "longestName" }, blank: "absent", trim: true },
+      members: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            email: { type: "string" },
+            role: { type: "string", enum: ["owner", "member"] },
+            phone: { type: "string" },
+          },
+          required: ["email"],
+          mutations: [
+            {
+              key: "owner",
+              conditions: [{ input: "role", operator: "equals", value: "owner" }],
+              mutate: { "required:appendUnique": "phone" },
+            },
+          ],
+        },
+      },
+    },
+    required: ["name"],
+    mutations: [
+      {
+        key: "strict",
+        conditions: [{ feature: "strictNames" }],
+        mutate: { "properties.name.minLength": 4 },
+      },
+    ],
+  });
+  const forms = { environment: "production", target: "forms" };
+  write(project, "tests/team.spec.json", {
+    schema: "team",
+    assertions: [
+      {
+        ...forms,
+        description: "The variable's own limit, for a name as it is read",
+        value: { name: "  Ada  " },
+        expectedToBeValid: true,
+        expectedConstraints: [{ path: ["name"], required: true, maxLength: 5 }],
+      },
+      {
+        ...forms,
+        description: "Sticky values",
+        stickyFeatures: { strictNames: { enabled: true } },
+        stickyVariables: { longestName: 2 },
+        value: { name: "Ada" },
+        expectedIssues: [
+          { path: ["name"], code: "minLength", mutation: "strict" },
+          { path: ["name"], code: "maxLength", params: { maxLength: 2 } },
+        ],
+      },
+      {
+        ...forms,
+        description: "Each row's own constraints",
+        value: { name: "", members: [{ role: "owner" }, { role: "member", email: "a@b.co" }] },
+        expectedConstraints: [
+          { path: ["members", 0, "phone"], required: true },
+          { path: ["members", 1, "phone"], required: false },
+        ],
+        expectedIssues: [
+          { path: ["name"], code: "required" },
+          { path: ["members", 0, "email"], code: "required" },
+          { path: ["members", 0, "phone"], code: "required", mutation: "owner" },
+        ],
+      },
+      {
+        ...forms,
+        description: "A wrong constraint fails",
+        value: {},
+        expectedConstraints: [{ path: ["name"], step: 1, maxLength: 4, required: false }],
+      },
+      {
+        ...forms,
+        description: "A path that names nothing fails, and a row a form can add does not",
+        value: { name: "Ada" },
+        expectedConstraints: [
+          { path: ["members", 3, "phone"], required: false },
+          { path: ["nmae"], required: false },
+          { path: ["members", 0, "phnoe"], multiple: false },
+        ],
+      },
+      {
+        environment: "production",
+        description: "Every schema is there without a target",
+        value: { name: "Ada" },
+        expectedToBeValid: true,
+      },
+    ],
+  });
+  write(project, "schemas/guests.json", {
+    description: "The guests of a booking, a list itself",
+    type: "array",
+    items: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["adult", "child"] },
+        age: { type: "integer", excluded: true },
+      },
+      mutations: [
+        {
+          key: "child",
+          conditions: [{ input: "kind", operator: "equals", value: "child" }],
+          mutate: { "properties.age.excluded": false },
+        },
+      ],
+    },
+  });
+  write(project, "tests/guests.spec.json", {
+    schema: "guests",
+    assertions: [
+      {
+        environment: "production",
+        value: [{ kind: "child", age: 7 }, { kind: "adult" }],
+        expectedExcluded: [[1, "age"]],
+      },
+      {
+        environment: "production",
+        description: "A row's excluded field nobody expected fails",
+        value: [{ kind: "adult" }, { kind: "adult" }],
+        expectedExcluded: [[1, "age"]],
+      },
+    ],
+  });
+  write(project, "tests/signUp.spec.json", {
+    schema: "signUp",
+    assertions: [
+      {
+        ...forms,
+        value: { accountType: "personal", displayName: "Grace" },
+        expectedToBeValid: true,
+      },
+      {
+        ...forms,
+        description: "A business needs a tax ID",
+        value: { accountType: "business", displayName: "G" },
+        expectedIssues: [
+          {
+            path: ["displayName"],
+            code: "minLength",
+            params: { minLength: 2, title: "Display name" },
+          },
+          { path: ["taxId"], code: "required", mutation: "business" },
+        ],
+      },
+      {
+        ...forms,
+        value: { accountType: "personal", displayName: "Ada" },
+        expectedIssues: [{ path: ["displayName"], code: "refine", message: "Pick another name" }],
+      },
+      {
+        ...forms,
+        description: "The context a segment reads",
+        context: { plan: "business" },
+        value: { accountType: "personal", displayName: "Grace Hopper" },
+        expectedIssues: [{ path: ["displayName"], code: "maxLength", mutation: "businessPlan" }],
+      },
+      {
+        ...forms,
+        matrix: { accountType: ["personal", "other"] },
+        value: {
+          accountType: "${{ accountType }}",
+          displayName: "Grace",
+          address: { street: "Main" },
+        },
+        expectedIssues: [{ path: ["address", "city"], code: "required" }],
+      },
+      {
+        ...forms,
+        description: "A wrong expectation fails",
+        value: { accountType: "personal" },
+        expectedToBeValid: true,
+      },
+    ],
+  });
+  return project;
 }
 
 function collisionFixture() {
@@ -722,6 +988,16 @@ try {
     checks: [{ feature: "checkout", enabled: true }],
     unexpectedProperty: true,
   });
+  const schemaProject = schemaSpecsFixture();
+  const schemaBaseline = execute("javascript", schemaProject, []);
+  assert.equal(schemaBaseline.passed, false);
+  const schemaCases = (key) =>
+    schemaBaseline.results
+      .find((spec) => spec.type === "schema" && spec.key === key)
+      .cases.map((testCase) => testCase.passed);
+  assert.deepEqual(schemaCases("signUp"), [true, true, true, true, true, false, false]);
+  assert.deepEqual(schemaCases("team"), [true, true, true, false, false, true]);
+  assert.deepEqual(schemaCases("guests"), [true, false]);
   const baseline = execute("javascript", project, ["--coverage", "--uncovered"]);
   assert.equal(baseline.passed, false);
   assert.deepEqual(baseline.summary.assertions, { passed: 4, failed: 2 });
@@ -730,6 +1006,11 @@ try {
     { set: null, features: ["unused"], variables: ["unusedValue"] },
   ]);
   for (const name of names) {
+    assert.deepEqual(
+      comparable(execute(name, schemaProject, [])),
+      comparable(schemaBaseline),
+      `${name}: schema specs differ`,
+    );
     for (const { project, baseline } of dependentProjects) {
       const dependentReport = execute(name, project, ["--coverage"]);
       assert.deepEqual(
@@ -966,7 +1247,7 @@ try {
     );
     assert.equal(implicitSet.results[0].set, "staging");
     console.log(
-      `✓ ${name}: example-1 (including C locale), example-test-environments, example-composition, dependent segments with and without environments, ${semverProject.comparisons} version comparisons, typed assertion failures, authored specs, preflight, matrix identities, exact reruns, coverage and sets`,
+      `✓ ${name}: example-1 (including C locale), example-test-environments, example-composition, dependent segments with and without environments, ${semverProject.comparisons} version comparisons, typed assertion failures, authored specs, schema specs, preflight, matrix identities, exact reruns, coverage and sets`,
     );
   }
   console.log(`Runner conformance passed for ${names.length} runners.`);

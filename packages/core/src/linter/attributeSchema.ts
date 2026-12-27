@@ -5,6 +5,7 @@ import type { ProjectConfig } from "../config";
 import { countZodSchema, valueZodSchema, refineArrayItems, refineMinimumMaximum } from "./schema";
 import { getMetadataZodSchema, requiredMetadataChecks } from "./metadataSchema";
 import {
+  formatValueMessage,
   refineRemovedSchemaType,
   schemaFormatZodSchema,
   schemaTypeZodSchema,
@@ -70,9 +71,11 @@ function literalIssue(
     (SCHEMA_FORMATS as readonly string[]).includes(schema.format as string) &&
     !valueMatchesFormat(schema.format, value)
   ) {
-    return schema.format === "date-time"
-      ? `${label} (${JSON.stringify(value)}) is not a portable ISO 8601 timestamp for format: date-time.`
-      : `${label} (${JSON.stringify(value)}) is not a version the version operators can compare, for format: semver.`;
+    if (schema.format === "date-time")
+      return `${label} (${JSON.stringify(value)}) is not a portable ISO 8601 timestamp for format: date-time.`;
+    if (schema.format === "semver")
+      return `${label} (${JSON.stringify(value)}) is not a version the version operators can compare, for format: semver.`;
+    return `${label} (${JSON.stringify(value)}) is not valid for format: ${schema.format}. ${formatValueMessage(schema.format)}`;
   }
   return null;
 }
@@ -117,6 +120,7 @@ function refineAttributeFormat(schema: AttributeSchemaLike, ctx: z.RefinementCtx
   }
 }
 
+/** String lengths and patterns at one node, as its child nodes run it themselves. */
 function refineAttributeStringLengthPattern(
   schema: AttributeSchemaLike,
   pathPrefix: (string | number)[],
@@ -214,44 +218,6 @@ function refineAttributeStringLengthPattern(
           message: `Enum value at index ${index} does not match \`pattern\`.`,
           path: [...pathPrefix, "enum", index],
         });
-      }
-    });
-  }
-
-  if (schema.items && typeof schema.items === "object") {
-    refineAttributeStringLengthPattern(
-      schema.items as AttributeSchemaLike,
-      [...pathPrefix, "items"],
-      ctx,
-    );
-  }
-
-  if (schema.properties && typeof schema.properties === "object") {
-    for (const key of Object.keys(schema.properties)) {
-      refineAttributeStringLengthPattern(
-        schema.properties[key] as AttributeSchemaLike,
-        [...pathPrefix, "properties", key],
-        ctx,
-      );
-    }
-  }
-
-  if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-    refineAttributeStringLengthPattern(
-      schema.additionalProperties as AttributeSchemaLike,
-      [...pathPrefix, "additionalProperties"],
-      ctx,
-    );
-  }
-
-  if (schema.oneOf && Array.isArray(schema.oneOf)) {
-    schema.oneOf.forEach((branch, index) => {
-      if (branch && typeof branch === "object") {
-        refineAttributeStringLengthPattern(
-          branch as AttributeSchemaLike,
-          [...pathPrefix, "oneOf", index],
-          ctx,
-        );
       }
     });
   }

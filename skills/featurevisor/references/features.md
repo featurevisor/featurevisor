@@ -27,21 +27,21 @@ rules:
 
 Examples use the default scaffold without environments.
 
-| Property                 | Required | Notes                                                                          |
-| ------------------------ | -------- | ------------------------------------------------------------------------------ |
-| `description`            | yes      |                                                                                |
-| `bucketBy`               | yes      | attribute, list of attributes, or `{ or: [...] }`                              |
-| `rules`                  | yes      | ordered list, or a map of environment to list when environments are configured |
-| `conditions`             | no       | root gate ([conditions.md](conditions.md#root-gates))                          |
-| `force`                  | no       | ordered list, or an environment map                                            |
-| `variations`             | no       | A/B test values with weights                                                   |
-| `variablesSchema`        | no       | feature variables ([variables-schemas.md](variables-schemas.md))               |
-| `disabledVariationValue` | no       | variation returned while disabled, instead of `null`                           |
-| `tags`                   | no       | must be declared in the project configuration                                  |
-| `expose`                 | no       | boolean or tag list, or an environment map                                     |
-| `deprecated`             | no       | still evaluated, SDKs log a warning                                            |
-| `archived`               | no       | left out of every datafile                                                     |
-| `promotable`             | no       | `false` protects the destination during Set promotions                         |
+| Property                 | Required                  | Notes                                                                                                                                                             |
+| ------------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `description`            | yes                       |                                                                                                                                                                   |
+| `bucketBy`               | yes                       | attribute, list of attributes, or `{ or: [...] }`                                                                                                                 |
+| `rules`                  | yes, without environments | ordered list, or a map of environment to list when environments are configured. With environments it may be left out, and the feature is off in every environment |
+| `conditions`             | no                        | root gate ([conditions.md](conditions.md#root-gates))                                                                                                             |
+| `force`                  | no                        | ordered list, or an environment map                                                                                                                               |
+| `variations`             | no                        | A/B test values with weights                                                                                                                                      |
+| `variablesSchema`        | no                        | feature variables ([variables-schemas.md](variables-schemas.md))                                                                                                  |
+| `disabledVariationValue` | no                        | variation returned while disabled, instead of `null`                                                                                                              |
+| `tags`                   | no                        | must be declared in the project configuration                                                                                                                     |
+| `expose`                 | no                        | boolean or tag list, or an environment map                                                                                                                        |
+| `deprecated`             | no                        | still evaluated, SDKs log a warning                                                                                                                               |
+| `archived`               | no                        | left out of every datafile                                                                                                                                        |
+| `promotable`             | no                        | `false` protects the destination during Set promotions                                                                                                            |
 
 ## Bucketing
 

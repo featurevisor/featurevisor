@@ -9,11 +9,14 @@ import type {
   FeatureAssertion,
   SegmentAssertion,
   Target,
+  Query,
   Schema,
   ParsedVariable,
   TestVariable,
   VariableAssertion,
   TestScenario,
+  TestSchema,
+  SchemaAssertion,
   ScenarioAssertion,
   Test,
   TestCheckReference,
@@ -31,11 +34,17 @@ import { FeaturevisorCLIError } from "../error";
 import {
   getFeatureAssertionsFromMatrix,
   getMatrixCombinations,
+  getSchemaAssertionsFromMatrix,
   getSegmentAssertionsFromMatrix,
   getVariableAssertionsFromMatrix,
 } from "./matrix";
 import { assertProjectSetJsonSelection, getProjectSetExecutions, printSetHeader } from "../sets";
-import { getTargetFeatureKeys, getTargetVariableKeys, resolveTargets } from "../targeting";
+import {
+  getTargetFeatureKeys,
+  getTargetsSchemaKeys,
+  getTargetVariableKeys,
+  resolveTargets,
+} from "../targeting";
 import { resolveForEnvironment } from "../builder/environments";
 import { writesEnvironment } from "../config/environmentSettings";
 import {
@@ -50,6 +59,7 @@ import {
 import { getCheckReferences } from "../tester/checks";
 import { compileConditions, walkConditionLeaves } from "../datasource/conditions";
 import { listTestSpecs } from "./scenarios";
+import { createSpecRefusals, getCaseRefusal, type SpecRefusal } from "./specRefusals";
 import {
   DEADLINE_STATUS_FILTERS,
   getDeadlineClock,
@@ -63,6 +73,8 @@ import {
 } from "../metadata";
 import type { DeadlineClock } from "../metadata";
 import { suggestKey } from "../linter/diagnostics";
+import { printSchemaMessages } from "./schemaMessages";
+import { getLargestSchemas } from "./datafileSchemas";
 
 function listValues(value: unknown): string[] {
   if (value === undefined) return [];
@@ -296,6 +308,8 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
     entityKeys = await datasource.listTargets();
   } else if (entityType === "variable") {
     entityKeys = await datasource.listVariables();
+  } else if (entityType === "query") {
+    entityKeys = await datasource.listQueries();
   }
 
   if (entityKeys.length === 0) {
@@ -333,7 +347,25 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
     targetVariableKeys = await getTargetVariableKeys(datasource, targets);
   }
 
+  // Schemas a target delivers, with the schemas they reference.
+  let targetSchemaKeys: Set<string> | undefined;
+  if (entityType === "schema" && options.target) {
+    const targets = await resolveTargets(datasource, options.target, { defaultToAll: false });
+    const schemasByKey: Record<string, Schema> = {};
+    for (const schemaKey of entityKeys)
+      schemasByKey[schemaKey] = await datasource.readSchema(schemaKey);
+    targetSchemaKeys = new Set(getTargetsSchemaKeys(targets, entityKeys, schemasByKey));
+  }
+
   const metadataFilters = getMetadataFilters(options);
+  // Specs `test` runs, and those native runners list to run, are first held to lint's rules,
+  // unless the build inflates the project, when they may name definitions lint never sees.
+  const specRefusals =
+    entityType === "test" &&
+    (options.refuseInvalidSpecs || options.executionProtocol) &&
+    !options.inflate
+      ? createSpecRefusals(deps)
+      : undefined;
 
   async function initializeEntitiesWithTests() {
     if (entitiesWithTestsInitialized) {
@@ -363,6 +395,8 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
       entity = (await datasource.readTarget(key)) as T;
     } else if (entityType === "variable") {
       entity = (await datasource.readVariable(key)) as T;
+    } else if (entityType === "query") {
+      entity = (await datasource.readQuery(key)) as T;
     }
 
     if (entityType !== "test") {
@@ -584,6 +618,14 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
           continue;
         }
       }
+    } else if (entityType === "schema") {
+      if (targetSchemaKeys && !targetSchemaKeys.has(key)) continue;
+
+      if (options.tag) {
+        const tags = Array.isArray(options.tag) ? options.tag : [options.tag];
+        const schemaTags = (entity as Schema).tags || [];
+        if (!tags.every((tag) => schemaTags.includes(tag))) continue;
+      }
     } else if (entityType === "segment") {
       // --with-tests
       if (options.withTests) {
@@ -608,14 +650,20 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
         (test as TestFeature).feature ||
         (test as TestSegment).segment ||
         (test as TestVariable).variable ||
-        (test as TestScenario).scenario;
+        (test as TestScenario).scenario ||
+        (test as unknown as TestSchema).schema;
       const testEntityType = (test as TestSegment).segment
         ? "segment"
         : (test as TestVariable).variable
           ? "variable"
           : (test as TestScenario).scenario
             ? "scenario"
-            : "feature";
+            : (test as unknown as TestSchema).schema
+              ? "schema"
+              : "feature";
+      // A runner that validates with a schemas package asks for schema specs with --with-schemas.
+      if (options.executionProtocol && testEntityType === "schema" && !options.withSchemas)
+        continue;
       let testAssertions = test.assertions;
       const set =
         typeof options.set === "string"
@@ -639,80 +687,34 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
         continue;
       }
 
-      if (testEntityType === "feature") {
+      // A spec lint refuses could mean anything, such as a matrix value it does not have, so it
+      // is listed with what lint says, and each of its cases fails with that, evaluating nothing.
+      let refusal: SpecRefusal[] | undefined;
+      if (specRefusals && !(keyRegex && !keyRegex.test(testEntityKey))) {
+        const found = await specRefusals(key, testEntityType === "scenario");
+        if (found.length > 0) refusal = found;
+      }
+      if (refusal && !Array.isArray(testAssertions))
+        testAssertions = [] as unknown as typeof testAssertions;
+
+      if (testEntityType === "feature" && !refusal) {
         assertNoRemovedSticky(testAssertions as FeatureAssertion[], key);
       }
 
       // --apply-matrix
+      const authoredAssertions = testAssertions;
       if (applyMatrix) {
-        if (testEntityType === "feature") {
-          let assertionsAfterApplyingMatrix: FeatureAssertion[] = [];
-          for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
-            const authoredAssertion = testAssertions[aIndex] as FeatureAssertion;
-            const matrixValues = authoredAssertion.matrix
-              ? getMatrixCombinations(authoredAssertion.matrix)
-              : [{}];
-            const processedAssertions = getFeatureAssertionsFromMatrix(
-              aIndex,
-              authoredAssertion,
-            ).map((assertion, matrixIndex) => ({
-              ...assertion,
-              _case: getTestCaseMetadata(
-                set,
-                testEntityType,
-                key,
-                authoredAssertion,
-                aIndex,
-                authoredAssertion.matrix ? matrixIndex : null,
-                matrixValues[matrixIndex],
-              ),
-            }));
-            assertionsAfterApplyingMatrix =
-              assertionsAfterApplyingMatrix.concat(processedAssertions);
-          }
-
-          testAssertions = assertionsAfterApplyingMatrix;
-        } else if (testEntityType === "segment") {
-          let assertionsAfterApplyingMatrix: SegmentAssertion[] = [];
-          for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
-            const authoredAssertion = testAssertions[aIndex] as SegmentAssertion;
-            const matrixValues = authoredAssertion.matrix
-              ? getMatrixCombinations(authoredAssertion.matrix)
-              : [{}];
-            const processedAssertions = getSegmentAssertionsFromMatrix(
-              aIndex,
-              authoredAssertion,
-            ).map((assertion, matrixIndex) => ({
-              ...assertion,
-              _case: getTestCaseMetadata(
-                set,
-                testEntityType,
-                key,
-                authoredAssertion,
-                aIndex,
-                authoredAssertion.matrix ? matrixIndex : null,
-                matrixValues[matrixIndex],
-              ),
-            }));
-            assertionsAfterApplyingMatrix =
-              assertionsAfterApplyingMatrix.concat(processedAssertions);
-          }
-
-          testAssertions = assertionsAfterApplyingMatrix;
-        } else if (testEntityType === "variable" || testEntityType === "scenario") {
-          let assertionsAfterApplyingMatrix: Array<VariableAssertion | ScenarioAssertion> = [];
-          for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
-            const authoredAssertion = testAssertions[aIndex] as
-              | VariableAssertion
-              | ScenarioAssertion;
-            const matrixValues = authoredAssertion.matrix
-              ? getMatrixCombinations(authoredAssertion.matrix)
-              : [{}];
-            assertionsAfterApplyingMatrix = assertionsAfterApplyingMatrix.concat(
-              getVariableAssertionsFromMatrix(
+        try {
+          if (testEntityType === "feature") {
+            let assertionsAfterApplyingMatrix: FeatureAssertion[] = [];
+            for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
+              const authoredAssertion = testAssertions[aIndex] as FeatureAssertion;
+              const matrixValues = authoredAssertion.matrix
+                ? getMatrixCombinations(authoredAssertion.matrix)
+                : [{}];
+              const processedAssertions = getFeatureAssertionsFromMatrix(
                 aIndex,
                 authoredAssertion,
-                testEntityType === "scenario" ? "scenario" : "assertion",
               ).map((assertion, matrixIndex) => ({
                 ...assertion,
                 _case: getTestCaseMetadata(
@@ -724,10 +726,101 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
                   authoredAssertion.matrix ? matrixIndex : null,
                   matrixValues[matrixIndex],
                 ),
-              })),
-            );
+              }));
+              assertionsAfterApplyingMatrix =
+                assertionsAfterApplyingMatrix.concat(processedAssertions);
+            }
+
+            testAssertions = assertionsAfterApplyingMatrix;
+          } else if (testEntityType === "segment") {
+            let assertionsAfterApplyingMatrix: SegmentAssertion[] = [];
+            for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
+              const authoredAssertion = testAssertions[aIndex] as SegmentAssertion;
+              const matrixValues = authoredAssertion.matrix
+                ? getMatrixCombinations(authoredAssertion.matrix)
+                : [{}];
+              const processedAssertions = getSegmentAssertionsFromMatrix(
+                aIndex,
+                authoredAssertion,
+              ).map((assertion, matrixIndex) => ({
+                ...assertion,
+                _case: getTestCaseMetadata(
+                  set,
+                  testEntityType,
+                  key,
+                  authoredAssertion,
+                  aIndex,
+                  authoredAssertion.matrix ? matrixIndex : null,
+                  matrixValues[matrixIndex],
+                ),
+              }));
+              assertionsAfterApplyingMatrix =
+                assertionsAfterApplyingMatrix.concat(processedAssertions);
+            }
+
+            testAssertions = assertionsAfterApplyingMatrix;
+          } else if (testEntityType === "variable" || testEntityType === "scenario") {
+            let assertionsAfterApplyingMatrix: Array<VariableAssertion | ScenarioAssertion> = [];
+            for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
+              const authoredAssertion = testAssertions[aIndex] as
+                | VariableAssertion
+                | ScenarioAssertion;
+              const matrixValues = authoredAssertion.matrix
+                ? getMatrixCombinations(authoredAssertion.matrix)
+                : [{}];
+              assertionsAfterApplyingMatrix = assertionsAfterApplyingMatrix.concat(
+                getVariableAssertionsFromMatrix(
+                  aIndex,
+                  authoredAssertion,
+                  testEntityType === "scenario" ? "scenario" : "assertion",
+                ).map((assertion, matrixIndex) => ({
+                  ...assertion,
+                  _case: getTestCaseMetadata(
+                    set,
+                    testEntityType,
+                    key,
+                    authoredAssertion,
+                    aIndex,
+                    authoredAssertion.matrix ? matrixIndex : null,
+                    matrixValues[matrixIndex],
+                  ),
+                })),
+              );
+            }
+            testAssertions = assertionsAfterApplyingMatrix;
+          } else if (testEntityType === "schema") {
+            let assertionsAfterApplyingMatrix: SchemaAssertion[] = [];
+            for (let aIndex = 0; aIndex < testAssertions.length; aIndex++) {
+              const authoredAssertion = testAssertions[aIndex] as unknown as SchemaAssertion;
+              const matrixValues = authoredAssertion.matrix
+                ? getMatrixCombinations(authoredAssertion.matrix)
+                : [{}];
+              assertionsAfterApplyingMatrix = assertionsAfterApplyingMatrix.concat(
+                getSchemaAssertionsFromMatrix(aIndex, authoredAssertion).map(
+                  (assertion, matrixIndex) => ({
+                    ...assertion,
+                    _case: getTestCaseMetadata(
+                      set,
+                      testEntityType,
+                      key,
+                      authoredAssertion as never,
+                      aIndex,
+                      authoredAssertion.matrix ? matrixIndex : null,
+                      matrixValues[matrixIndex],
+                    ),
+                  }),
+                ),
+              );
+            }
+            testAssertions = assertionsAfterApplyingMatrix as unknown as typeof testAssertions;
           }
-          testAssertions = assertionsAfterApplyingMatrix;
+        } catch (error) {
+          if (!refusal) throw error;
+          // A matrix lint refused may not expand, so each authored assertion is one case.
+          testAssertions = authoredAssertions.map((assertion, index) => ({
+            ...assertion,
+            _case: getTestCaseMetadata(set, testEntityType, key, assertion, index, null, {}),
+          })) as typeof testAssertions;
         }
       }
 
@@ -750,7 +843,21 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
           source: getTestSource(deps, key, testEntityType),
           set,
           entityType: testEntityType,
+          ...(refusal ? { refusal } : {}),
         };
+        // Each case of a refused spec carries what lint says of its own assertion and of the spec.
+        if (refusal)
+          testAssertions = testAssertions.map((assertion) =>
+            assertion._case
+              ? {
+                  ...assertion,
+                  _case: {
+                    ...assertion._case,
+                    refusal: getCaseRefusal(refusal!, assertion._case.assertionIndex),
+                  },
+                }
+              : assertion,
+          ) as typeof testAssertions;
         // Child descriptions are documentation for readers. Native runners do not receive them.
         testAssertions = testAssertions.map((assertion) => {
           const children = (assertion as { children?: Array<Record<string, unknown>> }).children;
@@ -790,8 +897,10 @@ export async function listEntities<T>(deps: Dependencies, entityType): Promise<T
 
       (entity as TestFeature | TestSegment | TestVariable | TestScenario).assertions =
         testAssertions;
+      // A refused spec evaluates nothing, and may name segments the project lacks.
       if (
         applyMatrix &&
+        !refusal &&
         ("variable" in test ||
           "scenario" in test ||
           (options.executionProtocol && "segment" in test))
@@ -868,12 +977,12 @@ function printResult({ result, entityType, options }) {
   }
 
   if (result.length === 0) {
-    console.log(CLI_FORMAT_YELLOW, `No ${entityType}s found.`);
+    console.log(CLI_FORMAT_YELLOW, `No ${plural(entityType)} found.`);
     return;
   }
 
   console.log("");
-  console.log(CLI_FORMAT_BOLD, `${ucfirst(entityType)}s`);
+  console.log(CLI_FORMAT_BOLD, ucfirst(plural(entityType)));
   console.log("");
 
   for (const item of result) {
@@ -894,7 +1003,7 @@ function printResult({ result, entityType, options }) {
   console.log("");
   console.log(
     CLI_FORMAT_GREEN,
-    `Found ${result.length} ${entityType}${result.length === 1 ? "" : "s"}.`,
+    `Found ${result.length} ${result.length === 1 ? entityType : plural(entityType)}.`,
   );
 }
 
@@ -987,13 +1096,29 @@ function printDatafiles({ result, options }: { result: DatafileFile[]; options: 
   const sizeWidth = Math.max("Size".length, sizeValueWidth + 3);
   const gzipSizeWidth = Math.max("Gzip".length, gzipSizeValueWidth + 3);
 
+  // What schemas add to each file, compressed, shown once any file delivers one.
+  const schemasLabel = "Schemas (gzip)";
+  const withSchemas = sortedResult.filter((datafile) => datafile.schemas);
+  const schemasValueWidth = Math.max(
+    0,
+    ...withSchemas.map(({ schemas }) => getDatafileSizeParts(schemas!.gzipSize).value.length),
+  );
+  const schemasWidth = Math.max(schemasLabel.length, schemasValueWidth + 3);
+  const hasSchemas = withSchemas.length > 0;
+
   console.log(
     `  ${colorize("Datafile".padEnd(pathWidth), CLI_COLOR_CYAN)}  ${colorize(
       "Size".padStart(sizeWidth),
       CLI_COLOR_CYAN,
-    )}  ${colorize("Gzip".padStart(gzipSizeWidth), CLI_COLOR_CYAN)}`,
+    )}  ${colorize("Gzip".padStart(gzipSizeWidth), CLI_COLOR_CYAN)}${
+      hasSchemas ? `  ${colorize(schemasLabel.padStart(schemasWidth), CLI_COLOR_CYAN)}` : ""
+    }`,
   );
-  console.log(`  ${"-".repeat(pathWidth)}  ${"-".repeat(sizeWidth)}  ${"-".repeat(gzipSizeWidth)}`);
+  console.log(
+    `  ${"-".repeat(pathWidth)}  ${"-".repeat(sizeWidth)}  ${"-".repeat(gzipSizeWidth)}${
+      hasSchemas ? `  ${"-".repeat(schemasWidth)}` : ""
+    }`,
+  );
 
   let previousDirectory: string | undefined;
   for (const datafile of sortedResult) {
@@ -1004,8 +1129,26 @@ function printDatafiles({ result, options }: { result: DatafileFile[]; options: 
 
     const formattedSize = formatDatafileSizeColumn(datafile.size, sizeValueWidth);
     const formattedGzipSize = formatDatafileSizeColumn(datafile.gzipSize, gzipSizeValueWidth);
-    console.log(`  ${datafile.path.padEnd(pathWidth)}  ${formattedSize}  ${formattedGzipSize}`);
+    const formattedSchemas = datafile.schemas
+      ? `  ${" ".repeat(schemasWidth - schemasValueWidth - 3)}${formatDatafileSizeColumn(
+          datafile.schemas.gzipSize,
+          schemasValueWidth,
+        )}`
+      : "";
+    console.log(
+      `  ${datafile.path.padEnd(pathWidth)}  ${formattedSize}  ${formattedGzipSize}${formattedSchemas}`,
+    );
     previousDirectory = directory;
+  }
+
+  const largest = getLargestSchemas(withSchemas.map((datafile) => datafile.schemas!));
+  if (largest.length > 0) {
+    const keyWidth = Math.max(...largest.map(({ key }) => key.length));
+    console.log("");
+    console.log(`  ${colorize("Largest schemas (gzip)", CLI_COLOR_CYAN)}`);
+    for (const { key, gzipSize } of largest) {
+      console.log(`  ${key.padEnd(keyWidth)}  ${formatDatafileSize(gzipSize)}`);
+    }
   }
 
   console.log("");
@@ -1014,6 +1157,9 @@ function printDatafiles({ result, options }: { result: DatafileFile[]; options: 
     `Found ${sortedResult.length} datafile${sortedResult.length === 1 ? "" : "s"}.`,
   );
 }
+
+/** An entity type's plural, as list prints it */
+const plural = (entityType: string) => (entityType === "query" ? "queries" : `${entityType}s`);
 
 const listSelectors = [
   "datafiles",
@@ -1025,6 +1171,7 @@ const listSelectors = [
   "targets",
   "variables",
   "scenarios",
+  "queries",
 ] as const;
 
 function toFlag(option: string) {
@@ -1123,16 +1270,27 @@ function assertListOptions(options: Record<string, any>, projectConfig?: Project
     "assertionPattern",
     "executionMetadata",
     "executionProtocol",
+    "withSchemas",
     "case",
   ];
 
   for (const option of ["target", "tag"]) {
-    if (!["features", "variables"].includes(selector) && typeof options[option] !== "undefined") {
+    if (
+      !["features", "variables", "schemas"].includes(selector) &&
+      typeof options[option] !== "undefined"
+    ) {
       throw new FeaturevisorCLIError(
-        `Option ${toFlag(option)} can only be used with --features or --variables.`,
+        `Option ${toFlag(option)} can only be used with --features, --variables or --schemas.`,
         { code: "incompatible_cli_options", details: { selector, option } },
       );
     }
+  }
+
+  if (selector !== "schemas" && typeof options.messages !== "undefined") {
+    throw new FeaturevisorCLIError("Option --messages can only be used with --schemas.", {
+      code: "incompatible_cli_options",
+      details: { selector, option: "messages" },
+    });
   }
 
   const definedOptions = ["definedIn", "notDefinedIn"];
@@ -1333,7 +1491,9 @@ export async function listProject(deps: Dependencies) {
 
   // schemas
   if (options.schemas) {
-    const result = await listEntities<Schema>(deps, "schema");
+    const result = await listEntities<Schema & { key: string }>(deps, "schema");
+
+    if (options.messages) return printSchemaMessages(result, options);
 
     return printResult({ result, entityType: "schema", options });
   }
@@ -1375,6 +1535,12 @@ export async function listProject(deps: Dependencies) {
     const result = await listEntities<ParsedVariable>(deps, "variable");
     return printResult({ result, entityType: "variable", options });
   }
+
+  // queries kept in the project, which `featurevisor query --key` runs
+  if (options.queries) {
+    const result = await listEntities<Query>(deps, "query");
+    return printResult({ result, entityType: "query", options });
+  }
 }
 
 export const listPlugin: Plugin = {
@@ -1405,6 +1571,14 @@ export const listPlugin: Plugin = {
     {
       command: "list --tests",
       description: "List tests",
+    },
+    {
+      command: "list --schemas --messages",
+      description: "List every message in schemas, such as for translating them",
+    },
+    {
+      command: "list --queries",
+      description: "List queries kept in the project",
     },
   ],
 };

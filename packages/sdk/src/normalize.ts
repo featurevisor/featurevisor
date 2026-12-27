@@ -10,9 +10,11 @@ import type {
   RequiredFeatures,
 } from "@featurevisor/types";
 import type { FeaturevisorDiagnostic, FeaturevisorDiagnosticHandler } from "./diagnostics.js";
+import { findUnsupportedCondition, unsupportedDiagnostic } from "./supported.js";
 
 export const invalidConditions: Conditions = { or: [] };
 export const entityKinds = ["features", "segments", "variables"] as const;
+const entityTypes = ["feature", "segment", "variable"];
 export type DatafileEntity = Feature | Segment | DatafileVariable;
 
 type Selectable = {
@@ -20,6 +22,30 @@ type Selectable = {
   segments?: Conditions;
   requiredFeatures?: RequiredFeatures;
 };
+
+/**
+ * A copy of conditions given as objects, lists and plain objects copied and every other value
+ * kept, with an own `__proto__` key kept as an own key, as JSON.parse keeps it.
+ */
+function copyConditions(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(copyConditions);
+  if (!value || typeof value !== "object") return value;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return value;
+  const copy: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    const item = copyConditions((value as Record<string, unknown>)[key]);
+    if (key === "__proto__")
+      Object.defineProperty(copy, key, {
+        value: item,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    else copy[key] = item;
+  }
+  return copy;
+}
 
 /** Convert released v3 feature prerequisite leaves without changing caller objects. */
 function legacyFeatures(value: RequiredFeature): Condition {
@@ -77,32 +103,45 @@ function legacySegments(value: Conditions): Conditions {
   return value;
 }
 
-/** Normalize one definition. Diagnostics are returned so callers can cache before reporting. */
+/**
+ * Normalize one definition. Diagnostics are returned so callers can cache before reporting.
+ * Conditions holding a construct this SDK does not know become `invalidConditions`, so they
+ * never match, with one `condition_unsupported` diagnostic for the definition.
+ */
 export function normalizeEntity(
   kind: number,
   key: string,
   value: DatafileEntity,
   legacy = false,
+  featurevisorVersion?: string,
 ): { value: DatafileEntity; errors?: FeaturevisorDiagnostic[] } {
   let errors: FeaturevisorDiagnostic[] | undefined;
+  let unsupported: string | undefined;
+  const entityType = entityTypes[kind];
   const parse = (conditions: Conditions): Conditions => {
-    if (typeof conditions !== "string" || !/^\s*[{[\"]/.test(conditions)) return conditions;
-    try {
-      return JSON.parse(conditions);
-    } catch (originalError) {
-      (errors || (errors = [])).push({
-        level: "error",
-        code: "conditions_parse_error",
-        message: "Error parsing conditions",
-        originalError,
-        details: {
-          conditions,
-          entityType: ["feature", "segment", "variable"][kind],
-          entityKey: key,
-        },
-      });
-      return invalidConditions;
+    // Conditions given as objects are copied, so every tree the SDK evaluates is its own and
+    // it may keep facts about their shape on them, as it does on what it parses from text.
+    let parsed =
+      typeof conditions === "object" ? (copyConditions(conditions) as Conditions) : conditions;
+    if (typeof conditions === "string" && /^\s*[{[\"]/.test(conditions)) {
+      try {
+        parsed = JSON.parse(conditions);
+      } catch (originalError) {
+        (errors || (errors = [])).push({
+          level: "error",
+          code: "conditions_parse_error",
+          message: "Error parsing conditions",
+          originalError,
+          details: { conditions, entityType, entityKey: key },
+        });
+        return invalidConditions;
+      }
     }
+    // Text left as it is, a segment key or `*`, holds nothing to check.
+    const found = typeof parsed === "object" && findUnsupportedCondition(parsed);
+    if (!found) return parsed;
+    unsupported = unsupported || found;
+    return invalidConditions;
   };
   const select = <T extends Selectable>(entry: T, old = false): T => selectors(entry, old, parse);
   const withOverrides = <T extends { variableOverrides?: Record<string, Selectable[]> }>(
@@ -145,6 +184,10 @@ export function normalizeEntity(
         : {}),
     } as DatafileVariable;
   }
+  if (unsupported !== undefined)
+    (errors || (errors = [])).push(
+      unsupportedDiagnostic(entityType, key, unsupported, featurevisorVersion),
+    );
   return { value: result, errors };
 }
 
@@ -164,6 +207,7 @@ export function normalizeDatafile(
         key,
         datafile[name]![key],
         datafile.schemaVersion === "2",
+        datafile.featurevisorVersion,
       );
       definitions[key] = normalized.value;
       for (const diagnostic of normalized.errors || []) reportDiagnostic?.(diagnostic);

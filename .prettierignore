@@ -15,3 +15,6 @@ examples/example-json/tests
 examples/*/catalog/**
 
 CHANGELOG.md
+
+# One random case a line, so a change shows which cases it moves
+conformance/schemas-agreement.json

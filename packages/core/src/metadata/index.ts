@@ -18,6 +18,7 @@ export const METADATA_KINDS: readonly MetadataKind[] = [
   "attributes",
   "targets",
   "schemas",
+  "queries",
 ];
 
 export type DeadlineStatus = "done" | "overdue" | "today" | "upcoming" | "later";

@@ -10,10 +10,10 @@ import type {
   Schema,
   Target,
 } from "@featurevisor/types";
-import type { ZodError } from "zod";
+import { ZodError } from "zod";
 
 import { getAttributeZodSchema } from "./attributeSchema";
-import { getConditionsZodSchema } from "./conditionSchema";
+import { createReadOther, getConditionsZodSchema } from "./conditionSchema";
 import { getArchivedReferenceIssues, getDeprecatedReferenceWarnings } from "./definitionReferences";
 import type { ReferenceIndex, ReferringEntityType } from "./definitionReferences";
 import { getConditionKindIssues } from "./conditionKinds";
@@ -21,9 +21,35 @@ import { getSegmentZodSchema } from "./segmentSchema";
 import { getFeatureZodSchema } from "./featureSchema";
 import { assertNoLegacyDatasourceGroups } from "../config/removedGroups";
 import { getSchemaZodSchema } from "./schema";
+import { getMessageWarnings } from "./messageWarnings";
+import { findMergeKeys, isMergeKeyIssue, MERGE_KEY_MESSAGE } from "./mergeKeys";
+import { getSchemaAnnotationFindings } from "./schemaAnnotations";
+import { getVocabularyBuiltIns } from "./schemaVocabulary";
+import { getSchemaMutationFindings } from "./schemaMutations";
+import { getBacktrackingError, getPortableRegexError } from "./regexSafety";
+import { getSchemaPatternError, getSchemaPatterns } from "./schemaPatterns";
+import { describeReferenceLoop, findReferenceLoop } from "./schemaReferences";
+import {
+  getEmbeddedVersionFindings,
+  getSchemaEmbedFindings,
+  getSchemaLintViews,
+  listed,
+  mergeViewFindings,
+  type SchemaLintView,
+} from "./schemaEmbed";
+import { getSchemaExclusionFindings } from "./schemaReading";
+import { getOneOfRuleFindings, getSchemaRuleFindings } from "./schemaRules";
+import { getEmbeddedSchemaKey } from "../builder/schemas";
+import { getSchemaMessages, getSchemaTitles } from "../schemaMessages";
+import { hasEmbed } from "../schemaNodes";
+import { getTargetSchemaKeys, matchesFeaturePatterns } from "../targeting";
 import { getScenariosZodSchema, getTestsZodSchema } from "./testSchema";
 import { getTargetZodSchema } from "./targetSchema";
+import { getQueryZodSchema } from "./querySchema";
+import type { FqlProject } from "@featurevisor/catalog";
 import { describeSchemaV2TargetIssue, findSchemaV2TargetIssues } from "./schemaV2Targets";
+import { describeEnginesIssue, findEnginesIssues } from "../engines";
+import { getFeaturevisorVersion } from "../utils/featurevisorVersion";
 import { getVariableZodSchema } from "./variableSchema";
 
 import { getLintIssuesFromZodError } from "./printError";
@@ -44,7 +70,12 @@ import {
 } from "../datasource/dependencies";
 import { DEFAULT_RESERVED_KEYS } from "../config";
 import { estimateDependencyExpansion } from "./requiredVariableCost";
-import { findInheritedPropertyNames, getInheritedPropertyNameError } from "./reservedNames";
+import {
+  findInheritedPropertyNames,
+  findReservedSchemaNames,
+  getInheritedPropertyNameError,
+  getReservedSchemaNameError,
+} from "./reservedNames";
 import {
   DEPENDENCY_HANDOFF_LIMIT,
   PORTABLE_DEPENDENCY_HANDOFFS,
@@ -84,7 +115,8 @@ export type LintEntityType =
   | "target"
   | "variable"
   | "test"
-  | "scenario";
+  | "scenario"
+  | "query";
 
 export interface LintProjectOptions {
   keyPattern?: string;
@@ -209,11 +241,42 @@ function collectExplicitAttributePaths(
   visit(attributeKey, attribute);
 }
 
+/** The reads of definitions that several passes of one run ask for. */
+const READS = [
+  "readAttribute",
+  "readFeature",
+  "readSchema",
+  "readSegment",
+  "readVariable",
+] as const;
+
+/**
+ * A datasource for one run of lint that reads and parses each definition once.
+ * Every pass gets the same object for a definition, so none may change it.
+ */
+function readingOnce(datasource: Dependencies["datasource"]): Dependencies["datasource"] {
+  const once = Object.create(datasource);
+  for (const name of READS) {
+    const kept = new Map<string, Promise<unknown>>();
+    once[name] = (key: string) => {
+      let read = kept.get(key);
+      if (!read)
+        kept.set(
+          key,
+          (read = (datasource[name] as (key: string) => Promise<unknown>).call(datasource, key)),
+        );
+      return read;
+    };
+  }
+  return once;
+}
+
 export async function lintProject(
   deps: Dependencies,
   options: LintProjectOptions = {},
 ): Promise<LintResult> {
-  const { projectConfig, datasource } = deps;
+  const { projectConfig } = deps;
+  const datasource = readingOnce(deps.datasource);
   await assertNoLegacyDatasourceGroups(datasource);
 
   const isJsonMode = options.json === true;
@@ -233,7 +296,8 @@ export async function lintProject(
   }
 
   function logProgress(count: number, entityType: LintEntityType) {
-    log(`Linting ${count} ${entityType}${count === 1 ? "" : "s"}...\n`);
+    const plural = entityType === "query" ? "queries" : `${entityType}s`;
+    log(`Linting ${count} ${count === 1 ? entityType : plural}...\n`);
   }
 
   function getFullPathFromKey(type: LintEntityType, key: string, relative = false) {
@@ -257,6 +321,8 @@ export async function lintProject(
       fullPath = path.join(projectConfig.targetsDirectoryPath, fileName);
     } else if (type === "variable") {
       fullPath = path.join(projectConfig.variablesDirectoryPath, fileName);
+    } else if (type === "query") {
+      fullPath = path.join(projectConfig.queriesDirectoryPath, fileName);
     } else {
       fullPath = path.join(projectConfig.testsDirectoryPath, fileName);
     }
@@ -286,6 +352,9 @@ export async function lintProject(
     }
     if (type === "variable") {
       return projectConfig.variablesDirectoryPath;
+    }
+    if (type === "query") {
+      return projectConfig.queriesDirectoryPath;
     }
 
     return projectConfig.testsDirectoryPath;
@@ -369,12 +438,13 @@ export async function lintProject(
     fullPath: string,
     stringPath: (string | number)[],
     range: { start: ExpressionPosition; end: ExpressionPosition },
+    within = "expression",
   ): LintErrorItem {
     const location = locateExpression(fullPath, stringPath, range.start, range.end);
     if (!location) {
       return {
         ...item,
-        message: `${item.message} (line ${range.start.line}, column ${range.start.column} of the expression)`,
+        message: `${item.message} (line ${range.start.line}, column ${range.start.column} of the ${within})`,
       };
     }
     const located: LintErrorItem = {
@@ -676,6 +746,9 @@ export async function lintProject(
         console.log(CLI_FORMAT_RED, `     ${detail}`);
       }
       printExpressionDetails(item);
+      // A path says where in the file, as other errors do, unless a code frame already shows it.
+      if (item.path.length && (item.line === undefined || !expressionFrames.has(item)))
+        console.log("     Path:", item.path.join("."));
       console.log("");
     }
   }
@@ -757,7 +830,10 @@ export async function lintProject(
     error: ZodError,
     { ignoreUnknownReferences = false }: { ignoreUnknownReferences?: boolean } = {},
   ) {
-    const issues = getLintIssuesFromZodError(error).filter(
+    // `<<` is reported by `reportMergeKeys`, in its own words.
+    const issues = getLintIssuesFromZodError(
+      new ZodError(error.issues.filter((issue) => !isMergeKeyIssue(issue))),
+    ).filter(
       (issue) =>
         !(ignoreUnknownReferences && issue.unknownReference) &&
         // An expression that did not compile is reported once, as itself.
@@ -908,6 +984,7 @@ export async function lintProject(
         if (!result.success && "error" in result) {
           await reportZodValidationError("attribute", key, fullPath, result.error);
         }
+        await reportMergeKeys("attribute", key, fullPath, parsed);
         await reportDeadlines("attribute", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("attribute", key, fullPath, error);
@@ -995,6 +1072,25 @@ export async function lintProject(
     }
   }
 
+  /** A YAML merge key, which YAML 1.2 reads as a key named `<<`, so a value silently lacks what it meant to merge. */
+  async function reportMergeKeys(
+    entityType: LintEntityType,
+    key: string,
+    fullPath: string,
+    definition: unknown,
+  ) {
+    for (const at of findMergeKeys(definition)) {
+      await reportSimpleError({
+        entityType,
+        key,
+        fullPath,
+        message: MERGE_KEY_MESSAGE,
+        pathParts: at,
+        code: "yaml_merge_key",
+      });
+    }
+  }
+
   /** Open deadlines that are overdue or due today warn, and never fail lint */
   async function reportDeadlines(
     entityType: LintEntityType,
@@ -1015,7 +1111,7 @@ export async function lintProject(
   }
 
   async function reportDeprecatedReferences(
-    entityType: "segment" | "feature" | "variable",
+    entityType: "segment" | "feature" | "variable" | "schema",
     key: string,
     fullPath: string,
     definition: unknown,
@@ -1032,7 +1128,7 @@ export async function lintProject(
     }
   }
   async function reportConditionKinds(
-    entityType: "segment" | "feature" | "variable",
+    entityType: "segment" | "feature" | "variable" | "schema",
     key: string,
     fullPath: string,
     definition: unknown,
@@ -1125,6 +1221,7 @@ export async function lintProject(
         await reportArchivedReferences("segment", key, fullPath, parsed);
         await reportConditionKinds("segment", key, fullPath, parsed);
         await reportDeprecatedReferences("segment", key, fullPath, parsed);
+        await reportMergeKeys("segment", key, fullPath, parsed);
         await reportDeadlines("segment", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("segment", key, fullPath, error);
@@ -1230,10 +1327,25 @@ export async function lintProject(
           await reportZodValidationError("feature", key, fullPath, result.error, {
             ignoreUnknownReferences: archived,
           });
+        } else if (result.success && !archived) {
+          for (const [name, schema] of Object.entries(parsed.variablesSchema || {})) {
+            for (const warning of getOneOfRuleFindings(schema, schemasByKey, [
+              "variablesSchema",
+              name,
+            ])) {
+              await reportWarning({
+                ...(warning as LintErrorItem),
+                filePath: path.relative(process.cwd(), fullPath),
+                entityType: "feature",
+                key,
+              });
+            }
+          }
         }
         await reportArchivedReferences("feature", key, fullPath, parsed);
         await reportConditionKinds("feature", key, fullPath, parsed);
         await reportDeprecatedReferences("feature", key, fullPath, parsed);
+        await reportMergeKeys("feature", key, fullPath, parsed);
         await reportDeadlines("feature", key, fullPath, parsed);
         if (options.v3MutationOrder) {
           for (const change of getMutationOrderChanges(parsed)) {
@@ -1345,6 +1457,7 @@ export async function lintProject(
         await reportArchivedReferences("variable", key, fullPath, parsed);
         await reportConditionKinds("variable", key, fullPath, parsed);
         await reportDeprecatedReferences("variable", key, fullPath, parsed);
+        await reportMergeKeys("variable", key, fullPath, parsed);
         await reportDeadlines("variable", key, fullPath, parsed);
 
         if (!result.success && "error" in result) {
@@ -1352,9 +1465,12 @@ export async function lintProject(
             ignoreUnknownReferences: archived,
           });
         } else if (result.success && !archived) {
-          for (const warning of getCompositionWarnings(result.data)) {
+          for (const warning of [
+            ...getCompositionWarnings(result.data),
+            ...getOneOfRuleFindings(parsed, schemasByKey),
+          ]) {
             await reportWarning({
-              ...warning,
+              ...(warning as LintErrorItem),
               filePath: path.relative(process.cwd(), fullPath),
               entityType: "variable",
               key,
@@ -1371,6 +1487,42 @@ export async function lintProject(
 
   // lint schemas (schemas and schemasByKey already loaded above for feature linting)
   const schemaZodSchema = getSchemaZodSchema(schemas, schemasByKey, projectConfig);
+  // A schema other files reference as a vocabulary may require the built in names it cannot declare.
+  const vocabularyBuiltIns = getVocabularyBuiltIns(schemasByKey);
+  const vocabularyZodSchemas = new Map<string, typeof schemaZodSchema>();
+  // A view that reads a schema that embeds as the one an environment embeds checks with its own.
+  const schemaZodSchemaFor = (key: string, view?: SchemaLintView) => {
+    const builtIns = Object.prototype.hasOwnProperty.call(vocabularyBuiltIns, key)
+      ? vocabularyBuiltIns[key]
+      : undefined;
+    const embeds = view && Object.keys(view.embeds).length > 0 ? view.embeds : undefined;
+    if (!builtIns && !embeds) return schemaZodSchema;
+    const id = JSON.stringify([builtIns ? [...builtIns].sort() : [], embeds ?? {}]);
+    if (!vocabularyZodSchemas.has(id))
+      vocabularyZodSchemas.set(
+        id,
+        getSchemaZodSchema(
+          schemas,
+          embeds ? view!.schemasByKey : schemasByKey,
+          projectConfig,
+          builtIns,
+        ),
+      );
+    return vocabularyZodSchemas.get(id)!;
+  };
+  const schemaMessagePattern = projectConfig.schemaMessagePattern
+    ? new RegExp(projectConfig.schemaMessagePattern, "u")
+    : undefined;
+  // Conditions as features take them, with `input` leaves over the value a schema validates.
+  const schemaConditionsZodSchema = getConditionsZodSchema(
+    projectConfig,
+    attributesByKey,
+    schemasByKey,
+    featuresByKey,
+    variablesByKey,
+    segments,
+    { input: true },
+  );
 
   if (!options.entityType || options.entityType === "schema") {
     await lintReservedNamespaceCharacterInEntityPaths("schema");
@@ -1393,19 +1545,216 @@ export async function lintProject(
           detail: ENTITY_NAME_REGEX_ERROR,
           code: "invalid_name",
         });
+      } else {
+        // A dot separates a key's namespaces.
+        const reservedKey = getReservedSchemaNameError(key, "Schema key", { dots: true });
+        if (reservedKey) {
+          await reportSimpleError({
+            entityType: "schema",
+            key,
+            fullPath,
+            message: reservedKey,
+            code: "reserved_name",
+          });
+        }
       }
 
       try {
         const parsed = await datasource.readSchema(key);
-
-        const result = schemaZodSchema.safeParse(parsed, diagnosticParseOptions);
-
-        if (!result.success && "error" in result) {
-          await reportZodValidationError("schema", key, fullPath, result.error);
+        // Fields, and keys of mutations and issues, that paths cannot name or objects inherit.
+        for (const reserved of findReservedSchemaNames(parsed)) {
+          await reportSimpleError({
+            entityType: "schema",
+            key,
+            fullPath,
+            message: reserved.message,
+            pathParts: reserved.path,
+            code: "reserved_name",
+          });
         }
+        // A mutation's conditions can be expressions, so issues inside them point at their text.
+        expressionContext = { fullPath, records: getConditionExpressions(parsed) };
+        await reportConditionExpressions(
+          "schema",
+          key,
+          fullPath,
+          expressionContext.records,
+          parsed,
+        );
+
+        // Checked once, or once for each set of schemas that embed and are reached through
+        // references, as environments read them.
+        const views = getSchemaLintViews(key, schemasByKey, projectConfig);
+        const results = views.map((view) =>
+          schemaZodSchemaFor(key, view).safeParse(parsed, diagnosticParseOptions),
+        );
+
+        if (results.some((result) => !result.success)) {
+          const issues = mergeViewFindings(
+            views,
+            results.map((result) =>
+              !result.success && "error" in result ? result.error.issues : [],
+            ),
+          );
+          await reportZodValidationError("schema", key, fullPath, new ZodError(issues));
+        } else {
+          type Finding = { path: (string | number)[]; message: string; code?: string };
+          const checked = views.map((view) => {
+            // Changes per environment and under conditions, checked with lint's own schema rules.
+            const mutationFindings = getSchemaMutationFindings(parsed, {
+              projectConfig,
+              schemasByKey: view.schemasByKey,
+              schemaZodSchema: schemaZodSchemaFor(key, view),
+              conditionsZodSchema: schemaConditionsZodSchema,
+              readOther: createReadOther(
+                attributesByKey,
+                view.schemasByKey,
+                featuresByKey,
+                variablesByKey,
+                { input: true },
+              ),
+            });
+            // Annotations against the file's vocabularies, which read values with the schemas engine.
+            const annotationFindings = getSchemaAnnotationFindings(parsed, view.schemasByKey);
+            // A loop of references at the same value fails every value closed in applications.
+            const loop = findReferenceLoop(key, view.schemasByKey);
+            const exclusionFindings = getSchemaExclusionFindings(
+              parsed,
+              view.schemasByKey,
+              Array.isArray(projectConfig.environments) ? projectConfig.environments : undefined,
+            );
+            // Rules that do nothing, and those no value can meet, in the file as it is written.
+            const ruleFindings = getSchemaRuleFindings(
+              parsed,
+              view.schemasByKey,
+              loop ? undefined : key,
+            );
+            const ofRules = [...ruleFindings, ...mutationFindings, ...exclusionFindings];
+            return {
+              errors: [
+                ...annotationFindings.errors,
+                ...ofRules.filter((finding) => !finding.warning),
+              ] as Finding[],
+              loops: loop
+                ? [
+                    {
+                      path: loop.path,
+                      message: describeReferenceLoop(key, loop),
+                      code: "schema_reference_loop",
+                    },
+                  ]
+                : [],
+              mutationWarnings: ofRules.filter((finding) => finding.warning),
+              annotationWarnings: annotationFindings.warnings,
+              messageWarnings: getMessageWarnings(parsed, view.schemasByKey),
+            };
+          });
+          // The schema each environment embeds, and what embedding it gives each environment, and
+          // for a schema others embed, whether each environment that embeds it gets the same rules.
+          const embedFindings = [
+            ...getSchemaEmbedFindings(key, parsed, {
+              projectConfig,
+              schemaKeys: schemas,
+              schemasByKey,
+            }),
+            ...getEmbeddedVersionFindings(key, parsed, { projectConfig, schemasByKey }),
+          ];
+          const errors: Finding[] = [
+            ...mergeViewFindings(
+              views,
+              checked.map((view) => view.errors),
+            ),
+            ...embedFindings.filter((finding) => !finding.warning),
+            ...mergeViewFindings(
+              views,
+              checked.map((view) => view.loops),
+            ),
+          ];
+          // Written as text once for a whole project, such as its translation keys, and titles with them.
+          if (schemaMessagePattern) {
+            const reported = new Set<string>();
+            const check = (kind: string, text: string, at: (string | number)[]) => {
+              const place = JSON.stringify(at);
+              if (schemaMessagePattern.test(text) || reported.has(place)) return;
+              reported.add(place);
+              errors.push({
+                path: at,
+                message: `${kind} ${JSON.stringify(text)} does not match the project's schemaMessagePattern, ${schemaMessagePattern.source}`,
+                code: "schema_message_pattern",
+              });
+            };
+            for (const { message, path: at } of getSchemaMessages(parsed))
+              check("Message", message, at);
+            for (const { title, path: at } of getSchemaTitles(parsed)) check("Title", title, at);
+          }
+          if (errors.length > 0) {
+            await reportZodValidationError(
+              "schema",
+              key,
+              fullPath,
+              new ZodError(
+                errors.map(({ path: at, message, code }) => ({
+                  code: "custom" as const,
+                  path: at,
+                  message,
+                  input: undefined,
+                  ...(code ? { params: { code } } : {}),
+                })),
+              ),
+            );
+          }
+          for (const warning of [
+            ...mergeViewFindings(
+              views,
+              checked.map((view) => view.mutationWarnings),
+            ),
+            ...embedFindings.filter((finding) => finding.warning),
+          ]) {
+            await reportWarning({
+              filePath: path.relative(process.cwd(), fullPath),
+              entityType: "schema",
+              key,
+              path: warning.path,
+              code: warning.code,
+              message: warning.message,
+            });
+          }
+          for (const warning of mergeViewFindings(
+            views,
+            checked.map((view) => view.annotationWarnings),
+          )) {
+            await reportWarning({
+              filePath: path.relative(process.cwd(), fullPath),
+              entityType: "schema",
+              key,
+              path: warning.path,
+              code: "option_without_title",
+              message: warning.message,
+            });
+          }
+          for (const warning of mergeViewFindings(
+            views,
+            checked.map((view) => view.messageWarnings),
+          )) {
+            await reportWarning({
+              filePath: path.relative(process.cwd(), fullPath),
+              entityType: "schema",
+              key,
+              path: warning.path,
+              code: warning.code,
+              message: warning.message,
+            });
+          }
+        }
+        await reportArchivedReferences("schema", key, fullPath, parsed);
+        await reportDeprecatedReferences("schema", key, fullPath, parsed);
+        await reportMergeKeys("schema", key, fullPath, parsed);
         await reportDeadlines("schema", key, fullPath, parsed);
+        await reportConditionKinds("schema", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("schema", key, fullPath, error);
+      } finally {
+        expressionContext = undefined;
       }
     }
   }
@@ -1450,6 +1799,7 @@ export async function lintProject(
         } else {
           parsedTargets.set(key, parsed);
         }
+        await reportMergeKeys("target", key, fullPath, parsed);
         await reportDeadlines("target", key, fullPath, parsed);
         await reportArchivedReferences("target", key, fullPath, parsed);
       } catch (error) {
@@ -1459,10 +1809,11 @@ export async function lintProject(
   }
 
   // Definitions that schemaVersion "2" targets carry must have a schema "2"
-  // form. Projects without such a target only read their target files.
+  // form, and what a target with `engines` delivers must be within it. Projects
+  // without such a target only read their target files.
   if (
     !options.entityType ||
-    ["feature", "segment", "variable", "target"].includes(options.entityType)
+    ["feature", "segment", "variable", "schema", "target"].includes(options.entityType)
   ) {
     // Targets the loop above skipped, because of --entityType or --keyPattern.
     for (const key of targets) {
@@ -1496,6 +1847,170 @@ export async function lintProject(
         code: "schema_v2_unsupported",
         value: { targets: issue.targets, environments: issue.environments },
       });
+    }
+
+    // Constructs newer than a target's engines, in the definitions it delivers.
+    const enginesIssues = await findEnginesIssues(
+      projectConfig,
+      datasource,
+      [...parsedTargets]
+        .filter(([key]) => !byTarget || !keyPattern || keyPattern.test(key))
+        .map(([key, target]) => ({ ...target, key })),
+      getFeaturevisorVersion(),
+    );
+    for (const issue of enginesIssues) {
+      if (!byTarget && options.entityType && options.entityType !== issue.entityType) continue;
+      if (!byTarget && keyPattern && !keyPattern.test(issue.key)) continue;
+      await reportSimpleError({
+        entityType: issue.entityType,
+        key: issue.key,
+        fullPath: getFullPathFromKey(issue.entityType, issue.key),
+        message: describeEnginesIssue(issue),
+        pathParts: issue.path,
+        code: "engines_unsupported",
+        value: { construct: issue.construct, targets: issue.targets },
+      });
+    }
+  }
+
+  // Schemas whose rules reach applications only copied into a delivered schema that embeds them:
+  // for each, the schemas that embed it, with the targets delivering them and where they embed it.
+  const embeddedThrough = new Map<
+    string,
+    Map<string, { targets: Set<string>; environments: Set<string> }>
+  >();
+  // Patterns in a target's `includeSchemas` and `excludeSchemas` must match a schema, and
+  // schema "2" targets deliver none. Returns the targets that deliver each schema.
+  async function reportTargetSchemaPatterns() {
+    const deliveringTargets = new Map<string, string[]>();
+    for (const targetKey of targets) {
+      let target = parsedTargets.get(targetKey);
+      if (!target) {
+        try {
+          const parsed = await datasource.readTarget(targetKey);
+          if (targetZodSchema.safeParse(parsed, diagnosticParseOptions).success) target = parsed;
+        } catch {
+          // Linting targets reports this.
+        }
+      }
+      if (!target) continue;
+      const reportsTarget =
+        (!options.entityType || options.entityType === "target") &&
+        (!keyPattern || keyPattern.test(targetKey));
+
+      if (reportsTarget) {
+        for (const field of ["includeSchemas", "excludeSchemas"] as const) {
+          const patterns = target[field];
+          if (!Array.isArray(patterns)) continue;
+          for (const [index, pattern] of patterns.entries()) {
+            if (schemas.some((schemaKey) => matchesFeaturePatterns(schemaKey, [pattern]))) continue;
+            await reportSimpleError({
+              entityType: "target",
+              key: targetKey,
+              fullPath: getFullPathFromKey("target", targetKey),
+              message: `"${pattern}" in \`${field}\` matches no schema.`,
+              pathParts: [field, index],
+              code: "unknown_schema",
+            });
+          }
+        }
+      }
+
+      const delivered = getTargetSchemaKeys(target, schemas, schemasByKey);
+      if (delivered.length === 0) continue;
+      if (target.schemaVersion === "2") {
+        if (reportsTarget) {
+          await reportSimpleError({
+            entityType: "target",
+            key: targetKey,
+            fullPath: getFullPathFromKey("target", targetKey),
+            message: `A target with \`schemaVersion: "2"\` cannot deliver schemas, since its datafiles are for the v3 SDK. It selects ${delivered.map((schemaKey) => `"${schemaKey}"`).join(", ")}.`,
+            detail:
+              'Leave the schemas out with `excludeSchemas`, or deliver them from a target with schema "4".',
+            pathParts: ["schemaVersion"],
+            code: "schema_v2_unsupported",
+          });
+        }
+        continue;
+      }
+      for (const schemaKey of delivered) {
+        deliveringTargets.set(schemaKey, [...(deliveringTargets.get(schemaKey) || []), targetKey]);
+        // A schema that embeds brings each environment's schema's rules, and so its patterns.
+        const root = schemasByKey[schemaKey];
+        if (!hasEmbed(root) || !Array.isArray(projectConfig.environments)) continue;
+        for (const environment of projectConfig.environments) {
+          const { key: embedded } = getEmbeddedSchemaKey(root, environment, projectConfig);
+          if (embedded === undefined || !schemasByKey[embedded]) continue;
+          const roots = embeddedThrough.get(embedded) || new Map();
+          embeddedThrough.set(embedded, roots);
+          const through = roots.get(schemaKey) || { targets: new Set(), environments: new Set() };
+          roots.set(schemaKey, through);
+          through.targets.add(targetKey);
+          through.environments.add(environment);
+        }
+      }
+    }
+    return deliveringTargets;
+  }
+
+  // Every `pattern` a target delivers is portable and cannot backtrack exponentially, by the
+  // strict rules, since applications test untrusted input against it. So is every pattern of an
+  // `input` leaf, whose conditions lint already holds to the conditions' subset and those rules.
+  async function reportDeliveredSchemaPatterns(deliveringTargets: Map<string, string[]>) {
+    const quoted = (keys: Iterable<string>) => [...keys].map((one) => `"${one}"`).join(", ");
+    // A schema delivered under its own key says so, and one only embedded names what embeds it.
+    const reasons = new Map<string, string>();
+    for (const [schemaKey, targetKeys] of deliveringTargets)
+      reasons.set(schemaKey, `target ${quoted(targetKeys)} delivers this schema`);
+    for (const [schemaKey, roots] of embeddedThrough) {
+      if (reasons.has(schemaKey)) continue;
+      const [[root, { targets, environments }]] = [...roots];
+      const more = roots.size > 1 ? ` and ${roots.size - 1} more` : "";
+      reasons.set(
+        schemaKey,
+        `target ${quoted(targets)} delivers this schema as "${root}"${more} in ${listed([...environments])}`,
+      );
+    }
+    for (const [schemaKey, reason] of reasons) {
+      if (keyPattern && !keyPattern.test(schemaKey)) continue;
+      const schema = schemasByKey[schemaKey];
+      const fullPath = getFullPathFromKey("schema", schemaKey);
+      // A leaf compiled from an expression is reported at its place in the expression.
+      expressionContext = { fullPath, records: getConditionExpressions(schema) };
+      try {
+        for (const { pattern, path: patternPath, operator } of getSchemaPatterns(schema)) {
+          if (
+            operator &&
+            (getPortableRegexError(pattern) || getBacktrackingError(pattern, { strict: true }))
+          )
+            continue;
+          const portableError = getSchemaPatternError(pattern);
+          const backtrackingError =
+            !portableError && getBacktrackingError(pattern, { strict: true });
+          if (!portableError && !backtrackingError) continue;
+          const what = operator ? `The pattern of \`${operator}\`` : "`pattern`";
+          await reportSimpleError({
+            entityType: "schema",
+            key: schemaKey,
+            fullPath,
+            message: portableError
+              ? `${what} ${portableError} in the cross-SDK regex subset, since ${reason} to applications.`
+              : `${what} ${backtrackingError}. T${reason.slice(1)} to applications, which test untrusted input against it.`,
+            pathParts: patternPath,
+            code: portableError ? "unportable_regex" : "regex_backtracking",
+          });
+        }
+      } finally {
+        expressionContext = undefined;
+      }
+    }
+  }
+
+  // Schemas that targets deliver to applications.
+  if (!options.entityType || options.entityType === "target" || options.entityType === "schema") {
+    const deliveringTargets = await reportTargetSchemaPatterns();
+    if (!options.entityType || options.entityType === "schema") {
+      await reportDeliveredSchemaPatterns(deliveringTargets);
     }
   }
 
@@ -1541,6 +2056,100 @@ export async function lintProject(
     }
   }
 
+  // lint queries kept in the project: their shape, then their FQL against the project's names
+  // a datasource from before queries, such as a custom one, keeps none
+  const queries: string[] =
+    typeof datasource.listQueries === "function" ? await datasource.listQueries() : [];
+
+  if (!options.entityType || options.entityType === "query") {
+    await lintReservedNamespaceCharacterInEntityPaths("query");
+
+    const filteredKeys = !keyPattern ? queries : queries.filter((key) => keyPattern.test(key));
+
+    if (filteredKeys.length > 0) {
+      logProgress(filteredKeys.length, "query");
+    }
+
+    const queryZodSchema = getQueryZodSchema(projectConfig);
+    // Catalog's parser, loaded only for a project that keeps queries
+    let parsing: { parseFql: typeof import("@featurevisor/catalog").parseFql; project: FqlProject };
+    const parserFor = async () => {
+      if (parsing) return parsing;
+      const { parseFql } = await import("@featurevisor/catalog");
+      const featureVariables: Record<string, string[]> = {};
+      for (const key of features) {
+        featureVariables[key] = Object.keys(featuresByKey[key]?.variablesSchema || {});
+      }
+      parsing = {
+        parseFql,
+        project: {
+          environments: projectConfig.environments || [],
+          features: featureVariables,
+          variables,
+          attributes,
+          // Their values take a time and a timezone, as FQL then checks
+          timestamps: attributes.filter((key) => attributesByKey[key]?.format === "date-time"),
+        },
+      };
+      return parsing;
+    };
+
+    for (const key of filteredKeys) {
+      const fullPath = getFullPathFromKey("query", key);
+
+      if (!isValidEntityKey(key, projectConfig.namespaceCharacter)) {
+        await reportSimpleError({
+          entityType: "query",
+          key,
+          fullPath,
+          message: `Invalid name: "${key}"`,
+          detail: ENTITY_NAME_REGEX_ERROR,
+          code: "invalid_name",
+        });
+      }
+
+      try {
+        const parsed = await datasource.readQuery(key);
+        const result = queryZodSchema.safeParse(parsed, diagnosticParseOptions);
+
+        if (!result.success && "error" in result) {
+          await reportZodValidationError("query", key, fullPath, result.error);
+        } else {
+          const { parseFql, project } = await parserFor();
+          // Each at its line and column in the file, with the line and carets under the place
+          for (const error of parseFql(parsed.query, project).errors) {
+            const item = locateExpressionItem(
+              {
+                filePath: path.relative(process.cwd(), fullPath),
+                entityType: "query",
+                key,
+                path: ["query"],
+                code: "invalid_query",
+                message: `The query does not parse: ${error.message}`,
+              },
+              fullPath,
+              ["query"],
+              {
+                start: { offset: error.start, line: error.line, column: error.column },
+                end: {
+                  offset: error.end,
+                  line: error.line,
+                  column: error.column + error.end - error.start,
+                },
+              },
+              "query",
+            );
+            await printExpressionError(item, fullPath);
+          }
+        }
+        await reportMergeKeys("query", key, fullPath, parsed);
+        await reportDeadlines("query", key, fullPath, parsed);
+      } catch (error) {
+        await reportThrownError("query", key, fullPath, error);
+      }
+    }
+  }
+
   // lint tests
   const tests = await listSpecs(() => datasource.listTests());
 
@@ -1552,6 +2161,7 @@ export async function lintProject(
     variables as [string, ...string[]],
     featuresByKey,
     segmentsByKey,
+    schemas,
   );
 
   if (!options.entityType || options.entityType === "test") {
@@ -1598,6 +2208,7 @@ export async function lintProject(
         if (!result.success && "error" in result) {
           await reportZodValidationError("test", key, fullPath, result.error);
         }
+        await reportMergeKeys("test", key, fullPath, parsed);
         await reportArchivedReferences("test", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("test", key, fullPath, error);
@@ -1663,6 +2274,7 @@ export async function lintProject(
         if (!result.success && "error" in result) {
           await reportZodValidationError("scenario", key, fullPath, result.error);
         }
+        await reportMergeKeys("scenario", key, fullPath, parsed);
         await reportArchivedReferences("scenario", key, fullPath, parsed);
       } catch (error) {
         await reportThrownError("scenario", key, fullPath, error);

@@ -1,4 +1,5 @@
 import { getBucketedNumber, MAX_BUCKETED_NUMBER, getBucketKey } from "./bucketer";
+import { MurmurHashV3 } from "./murmurhash";
 import { noopDiagnosticReporter } from "./diagnostics";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -41,6 +42,16 @@ describe("sdk: Bucket", function () {
 
         expect(n).toEqual(expectedResults[key]);
       });
+    });
+
+    // Keys of every length remainder and script, hashed as UTF-8. A port compiled to a target
+    // whose numbers are doubles, such as Dart on the web, must multiply in 32-bit halves.
+    it("hashes and buckets the portable keys as the contract pins them", function () {
+      expect(conformance.bucketedNumbers.length).toBeGreaterThan(0);
+      for (const testCase of conformance.bucketedNumbers) {
+        expect(MurmurHashV3(testCase.bucketKey, 1)).toBe(testCase.hash);
+        expect(getBucketedNumber(testCase.bucketKey)).toBe(testCase.bucketedNumber);
+      }
     });
   });
 

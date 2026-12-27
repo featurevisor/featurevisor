@@ -1,0 +1,77 @@
+description: A room booked for some nights, whose rules count and belong together
+
+tags:
+  - web
+
+type: object
+
+properties:
+  checkIn:
+    type: string
+    format: date
+    annotations:
+      title: Check in
+
+  rooms:
+    type: integer
+    exclusiveMinimum: 0
+    maximum: 9
+
+  deposit:
+    type: integer
+    minimum: 1
+    exclusiveMaximum: 100000
+    multipleOf: 500
+
+  rating:
+    type: number
+    exclusiveMinimum: 0
+    exclusiveMaximum: 5
+
+  email:
+    type: string
+    pattern: ^[^@\s]+@[^@\s]+$
+
+  reference:
+    type: string
+    pattern: ^[A-Z]{2}-[0-9]{4}$
+    annotations:
+      readOnly: true
+
+  street:
+    type: string
+
+  city:
+    type: string
+
+  postcode:
+    type: string
+
+  guests:
+    type: array
+    items:
+      type: object
+      properties:
+        idType:
+          type: string
+        idNumber:
+          type: string
+      dependentRequired:
+        idNumber:
+          - idType
+        idType:
+          - idNumber
+
+required:
+  - checkIn
+
+dependentRequired:
+  street:
+    - city
+    - postcode
+
+messages:
+  deposit:
+    multipleOf: Pay the deposit in steps of {multipleOf} cents
+  city:
+    required: A street needs its {key}

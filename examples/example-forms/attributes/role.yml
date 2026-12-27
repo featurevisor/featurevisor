@@ -1,0 +1,8 @@
+description: What the person may do in their company
+
+type: string
+
+enum:
+  - viewer
+  - member
+  - admin

@@ -200,12 +200,18 @@ export function convertDatafileToSchemaV2(
     return `attribute "${(leaf as AttributeCondition).attribute}"`;
   };
 
-  /** An attribute leaf, refusing operators the v3 SDK does not know. */
+  /** An attribute leaf, refusing operators and reads the v3 SDK does not know. */
   const attribute = (leaf: AttributeCondition, scope: Scope): Condition => {
     if (V4_ONLY_OPERATORS.has(leaf.operator)) {
       report(
         scope,
         `uses operator "${leaf.operator}", which @featurevisor/sdk v3 does not support`,
+      );
+    }
+    if (leaf.valueFrom !== undefined) {
+      report(
+        scope,
+        `compares attribute "${leaf.attribute}" with a value read through valueFrom, which @featurevisor/sdk v3 does not support`,
       );
     }
     return { ...leaf };

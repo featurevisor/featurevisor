@@ -53,6 +53,7 @@ const complete: Required<EntitySummary> = {
   ],
   metadataTerms: ["jira=CHECKOUT-1", "links.design=https://example.com"],
   lastModified: { commit: "abc", author: "shared", timestamp: "2026-09-30T10:00:00Z" },
+  created: { commit: "abd", author: "shared", timestamp: "2026-01-02T08:00:00Z" },
 };
 
 describe("Catalog index codec", () => {
@@ -67,6 +68,28 @@ describe("Catalog index codec", () => {
     expect(decodeCatalogIndex(JSON.parse(JSON.stringify(encoded)))).toEqual(original);
     expect(JSON.stringify(original)).toBe(before);
     expect(encodeCatalogIndex(original)).toEqual(encoded);
+  });
+
+  it("keeps a set's saved queries as written, and rejects one without its FQL", () => {
+    const queries = [
+      { key: "ownerless", query: "FROM features\nWHERE owner notExists\n" },
+      {
+        key: "rollouts.inProgress",
+        description: "Partly rolled out",
+        query: "FROM features",
+        owners: ["platform-team"],
+      },
+    ];
+    const original = { ...index([complete]), queries };
+    expect(decodeCatalogIndex(JSON.parse(JSON.stringify(encodeCatalogIndex(original))))).toEqual(
+      original,
+    );
+    // a set without any keeps the index as it was
+    expect(encodeCatalogIndex(index([complete]))).not.toHaveProperty("queries");
+    const encoded = encodeCatalogIndex(original) as Record<string, unknown>;
+    expect(() => decodeCatalogIndex({ ...encoded, queries: [{ key: "x" }] })).toThrow(
+      "Invalid Catalog index",
+    );
   });
 
   it("shares strings across fields and types and reduces repeated summaries", () => {

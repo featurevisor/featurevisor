@@ -1,3 +1,4 @@
+import { getComparisonReads } from "@featurevisor/expressions";
 import type { Conditions } from "@featurevisor/types";
 
 import type { AllowedConditions, ConditionKind, ConditionLocation } from "../config";
@@ -16,6 +17,7 @@ const KIND_LABELS: Record<ConditionKind, string> = {
   segment: "Segment references",
   feature: "Feature conditions",
   variable: "Global variable conditions",
+  input: "Input conditions",
 };
 
 const LOCATION_LABELS: Record<ConditionLocation, string> = {
@@ -26,20 +28,26 @@ const LOCATION_LABELS: Record<ConditionLocation, string> = {
   featureVariableOverrides: "feature variable overrides",
   variables: "global variable root conditions",
   variableOverrides: "global variable overrides",
+  schemas: "schema mutations and issues",
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-/** A string is a segment key. `{ feature, variable }` reads a feature, so it is a feature. */
-function getConditionKind(leaf: unknown): ConditionKind | undefined {
-  if (typeof leaf === "string") return "segment";
-  if (!isObject(leaf)) return undefined;
-  if (typeof leaf.attribute === "string") return "attribute";
-  if (typeof leaf.feature === "string") return "feature";
-  if (typeof leaf.variable === "string") return "variable";
-  return undefined;
+/**
+ * Every kind a leaf reads, once each, with where it first sits. A string is a segment key.
+ * `{ feature, variable }` reads a feature, so it is a feature. A comparison counts what its
+ * `valueFrom` reads too, so `shippingCountry != billingCountry` is one attribute condition.
+ */
+function getConditionKinds(leaf: unknown): Array<{ kind: ConditionKind; at: Path }> {
+  if (typeof leaf === "string") return [{ kind: "segment", at: [] }];
+  if (!isObject(leaf)) return [];
+  const kinds: Array<{ kind: ConditionKind; at: Path }> = [];
+  for (const read of getComparisonReads(leaf))
+    if (!kinds.some((entry) => entry.kind === read.kind))
+      kinds.push({ kind: read.kind, at: read.side === "other" ? ["valueFrom"] : [] });
+  return kinds;
 }
 
 /**
@@ -47,7 +55,7 @@ function getConditionKind(leaf: unknown): ConditionKind | undefined {
  * leaves are checked: a rule naming a segment is not checked against that segment's leaves.
  */
 export function getConditionKindIssues(
-  entityType: "segment" | "feature" | "variable",
+  entityType: "segment" | "feature" | "variable" | "schema",
   definition: unknown,
   allowedConditions: AllowedConditions | undefined,
 ): ConditionKindIssue[] {
@@ -77,15 +85,16 @@ export function getConditionKindIssues(
   const visit = (location: ConditionLocation, conditions: unknown, path: Path) => {
     if (conditions === undefined || allowedConditions[location] === undefined) return;
     walkConditionLeaves(conditions as Conditions, (leaf, leafPath) => {
-      const kind = getConditionKind(leaf);
-      if (!kind || allows(location, kind)) return;
-      issues.push({
-        path: [...path, ...leafPath],
-        message: `${KIND_LABELS[kind]} are not allowed in ${LOCATION_LABELS[location]}. ${hint(
-          location,
-          kind,
-        )}, or allow "${kind}" in allowedConditions.${location}.`,
-      });
+      for (const { kind, at } of getConditionKinds(leaf)) {
+        if (allows(location, kind)) continue;
+        issues.push({
+          path: [...path, ...leafPath, ...at],
+          message: `${KIND_LABELS[kind]} are not allowed in ${LOCATION_LABELS[location]}. ${hint(
+            location,
+            kind,
+          )}, or allow "${kind}" in allowedConditions.${location}.`,
+        });
+      }
     });
   };
 

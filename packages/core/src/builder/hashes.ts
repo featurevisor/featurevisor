@@ -10,6 +10,8 @@ import type {
   VariableKey,
 } from "@featurevisor/types";
 
+import { getComparisonReads } from "@featurevisor/expressions";
+
 import { walkConditionLeaves } from "../datasource/conditions";
 import type { Conditions } from "@featurevisor/types";
 
@@ -24,7 +26,7 @@ interface HashComputation {
   memo: Map<string, string>;
 }
 
-function generateHashFromString(str: string, length = 10): string {
+export function generateHashFromString(str: string, length = 10): string {
   const hashBuffer = crypto.createHash("sha256").update(str).digest();
 
   // Convert buffer to base62 (alphanumeric)
@@ -69,9 +71,12 @@ function createHashComputer(
     const conditions = (expression: Conditions | undefined) =>
       walkConditionLeaves(expression, (leaf) => {
         if (typeof leaf === "string") add(["segment", leaf]);
-        else if ("variable" in leaf)
-          add(leaf.feature === undefined ? ["variable", leaf.variable] : ["feature", leaf.feature]);
-        else if ("feature" in leaf) add(["feature", leaf.feature]);
+        // Both sides, so a variable read through `valueFrom` changes the hash when it changes.
+        else
+          for (const read of getComparisonReads(leaf)) {
+            if (read.kind === "variable") add(["variable", read.key]);
+            else if (read.kind === "feature") add(["feature", read.key]);
+          }
       });
     conditions(value.conditions);
     if (kind === "feature") {
@@ -157,13 +162,36 @@ export function generateHashForDatafile(datafileContent: DatafileContent): strin
   const featureHashes = Object.fromEntries(
     Object.entries(datafileContent.features).map(([key, feature]) => [key, feature.hash || ""]),
   );
+  const schemaHashes = datafileContent.schemas
+    ? Object.fromEntries(
+        Object.entries(datafileContent.schemas).map(([key, schema]) => [key, schema.hash || ""]),
+      )
+    : undefined;
   return generateHashFromString(
     JSON.stringify({
       schemaVersion: datafileContent.schemaVersion,
       featureHashes,
       variables: datafileContent.variables,
+      // Only datafiles with schemas hash them, so every other revision stays as it was.
+      ...(schemaHashes ? { schemaHashes } : {}),
     }),
   );
+}
+
+/**
+ * The hash of a feature, global variable or segment in a complete datafile, as
+ * `refreshDatafileHashes` computes it, covering what it reads at any depth,
+ * such as a segment that reads another segment. One memo serves every call.
+ */
+export function createDatafileHasher(
+  datafileContent: DatafileContent,
+): (kind: HashNode[0], key: string) => string {
+  const compute = createHashComputer(
+    datafileContent.features,
+    datafileContent.variables || {},
+    datafileContent.segments,
+  );
+  return (kind, key) => compute([kind, key], new Set()).hash;
 }
 
 /** Refresh against the completed mixed graph with one memo per synchronous pass. */

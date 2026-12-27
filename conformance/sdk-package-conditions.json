@@ -1,0 +1,945 @@
+{
+  "kind": "featurevisor.sdk-package-conditions",
+  "schemaVersion": 3,
+  "datafile": {
+    "schemaVersion": "4",
+    "revision": "1",
+    "segments": {
+      "dutch": {
+        "hash": "d1",
+        "conditions": [
+          {
+            "attribute": "country",
+            "operator": "equals",
+            "value": "nl"
+          }
+        ]
+      },
+      "payingDutch": {
+        "hash": "p1",
+        "conditions": {
+          "and": [
+            "dutch",
+            {
+              "feature": "paid"
+            }
+          ]
+        }
+      },
+      "future": {
+        "hash": "u1",
+        "conditions": [
+          {
+            "attribute": "country",
+            "operator": "equalsIgnoringCase",
+            "value": "NL"
+          }
+        ]
+      }
+    },
+    "features": {
+      "paid": {
+        "hash": "f1",
+        "bucketBy": "userId",
+        "traffic": [
+          {
+            "key": "everyone",
+            "conditions": "*",
+            "percentage": 100000
+          }
+        ]
+      },
+      "dutchOnly": {
+        "hash": "f2",
+        "bucketBy": "userId",
+        "traffic": [
+          {
+            "key": "dutch",
+            "conditions": "dutch",
+            "percentage": 100000
+          }
+        ]
+      }
+    },
+    "variables": {
+      "maxGuests": {
+        "type": "integer",
+        "defaultValue": 4
+      },
+      "minimumOrderTotal": {
+        "type": "integer",
+        "defaultValue": 1000,
+        "overrides": [
+          {
+            "key": "dutch",
+            "conditions": [{ "attribute": "country", "operator": "equals", "value": "nl" }],
+            "value": 1500
+          }
+        ]
+      },
+      "limits": {
+        "type": "object",
+        "defaultValue": { "deposit": { "max": 500 }, "names": ["a", "b"], "none": null }
+      },
+      "empty": { "type": "integer", "defaultValue": null },
+      "loop": {
+        "type": "integer",
+        "defaultValue": 1,
+        "overrides": [
+          {
+            "key": "self",
+            "conditions": [{ "variable": "loop", "operator": "equals", "value": 1 }],
+            "value": 2
+          }
+        ]
+      }
+    }
+  },
+  "context": {
+    "country": "nl"
+  },
+  "cases": [
+    {
+      "name": "a wildcard matches",
+      "conditions": "*",
+      "expected": true
+    },
+    {
+      "name": "an attribute leaf reads the instance's context",
+      "conditions": [
+        {
+          "attribute": "country",
+          "operator": "equals",
+          "value": "nl"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "name": "a call's context is merged over the instance's",
+      "conditions": "dutch",
+      "context": {
+        "country": "de"
+      },
+      "expected": false
+    },
+    {
+      "name": "a segment reads a feature through the instance",
+      "conditions": "payingDutch",
+      "expected": true
+    },
+    {
+      "name": "a feature leaf is evaluated",
+      "conditions": {
+        "not": [
+          {
+            "feature": "paid"
+          }
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "conditions can be JSON text",
+      "conditions": "[\"dutch\"]",
+      "expected": true
+    },
+    {
+      "name": "an input leaf reads through the reader beside a segment",
+      "conditions": {
+        "and": [
+          "dutch",
+          {
+            "input": "accountType",
+            "operator": "equals",
+            "value": "business"
+          }
+        ]
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": true
+    },
+    {
+      "name": "valueFrom compares two reads that agree",
+      "conditions": {
+        "input": "confirm",
+        "operator": "equals",
+        "valueFrom": {
+          "input": "password"
+        }
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": true
+    },
+    {
+      "name": "valueFrom compares two reads that differ",
+      "conditions": {
+        "input": "confirm",
+        "operator": "equals",
+        "valueFrom": {
+          "input": "password"
+        }
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "b"
+      },
+      "expected": false
+    },
+    {
+      "name": "two reads: notIn needs a list on the other side, so text never matches",
+      "conditions": {
+        "input": "a",
+        "operator": "notIn",
+        "valueFrom": {
+          "input": "b"
+        }
+      },
+      "input": {
+        "a": "nl",
+        "b": "de"
+      },
+      "expected": false
+    },
+    {
+      "name": "two reads: notIn with a list on the other side",
+      "conditions": {
+        "input": "a",
+        "operator": "notIn",
+        "valueFrom": {
+          "input": "b"
+        }
+      },
+      "input": {
+        "a": "nl",
+        "b": [
+          "de"
+        ]
+      },
+      "expected": true
+    },
+    {
+      "name": "two reads: notIncludes looks for one value, so a list never matches",
+      "conditions": {
+        "input": "a",
+        "operator": "notIncludes",
+        "valueFrom": {
+          "input": "b"
+        }
+      },
+      "input": {
+        "a": [
+          "x"
+        ],
+        "b": [
+          "y"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "two reads: notIncludes needs a list on the left, so text never matches",
+      "conditions": {
+        "input": "a",
+        "operator": "notIncludes",
+        "valueFrom": {
+          "input": "b"
+        }
+      },
+      "input": {
+        "a": "x",
+        "b": "y"
+      },
+      "expected": false
+    },
+    {
+      "name": "value is always a value, even an object naming a reader",
+      "conditions": {
+        "input": "confirm",
+        "operator": "equals",
+        "value": {
+          "input": "password"
+        }
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": false
+    },
+    {
+      "name": "a pattern read from a value never runs",
+      "conditions": {
+        "input": "confirm",
+        "operator": "matches",
+        "valueFrom": {
+          "input": "password"
+        }
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": false
+    },
+    {
+      "name": "valueFrom reads an attribute from the context",
+      "conditions": {
+        "input": "country",
+        "operator": "equals",
+        "valueFrom": {
+          "attribute": "country"
+        }
+      },
+      "input": {
+        "country": "nl"
+      },
+      "expected": true
+    },
+    {
+      "name": "valueFrom reads an attribute that differs",
+      "conditions": {
+        "input": "confirm",
+        "operator": "equals",
+        "valueFrom": {
+          "attribute": "country"
+        }
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": false
+    },
+    {
+      "name": "a missing attribute on the other side follows the safe rule",
+      "conditions": {
+        "input": "confirm",
+        "operator": "notEquals",
+        "valueFrom": {
+          "attribute": "billingCountry"
+        }
+      },
+      "input": {
+        "confirm": "a"
+      },
+      "expected": true
+    },
+    {
+      "name": "a missing input compared with an attribute matches nothing",
+      "conditions": {
+        "input": "missing",
+        "operator": "notEquals",
+        "valueFrom": {
+          "attribute": "country"
+        }
+      },
+      "input": {
+        "confirm": "a"
+      },
+      "expected": false
+    },
+    {
+      "name": "an attribute compared with an input reads the input",
+      "conditions": {
+        "attribute": "country",
+        "operator": "equals",
+        "valueFrom": {
+          "input": "country"
+        }
+      },
+      "input": {
+        "country": "nl"
+      },
+      "expected": true
+    },
+    {
+      "name": "an attribute against a missing input follows the safe rule",
+      "conditions": {
+        "attribute": "country",
+        "operator": "notEquals",
+        "valueFrom": {
+          "input": "missing"
+        }
+      },
+      "input": {
+        "confirm": "a"
+      },
+      "expected": true
+    },
+    {
+      "name": "a global variable compared with an input reads the input",
+      "conditions": {
+        "variable": "maxGuests",
+        "operator": "lessThan",
+        "valueFrom": {
+          "input": "guests"
+        }
+      },
+      "input": {
+        "guests": 5
+      },
+      "expected": true
+    },
+    {
+      "name": "a global variable against an input that is not more",
+      "conditions": {
+        "variable": "maxGuests",
+        "operator": "lessThan",
+        "valueFrom": {
+          "input": "guests"
+        }
+      },
+      "input": {
+        "guests": 4
+      },
+      "expected": false
+    },
+    {
+      "name": "a source the SDK does not know does not match",
+      "conditions": {
+        "not": [
+          {
+            "input": "confirm",
+            "operator": "equals",
+            "valueFrom": {
+              "session": "country"
+            }
+          }
+        ]
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": false,
+      "reports": [
+        {
+          "entityType": "schema",
+          "entityKey": "subject"
+        }
+      ]
+    },
+    {
+      "name": "a segment holding a construct the SDK does not know fails the whole block, even under not",
+      "conditions": {
+        "not": [
+          "future"
+        ]
+      },
+      "expected": false,
+      "reports": [
+        {
+          "entityType": "segment",
+          "entityKey": "future"
+        }
+      ]
+    },
+    {
+      "name": "without a reader for its kind, a leaf does not match",
+      "conditions": {
+        "input": "accountType",
+        "operator": "equals",
+        "value": "business"
+      },
+      "expected": false,
+      "reports": [
+        {
+          "entityType": "schema",
+          "entityKey": "subject"
+        }
+      ]
+    },
+    {
+      "name": "an absent read does not exist",
+      "conditions": {
+        "input": "missing",
+        "operator": "notExists"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": true
+    },
+    {
+      "name": "an absent read is not null",
+      "conditions": {
+        "input": "missing",
+        "operator": "isNull"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": false
+    },
+    {
+      "name": "a null read is null",
+      "conditions": {
+        "input": "nothing",
+        "operator": "isNull"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": true
+    },
+    {
+      "name": "a null read exists",
+      "conditions": {
+        "input": "nothing",
+        "operator": "exists"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": true
+    },
+    {
+      "name": "without a value to compare, an absent read equals",
+      "conditions": {
+        "input": "missing",
+        "operator": "equals"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": true
+    },
+    {
+      "name": "without a value to compare, a null read does not equal",
+      "conditions": {
+        "input": "nothing",
+        "operator": "equals"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": false
+    },
+    {
+      "name": "without a value to compare, a null read is not equal",
+      "conditions": {
+        "input": "nothing",
+        "operator": "notEquals"
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": true
+    },
+    {
+      "name": "an absent valueFrom does not equal a null read",
+      "conditions": {
+        "input": "nothing",
+        "operator": "equals",
+        "valueFrom": {
+          "input": "missing"
+        }
+      },
+      "input": {
+        "nothing": null
+      },
+      "expected": false
+    },
+    {
+      "name": "a leaf compared with nothing includes nothing, even from a list holding null",
+      "conditions": {
+        "input": "tags",
+        "operator": "includes"
+      },
+      "input": {
+        "tags": [
+          null,
+          "a"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "a leaf compared with nothing does not notInclude either",
+      "conditions": {
+        "input": "tags",
+        "operator": "notIncludes"
+      },
+      "input": {
+        "tags": [
+          "a"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "name": "valueFrom compares numbers",
+      "conditions": {
+        "input": "guests",
+        "operator": "greaterThan",
+        "valueFrom": {
+          "input": "rooms"
+        }
+      },
+      "input": {
+        "guests": 3,
+        "rooms": 2
+      },
+      "expected": true
+    },
+    {
+      "name": "valueFrom compares timestamps",
+      "conditions": {
+        "input": "checkOut",
+        "operator": "after",
+        "valueFrom": {
+          "input": "checkIn"
+        }
+      },
+      "input": {
+        "checkIn": "2026-12-01T14:00:00Z",
+        "checkOut": "2026-12-02T10:00:00Z"
+      },
+      "expected": true
+    },
+    {
+      "name": "a text that is not a timestamp is never after one",
+      "conditions": {
+        "input": "checkOut",
+        "operator": "after",
+        "valueFrom": {
+          "input": "checkIn"
+        }
+      },
+      "input": {
+        "checkIn": "2026-12-01T14:00:00Z",
+        "checkOut": "tomorrow"
+      },
+      "expected": false
+    },
+    {
+      "name": "reads above 2^53 compare as doubles",
+      "conditions": {
+        "input": "first",
+        "operator": "equals",
+        "valueFrom": {
+          "input": "second"
+        }
+      },
+      "input": {
+        "first": 9007199254740993,
+        "second": 9007199254740992
+      },
+      "expected": true
+    },
+    {
+      "name": "without a module, an attribute the context lacks does not match",
+      "conditions": [
+        {
+          "attribute": "plan",
+          "operator": "equals",
+          "value": "pro"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "name": "a module's context reaches attribute leaves",
+      "conditions": [
+        {
+          "attribute": "plan",
+          "operator": "equals",
+          "value": "pro"
+        }
+      ],
+      "module": {
+        "context": {
+          "plan": "pro"
+        }
+      },
+      "expected": true
+    },
+    {
+      "name": "a module's context goes over the call's, as for flags",
+      "conditions": "dutch",
+      "context": {
+        "country": "de"
+      },
+      "module": {
+        "context": {
+          "country": "nl"
+        }
+      },
+      "expected": true
+    },
+    {
+      "name": "without a module, a feature gated by the context is off",
+      "conditions": [
+        {
+          "feature": "dutchOnly"
+        }
+      ],
+      "context": {
+        "country": "de"
+      },
+      "expected": false
+    },
+    {
+      "name": "a module's context reaches feature leaves",
+      "conditions": [
+        {
+          "feature": "dutchOnly"
+        }
+      ],
+      "context": {
+        "country": "de"
+      },
+      "module": {
+        "context": {
+          "country": "nl"
+        }
+      },
+      "expected": true
+    },
+    {
+      "name": "an input leaf in a group with an attribute leaf",
+      "conditions": {
+        "or": [
+          {
+            "attribute": "country",
+            "operator": "equals",
+            "value": "de"
+          },
+          {
+            "input": "accountType",
+            "operator": "in",
+            "value": [
+              "business",
+              "charity"
+            ]
+          }
+        ]
+      },
+      "input": {
+        "accountType": "business",
+        "password": "a",
+        "confirm": "a"
+      },
+      "expected": true
+    },
+    {
+      "name": "conditions as JSON text may start with whitespace",
+      "conditions": "  {\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}",
+      "expected": true
+    },
+    {
+      "name": "conditions as JSON text may start with a new line",
+      "conditions": "\n[{\"attribute\":\"country\",\"operator\":\"equals\",\"value\":\"nl\"}]",
+      "expected": true
+    },
+    {
+      "name": "calls: a package that changes values in its conditions gets answers for them as they are now",
+      "conditions": {
+        "or": [
+          {
+            "attribute": "country",
+            "operator": "equals",
+            "value": "nl"
+          },
+          {
+            "attribute": "country",
+            "operator": "equals",
+            "value": "be"
+          }
+        ]
+      },
+      "calls": [
+        {
+          "expected": true
+        },
+        {
+          "patch": [
+            {
+              "path": [
+                "or",
+                0,
+                "value"
+              ],
+              "value": "de"
+            }
+          ],
+          "expected": false
+        },
+        {
+          "patch": [
+            {
+              "path": [
+                "or",
+                1,
+                "operator"
+              ],
+              "value": "notEquals"
+            }
+          ],
+          "expected": true
+        },
+        {
+          "patch": [
+            {
+              "path": [
+                "or",
+                1
+              ],
+              "value": {
+                "attribute": "country",
+                "operator": "in",
+                "value": [
+                  "de",
+                  "fr"
+                ]
+              }
+            }
+          ],
+          "expected": false
+        },
+        {
+          "patch": [
+            {
+              "path": [
+                "or",
+                1,
+                "value",
+                1
+              ],
+              "value": "nl"
+            }
+          ],
+          "expected": true
+        }
+      ]
+    },
+    {
+      "name": "calls: a construct the SDK does not know reports once for each entry",
+      "conditions": {
+        "attribute": "country",
+        "operator": "atLeast",
+        "value": 1
+      },
+      "calls": [
+        {
+          "key": "signUp",
+          "expected": false,
+          "reports": [
+            {
+              "entityType": "schema",
+              "entityKey": "signUp"
+            }
+          ]
+        },
+        {
+          "key": "signUp",
+          "expected": false
+        },
+        {
+          "key": "checkout",
+          "expected": false,
+          "reports": [
+            {
+              "entityType": "schema",
+              "entityKey": "checkout"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "calls: the same readers in another order are one set of readers",
+      "conditions": {
+        "attribute": "country",
+        "operator": "atLeast",
+        "value": 1
+      },
+      "input": {},
+      "calls": [
+        {
+          "readers": [
+            "input",
+            "item"
+          ],
+          "expected": false,
+          "reports": [
+            {
+              "entityType": "schema",
+              "entityKey": "subject"
+            }
+          ]
+        },
+        {
+          "readers": [
+            "item",
+            "input"
+          ],
+          "expected": false
+        }
+      ]
+    },
+    {
+      "name": "calls: conditions checked without a reader are checked again with it",
+      "conditions": {
+        "input": "total",
+        "operator": "equals",
+        "value": 5
+      },
+      "input": {
+        "total": 5
+      },
+      "calls": [
+        {
+          "readers": [],
+          "expected": false,
+          "reports": [
+            {
+              "entityType": "schema",
+              "entityKey": "subject"
+            }
+          ]
+        },
+        {
+          "readers": [
+            "input"
+          ],
+          "expected": true
+        },
+        {
+          "readers": [],
+          "expected": false
+        }
+      ]
+    }
+  ],
+  "reads": [
+    {"name": "an attribute of the instance's context", "source": {"attribute": "country"}, "expected": "nl"},
+    {"name": "an attribute of the call's context over the instance's", "source": {"attribute": "country"}, "context": {"country": "de"}, "expected": "de"},
+    {"name": "an attribute a module's beforeEvaluation sets", "source": {"attribute": "country"}, "module": {"context": {"country": "fr"}}, "expected": "fr"},
+    {"name": "a nested attribute", "source": {"attribute": "account.plan"}, "context": {"account": {"plan": "paid"}}, "expected": "paid"},
+    {"name": "a null attribute is there", "source": {"attribute": "limit"}, "context": {"limit": null}, "expected": null},
+    {"name": "a list is read as it is", "source": {"attribute": "allowed"}, "context": {"allowed": ["a", "b"]}, "expected": ["a", "b"]},
+    {"name": "a missing attribute has no value", "source": {"attribute": "limit"}, "missing": true},
+    {"name": "a global variable, with the override the context matches", "source": {"variable": "minimumOrderTotal"}, "expected": 1500},
+    {"name": "a global variable with the call's context", "source": {"variable": "minimumOrderTotal"}, "context": {"country": "de"}, "expected": 1000},
+    {"name": "a path inside a variable, as a list", "source": {"variable": "limits", "path": ["deposit", "max"]}, "expected": 500},
+    {"name": "a path inside a variable, through a list", "source": {"variable": "limits", "path": ["names", 1]}, "expected": "b"},
+    {"name": "a path a variable does not have has no value", "source": {"variable": "limits", "path": ["deposit", "min"]}, "missing": true},
+    {"name": "a variable the datafile lacks has no value", "source": {"variable": "nothing"}, "missing": true},
+    {"name": "a variable that reads itself has no value, and is reported", "source": {"variable": "loop"}, "missing": true, "diagnostics": ["evaluation_error"]}
+  ]
+}

@@ -32,11 +32,17 @@ import { getMutationPath, validateMutationKey } from "./mutationNotation";
 import { refineRemovedSchemaType } from "./schemaFormats";
 import {
   countZodSchema,
+  getSchemaReferenceZodSchema,
   getSchemaZodSchema,
+  additionalPropertiesZodSchema,
+  dependentRequiredZodSchema,
+  multipleOfZodSchema,
   propertyTypeEnum,
   refineArrayItems,
+  refineDependentRequired,
   refineEnumMatchesType,
   refineMinimumMaximum,
+  refineNumberKeywords,
   refineStringLengthPattern,
   refineSchemaFormat,
   schemaFormatZodSchema,
@@ -443,21 +449,21 @@ export function getVariableZodSchema(
           ),
         )
         .optional(),
-      schema: refineWithMessage(
-        z.string(),
-        (key) => schemaKeys.includes(key),
-        (key) => `Unknown schema "${key}"`,
-      ).optional(),
+      schema: getSchemaReferenceZodSchema(schemaKeys, schemasByKey).optional(),
       type: z.union([z.literal("json"), propertyTypeEnum]).optional(),
       items: nestedSchema.optional(),
       properties: z.record(z.string(), nestedSchema).optional(),
-      additionalProperties: nestedSchema.optional(),
+      additionalProperties: additionalPropertiesZodSchema(nestedSchema),
       required: z.array(z.string()).optional(),
-      enum: z.array(valueSchema).optional(),
-      const: valueSchema.optional(),
+      dependentRequired: dependentRequiredZodSchema.optional(),
+      enum: z.array(z.union([valueSchema, z.null()])).optional(),
+      const: z.union([valueSchema, z.null()]).optional(),
       oneOf: z.array(nestedSchema).min(2).optional(),
       minimum: z.number().optional(),
       maximum: z.number().optional(),
+      exclusiveMinimum: z.number().optional(),
+      exclusiveMaximum: z.number().optional(),
+      multipleOf: multipleOfZodSchema.optional(),
       minLength: countZodSchema.optional(),
       maxLength: countZodSchema.optional(),
       pattern: z.string().optional(),
@@ -485,11 +491,15 @@ export function getVariableZodSchema(
         "properties",
         "additionalProperties",
         "required",
+        "dependentRequired",
         "enum",
         "const",
         "oneOf",
         "minimum",
         "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
         "minLength",
         "maxLength",
         "pattern",
@@ -526,7 +536,9 @@ export function getVariableZodSchema(
       if (!hasReference) {
         refineEnumMatchesType(variable, [], ctx);
         refineMinimumMaximum(variable, [], ctx);
-        refineStringLengthPattern(variable, [], ctx);
+        refineNumberKeywords(variable, [], ctx);
+        refineDependentRequired(variable, [], ctx);
+        refineStringLengthPattern(variable, [], ctx, "warning");
         refineSchemaFormat(variable, [], ctx, schemasByKey);
         refineArrayItems(variable, [], ctx);
         refineRequiredKeysInSchema(variable, [], ctx, schemasByKey);
@@ -724,11 +736,15 @@ export function getVariableZodSchema(
     "properties",
     "additionalProperties",
     "required",
+    "dependentRequired",
     "enum",
     "const",
     "oneOf",
     "minimum",
     "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "multipleOf",
     "minLength",
     "maxLength",
     "pattern",

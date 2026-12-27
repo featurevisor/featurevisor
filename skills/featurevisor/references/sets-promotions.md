@@ -38,6 +38,7 @@ sets/
 │   ├── segments/
 │   ├── features/
 │   ├── targets/          # each set needs at least one target
+│   ├── variables/        # optional, as are schemas/ and queries/
 │   └── tests/
 │       └── scenarios/
 ├── staging/
@@ -84,7 +85,7 @@ Authoring in a sets project means writing inside the right set's tree: `sets/<se
 
 ## Promotions
 
-`promote` copies definitions from one set to another for the release lane workflow. **It previews by default and only writes with `--apply`.**
+`promote` copies definitions from one set to another for the release lane workflow. **It previews by default and only writes with `--apply`.** Saved queries never promote: they stay in the set they were written for.
 
 ```bash
 npx featurevisor promote --from=dev --to=staging                 # preview: created/updated/unchanged/conflicts

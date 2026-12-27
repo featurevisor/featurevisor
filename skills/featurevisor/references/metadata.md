@@ -4,7 +4,7 @@ Full docs: <https://featurevisor.com/docs/metadata/>
 
 `metadata` records what a team knows about a definition: who owns it, a ticket, when it should be reviewed or removed. It is for people. It never reaches a datafile, so adding, changing or removing it builds byte identical datafiles and the same revision, and never changes an evaluation or a test result.
 
-Features, global variables, segments, attributes, targets and reusable schemas take it at the top level. Test specs do not, and neither does a schema nested inside another.
+Features, global variables, segments, attributes, targets, reusable schemas and saved queries take it at the top level. Test specs do not, and neither does a schema nested inside another.
 
 ```yaml
 description: Checkout redesign

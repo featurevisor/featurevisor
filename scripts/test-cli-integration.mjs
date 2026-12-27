@@ -191,9 +191,9 @@ function testDefinitionDiff(projectDirectoryPath, sets = false) {
     ]);
   });
   run(projectDirectoryPath, ["diff"], (result) => {
-    assert.match(result.stdout, /variable diffExample/);
-    assert.match(result.stdout, /Original.*Updated/);
-    assert.match(result.stdout, /0 added, 1 changed, 0 removed/);
+    assert.match(result.stdout, /~ Variable diffExample/);
+    assert.match(result.stdout, /Default value: "Original" → "Updated"/);
+    assert.match(result.stdout, /1 variable changed\./);
   });
   runJson(projectDirectoryPath, ["diff", "--from=main", "--to=HEAD", "--json"], (value) => {
     assert.equal(value.reason, "explicit");
@@ -206,7 +206,8 @@ function testDefinitionDiff(projectDirectoryPath, sets = false) {
     fail(projectDirectoryPath, ["diff", "--set=missing"], /does not exist/);
   }
   const invalid = execute(projectDirectoryPath, ["diff", "--from=missing", "--json"]);
-  assert.equal(invalid.status, 1);
+  // errors exit with 2, as fmt's and query's do
+  assert.equal(invalid.status, 2);
   assert.equal(JSON.parse(invalid.stderr).error.code, "diff_error");
   assert.equal(invalid.stdout, "");
   pass("diff reports structured failures without partial output");
@@ -249,20 +250,42 @@ function testDefinitionDiff(projectDirectoryPath, sets = false) {
     ]),
   );
   run(projectDirectoryPath, ["diff"], (result) => {
-    assert.match(result.stdout, /Rule "newAudience" added \(position 1\)/);
-    assert.match(result.stdout, /Rule "obsolete" removed/);
-    assert.match(result.stdout, /Rule "rollout" updated/);
-    assert.match(result.stdout, /Rollout percentage: 10 → 50/);
+    assert.match(result.stdout, /Rule newAudience added \(position 1\): 5% of everyone/);
+    assert.match(result.stdout, /Rule obsolete removed: 0% of everyone/);
+    assert.match(result.stdout, /Rule rollout updated/);
+    assert.match(result.stdout, /Rollout: 10% → 50%/);
     assert.match(result.stdout, /Rule order \(reordered\)/);
-    assert.doesNotMatch(result.stdout, /Rule "catchAll" updated|\/rules\//);
+    assert.match(result.stdout, /! Rules (in production )?are reordered/);
+    assert.doesNotMatch(result.stdout, /Rule catchAll updated|\/rules\//);
   });
   runJson(projectDirectoryPath, ["diff", "--json"], (value) => {
     assert.equal(value.changes[0].key, "diffRuleExample");
     assert.ok(value.changes[0].changes.some((change) => change.path.startsWith("/rules/")));
     assert.ok(
-      value.changes[0].details[0].children.some((detail) => detail.label === 'Rule "rollout"'),
+      value.changes[0].details[0].children.some((detail) => detail.label === "Rule rollout"),
     );
   });
+}
+
+function testSavedQueries(projectDirectoryPath) {
+  console.log("\nTesting queries kept in examples/example-1");
+  runJson(projectDirectoryPath, ["list", "--queries", "--json"], (queries) => {
+    assert.deepEqual(
+      queries.map((query) => query.key),
+      ["ownerless", "rollouts.inProgress"],
+    );
+  });
+  runJson(projectDirectoryPath, ["query", "--key=rollouts.inProgress", "--json"], (result) => {
+    assert.ok(result.rows.length > 0);
+  });
+  pass("query --key runs a query kept in the project");
+  fail(projectDirectoryPath, ["query", "--key=nope"], /No query called nope/);
+  // a saved query is a check in CI: it fails when it returns rows
+  fail(
+    projectDirectoryPath,
+    ["query", "--key=rollouts.inProgress", "--exit-code"],
+    /returned \d+ rows?, and --exit-code expects none/,
+  );
 }
 
 function testDeadlineWarnings(projectDirectoryPath) {
@@ -367,7 +390,7 @@ function testDateContexts(projectDirectoryPath) {
     runJson(projectDirectoryPath, [...args, "--explain", "--json"], (result) => {
       assert.equal(result.warnings.length, 1);
       assert.equal(result.warnings[0].attribute, "date");
-      assert.match(result.warnings[0].message, /before and after operators do not match/);
+      assert.match(result.warnings[0].message, /is a date alone, and its attribute is a timestamp/);
       assert.match(result.warnings[0].message, /Context value "2026-01-01"/);
       if (selection[0].startsWith("--feature")) assert.equal(result.flag.enabled, false);
       else assert.equal(result.variableValue, "2026-11-27T00:00:00Z");
@@ -835,7 +858,7 @@ function testInstructions() {
   // one instruction on its own is a request with just that instruction
   runJson(project, ["execute", '{"op":"describe"}'], (response) => {
     assert.equal(response.ok, true);
-    assert.equal(response.results[0].counts.feature, 45);
+    assert.equal(response.results[0].counts.feature, 48);
     assert.match(response.results[0].hash, /^[0-9a-f]{16}$/);
   });
 
@@ -1125,7 +1148,11 @@ function testStandardProject(projectDirectoryPath) {
     projectDirectoryPath,
     ["build", "--print", "--environment=production", "--target=checkout"],
     (datafile) => {
-      assert.deepEqual(Object.keys(datafile.variables), ["checkoutSettings"]);
+      // freeShippingThreshold comes along because freeShippingBanner's rules read it.
+      assert.deepEqual(Object.keys(datafile.variables), [
+        "checkoutSettings",
+        "freeShippingThreshold",
+      ]);
       assert.ok(datafile.features.pricing);
       assert.ok(datafile.features.sidebar);
       assert.equal(datafile.variables.supportEmail, undefined);
@@ -2418,6 +2445,7 @@ try {
   testScenarioChecks(standardProject);
   testMutationPrecomputation(standardProject);
   testOrderedMutationCodeGeneration(standardProject);
+  testSavedQueries(standardProject);
   testSetProject(setProject);
   testInheritingEnvironments();
   testCompositionProject();

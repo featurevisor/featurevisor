@@ -17,7 +17,7 @@ import { MAX_BUCKETED_NUMBER } from "@featurevisor/sdk";
 import { Datasource } from "../datasource";
 import { ProjectConfig } from "../config";
 
-import { checkIfArraysAreEqual, checkIfObjectsAreEqual } from "./helpers";
+import { checkIfArraysAreEqual, checkIfObjectsAreEqual, isGetterEvaluation } from "./helpers";
 import type { DatafileContentByKey } from "./testProject";
 import { getMissingDatafileMessage, getTestDatafileKey } from "./datafileKey";
 import { createTestDiagnosticHandler } from "./diagnostics";
@@ -128,7 +128,7 @@ export async function testFeature(
           },
           afterEvaluation: onEvaluation
             ? (evaluation) => {
-                onEvaluation(evaluation, assertion);
+                if (isGetterEvaluation(evaluation)) onEvaluation(evaluation, assertion);
                 return evaluation;
               }
             : undefined,

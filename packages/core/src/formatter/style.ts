@@ -23,12 +23,14 @@ const LIFECYCLE = ["archived", "deprecated", "promotable"];
 const SCHEMA_KEYS = [
   "type",
   "schema",
-  "oneOf",
   "format",
   "enum",
   "const",
   "minimum",
   "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
   "minLength",
   "maxLength",
   "pattern",
@@ -38,7 +40,13 @@ const SCHEMA_KEYS = [
   "uniqueItems",
   "properties",
   "required",
+  "dependentRequired",
   "additionalProperties",
+  // After the fields its variants share, which lead up to them.
+  "oneOf",
+  "excluded",
+  "blank",
+  "trim",
 ];
 
 export const HOUSE_STYLE = {
@@ -153,8 +161,45 @@ export const HOUSE_STYLE = {
     ],
     segment: [...LIFECYCLE, "description", "metadata", "conditions"],
     attribute: [...LIFECYCLE, "description", "metadata", ...SCHEMA_KEYS],
-    /** A schema file, and every schema nested in a schema, attribute or variable */
-    schema: [...LIFECYCLE, "description", "metadata", ...SCHEMA_KEYS],
+    /**
+     * A schema file's root. Only it has `tags`, `embed` and `annotationsSchema`, and may list
+     * its `mutations` and `issues` by environment in a project with environments. A root that
+     * embeds has nothing after `embed`. Only schema files have `messages`, `optionSchema`,
+     * `annotations`, `mutations` and `issues`, after the rules they word, describe, change and
+     * add to.
+     */
+    schema: [
+      ...LIFECYCLE,
+      "description",
+      "tags",
+      "metadata",
+      "embed",
+      "annotationsSchema",
+      "optionSchema",
+      ...SCHEMA_KEYS,
+      "messages",
+      "annotations",
+      "mutations",
+      "issues",
+    ],
+    /**
+     * Every schema nested in a schema, attribute or variable: the root's order, with
+     * `optionSchema` right before `annotations`, since it says what their `options` hold.
+     */
+    schemaNode: [
+      ...LIFECYCLE,
+      "description",
+      ...SCHEMA_KEYS,
+      "messages",
+      "optionSchema",
+      "annotations",
+      "mutations",
+      "issues",
+    ],
+    /** A mutation in a schema's mutations, at any node, with the mutations nested under it last */
+    schemaMutation: ["key", "description", "conditions", "mutate", "mutations"],
+    /** An entry in a schema's issues, at any object node, with the entries nested under it last */
+    schemaIssue: ["key", "description", "conditions", "path", "params", "message", "issues"],
     target: [
       "promotable",
       "description",
@@ -165,7 +210,11 @@ export const HOUSE_STYLE = {
       "excludeFeatures",
       "includeVariables",
       "excludeVariables",
+      "includeSchemas",
+      "excludeSchemas",
+      "includeAnnotations",
       "context",
+      "engines",
       "schemaVersion",
     ],
     /**
@@ -173,8 +222,10 @@ export const HOUSE_STYLE = {
      * so do a deadline type's own fields, after these.
      */
     deadline: ["by", "done", "description"],
-    /** A feature, segment or variable test spec */
-    test: ["feature", "segment", "variable", "promotable", "assertions"],
+    /** A feature, segment, variable or schema test spec */
+    test: ["feature", "segment", "variable", "schema", "promotable", "assertions"],
+    /** A query kept in the project, its FQL last, as it reads best below what it is for */
+    query: ["description", "metadata", "query"],
     /** An assertion, its children, and a scenario spec, which is one assertion */
     assertion: [
       "key",
@@ -187,6 +238,7 @@ export const HOUSE_STYLE = {
       "context",
       "stickyFeatures",
       "stickyVariables",
+      "value",
       "defaultVariationValue",
       "defaultVariableValues",
       "defaultVariableValue",
@@ -197,6 +249,10 @@ export const HOUSE_STYLE = {
       "expectedValue",
       "expectedEvaluations",
       "expectedEvaluation",
+      "expectedToBeValid",
+      "expectedIssues",
+      "expectedConstraints",
+      "expectedExcluded",
       "checks",
       "children",
     ],
@@ -247,6 +303,12 @@ export const HOUSE_STYLE = {
     variableOverrideEnvironments: true,
     /** Between the properties of a schema */
     schemaProperties: false,
+    /** Between a schema's mutations, in a list or under each environment, as between rules */
+    schemaMutations: true,
+    /** Between the environments that group a schema's mutations at its root */
+    schemaMutationEnvironments: true,
+    /** Between the environments that group a schema's issues at its root */
+    schemaIssueEnvironments: true,
     /** Between the deadlines in a definition's metadata */
     deadlines: true,
     /** Between a spec's assertions */

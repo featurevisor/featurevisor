@@ -99,7 +99,7 @@ describe("date authoring project integration", () => {
   test("keeps authored operand validation in lint rather than datafile construction", async () => {
     write("segments/launch.json", {
       description: "Launch",
-      conditions: { attribute: "now", operator: "after", value: "2026-01-01" },
+      conditions: { attribute: "now", operator: "after", value: "2026-01-01T00:00" },
     });
     write("features/checkout.json", {
       description: "Checkout",
@@ -115,7 +115,7 @@ describe("date authoring project integration", () => {
       environment: false,
       revision: "test",
     });
-    expect(JSON.stringify(files[0].datafile.segments.launch)).toContain("2026-01-01");
+    expect(JSON.stringify(files[0].datafile.segments.launch)).toContain("2026-01-01T00:00");
     expect(fs.existsSync(path.join(root, "state"))).toBe(false);
     expect(fs.existsSync(path.join(root, "datafiles"))).toBe(false);
   });

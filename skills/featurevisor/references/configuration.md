@@ -28,12 +28,12 @@ No environments, and a `targets/all.yml` without selectors.
 
 The same request ("add a feature at 10%") produces different files depending on these. Classify the project before writing anything.
 
-| Value                | Effect                                                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sets`               | `true` puts every definition under `sets/<set>/` and commands take `--set` ([sets-promotions.md](sets-promotions.md))                             |
-| `environments`       | when present, feature `rules`, `force` and `expose`, and global variable `overrides`, are maps keyed by environment, and tests need `environment` |
-| `parser`             | `'yml'` (default), `'json'`, or a custom parser ([custom-parsers.md](custom-parsers.md))                                                          |
-| `namespaceCharacter` | separator for keys from subdirectories, default `.` ([namespaces.md](namespaces.md))                                                              |
+| Value                | Effect                                                                                                                                                                                                                     |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sets`               | `true` puts every definition under `sets/<set>/` and commands take `--set` ([sets-promotions.md](sets-promotions.md))                                                                                                      |
+| `environments`       | when present, feature `rules`, `force` and `expose`, and global variable `overrides` are maps keyed by environment, a schema's root `mutations` and `issues` may be, and its `embed` must be, and tests need `environment` |
+| `parser`             | `'yml'` (default), `'json'`, or a custom parser ([custom-parsers.md](custom-parsers.md))                                                                                                                                   |
+| `namespaceCharacter` | separator for keys from subdirectories, default `.` ([namespaces.md](namespaces.md))                                                                                                                                       |
 
 `environments`, when present, is a nonempty list of unique names, such as `['staging', 'production']`. Sets and environments are independent: a Sets project may or may not have environments.
 
@@ -55,7 +55,7 @@ The same request ("add a feature at 10%") produces different files depending on 
 | `conditionExpressions`                                        | `false`                            | lets conditions be written as text, such as `country == 'nl'` ([expressions.md](expressions.md))                              |
 | `simplifyConditions`                                          | `false`                            | `fmt` writes each condition in its simplest form, as `--simplify` does, and promote writes the conditions it changes that way |
 | `precomputeMutations`                                         | `true`                             | resolve global variable mutations at build time. `false` emits runtime programs, which need newer SDKs                        |
-| `stringify`                                                   | `true`                             | store conditions as strings in datafiles, parsed lazily by SDKs                                                               |
+| `stringify`                                                   | `true`                             | store each condition in datafiles as a JSON string, parsed when SDKs first need it. Not related to condition expressions      |
 | `prettyState`                                                 | `true`                             | format state files                                                                                                            |
 | `prettyDatafile`                                              | `false`                            | format datafiles                                                                                                              |
 | `maxVariableStringLength` and the other `maxVariable*` limits | none                               | lint size limits for feature and global variable values, defaults and overrides included                                      |
@@ -63,7 +63,7 @@ The same request ("add a feature at 10%") produces different files depending on 
 | `plugins`                                                     | `[]`                               | custom CLI commands ([plugins-datasource.md](plugins-datasource.md))                                                          |
 | `adapter`                                                     | filesystem                         | custom datasource adapter                                                                                                     |
 
-Directories: `attributesDirectoryPath`, `segmentsDirectoryPath`, `featuresDirectoryPath`, `variablesDirectoryPath`, `schemasDirectoryPath`, `targetsDirectoryPath`, `testsDirectoryPath`, `setsDirectoryPath`, `datafilesDirectoryPath`, `stateDirectoryPath` and `catalogDirectoryPath`. File names: `datafileNamePattern` (default `featurevisor-%s.json`) and `revisionFileName` (default `REVISION`).
+Directories: `attributesDirectoryPath`, `segmentsDirectoryPath`, `featuresDirectoryPath`, `variablesDirectoryPath`, `schemasDirectoryPath`, `targetsDirectoryPath`, `testsDirectoryPath`, `queriesDirectoryPath`, `setsDirectoryPath`, `datafilesDirectoryPath`, `stateDirectoryPath` and `catalogDirectoryPath`. File names: `datafileNamePattern` (default `featurevisor-%s.json`) and `revisionFileName` (default `REVISION`).
 
 ## Environments
 

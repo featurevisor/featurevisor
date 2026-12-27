@@ -19,6 +19,7 @@ function createProjectConfig(root: string, stringify = true): ProjectConfig {
     targetsDirectoryPath: path.join(root, "targets-missing"),
     variablesDirectoryPath: path.join(root, "variables-missing"),
     testsDirectoryPath: path.join(root, "tests-missing"),
+    queriesDirectoryPath: path.join(root, "queries-missing"),
     stateDirectoryPath: path.join(root, ".featurevisor"),
     datafilesDirectoryPath: path.join(root, "datafiles"),
     datafileNamePattern: "featurevisor-%s.json",

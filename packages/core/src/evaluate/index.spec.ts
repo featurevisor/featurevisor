@@ -372,7 +372,7 @@ describe("evaluate --explain", () => {
         {
           attribute: "now",
           message:
-            'Context value "2026-01-01" for "now" is not a valid date. The before and after operators do not match this value. Use YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm.',
+            'Context value "2026-01-01" for "now" is a date alone, and its attribute is a timestamp. The before and after operators read it as midnight UTC. Use YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm, or declare the attribute with format: date.',
         },
       ]);
       // Explanation describes the supplied context, but its result stays unchanged.

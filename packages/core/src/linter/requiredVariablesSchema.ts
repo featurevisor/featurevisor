@@ -2,7 +2,12 @@ import type { ParsedFeature, ParsedVariable, Schema } from "@featurevisor/types"
 import { z } from "zod";
 import { suggestKey } from "./diagnostics";
 import { getPortableTimestamp, isValidVersion } from "@featurevisor/sdk";
-import { formatValueMessage, getSchemaKind, valueMatchesFormat } from "./schemaFormats";
+import {
+  DATE_OPERAND,
+  formatValueMessage,
+  getSchemaKind,
+  valueMatchesFormat,
+} from "./schemaFormats";
 import { getBacktrackingError } from "./regexSafety";
 
 import { resolveVariableSchema } from "./featureSchema";
@@ -11,6 +16,12 @@ import { ProjectConfig } from "../config";
 import { findDisallowedOperators } from "./comparisonOperators";
 import { getMixedListMessage } from "./listTypes";
 import { UNKNOWN_REFERENCE } from "./zodHelpers";
+import {
+  getReadComparisonIssues,
+  getSelfComparisonWarning,
+  getValueFromShapeIssues,
+} from "./readTypes";
+import type { Read, ReadIssue } from "./readTypes";
 
 const commonOperators = ["equals", "notEquals"];
 const numericOperators = ["greaterThan", "greaterThanOrEquals", "lessThan", "lessThanOrEquals"];
@@ -368,11 +379,12 @@ function validateOperand(
   const type = schemaType(schema);
   const kind = getSchemaKind(schema);
   if (kind === "date-time" && !dateTimeOperators.includes(operator)) {
+    const dateFormat = schema.format === "date" ? "date" : "date-time";
     addValueIssue(
       ctx,
       emptinessOperators.includes(operator)
-        ? `Operator "${operator}" cannot be used with a date-time variable. Use exists or notNull to check that a date was set.`
-        : `Operator "${operator}" cannot be used with a date-time variable. Compare dates with before or after. To compare it as text too, declare it as a plain string without a format.`,
+        ? `Operator "${operator}" cannot be used with a ${dateFormat} variable. Use exists or notNull to check that a date was set.`
+        : `Operator "${operator}" cannot be used with a ${dateFormat} variable. Compare dates with before or after. To compare it as text too, declare it as a plain string without a format.`,
       ["operator"],
     );
     return;
@@ -415,11 +427,8 @@ function validateOperand(
       );
   } else if (dateOperators.includes(operator)) {
     if (type !== "string") addValueIssue(ctx, `Operator "${operator}" requires a string variable.`);
-    if (typeof value !== "string" || getPortableTimestamp(value) === null)
-      addValueIssue(
-        ctx,
-        `when operator is "${operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
-      );
+    if (typeof value !== "string" || getPortableTimestamp(value, true) === null)
+      addValueIssue(ctx, `when operator is "${operator}", ${DATE_OPERAND}`);
   } else if (membershipOperators.includes(operator)) {
     if (["object", "array", "boolean"].includes(type || ""))
       addValueIssue(
@@ -519,12 +528,9 @@ function validateUnknownOperand(
     );
   } else if (
     dateOperators.includes(operator) &&
-    (typeof value !== "string" || getPortableTimestamp(value) === null)
+    (typeof value !== "string" || getPortableTimestamp(value, true) === null)
   ) {
-    addValueIssue(
-      ctx,
-      `when operator is "${operator}", use an ISO 8601 timestamp YYYY-MM-DDTHH:mm:ss with Z or ±HH:mm and optional 1 to 9 fractional digits, for example 2026-11-27T00:00:00.123456Z`,
-    );
+    addValueIssue(ctx, `when operator is "${operator}", ${DATE_OPERAND}`);
   } else if (arrayListOperators.includes(operator)) {
     if (!Array.isArray(value))
       addValueIssue(
@@ -576,11 +582,135 @@ function validateUnknownOperand(
   }
 }
 
+type VariableReadResult =
+  | { selected: ResolvedRequiredVariableSchema }
+  | { issue: { message: string; path: PathPart[]; params?: Record<string, unknown> } }
+  | { stop: true };
+
+/**
+ * What a variable comparison reads, a global variable or a feature's, at its path: its schema,
+ * or the issue that stops lint reading it. The other side of a comparison reads the same way.
+ */
+export function resolveVariableRead(
+  leaf: { feature?: string; variable: string; path?: unknown },
+  featuresByKey: Record<string, ParsedFeature>,
+  variablesByKey: Record<string, ParsedVariable>,
+  schemasByKey: Record<string, Schema>,
+): VariableReadResult {
+  let definition: VariableDefinition | undefined;
+  if (leaf.feature) {
+    const feature = Object.prototype.hasOwnProperty.call(featuresByKey, leaf.feature)
+      ? featuresByKey[leaf.feature]
+      : undefined;
+    if (!feature) {
+      return {
+        issue: {
+          message: `Unknown feature "${leaf.feature}".${suggestKey(leaf.feature, Object.keys(featuresByKey))}`,
+          path: ["feature"],
+          params: UNKNOWN_REFERENCE,
+        },
+      };
+    } else
+      definition = Object.prototype.hasOwnProperty.call(
+        feature.variablesSchema || {},
+        leaf.variable,
+      )
+        ? (feature.variablesSchema?.[leaf.variable] as VariableDefinition | undefined)
+        : undefined;
+  } else {
+    definition = Object.prototype.hasOwnProperty.call(variablesByKey, leaf.variable)
+      ? variablesByKey[leaf.variable]
+      : undefined;
+  }
+  if (!definition) {
+    // reading "enabled" usually means the feature's own state, which takes no variable
+    const state =
+      leaf.feature && ["enabled", "isEnabled"].includes(leaf.variable)
+        ? ` To require feature "${leaf.feature}" to be enabled, leave out "variable".`
+        : "";
+    return {
+      issue: {
+        message: `Unknown ${leaf.feature ? "feature " : "global "}variable "${leaf.variable}".${state}`,
+        path: ["variable"],
+        params: UNKNOWN_REFERENCE,
+      },
+    };
+  }
+  const root = resolveReferenceSchema(definition, featuresByKey, variablesByKey, schemasByKey);
+  if (!root) return { stop: true };
+  const normalized = normalizePath(leaf.path);
+  if (normalized.error) return { issue: { message: normalized.error, path: ["path"] } };
+  const parts = normalized.parts || [];
+  const untyped: { at?: number } = {};
+  const selected = resolveRequiredVariablePath(root, parts, schemasByKey, untyped);
+  if (!selected)
+    return {
+      issue: { message: "Path does not exist in the referenced variable schema.", path: ["path"] },
+    };
+  if (selected === jsonSchema || selected === openObjectSchema) {
+    const subject = leaf.feature
+      ? `variable "${leaf.variable}" of feature "${leaf.feature}"`
+      : `global variable "${leaf.variable}"`;
+    const json = selected === jsonSchema;
+    const fix = json
+      ? "a declared shape, such as type object with properties,"
+      : "properties, or additionalProperties for a map,";
+    // A variable that is itself untyped is reshaped in place. Otherwise name the variable
+    // declaring the untyped value, reached through a path, an alias or a composed member.
+    const direct = !definition.compose && untyped.at === 0;
+    const what = json ? "json values" : "inside objects without declared properties";
+    const declaring = findDeclaringVariable(
+      definition,
+      parts.slice(0, untyped.at),
+      subject,
+      variablesByKey,
+    );
+    const location = !declaring
+      ? json
+        ? "its json source"
+        : "the object it reads"
+      : declaring.path.length > 0
+        ? `"${declaring.path.join(".")}" in ${declaring.subject}`
+        : declaring.subject;
+    return {
+      issue: {
+        message: direct
+          ? `Conditions cannot read ${json ? "json variables" : what}, since their contents have no declared types. Give ${subject} ${fix} to use it here.`
+          : `Conditions cannot read ${what}, since their contents have no declared types, and this condition reads ${json ? "one" : "inside one"} through ${subject}. Give ${location} ${fix} to use it here.`,
+        path: [typeof leaf.path === "undefined" || (direct && json) ? "variable" : "path"],
+        // conditions like this passed lint before, so it warns until the next major version
+        params: UNTYPED_CONDITION_WARNING,
+      },
+    };
+  }
+  return { selected };
+}
+
+/** What a comparison's `valueFrom` reads, resolved by the caller that knows every source. */
+export type ReadOther = (
+  valueFrom: unknown,
+) => { read: Read } | { issue: ReadIssue & { params?: Record<string, unknown> } } | { stop: true };
+
+/** The variable comparison's own read, as the other side of a comparison is compared with it. */
+export function variableReadOf(
+  leaf: { feature?: string; variable: string },
+  selected: ResolvedRequiredVariableSchema,
+): Read {
+  return {
+    label: leaf.feature
+      ? `variable "${leaf.variable}" of feature "${leaf.feature}"`
+      : `global variable "${leaf.variable}"`,
+    ...(typeof selected === "symbol" ? {} : { schema: selected }),
+  };
+}
+
 export function getVariableConditionZodSchema(
   featuresByKey: Record<string, ParsedFeature>,
   variablesByKey: Record<string, ParsedVariable>,
-  schemasByKey: Record<string, Schema> = {},
-  projectConfig?: Pick<ProjectConfig, "disallowOperators">,
+  schemasByKey: Record<string, Schema>,
+  projectConfig: Pick<ProjectConfig, "disallowOperators"> | undefined,
+  /** Reads what `valueFrom` names, so both sides of a comparison are checked. */
+  readOther: ReadOther,
 ) {
   const leafSchema = z
     .object({
@@ -589,6 +719,7 @@ export function getVariableConditionZodSchema(
       path: z.union([z.string(), z.array(z.union([z.string(), z.number()]))]).optional(),
       operator: z.enum(allOperators),
       value: z.unknown().optional(),
+      valueFrom: z.unknown().optional(),
       regexFlags: z
         .string()
         .regex(/^[gims]+$/, "regexFlags may only contain g, i, m and s")
@@ -611,93 +742,42 @@ export function getVariableConditionZodSchema(
           message: `Operator "${issue.operator}" is disallowed by project configuration.`,
         });
       }
-      let definition: VariableDefinition | undefined;
-      if (leaf.feature) {
-        const feature = Object.prototype.hasOwnProperty.call(featuresByKey, leaf.feature)
-          ? featuresByKey[leaf.feature]
-          : undefined;
-        if (!feature) {
-          addValueIssue(
-            ctx,
-            `Unknown feature "${leaf.feature}".${suggestKey(leaf.feature, Object.keys(featuresByKey))}`,
-            ["feature"],
-            UNKNOWN_REFERENCE,
-          );
+      const read = resolveVariableRead(leaf, featuresByKey, variablesByKey, schemasByKey);
+      if ("stop" in read) return;
+      if ("issue" in read) {
+        addValueIssue(ctx, read.issue.message, read.issue.path, read.issue.params);
+        return;
+      }
+      const { selected } = read;
+      if (leaf.valueFrom !== undefined) {
+        // The other side is read, so the operator is checked against both reads instead of a value.
+        const shape = getValueFromShapeIssues(leaf);
+        for (const issue of shape) addValueIssue(ctx, issue.message, issue.path);
+        if (shape.length) return;
+        const other = readOther(leaf.valueFrom);
+        if ("stop" in other) return;
+        if ("issue" in other) {
+          addValueIssue(ctx, other.issue.message, other.issue.path, other.issue.params);
           return;
-        } else
-          definition = Object.prototype.hasOwnProperty.call(
-            feature.variablesSchema || {},
-            leaf.variable,
-          )
-            ? (feature.variablesSchema?.[leaf.variable] as VariableDefinition | undefined)
-            : undefined;
-      } else {
-        definition = Object.prototype.hasOwnProperty.call(variablesByKey, leaf.variable)
-          ? variablesByKey[leaf.variable]
-          : undefined;
-      }
-      if (!definition) {
-        // reading "enabled" usually means the feature's own state, which takes no variable
-        const state =
-          leaf.feature && ["enabled", "isEnabled"].includes(leaf.variable)
-            ? ` To require feature "${leaf.feature}" to be enabled, leave out "variable".`
-            : "";
-        addValueIssue(
-          ctx,
-          `Unknown ${leaf.feature ? "feature " : "global "}variable "${leaf.variable}".${state}`,
-          ["variable"],
-          UNKNOWN_REFERENCE,
+        }
+        if (selected === emptinessIncompatibleSchema) return;
+        for (const issue of getReadComparisonIssues(
+          leaf.operator,
+          variableReadOf(leaf, selected),
+          other.read,
+          schemasByKey,
+        ))
+          addValueIssue(ctx, issue.message, issue.path);
+        const self = getSelfComparisonWarning(
+          leaf,
+          (a, b) =>
+            JSON.stringify(normalizePath(a).parts) === JSON.stringify(normalizePath(b).parts),
         );
-        return;
-      }
-      const root = resolveReferenceSchema(definition, featuresByKey, variablesByKey, schemasByKey);
-      if (!root) return;
-      const normalized = normalizePath(leaf.path);
-      if (normalized.error) {
-        addValueIssue(ctx, normalized.error, ["path"]);
-        return;
-      }
-      const parts = normalized.parts || [];
-      const untyped: { at?: number } = {};
-      const selected = resolveRequiredVariablePath(root, parts, schemasByKey, untyped);
-      if (!selected) {
-        addValueIssue(ctx, "Path does not exist in the referenced variable schema.", ["path"]);
-        return;
-      }
-      if (selected === jsonSchema || selected === openObjectSchema) {
-        const subject = leaf.feature
-          ? `variable "${leaf.variable}" of feature "${leaf.feature}"`
-          : `global variable "${leaf.variable}"`;
-        const json = selected === jsonSchema;
-        const fix = json
-          ? "a declared shape, such as type object with properties,"
-          : "properties, or additionalProperties for a map,";
-        // A variable that is itself untyped is reshaped in place. Otherwise name the variable
-        // declaring the untyped value, reached through a path, an alias or a composed member.
-        const direct = !definition.compose && untyped.at === 0;
-        const what = json ? "json values" : "inside objects without declared properties";
-        const declaring = findDeclaringVariable(
-          definition,
-          parts.slice(0, untyped.at),
-          subject,
-          variablesByKey,
-        );
-        const location = !declaring
-          ? json
-            ? "its json source"
-            : "the object it reads"
-          : declaring.path.length > 0
-            ? `"${declaring.path.join(".")}" in ${declaring.subject}`
-            : declaring.subject;
-        addValueIssue(
-          ctx,
-          direct
-            ? `Conditions cannot read ${json ? "json variables" : what}, since their contents have no declared types. Give ${subject} ${fix} to use it here.`
-            : `Conditions cannot read ${what}, since their contents have no declared types, and this condition reads ${json ? "one" : "inside one"} through ${subject}. Give ${location} ${fix} to use it here.`,
-          [typeof leaf.path === "undefined" || (direct && json) ? "variable" : "path"],
-          // conditions like this passed lint before, so it warns until the next major version
-          UNTYPED_CONDITION_WARNING,
-        );
+        if (self) addValueIssue(ctx, self.message, self.path, self.params);
+        if (leaf.regexFlags)
+          addValueIssue(ctx, "regexFlags are only allowed with matches or notMatches.", [
+            "regexFlags",
+          ]);
         return;
       }
       if (selected === emptinessIncompatibleSchema && emptinessOperators.includes(leaf.operator)) {

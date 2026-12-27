@@ -8,7 +8,7 @@ A target defines one datafile. Targets live in `targets/<key>.yml`, and the buil
 description: All features and global variables
 ```
 
-A target without selectors, like the scaffold's `targets/all.yml`, includes every active feature and global variable. No `all` tag is needed.
+A target without selectors, like the scaffold's `targets/all.yml`, includes every active feature and global variable. No `all` tag is needed. It delivers no schemas, since a schema reaches applications only when a target opts in ([Schemas for applications](#schemas-for-applications)).
 
 ## One datafile per application
 
@@ -29,7 +29,7 @@ tags:
     - android
 ```
 
-`tag` takes one tag. `tags` takes `{ or: [...] }` or `{ and: [...] }`, nonempty. Use one or the other. Tags select both features and global variables.
+`tag` takes one tag. `tags` takes `{ or: [...] }` or `{ and: [...] }`, nonempty. Use one or the other. Tags select features, global variables and schemas.
 
 ## Narrow by key
 
@@ -47,6 +47,28 @@ includeVariables:
 - Patterns use `*` as a wildcard. Exclusions win over inclusions.
 - `includeFeatures` and `excludeFeatures` affect features only. `includeVariables` and `excludeVariables` affect global variables only.
 - Tag and key selectors combine with AND: a feature must match both.
+
+## Schemas for applications
+
+A target delivers schemas for [validating application data](schemas-runtime.md) only when it opts in: every schema whose tags its `tag` or `tags` match, plus `includeSchemas`, minus `excludeSchemas`, which wins over both.
+
+```yaml
+description: Web app
+
+tag: web
+
+includeSchemas:
+  - couponCode
+
+excludeSchemas:
+  - legacyAddress
+
+includeAnnotations: false # for a backend that renders nothing, keeps readOnly and order
+```
+
+- A target with only feature or variable selectors delivers no schemas.
+- A delivered schema brings every schema it references, and the segments, flags and global variables its conditions read, with everything they read.
+- A target with `schemaVersion: "2"` cannot deliver schemas.
 
 ## What comes along
 
@@ -73,6 +95,23 @@ context:
 
 Serve such a datafile only to users matching that context. Its results assume it, so a German user evaluated against it would be treated as Dutch.
 
+## Applications on older SDKs
+
+SDKs released before a construct, such as `valueFrom` ([conditions.md](conditions.md#comparing-with-another-value)), read it wrongly. A target read by such applications names the lowest Featurevisor release their SDKs support:
+
+```yaml
+description: iOS app
+
+tag: ios
+
+engines:
+  featurevisor: ">=4.16"
+```
+
+- Lint builds the target's datafile for every environment and refuses anything in it released after that floor, naming what needs a newer release and where it is written. A comparison the target's `context` folds away needs nothing. The build does not check it, so lint before building.
+- Only the lower bound counts. `">=4.16"`, `"^4.16"` and `"4.16"` mean the same, and `">=4"` means 4.0. Upper bounds, prereleases, releases below 4.0 or newer than the CLI are lint errors, and so is `engines` beside `schemaVersion: "2"`. Quote the release, since YAML reads `4.16` as a number.
+- A target without `engines` may use everything the CLI supports. Set it on targets that native SDK applications read until those SDKs support the release.
+
 ## Applications on the v3 SDK
 
 Releases still on `@featurevisor/sdk` v3 read schema version "2" datafiles. Keep the target they already load, so their datafile URL stays the same, and set its schema version to "2", in quotes:
@@ -89,7 +128,7 @@ Give releases on the v4 SDK a new target, such as `targets/ios-v4.yml`, without 
 
 The build converts the schema version "2" target's datafiles for `@featurevisor/sdk` 3.8, the latest v3 JavaScript SDK. Lint checks every definition that target carries, dependencies included, and reports on the definition's own file anything schema version "2" cannot express:
 
-- variable conditions
+- variable conditions, and comparisons with `valueFrom`
 - feature conditions in rules, force entries or segments, or under `or` and `not`
 - root conditions that compare attributes or segments
 - `isNull`, `notNull`, `empty`, `notEmpty`, `includesAny` and `notIncludesAny`

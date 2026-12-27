@@ -29,4 +29,5 @@ export type MetadataKind =
   | "segments"
   | "attributes"
   | "targets"
-  | "schemas";
+  | "schemas"
+  | "queries";

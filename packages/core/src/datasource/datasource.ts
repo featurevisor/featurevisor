@@ -6,6 +6,8 @@ import type {
   Attribute,
   FeatureKey,
   Test,
+  Query,
+  QueryKey,
   EnvironmentKey,
   ExistingState,
   SegmentKey,
@@ -75,7 +77,8 @@ export class Datasource {
   }
 
   getExpressionOptions() {
-    return { namespaceCharacter: this.config.namespaceCharacter };
+    // `input(...)` reads, which lint keeps to a schema's mutations with its own message.
+    return { namespaceCharacter: this.config.namespaceCharacter, input: true };
   }
 
   /**
@@ -301,8 +304,14 @@ export class Datasource {
     return this.adapter.entityExists("schema", schemaKey);
   }
 
-  readSchema(schemaKey: SchemaKey) {
-    return this.adapter.readEntity<Schema>("schema", schemaKey);
+  /** The schema with expressions in its mutations' conditions expanded into trees. */
+  async readSchema(schemaKey: SchemaKey) {
+    return expandConditionExpressions(
+      "schema",
+      schemaKey,
+      await this.adapter.readEntity<Schema>("schema", schemaKey),
+      this.getExpressionOptions(),
+    );
   }
 
   writeSchema(schemaKey: SchemaKey, schema: Schema) {
@@ -367,6 +376,19 @@ export class Datasource {
 
   deleteTarget(targetKey: TargetKey) {
     return this.adapter.deleteEntity("target", targetKey);
+  }
+
+  // queries
+  listQueries() {
+    return this.adapter.listEntities("query");
+  }
+
+  queryExists(queryKey: QueryKey) {
+    return this.adapter.entityExists("query", queryKey);
+  }
+
+  readQuery(queryKey: QueryKey) {
+    return this.adapter.readEntity<Query>("query", queryKey);
   }
 
   // tests

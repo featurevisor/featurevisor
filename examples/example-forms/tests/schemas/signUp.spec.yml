@@ -1,0 +1,413 @@
+schema: signUp
+
+assertions:
+  - description: A person signs up
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: user-1@example.com
+      username: ada_l
+      password: correct horse
+      confirmPassword: correct horse
+      displayName: Ada
+      birthDate: "1990-12-10"
+      country: nl
+      accountType: personal
+      acceptTerms: true
+    expectedToBeValid: true
+
+  - description: A Dutch business gives a Dutch VAT number
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: user-1@example.com
+      username: ada_l
+      password: correct horse
+      confirmPassword: correct horse
+      displayName: Ada
+      birthDate: "1990-12-10"
+      country: nl
+      accountType: business
+      companyName: Acme
+      taxId: DE123456789
+      seats: 5
+      acceptTerms: true
+    expectedIssues:
+      - path:
+          - taxId
+        code: pattern
+        mutation: dutchBusiness
+
+  - description: The passwords must match
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: user-1@example.com
+      username: ada_l
+      password: correct horse
+      confirmPassword: correct hose
+      displayName: Ada
+      birthDate: "1990-12-10"
+      country: nl
+      accountType: personal
+      acceptTerms: true
+    expectedIssues:
+      - path:
+          - confirmPassword
+        message: The passwords do not match
+
+  - description: Without the age cut off, nobody gets through
+    value:
+      email: user-1@example.com
+      username: ada_l
+      password: correct horse
+      confirmPassword: correct horse
+      displayName: Ada
+      birthDate: "1990-12-10"
+      country: nl
+      accountType: personal
+      acceptTerms: true
+    expectedIssues:
+      - path:
+          - birthDate
+        message: We could not check your age. Try again later
+
+  - description: A business is asked for its company, VAT number and seats
+    value:
+      accountType: business
+      country: de
+    expectedConstraints:
+      - path:
+          - companyName
+        required: true
+      - path:
+          - taxId
+        required: true
+      - path:
+          - seats
+        required: true
+        min: 1
+        max: 500
+
+  - description: A person's form leaves the business fields out
+    value:
+      accountType: personal
+    expectedExcluded:
+      - - companyName
+      - - taxId
+      - - seats
+
+  - description: A business's form leaves nothing out
+    value:
+      accountType: business
+    expectedExcluded: []
+
+  - description: A VAT number typed before choosing Personal counts for nothing
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: user-1@example.com
+      username: ada_l
+      password: correct horse
+      confirmPassword: correct horse
+      displayName: Ada
+      birthDate: "1990-12-10"
+      country: nl
+      accountType: personal
+      taxId: not a VAT number
+      acceptTerms: true
+    expectedToBeValid: true
+
+  - description: Short usernames reach user-2 in the rollout
+    context:
+      userId: user-2
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: user-2@example.com
+      username: ada
+      password: correct horse
+      confirmPassword: correct horse
+      displayName: Ada
+      birthDate: "1990-12-10"
+      country: nl
+      accountType: personal
+      acceptTerms: true
+    expectedIssues:
+      - path:
+          - username
+        code: minLength
+        mutation: strictUsernames
+
+  - description: Short usernames, once everyone has the rule
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    stickyFeatures:
+      strictUsernames:
+        enabled: true
+    value:
+      email: user-1@example.com
+      username: ada
+      password: correct horse
+      confirmPassword: correct horse
+      displayName: Ada
+      birthDate: "1990-12-10"
+      country: nl
+      accountType: personal
+      acceptTerms: true
+    expectedIssues:
+      - path:
+          - username
+        code: minLength
+        params:
+          minLength: 5
+
+  - description: Someone born ${{ born }} is too young
+    matrix:
+      born:
+        - "2008-12-20"
+        - "2015-06-01"
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: user-1@example.com
+      username: ada_l
+      password: correct horse
+      confirmPassword: correct horse
+      displayName: Ada
+      birthDate: ${{ born }}
+      country: nl
+      accountType: personal
+      acceptTerms: true
+    expectedIssues:
+      - path:
+          - birthDate
+        message: You need to be 18 or older, born on or before 2008-12-19
+
+  - description: An empty form asks for every field without a choice to start from
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value: {}
+    expectedIssues:
+      - path:
+          - email
+        code: required
+      - path:
+          - username
+        code: required
+      - path:
+          - password
+        code: required
+      - path:
+          - confirmPassword
+        code: required
+      - path:
+          - displayName
+        code: required
+      - path:
+          - birthDate
+        code: required
+      - path:
+          - country
+        code: required
+      - path:
+          - accountType
+        code: required
+      - path:
+          - acceptTerms
+        code: required
+
+  - description: Each field keeps its limits
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: nobody
+      username: A!
+      password: short
+      confirmPassword: short
+      displayName: A
+      birthDate: "1990-02-30"
+      country: fr
+      accountType: club
+      acceptTerms: false
+      referralCode: abc
+    expectedIssues:
+      - path:
+          - email
+        code: pattern
+      - path:
+          - username
+        code: minLength
+      - path:
+          - username
+        code: pattern
+      - path:
+          - password
+        code: minLength
+      - path:
+          - displayName
+        code: minLength
+      - path:
+          - birthDate
+        code: format
+      - path:
+          - country
+        code: enum
+      - path:
+          - accountType
+        code: enum
+      - path:
+          - referralCode
+        code: pattern
+      - path:
+          - acceptTerms
+        code: const
+        message: Accept the terms to continue
+
+  - description: Long names are refused
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: user-1@example.com
+      username: aaaaaaaaaaaaaaaaaaaaa
+      password: correct horse
+      confirmPassword: correct horse
+      displayName: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      birthDate: "1990-12-10"
+      country: nl
+      accountType: personal
+      acceptTerms: true
+    expectedIssues:
+      - path:
+          - username
+        code: maxLength
+      - path:
+          - displayName
+        code: maxLength
+
+  - description: Spaces around a name and an email are trimmed, and are a password
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: " user-1@example.com "
+      username: " ada_l "
+      password: "        "
+      confirmPassword: "        "
+      displayName: " Ada "
+      birthDate: "1990-12-10"
+      country: nl
+      accountType: personal
+      acceptTerms: true
+    expectedToBeValid: true
+
+  - description: A password may not hold the username
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: user-1@example.com
+      username: ada_l
+      password: ada_l1234
+      confirmPassword: ada_l1234
+      displayName: Ada
+      birthDate: "1990-12-10"
+      country: nl
+      accountType: personal
+      acceptTerms: true
+    expectedIssues:
+      - path:
+          - password
+        params:
+          refine: passwordHasUsername
+
+  - description: Someone born on the cut off day is old enough
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: user-1@example.com
+      username: ada_l
+      password: correct horse
+      confirmPassword: correct horse
+      displayName: Ada
+      birthDate: "2008-12-19"
+      country: nl
+      accountType: personal
+      acceptTerms: true
+    expectedToBeValid: true
+
+  - description: A German business gives a German VAT number
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: user-1@example.com
+      username: ada_l
+      password: correct horse
+      confirmPassword: correct horse
+      displayName: Ada
+      birthDate: "1990-12-10"
+      country: de
+      accountType: business
+      acceptTerms: true
+      companyName: Acme
+      taxId: NL123456789B01
+      seats: 5
+    expectedIssues:
+      - path:
+          - taxId
+        code: pattern
+        mutation: germanBusiness
+
+  - description: A Belgian business gives any VAT number
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: user-1@example.com
+      username: ada_l
+      password: correct horse
+      confirmPassword: correct horse
+      displayName: Ada
+      birthDate: "1990-12-10"
+      country: be
+      accountType: business
+      acceptTerms: true
+      companyName: Acme
+      taxId: BE0123
+      seats: 5
+    expectedToBeValid: true
+
+  - description: A business keeps its limits
+    context:
+      userId: user-1
+      eighteenYearsAgo: "2008-12-19"
+    value:
+      email: user-1@example.com
+      username: ada_l
+      password: correct horse
+      confirmPassword: correct horse
+      displayName: Ada
+      birthDate: "1990-12-10"
+      country: be
+      accountType: business
+      acceptTerms: true
+      companyName: A
+      taxId: BE0123
+      seats: 501
+    expectedIssues:
+      - path:
+          - companyName
+        code: minLength
+      - path:
+          - seats
+        code: maximum

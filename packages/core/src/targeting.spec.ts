@@ -1,6 +1,8 @@
 import type { ParsedFeature, ParsedVariable, Target } from "@featurevisor/types";
 
+import { schemaPathEnd } from "./schemaNodes";
 import {
+  getSchemaReferences,
   getTargetFeatureKeys,
   getTargetVariableKeys,
   resolveTargets,
@@ -128,5 +130,57 @@ describe("targeting", () => {
     await expect(resolveTargets({ listTargets: async () => [] } as any, undefined)).rejects.toThrow(
       "No targets found",
     );
+  });
+});
+
+describe("a reference a mutation repoints", () => {
+  test("is a schema step at a node position", () => {
+    expect(schemaPathEnd(["properties", "address", "schema"])).toBe("reference");
+    expect(schemaPathEnd(["items", "schema"])).toBe("reference");
+    expect(schemaPathEnd(["oneOf", 0, "schema"])).toBe("reference");
+    expect(schemaPathEnd(["schema"])).toBe("reference");
+    // A field named schema is a field, and a message or a step past a reference is no node.
+    expect(schemaPathEnd(["properties", "schema"])).toBe("node");
+    expect(schemaPathEnd(["messages", "schema"])).toBe("outside");
+    expect(schemaPathEnd(["properties", "address", "schema", "length"])).toBe("outside");
+  });
+
+  test("is a reference, as authored and as a datafile compiles it", () => {
+    const authored = {
+      type: "object",
+      mutations: [
+        {
+          key: "next",
+          conditions: "*",
+          mutate: {
+            "properties.address.schema": "addressNext",
+            "properties.tags.items.schema": "tag",
+            "properties.contact.oneOf.0.schema": "email",
+            schema: "formNext",
+            "properties.schema": { schema: "field" },
+            "messages.schema": "Not a key",
+          },
+        },
+      ],
+    };
+    const compiled = {
+      type: "object",
+      mutations: [
+        {
+          key: "next",
+          conditions: "*",
+          operations: [{ op: "set", path: ["properties", "address", "schema"], value: "v2" }],
+        },
+      ],
+    };
+
+    expect([...getSchemaReferences(authored)].sort()).toEqual([
+      "addressNext",
+      "email",
+      "field",
+      "formNext",
+      "tag",
+    ]);
+    expect([...getSchemaReferences(compiled)]).toEqual(["v2"]);
   });
 });

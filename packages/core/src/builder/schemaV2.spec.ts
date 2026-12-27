@@ -347,6 +347,29 @@ describe("schema 2 conversion", () => {
     expect(issues).toHaveLength(11);
   });
 
+  it("refuses comparisons whose other side is read through valueFrom", () => {
+    const { issues } = convertDatafileToSchemaV2(
+      datafile({
+        segments: {
+          abroad: {
+            conditions: {
+              attribute: "shippingCountry",
+              operator: "notEquals",
+              valueFrom: { attribute: "billingCountry" },
+            },
+          },
+        },
+      }),
+    );
+    expect(issues.map((issue) => [issue.entityType, issue.key, issue.reason])).toEqual([
+      [
+        "segment",
+        "abroad",
+        'compares attribute "shippingCountry" with a value read through valueFrom, which @featurevisor/sdk v3 does not support',
+      ],
+    ]);
+  });
+
   it("throws every issue at once, naming the target and environment", () => {
     const source = datafile({
       features: {

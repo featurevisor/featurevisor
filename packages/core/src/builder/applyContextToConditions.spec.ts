@@ -19,6 +19,28 @@ const datafile: DatafileContent = {
 };
 const featurevisor = createFeaturevisor({ datafile, logLevel: "fatal" });
 
+describe("context specialization of comparisons that read their other side", () => {
+  const compare = (other: Record<string, unknown>): Condition =>
+    ({ attribute: "platform", operator: "equals", valueFrom: other }) as Condition;
+
+  it("resolves only when the context holds both attributes", () => {
+    const both = { platform: "web", defaultPlatform: "web" };
+    expect(
+      applyContextToConditions(featurevisor, compare({ attribute: "defaultPlatform" }), both),
+    ).toBe("*");
+    // The Target supplies only one side, so the other is read at runtime.
+    expect(
+      applyContextToConditions(featurevisor, compare({ attribute: "defaultPlatform" }), {
+        platform: "web",
+      }),
+    ).toEqual(compare({ attribute: "defaultPlatform" }));
+    // A variable is read at runtime, through the dependency session.
+    expect(
+      applyContextToConditions(featurevisor, compare({ variable: "defaultPlatform" }), both),
+    ).toEqual(compare({ variable: "defaultPlatform" }));
+  });
+});
+
 describe("three valued context specialization", () => {
   it("keeps every dependency leaf and unresolved attribute unchanged", () => {
     const input: Conditions = [flag, variable, "audience", unknown];

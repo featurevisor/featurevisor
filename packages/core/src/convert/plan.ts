@@ -12,6 +12,7 @@ import {
   writesEnvironment,
 } from "../config/environmentSettings";
 import { getExistingStateFilePath } from "../datasource/filesystemAdapter";
+import { variesByEnvironment } from "../builder/schemas";
 import type { Kind } from "../rewrite/files";
 import { BUILT_IN_PARSERS, lineEndings, same } from "../rewrite/lines";
 import { editConfig, quote } from "./config";
@@ -38,6 +39,7 @@ import {
 import { directoriesOf, type DefinitionFile, type Project, type Shape } from "./project";
 import { mergeSpecs, specForLane, specForLanes, specKind } from "./tests";
 import { getFormatExpressionOptions } from "../formatter/expressions";
+import { readsFeatureOrVariable } from "../utils/conditionReferences";
 
 /** How a project writes its conditions, which convert also changes */
 export type ConditionForm = "expressions" | "trees";
@@ -84,6 +86,7 @@ const DIRECTORY_OPTIONS = [
   "variablesDirectoryPath",
   "targetsDirectoryPath",
   "testsDirectoryPath",
+  "queriesDirectoryPath",
 ];
 
 /** The keys grouped by lane in each kind of definition */
@@ -381,22 +384,6 @@ class Builder {
   }
 }
 
-/** Whether a segment depends on a feature or a variable, directly or through other segments */
-function dependsOnEntities(key: string, segments: Map<string, unknown>, seen = new Set<string>()) {
-  if (seen.has(key)) return false;
-  seen.add(key);
-  const visit = (value: unknown): boolean => {
-    if (typeof value === "string")
-      return segments.has(value) && dependsOnEntities(value, segments, seen);
-    if (Array.isArray(value)) return value.some(visit);
-    if (!value || typeof value !== "object") return false;
-    const record = value as Record<string, unknown>;
-    if ("feature" in record || "variable" in record) return true;
-    return ["and", "or", "not"].some((group) => visit(record[group]));
-  };
-  return visit((segments.get(key) as { conditions?: unknown })?.conditions);
-}
-
 /** Segments by key, from their paths in the segments directory */
 function segmentsOf(files: DefinitionFile[], extension: string, namespace: string) {
   return new Map(
@@ -415,7 +402,10 @@ function segmentsOf(files: DefinitionFile[], extension: string, namespace: strin
 /** Whether a spec's assertions need an environment once the project has environments */
 function needsEnvironment(value: unknown, segments: Map<string, unknown>): boolean {
   if (specKind(value) !== "segment") return true;
-  return dependsOnEntities(String((value as { segment: string }).segment), segments);
+  return readsFeatureOrVariable(
+    String((value as { segment: string }).segment),
+    (key) => (segments.get(key) as { conditions?: unknown } | undefined)?.conditions,
+  );
 }
 
 // Environments to sets
@@ -722,16 +712,23 @@ function setsToFlat(builder: Builder, project: Project, keep: string) {
 
 const SETTING = "conditionExpressions";
 
+/** The definitions convert writes conditions in: those fmt --simplify writes, and schemas. */
+const CONVERTED_KINDS = [...CONDITION_KINDS, "schema"];
+
 function convertConditions(builder: Builder, project: Project, to: ConditionForm, exact: boolean) {
   const { plan } = builder;
-  const options = { namespaceCharacter: project.config.namespaceCharacter };
   const allowed = project.config.conditionExpressions === true;
   const kept = new Set<string>();
   const unmarked = new Set<string>();
   let count = 0;
   let simplified = 0;
   for (const file of project.files) {
-    if (!CONDITION_KINDS.includes(file.kind)) continue;
+    if (!CONVERTED_KINDS.includes(file.kind)) continue;
+    // A schema's conditions read the value it validates with `input`, as they read it in lint.
+    const options = {
+      namespaceCharacter: project.config.namespaceCharacter,
+      ...(file.kind === "schema" ? { input: true } : {}),
+    };
     const doc = builder.load(file);
     const write = to === "expressions" ? writeTreesAsExpressions : writeExpressionsAsTrees;
     const result = write(doc, file.kind as ConditionKind, file.value, options);
@@ -889,6 +886,30 @@ export function planConversion(project: Project, options: ConvertOptions): Plan 
   if (options.exact) {
     plan.conflicts.push("--exact applies only to --to=expressions.");
     return plan;
+  }
+
+  // Schemas copy over unchanged, so one that differs by environment has nothing to become.
+  if (from === "environments") {
+    const varying = project.files
+      .filter((file) => file.kind === "schema" && variesByEnvironment(file.value))
+      .map((file) => {
+        const value = file.value as Record<string, unknown>;
+        const keyed = ["mutations", "issues"].filter(
+          (field) =>
+            value[field] && typeof value[field] === "object" && !Array.isArray(value[field]),
+        );
+        const how =
+          value.embed !== undefined
+            ? "`embed`"
+            : `${keyed.map((field) => `\`${field}\``).join(" and ")} per environment`;
+        return `${path.relative(project.rootDirectoryPath, file.filePath)} (${how})`;
+      });
+    if (varying.length > 0) {
+      plan.conflicts.push(
+        `${varying.length === 1 ? "A schema differs" : "Schemas differ"} by environment, which convert cannot write ${options.to === "sets" ? "as sets" : "without environments"} yet: ${varying.join(", ")}. Give ${varying.length === 1 ? "it" : "each"} the same rules in every environment first.`,
+      );
+      return plan;
+    }
   }
 
   const conversions: Record<string, () => void> = {

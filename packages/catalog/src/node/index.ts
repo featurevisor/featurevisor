@@ -27,8 +27,12 @@ import type {
   EntitySummary,
   HistoryEntry as CatalogHistoryEntry,
   LastModified,
+  SavedQuery,
 } from "../types";
+import { getComparisonReads } from "@featurevisor/expressions";
+
 import { sortSetKeys } from "../entityTypes";
+import { swapSides } from "../comparisonSides";
 import { getTestReferences } from "../testReferences";
 import { getTestReportCoverage, getTestReportStatus } from "../testModel";
 import { getCatalogInputWatchPaths, watchCatalogInputs } from "./watch";
@@ -57,6 +61,7 @@ import {
   toMetadataJson,
 } from "../metadata";
 import { getInheritedEnvironments, withInheritedEntries } from "../environmentInheritance";
+import { createReachReader, getFeatureEnvironmentStatus } from "./featureReach";
 import { rewriteCatalogHtml } from "./html";
 
 const CATALOG_SCHEMA_VERSION = "1";
@@ -84,7 +89,9 @@ export interface CatalogPluginHandlerOptions {
 
 export interface CatalogPlugin {
   command: string;
-  handler: (options: CatalogPluginHandlerOptions) => Promise<void | boolean>;
+  description?: string;
+  /** false fails the command with exit code 1, and a number exits with that code */
+  handler: (options: CatalogPluginHandlerOptions) => Promise<void | boolean | number>;
   examples: {
     command: string;
     description: string;
@@ -114,6 +121,8 @@ export interface CatalogRuntime {
   getCatalogDatafiles?: (
     projectConfig: any,
     datasource: any,
+    /** Only these, by name or null without environments, rather than every environment */
+    environments?: Array<string | null>,
   ) => Promise<Array<{ environment: string | null; datafile: unknown }>>;
 }
 
@@ -122,6 +131,8 @@ export interface CatalogTargetMembership {
   variables: string[];
   /** Segments in the Target's datafiles. Without it, segments come from features and variables. */
   segments?: string[];
+  /** Schemas the Target's datafiles carry, for @featurevisor/schemas. */
+  schemas?: string[];
   /** Members the Target does not select itself, held only because selected entities need them. */
   dependencyFeatures?: string[];
   dependencyVariables?: string[];
@@ -150,11 +161,6 @@ export interface CatalogExportOptions {
   changedPaths?: string[];
   /** Branch for source and edit links, instead of discovering it from Git. */
   branch?: string;
-  /**
-   * Link the Query page, in beta, from the sidebar, lists and Overviews. The page answers at
-   * `/query` either way, for anyone who visits it.
-   */
-  query?: boolean;
 }
 
 export interface CatalogServeOptions {
@@ -168,8 +174,6 @@ export interface CatalogServeOptions {
   testReport?: string;
   /** Branch for source and edit links, instead of discovering it from Git. */
   branch?: string;
-  /** Link the Query page, in beta, as `CatalogExportOptions.query` does */
-  query?: boolean;
 }
 
 export interface CatalogServerHandle {
@@ -222,6 +226,13 @@ interface CatalogBuildContext {
   testReport?: CatalogTestReportIndex;
   definitions?: CatalogDefinitionCache;
   realPaths?: Map<string, string>;
+  /** Builds and writes the Query page's datafiles, unless false */
+  datafiles?: boolean;
+  /**
+   * Works out what each Target delivers, unless false. That builds every Target's datafile in
+   * every environment, the most a query's data costs, and only the `targets` property reads it.
+   */
+  targets?: boolean;
 }
 
 type CatalogTestReportResult = NonNullable<EntityDetail["report"]>;
@@ -395,6 +406,14 @@ type RelationshipMaps = {
   targetFeatures: Record<string, Set<string>>;
   targetVariables: Record<string, Set<string>>;
   targetSegments: Record<string, Set<string>>;
+  targetSchemas: Record<string, Set<string>>;
+  schemaTargets: Record<string, Set<string>>;
+  schemaTests: Record<string, Set<string>>;
+  /** For a schema that embeds, the schemas it embeds in any environment, and the reverse. */
+  schemaEmbeds: Record<string, Set<string>>;
+  schemaEmbeddedBy: Record<string, Set<string>>;
+  /** Schemas that embed this one and are used, so it reaches applications through them. */
+  schemaUsedThroughEmbed: Record<string, Set<string>>;
   variableFeatures: Record<string, Set<string>>;
   variableSegments: Record<string, Set<string>>;
   variableAttributes: Record<string, Set<string>>;
@@ -409,6 +428,9 @@ type RelationshipMaps = {
   variablesUsedInFeatures: Record<string, Set<string>>;
   variableVariables: Record<string, Set<string>>;
   variablesUsedInVariables: Record<string, Set<string>>;
+  /** Schemas that something uses, whose conditions read the segment or attribute, directly or not. */
+  schemasReadingSegment: Record<string, Set<string>>;
+  schemasReadingAttribute: Record<string, Set<string>>;
 };
 
 interface SourceFileInfo {
@@ -463,46 +485,48 @@ class CatalogProgressReporter {
   constructor(
     private readonly rootDirectoryPath: string,
     private readonly outputDirectoryPath: string,
+    /** Where the progress goes, nowhere for a Catalog built in memory */
+    private readonly log: (...parts: unknown[]) => void = console.log,
   ) {}
 
   start(options: { browserRouter: boolean; sets: boolean }) {
-    console.log("");
-    console.log(CLI_FORMAT_BOLD, "Generating Featurevisor catalog");
-    console.log(
+    this.log("");
+    this.log(CLI_FORMAT_BOLD, "Generating Featurevisor catalog");
+    this.log(
       `  ${colorize("Output", 36)}: ${formatCatalogPath(
         this.rootDirectoryPath,
         this.outputDirectoryPath,
       )}`,
     );
-    console.log(`  ${colorize("Router", 36)}: ${options.browserRouter ? "browser" : "hash"}`);
-    console.log(`  ${colorize("Sets", 36)}:   ${options.sets ? "enabled" : "none"}`);
-    console.log("");
+    this.log(`  ${colorize("Router", 36)}: ${options.browserRouter ? "browser" : "hash"}`);
+    this.log(`  ${colorize("Sets", 36)}:   ${options.sets ? "enabled" : "none"}`);
+    this.log("");
   }
 
   step(label: string, detail?: string) {
     const suffix = detail ? `: ${colorize(detail, 2)}` : "";
-    console.log(`  ${colorize("•", 36)} ${label}${suffix}`);
+    this.log(`  ${colorize("•", 36)} ${label}${suffix}`);
     return Date.now();
   }
 
   done(startedAt: number, detail?: string) {
     const suffix = detail ? ` ${detail}` : "";
-    console.log(CLI_FORMAT_DIM, `    done in ${prettyDuration(Date.now() - startedAt)}${suffix}`);
+    this.log(CLI_FORMAT_DIM, `    done in ${prettyDuration(Date.now() - startedAt)}${suffix}`);
   }
 
   setStart(set: string | undefined) {
-    console.log("");
-    console.log(CLI_FORMAT_BOLD, set ? `Set "${set}"` : "Root catalog");
+    this.log("");
+    this.log(CLI_FORMAT_BOLD, set ? `Set "${set}"` : "Root catalog");
     return Date.now();
   }
 
   complete() {
-    console.log("");
-    console.log(
+    this.log("");
+    this.log(
       CLI_FORMAT_GREEN,
       `Catalog exported to ${formatCatalogPath(this.rootDirectoryPath, this.outputDirectoryPath)}`,
     );
-    console.log(CLI_FORMAT_BOLD, `Time: ${prettyDuration(Date.now() - this.startedAt)}`);
+    this.log(CLI_FORMAT_BOLD, `Time: ${prettyDuration(Date.now() - this.startedAt)}`);
   }
 }
 
@@ -647,6 +671,32 @@ function getCatalogTestIdentity(source: CatalogTestSource, key: string) {
   return JSON.stringify([source, key]);
 }
 
+/** The set's saved queries, in key order. One that does not read as a query is left out, as lint reports it. */
+async function readSavedQueries(datasource: any): Promise<SavedQuery[]> {
+  if (typeof datasource.listQueries !== "function") return [];
+  const keys: string[] = [...(await datasource.listQueries())].sort();
+  const queries: SavedQuery[] = [];
+  for (const key of keys) {
+    try {
+      const saved = await datasource.readQuery(key);
+      if (!saved || typeof saved.query !== "string") continue;
+      const owner = saved.metadata?.owner;
+      const owners = (Array.isArray(owner) ? owner : [owner]).filter(
+        (value): value is string => typeof value === "string",
+      );
+      queries.push({
+        key,
+        query: saved.query,
+        ...(typeof saved.description === "string" ? { description: saved.description } : {}),
+        ...(owners.length ? { owners } : {}),
+      });
+    } catch {
+      // lint reports a file that does not parse
+    }
+  }
+  return queries;
+}
+
 async function readCatalogTestSpecs(datasource: any, testKeys: string[], scenarioKeys: string[]) {
   const result: Record<string, CatalogTestSpec> = {};
   const entityKeys = new Set(testKeys);
@@ -746,6 +796,20 @@ function toLastModified(entry: CatalogHistoryEntry): LastModified {
   };
 }
 
+/**
+ * The oldest commit touching an entity's file, the one that added it. History is read with
+ * `--no-renames`, so a moved file counts as created where it now lives.
+ */
+function getCreated(
+  historyIndex: CatalogHistoryIndex,
+  type: CatalogHistoryEntityType,
+  key: string,
+  set?: string,
+): LastModified | undefined {
+  const entries = historyIndex.byEntity[getHistoryEntityKey(type, key, set)];
+  return entries?.length ? toLastModified(entries[entries.length - 1]) : undefined;
+}
+
 function getLastModified(
   historyIndex: CatalogHistoryIndex,
   type: CatalogHistoryEntityType,
@@ -800,6 +864,7 @@ function getEntitySummary(
     ...(type === "test" ? {} : getMetadataSummary(entity)),
     ...extra,
     lastModified: getLastModified(historyIndex, type, key, set),
+    created: getCreated(historyIndex, type, key, set),
     href: `entities/${type}/${encodeKeyUrlPath(key)}.json`,
   };
 }
@@ -841,10 +906,13 @@ function getSearchTerms(type: CatalogEntityType, entity: Record<string, any>) {
     for (const operator of ["and", "or", "not"]) {
       if (operator in record) collectConditionValues(record[operator]);
     }
-    add("attribute", record.attribute);
-    add("feature", record.feature);
-    add("variable", record.variable);
-    add("path", Array.isArray(record.path) ? record.path.join(".") : record.path);
+    // Both sides of a comparison are found by the same words.
+    for (const read of getComparisonReads(record)) {
+      if (read.kind === "input") continue;
+      add(read.kind, read.key);
+      add("variable", read.variable);
+      add("path", Array.isArray(read.path) ? read.path.join(".") : read.path);
+    }
     add("variation", record.variation);
     const values = Array.isArray(record.value) ? record.value : [record.value];
     values.forEach((value) => add("value", value));
@@ -995,53 +1063,6 @@ function getFeatureEnvironmentKeys(feature: ParsedFeature, environments?: string
   return Array.from(found).sort();
 }
 
-function getFeatureRulesForEnvironment(feature: ParsedFeature, environment: string) {
-  if (Array.isArray(feature.rules)) {
-    return feature.rules;
-  }
-
-  return feature.rules?.[environment] || [];
-}
-
-function isFeatureExposedInEnvironment(feature: ParsedFeature, environment: string) {
-  const featureExpose = feature.expose as Record<string, unknown> | boolean | undefined;
-  const rules = feature.rules as Record<string, any> | any[] | undefined;
-  const environmentRules = !Array.isArray(rules) ? rules?.[environment] : undefined;
-
-  if (environmentRules?.expose === false) {
-    return false;
-  }
-
-  if (featureExpose === false) {
-    return false;
-  }
-
-  if (
-    featureExpose &&
-    typeof featureExpose === "object" &&
-    !Array.isArray(featureExpose) &&
-    featureExpose[environment] === false
-  ) {
-    return false;
-  }
-
-  return true;
-}
-
-function isFeatureEnabledInEnvironment(feature: ParsedFeature, environment: string) {
-  if (feature.archived === true) {
-    return false;
-  }
-
-  if (!isFeatureExposedInEnvironment(feature, environment)) {
-    return false;
-  }
-
-  return getFeatureRulesForEnvironment(feature, environment).some(
-    (rule: { percentage?: number }) => (rule.percentage || 0) > 0,
-  );
-}
-
 function stripDescriptions(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripDescriptions);
   if (!value || typeof value !== "object") return value;
@@ -1072,50 +1093,6 @@ function getFeatureEnvironmentsDiffer(feature: ParsedFeature, environments?: str
   );
 
   return signatures.size > 1;
-}
-
-function getFeatureEnvironmentStatus(
-  feature: ParsedFeature,
-): Pick<EntitySummary, "environmentStatus" | "environmentStatusEnvironment"> {
-  // Without environments, rules are a flat list and the feature is simply live or not.
-  if (Array.isArray(feature.rules)) {
-    const enabled =
-      feature.archived !== true &&
-      feature.expose !== false &&
-      feature.rules.some((rule: { percentage?: number }) => (rule.percentage || 0) > 0);
-
-    return { environmentStatus: enabled ? "enabled" : "disabled" };
-  }
-
-  const environments = Object.keys(feature.rules || {});
-  const productionEnvironment = environments.find((environment) =>
-    environment.toLowerCase().startsWith("prod"),
-  );
-
-  if (!productionEnvironment) {
-    return {};
-  }
-
-  if (isFeatureEnabledInEnvironment(feature, productionEnvironment)) {
-    return {
-      environmentStatus: "production",
-      environmentStatusEnvironment: productionEnvironment,
-    };
-  }
-
-  for (const environment of environments) {
-    if (isFeatureEnabledInEnvironment(feature, environment)) {
-      return {
-        environmentStatus: "other",
-        environmentStatusEnvironment: productionEnvironment,
-      };
-    }
-  }
-
-  return {
-    environmentStatus: "disabled",
-    environmentStatusEnvironment: productionEnvironment,
-  };
 }
 
 function toCatalogHistoryEntry(entry: HistoryEntry, set?: string): CatalogHistoryEntry {
@@ -1676,7 +1653,7 @@ function buildUsageLocations(maps: EntityMaps) {
     Map<string, { owner: EntityReference; references: AuthoredReference[] }>
   >();
 
-  for (const type of ["feature", "variable", "segment"] as const) {
+  for (const type of ["feature", "variable", "segment", "schema"] as const) {
     for (const [key, entity] of Object.entries(maps[type])) {
       const ownerId = `${type}:${key}`;
       for (const reference of collectAuthoredReferences(
@@ -1693,7 +1670,7 @@ function buildUsageLocations(maps: EntityMaps) {
     }
   }
 
-  const ownerOrder: CatalogEntityType[] = ["feature", "variable", "segment"];
+  const ownerOrder: CatalogEntityType[] = ["feature", "variable", "segment", "schema"];
   const result = new Map<string, NonNullable<EntityDetail["usedBy"]>>();
 
   for (const [targetId, byOwner] of usage) {
@@ -1722,13 +1699,16 @@ const CONDITION_VALUE_LIMIT = 24;
  * force entries and variable overrides), grouped by attribute path and operator. This
  * answers "which values does the SDK need to send for this attribute?".
  */
-function buildAttributeConditionValues(maps: EntityMaps) {
+export function buildAttributeConditionValues(
+  maps: Pick<EntityMaps, "segment" | "feature" | "variable">,
+) {
   type Owner = { type: "segment" | "feature" | "variable"; key: string };
   type Entry = {
     path: string;
     operator: string;
     values: Map<string, unknown>;
     users: Map<string, Map<string, Owner>>;
+    reads: Map<string, unknown>;
     uses: number;
   };
   const byAttribute = new Map<string, Map<string, Entry>>();
@@ -1744,21 +1724,40 @@ function buildAttributeConditionValues(maps: EntityMaps) {
 
     const record = value as Record<string, unknown>;
 
-    if (typeof record.attribute === "string" && typeof record.operator === "string") {
-      const attributePath = record.attribute;
+    const entryOf = (attributePath: string, operator: string) => {
       const attributeKey = attributePath.split(".")[0];
       const entries = byAttribute.get(attributeKey) || new Map<string, Entry>();
-      const id = `${attributePath}\u0000${record.operator}`;
+      const id = `${attributePath}\u0000${operator}`;
       const entry = entries.get(id) || {
         path: attributePath,
-        operator: record.operator,
+        operator,
         values: new Map(),
         users: new Map(),
+        reads: new Map(),
         uses: 0,
       };
-
+      entries.set(id, entry);
+      byAttribute.set(attributeKey, entries);
       entry.uses += 1;
-      if ("value" in record) {
+      return entry;
+    };
+
+    // An attribute on the other side of a comparison, listed with the swapped operator and
+    // what the left side reads, such as billingCountry notEquals shippingCountry.
+    const from = record.valueFrom as Record<string, unknown> | undefined;
+    const swapped = from && typeof from.attribute === "string" ? swapSides(record) : undefined;
+    if (swapped) {
+      const read = swapped.valueFrom as Record<string, unknown>;
+      entryOf(swapped.attribute as string, swapped.operator as string).reads.set(
+        JSON.stringify(read),
+        read,
+      );
+    }
+
+    if (typeof record.attribute === "string" && typeof record.operator === "string") {
+      const entry = entryOf(record.attribute, record.operator);
+      if (from && typeof from === "object") entry.reads.set(JSON.stringify(from), from);
+      else if ("value" in record) {
         for (const item of Array.isArray(record.value) ? record.value : [record.value]) {
           const id = JSON.stringify(item);
           entry.values.set(id, item);
@@ -1767,10 +1766,10 @@ function buildAttributeConditionValues(maps: EntityMaps) {
           entry.users.set(id, users);
         }
       }
-      entries.set(id, entry);
-      byAttribute.set(attributeKey, entries);
       return;
     }
+    // A variable or a feature's variable compared with an attribute is done here too.
+    if (typeof record.operator === "string") return;
 
     Object.values(record).forEach(visit);
   }
@@ -1799,6 +1798,9 @@ function buildAttributeConditionValues(maps: EntityMaps) {
             operator: entry.operator,
             uses: entry.uses,
             values: shown.map(([, value]) => value),
+            ...(entry.reads.size
+              ? { reads: [...entry.reads.values()].slice(0, CONDITION_VALUE_LIMIT) }
+              : {}),
             users: shown.map(([id]) =>
               [...(entry.users.get(id)?.values() || [])]
                 .sort(
@@ -1855,16 +1857,22 @@ function getUsedByCount(type: CatalogEntityType, key: string, relationships: Rel
     return count(
       relationships.segmentsUsedInFeatures[key],
       relationships.segmentsUsedInVariables[key],
+      relationships.schemasReadingSegment[key],
     );
   if (type === "attribute")
     return count(
       relationships.attributesUsedInFeatures[key],
       relationships.attributesUsedInVariables[key],
+      relationships.schemasReadingAttribute[key],
     );
+  // A schema a Target delivers is used by the applications that load it, and so is one a used
+  // schema embeds.
   if (type === "schema")
     return count(
       relationships.schemasUsedInFeatures[key],
       relationships.schemasUsedInVariables[key],
+      relationships.schemaTargets[key],
+      relationships.schemaUsedThroughEmbed[key],
     );
   return undefined;
 }
@@ -1906,7 +1914,8 @@ function getDependencySummary(
   maps: EntityMaps,
   exists: (node: string) => boolean,
 ) {
-  if (type !== "feature" && type !== "variable" && type !== "segment") return {};
+  if (type !== "feature" && type !== "variable" && type !== "segment" && type !== "schema")
+    return {};
   const id = toNodeId(type, key);
   const references = graph.direct(id, "dependencies").filter(exists);
   const dependsOnDeprecated = [...graph.reach(id, "dependencies").keys()].some(
@@ -2006,6 +2015,12 @@ function buildRelationships(
     targetFeatures: {},
     targetVariables: {},
     targetSegments: {},
+    targetSchemas: {},
+    schemaTargets: {},
+    schemaTests: {},
+    schemaEmbeds: {},
+    schemaEmbeddedBy: {},
+    schemaUsedThroughEmbed: {},
     variableFeatures: {},
     variableSegments: {},
     variableAttributes: {},
@@ -2020,6 +2035,8 @@ function buildRelationships(
     variablesUsedInFeatures: {},
     variableVariables: {},
     variablesUsedInVariables: {},
+    schemasReadingSegment: {},
+    schemasReadingAttribute: {},
   };
   const exists = createNodeExists(maps);
   const forward: Record<string, Partial<Record<CatalogEntityType, Record<string, Set<string>>>>> = {
@@ -2130,16 +2147,56 @@ function buildRelationships(
     for (const attributeKey of attributes) {
       addToSet(relationships.attributeTargets, attributeKey, targetKey);
     }
+    for (const schemaKey of canonicalMembership.schemas || []) {
+      addToSet(relationships.targetSchemas, targetKey, schemaKey);
+      addToSet(relationships.schemaTargets, schemaKey, targetKey);
+    }
+  }
+
+  // A schema that embeds others has their rules copied into it, so they reach applications
+  // whenever it does, though their own keys never do.
+  const usedDirectly = (schemaKey: string) =>
+    Boolean(
+      relationships.schemasUsedInFeatures[schemaKey]?.size ||
+      relationships.schemasUsedInVariables[schemaKey]?.size ||
+      relationships.schemaTargets[schemaKey]?.size,
+    );
+  for (const [schemaKey, schema] of Object.entries(maps.schema)) {
+    const embed = (schema as { embed?: unknown }).embed;
+    if (!embed || typeof embed !== "object" || Array.isArray(embed)) continue;
+    for (const embedded of new Set(Object.values(embed as Record<string, unknown>))) {
+      if (typeof embedded !== "string" || !maps.schema[embedded]) continue;
+      addToSet(relationships.schemaEmbeds, schemaKey, embedded);
+      addToSet(relationships.schemaEmbeddedBy, embedded, schemaKey);
+      if (usedDirectly(schemaKey))
+        addToSet(relationships.schemaUsedThroughEmbed, embedded, schemaKey);
+    }
+  }
+
+  // A schema's mutations and issues read segments and attributes as an entity's conditions do. That
+  // counts as use once something uses the schema: a feature or variable, a Target delivering it,
+  // or a used schema that embeds it.
+  for (const schemaKey of Object.keys(maps.schema)) {
+    if (!usedDirectly(schemaKey) && !relationships.schemaUsedThroughEmbed[schemaKey]?.size)
+      continue;
+    for (const node of graph.reach(toNodeId("schema", schemaKey), "dependencies").keys()) {
+      if (!exists(node)) continue;
+      const reference = fromNodeId(node);
+      if (reference.type === "segment")
+        addToSet(relationships.schemasReadingSegment, reference.key, schemaKey);
+      else if (reference.type === "attribute")
+        addToSet(relationships.schemasReadingAttribute, reference.key, schemaKey);
+    }
   }
 
   for (const [testIdentity, testSpec] of Object.entries(maps.test)) {
     for (const reference of getTestReferences(testSpec.test)) {
-      const index =
-        reference.type === "feature"
-          ? relationships.featureTests
-          : reference.type === "segment"
-            ? relationships.segmentTests
-            : relationships.variableTests;
+      const index = {
+        feature: relationships.featureTests,
+        segment: relationships.segmentTests,
+        schema: relationships.schemaTests,
+        variable: relationships.variableTests,
+      }[reference.type];
       addToSet(index, reference.key, testIdentity);
     }
   }
@@ -2179,6 +2236,7 @@ function getEntityRelationships(
       usedBySegments: sortSet(relationships.segmentsUsedInSegments[key]),
       targets: sortSet(relationships.segmentTargets[key]),
       variables: sortSet(relationships.segmentsUsedInVariables[key]),
+      schemas: sortSet(relationships.schemasReadingSegment[key]),
     };
   }
 
@@ -2188,6 +2246,7 @@ function getEntityRelationships(
       segments: sortSet(relationships.attributesUsedInSegments[key]),
       targets: sortSet(relationships.attributeTargets[key]),
       variables: sortSet(relationships.attributesUsedInVariables[key]),
+      schemas: sortSet(relationships.schemasReadingAttribute[key]),
     };
   }
 
@@ -2196,6 +2255,7 @@ function getEntityRelationships(
       features: sortSet(relationships.targetFeatures[key]),
       variables: sortSet(relationships.targetVariables[key]),
       segments: sortSet(relationships.targetSegments[key]),
+      schemas: sortSet(relationships.targetSchemas[key]),
     };
   }
 
@@ -2203,6 +2263,11 @@ function getEntityRelationships(
     return {
       features: sortSet(relationships.schemasUsedInFeatures[key]),
       variables: sortSet(relationships.schemasUsedInVariables[key]),
+      targets: sortSet(relationships.schemaTargets[key]),
+      tests: getCatalogTestKeys(relationships.schemaTests[key], maps),
+      embeds: sortSet(relationships.schemaEmbeds[key]),
+      embeddedBy: sortSet(relationships.schemaEmbeddedBy[key]),
+      usedThroughEmbed: sortSet(relationships.schemaUsedThroughEmbed[key]),
     };
   }
 
@@ -2315,10 +2380,13 @@ async function buildSetCatalog(
   );
 
   const relationshipsStartedAt = context.progress.step("Mapping relationships");
-  const targetMemberships = await context.runtime.getCatalogTargetMemberships(
-    projectConfig,
-    datasource,
-  );
+  // A query that never reads targets gives each Target no members rather than building them
+  const targetMemberships: Record<string, CatalogTargetMembership> =
+    context.targets === false
+      ? Object.fromEntries(
+          targetKeys.map((key) => [key, { features: [], variables: [], segments: [] }]),
+        )
+      : await context.runtime.getCatalogTargetMemberships(projectConfig, datasource);
   const usageLocations = buildUsageLocations(maps);
   const dependencyGraph = buildCatalogDependencyGraph(usageLocations);
   const nodeExists = createNodeExists(maps);
@@ -2352,6 +2420,8 @@ async function buildSetCatalog(
       variable: [],
     },
   };
+  const queries = await readSavedQueries(datasource);
+  if (queries.length) index.queries = queries;
 
   const historyStartedAt = context.progress.step("Writing history pages");
   await writeHistoryPages(context.writer, path.join(outputDirectoryPath, "history"), history);
@@ -2370,14 +2440,24 @@ async function buildSetCatalog(
     { type: "variable", keys: variableKeys, entities: maps.variable },
   ];
 
+  // Each feature's reach per environment, counting what the features it depends on get there,
+  // for the status dot. Read lazily, each environment walked once per set.
+  const reachOf = createReachReader({
+    features: maps.feature,
+    segments: maps.segment,
+    inheritEnvironments: projectConfig.inheritEnvironments,
+  });
+
   const detailsStartedAt = context.progress.step("Writing entity details");
   for (const plan of entityPlan) {
     for (const key of plan.keys) {
       const entity = plan.entities[key];
-      // Status and drift are about behaviour, so they read what each environment inherits too
+      // Drift is about behaviour, so it reads what each environment inherits too
       const resolved = withInheritedEntries(entity, projectConfig.inheritEnvironments);
       const featureEnvironmentStatus =
-        plan.type === "feature" ? getFeatureEnvironmentStatus(resolved) : {};
+        plan.type === "feature"
+          ? getFeatureEnvironmentStatus((environment) => reachOf(key, environment), environments)
+          : {};
       const sourceFileInfo = getSourceFileInfo(
         context.repositorySourceRootDirectoryPath,
         projectConfig,
@@ -2388,14 +2468,14 @@ async function buildSetCatalog(
       );
       const lastModified = getLastModified(context.historyIndex, plan.type, key, set);
       const entityRelationships = getEntityRelationships(plan.type, key, relationships, maps);
-      const testIdentities =
-        plan.type === "feature"
-          ? relationships.featureTests[key]
-          : plan.type === "segment"
-            ? relationships.segmentTests[key]
-            : plan.type === "variable"
-              ? relationships.variableTests[key]
-              : undefined;
+      const testIdentities = (
+        {
+          feature: relationships.featureTests,
+          segment: relationships.segmentTests,
+          variable: relationships.variableTests,
+          schema: relationships.schemaTests,
+        } as Record<string, Record<string, Set<string>> | undefined>
+      )[plan.type]?.[key];
       const entityTests = sortCatalogTestIdentities(testIdentities, maps).map((identity) => {
         const spec = maps.test[identity];
         const report = context.testReport?.specs.get(getReportSpecId(set, spec.source, spec.key));
@@ -2468,6 +2548,16 @@ async function buildSetCatalog(
             : undefined,
         tests: entityTests?.length ? entityTests : undefined,
         usedBy: usageLocations.get(`${plan.type}:${key}`),
+        // The schemas a schema embeds, as written, so its pages can show each environment's.
+        embeddedSchemas:
+          plan.type === "schema" && relationships.schemaEmbeds[key]?.size
+            ? Object.fromEntries(
+                sortSet(relationships.schemaEmbeds[key]).map((embedded) => [
+                  embedded,
+                  maps.schema[embedded] as unknown as Record<string, unknown>,
+                ]),
+              )
+            : undefined,
         conditionValues: plan.type === "attribute" ? attributeConditionValues.get(key) : undefined,
         observedRules:
           plan.type === "feature" && verification === "current"
@@ -2523,7 +2613,9 @@ async function buildSetCatalog(
                   ? sortSet(relationships.attributeTargets[key])
                   : plan.type === "variable"
                     ? sortSet(relationships.variableTargets[key])
-                    : undefined,
+                    : plan.type === "schema"
+                      ? sortSet(relationships.schemaTargets[key])
+                      : undefined,
           ...getDependentCounts(plan.type, key, relationships),
           usedByCount: getUsedByCount(plan.type, key, relationships),
           ...getDependencySummary(plan.type, key, dependencyGraph, maps, nodeExists),
@@ -2648,6 +2740,7 @@ async function buildSetCatalog(
             : undefined,
       }),
       lastModified,
+      created: getCreated(context.historyIndex, historyType, testSpec.key, set),
       href: `entities/test/${encodeKeyUrlPath(storageKey)}.json`,
     });
   }
@@ -2662,7 +2755,7 @@ async function buildSetCatalog(
   );
 
   // Datafiles for the Query page, built by Core, each its own content addressed document
-  if (context.runtime.getCatalogDatafiles) {
+  if (context.datafiles !== false && context.runtime.getCatalogDatafiles) {
     const datafilesStartedAt = context.progress.step("Writing datafiles");
     const datafiles = await context.runtime.getCatalogDatafiles(projectConfig, datasource);
     for (const { environment, datafile } of datafiles) {
@@ -2675,7 +2768,8 @@ async function buildSetCatalog(
   }
   context.progress.done(setStartedAt);
 
-  return index;
+  // With the snapshot it read through, so datafiles built afterwards reuse its parsed definitions
+  return { index, datasource };
 }
 
 async function copyCatalogAssets(outputDirectoryPath: string) {
@@ -2689,6 +2783,82 @@ async function copyCatalogAssets(outputDirectoryPath: string) {
   }
 
   await fs.promises.cp(catalogDistPath, outputDirectoryPath, { recursive: true });
+}
+
+/** One set's Catalog index, built in memory as the export builds it, for reports run from the CLI */
+export interface CatalogQueryData {
+  index: CatalogIndex;
+  /** The set's own project configuration and datasource, which build its datafiles */
+  projectConfig: any;
+  datasource: any;
+  /** Empty for a project without sets */
+  set: string;
+}
+
+/** The one set a query runs against, or an error naming the sets to choose from */
+export async function getCatalogQueryExecution(
+  runtime: CatalogRuntime,
+  projectConfig: any,
+  datasource: any,
+  set?: string,
+) {
+  const executions = await runtime.getProjectSetExecutions(projectConfig, datasource, set);
+  if (executions.length !== 1) {
+    const available = executions.map((execution) => execution.set);
+    throw Object.assign(
+      new Error(`Pass --set=<set> to choose a set. Available sets: ${available.join(", ")}.`),
+      { code: "missing_set", details: { available } },
+    );
+  }
+  return executions[0];
+}
+
+/**
+ * The index `catalog export` writes for one set, built with the same code and nothing written, so
+ * a report from the CLI answers exactly as the Query page does on a fresh export. A project with
+ * sets needs `set`.
+ */
+export async function buildCatalogQueryData(
+  runtime: CatalogRuntime,
+  rootDirectoryPath: string,
+  projectConfig: any,
+  datasource: any,
+  set?: string,
+  /** `targets: false` leaves out which Targets deliver what, for a query that never reads it */
+  options: { targets?: boolean } = {},
+): Promise<CatalogQueryData> {
+  const execution = await getCatalogQueryExecution(runtime, projectConfig, datasource, set);
+  const context: CatalogBuildContext = {
+    runtime,
+    // The report builds only the datafiles it reads, after it parses
+    datafiles: false,
+    rootDirectoryPath,
+    repositorySourceRootDirectoryPath: getRepositorySourceRootDirectoryPath(rootDirectoryPath),
+    // Nothing is written, so these only name where files would go
+    outputDirectoryPath: rootDirectoryPath,
+    dataDirectoryPath: rootDirectoryPath,
+    historyIndex: await getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath),
+    devEditors: [],
+    progress: new CatalogProgressReporter(rootDirectoryPath, rootDirectoryPath, () => {}),
+    writer: { write: async () => {} },
+    compactStorage: true,
+    targets: options.targets,
+  };
+  const { index, datasource: snapshot } = await buildSetCatalog(
+    context,
+    execution.set,
+    execution.projectConfig,
+    execution.datasource,
+    projectConfig.sets ? path.join("sets", execution.set) : "root",
+  );
+  return {
+    index,
+    projectConfig: execution.projectConfig,
+    // The snapshot the index read, so building a datafile does not read and parse every
+    // definition again, which doubled a large project's query
+    datasource: snapshot,
+    set: execution.set,
+  };
 }
 
 export async function exportCatalog(
@@ -2878,13 +3048,14 @@ export async function exportCatalog(
       const outputRelativeDirectory = projectConfig.sets
         ? path.join("sets", execution.set)
         : "root";
-      setIndexes[execution.set || "root"] = await buildSetCatalog(
+      const built = await buildSetCatalog(
         context,
         execution.set,
         execution.projectConfig,
         execution.datasource,
         outputRelativeDirectory,
       );
+      setIndexes[execution.set || "root"] = built.index;
     }
 
     stepStartedAt = progress.step("Writing manifest");
@@ -2901,7 +3072,6 @@ export async function exportCatalog(
       schemaVersion: CATALOG_SCHEMA_VERSION,
       generatedAt: new Date().toISOString(),
       router: options.browserRouter === false ? "hash" : "browser",
-      ...(options.query ? { query: true } : {}),
       sets: projectConfig.sets,
       setKeys: projectConfig.sets ? sortSetKeys(executions.map((execution) => execution.set)) : [],
       projectConfig: {
@@ -3169,7 +3339,6 @@ export async function serveCatalog(
       copyAssets: options.copyAssets,
       testReport: options.testReport,
       branch: options.branch,
-      query: options.query,
     });
   }
 
@@ -3447,11 +3616,6 @@ export function createCatalogApi(runtime: CatalogRuntime) {
   };
 }
 
-/** `--with-query` links the Query page, in beta, from the sidebar, lists and Overviews */
-function withQuery(parsed: CatalogPluginParsedOptions): boolean {
-  return Boolean(parsed.withQuery || parsed["with-query"]);
-}
-
 function shouldCopyAssets(parsed: CatalogPluginParsedOptions) {
   return parsed.assets !== false && parsed.noAssets !== true && parsed["no-assets"] !== true;
 }
@@ -3528,7 +3692,6 @@ export async function startCatalogDevMode(
     testReport: parsed.testReport || parsed["test-report"],
     devSession,
     compactStorage: true,
-    query: withQuery(parsed),
     ...getCatalogSerializationOptions(parsed),
   });
   const server = await api.serveCatalog(rootDirectoryPath, projectConfig, datasource, {
@@ -3665,7 +3828,6 @@ export async function startCatalogDevMode(
         devSession: nextDevSession,
         changedPaths: configChanged || gitChanged || testsChanged ? undefined : changedPaths,
         compactStorage: true,
-        query: withQuery(parsed),
         ...getCatalogSerializationOptions(parsed),
       });
       devSession = nextDevSession;
@@ -3757,7 +3919,6 @@ export function createCatalogPlugin(
           testReport: parsed.testReport || parsed["test-report"],
           compactStorage: true,
           branch: parsed.branch,
-          query: withQuery(parsed),
           ...getCatalogSerializationOptions(parsed),
         });
       }
@@ -3771,7 +3932,6 @@ export function createCatalogPlugin(
           copyAssets: shouldCopyAssets(parsed),
           testReport: parsed.testReport || parsed["test-report"],
           branch: parsed.branch,
-          query: withQuery(parsed),
         });
       }
     },
@@ -3787,10 +3947,6 @@ export function createCatalogPlugin(
       {
         command: "catalog serve",
         description: "Serve the generated Catalog locally",
-      },
-      {
-        command: "catalog --with-query",
-        description: "Link the Query page, in beta, from the Catalog's sidebar and lists",
       },
     ],
   };

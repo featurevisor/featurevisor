@@ -59,7 +59,13 @@ function getReportedWarningCodes(): string[] {
     }
     // Zod issues flagged as warnings
     for (const call of calls(source, "addWarning")) add(codesIn(call));
-    add([...source.matchAll(/warning: true, code: "([a-z_]+)"/g)].map((match) => match[1]));
+    add(
+      [
+        ...source.matchAll(
+          /warning: true,\s+code: "([a-z_]+)"|code: "([a-z_]+)",\s+warning: true/g,
+        ),
+      ].map((match) => match[1] || match[2]),
+    );
     // Modules that only warn, such as deadlines and compositions
     if (file.endsWith("Warnings.ts")) {
       for (const match of source.matchAll(/code: ((?:"[a-z_]+"\s*\|?\s*)+)/g))

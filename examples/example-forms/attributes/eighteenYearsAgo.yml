@@ -1,0 +1,5 @@
+description: The latest birth date of someone who is 18 today
+
+type: string
+
+format: date

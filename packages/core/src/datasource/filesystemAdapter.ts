@@ -24,6 +24,7 @@ import {
   TestKeyCollisionError,
 } from "./testKeys";
 import { EntityParseError } from "./parseError";
+import { measureSchemas } from "./schemaSizes";
 import {
   AttributeNamespaceError,
   assertFlatAttributeKeys,
@@ -135,6 +136,8 @@ export class FilesystemAdapter extends Adapter {
       return this.config.targetsDirectoryPath;
     } else if (entityType === "test" || entityType === "scenario") {
       return this.config.testsDirectoryPath;
+    } else if (entityType === "query") {
+      return this.config.queriesDirectoryPath;
     }
 
     return this.config.attributesDirectoryPath;
@@ -509,10 +512,15 @@ export class FilesystemAdapter extends Adapter {
       .map((filePath) => {
         const content = fs.readFileSync(filePath);
 
+        const size = content.length;
+        const gzipSize = gzipSync(content).length;
+        const schemas = measureSchemas(content.toString("utf8"), { size, gzipSize });
+
         return {
           path: path.relative(directoryPath, filePath).split(path.sep).join("/"),
-          size: content.length,
-          gzipSize: gzipSync(content).length,
+          size,
+          gzipSize,
+          ...(schemas ? { schemas } : {}),
         };
       })
       .sort((a, b) => a.path.localeCompare(b.path));
@@ -631,6 +639,8 @@ export class FilesystemAdapter extends Adapter {
         pathPatterns = [this.config.targetsDirectoryPath];
       } else if (entityType === "test" || entityType === "scenario") {
         pathPatterns = [this.config.testsDirectoryPath];
+      } else if (entityType === "query") {
+        pathPatterns = [this.config.queriesDirectoryPath];
       }
     } else {
       pathPatterns = [

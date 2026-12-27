@@ -1,0 +1,434 @@
+schema: checkout
+
+assertions:
+  - description: Germany offers standard and express delivery
+    context:
+      today: "2026-12-19"
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: sameDay
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+    expectedIssues:
+      - path:
+          - service
+        code: enum
+
+  - description: Switzerland asks for a value for customs
+    value:
+      deliveryAddress:
+        country: ch
+    expectedConstraints:
+      - path:
+          - customsValue
+        required: true
+
+  - description: Dutch orders start at 1500 cents
+    context:
+      country: nl
+    value:
+      deliveryAddress:
+        country: nl
+        street: Damrak 1
+        postcode: 1012 LG
+        city: Amsterdam
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 1200
+      payment:
+        method: card
+        cardToken: tok_visa
+    expectedIssues:
+      - path:
+          - total
+        message: Orders start at 1500 cents
+
+  - description: Nobody pays by bank transfer while transfers are down
+    stickyVariables:
+      bankTransfers: false
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: bank
+        iban: DE89370400440532013000
+        holder: Ada Lovelace
+    expectedIssues:
+      - path:
+          - payment
+          - method
+        params:
+          refine: bankTransfersDown
+
+  - description: An empty order asks for what it needs
+    value: {}
+    expectedIssues:
+      - path:
+          - deliveryAddress
+        code: required
+      - path:
+          - service
+        code: required
+      - path:
+          - items
+        code: required
+      - path:
+          - total
+        code: required
+      - path:
+          - payment
+        code: required
+
+  - description: A billing address needs only the country and postcode
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+      billingAddress:
+        country: de
+        postcode: "10117"
+    expectedToBeValid: true
+
+  - description: A billing address needs its postcode
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+      billingAddress:
+        country: de
+    expectedIssues:
+      - path:
+          - billingAddress
+          - postcode
+        code: required
+        mutation: billingPostcodeOnly
+        message: We need the postcode your card is registered to
+
+  - description: Nothing is delivered before today
+    context:
+      today: "2026-12-19"
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+      deliverOn: "2026-12-18"
+    expectedIssues:
+      - path:
+          - deliverOn
+        params:
+          refine: tooEarly
+
+  - description: Delivery can be today
+    context:
+      today: "2026-12-19"
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+      deliverOn: "2026-12-19"
+    expectedToBeValid: true
+
+  - description: Products keep their limits
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: mug
+          quantity: 0
+        - sku: MUG-1
+          quantity: 10
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+    expectedIssues:
+      - path:
+          - items
+          - 0
+          - sku
+        code: pattern
+      - path:
+          - items
+          - 0
+          - quantity
+        code: minimum
+      - path:
+          - items
+          - 1
+          - quantity
+        code: maximum
+
+  - description: An order has a product
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items: []
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+    expectedIssues:
+      - path:
+          - items
+        code: minItems
+
+  - description: A tip is in steps of 50
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+      tip: 120
+    expectedIssues:
+      - path:
+          - tip
+        code: multipleOf
+
+  - description: The smallest order elsewhere is 1000 cents
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 999
+      payment:
+        method: card
+        cardToken: tok_visa
+    expectedIssues:
+      - path:
+          - total
+        code: minimum
+        params:
+          minimum: 1000
+
+  - description: Insurance asks what is inside
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+      insuredFor: 200
+    expectedIssues:
+      - path:
+          - contents
+        code: required
+        message: Say what is inside, so we can insure it
+
+  - description: Insurance has a limit
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+      insuredFor: 5001
+      contents: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    expectedIssues:
+      - path:
+          - insuredFor
+        code: maximum
+      - path:
+          - contents
+        code: maxLength
+
+  - description: A deposit stays under the limit
+    context:
+      depositLimit: 500
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+      deposit: 900
+    expectedIssues:
+      - path:
+          - deposit
+        code: maximum
+
+  - description: A deposit waits while there is no limit
+    value:
+      deliveryAddress:
+        country: de
+        street: Unter den Linden 1
+        postcode: "10117"
+        city: Berlin
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+      deposit: 900
+    expectedToBeValid: true
+
+  - description: A Swiss order without a customs value is refused
+    value:
+      deliveryAddress:
+        country: ch
+        street: Bahnhofstrasse 1
+        postcode: "8001"
+        city: Zurich
+      service: standard
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+    expectedIssues:
+      - path:
+          - customsValue
+        code: required
+
+  - description: Switzerland has no express delivery on a free plan
+    context:
+      plan: free
+    value:
+      deliveryAddress:
+        country: ch
+        street: Bahnhofstrasse 1
+        postcode: "8001"
+        city: Zurich
+      service: express
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+      customsValue: 120
+    expectedIssues:
+      - path:
+          - service
+        code: enum
+
+  - description: Paying accounts get express delivery to Switzerland
+    context:
+      plan: paid
+    value:
+      deliveryAddress:
+        country: ch
+        street: Bahnhofstrasse 1
+        postcode: "8001"
+        city: Zurich
+      service: express
+      items:
+        - sku: BOOK-1
+          quantity: 1
+      total: 2500
+      payment:
+        method: card
+        cardToken: tok_visa
+      customsValue: 120
+    expectedToBeValid: true

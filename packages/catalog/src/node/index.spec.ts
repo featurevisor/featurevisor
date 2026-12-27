@@ -6,6 +6,7 @@ import http from "http";
 import { EventEmitter } from "events";
 
 import {
+  buildAttributeConditionValues,
   exportCatalog,
   isLoopbackHost,
   resolveCatalogRequestPath,
@@ -1998,7 +1999,46 @@ describe("catalog export", () => {
     expect(index.entities.feature[0]).toMatchObject({ environmentsDiffer: true });
   });
 
-  it("records --with-query in the manifest, and leaves it out otherwise", async () => {
+  it("lists comparisons with a read among an attribute's condition values, on either side", () => {
+    const values = buildAttributeConditionValues({
+      segment: {
+        shipsAbroad: {
+          conditions: [
+            {
+              attribute: "shippingCountry",
+              operator: "notEquals",
+              valueFrom: { attribute: "billingCountry" },
+            },
+          ],
+        },
+      },
+      feature: {},
+      variable: {
+        maxSeats: {
+          conditions: [
+            { variable: "minSeats", operator: "lessThan", valueFrom: { attribute: "seatsUsed" } },
+          ],
+        },
+      },
+    } as never);
+    expect(values.get("shippingCountry")).toEqual([
+      expect.objectContaining({
+        path: "shippingCountry",
+        operator: "notEquals",
+        values: [],
+        reads: [{ attribute: "billingCountry" }],
+      }),
+    ]);
+    // The attribute on the other side is listed first, with the operator swapped.
+    expect(values.get("billingCountry")).toEqual([
+      expect.objectContaining({ operator: "notEquals", reads: [{ attribute: "shippingCountry" }] }),
+    ]);
+    expect(values.get("seatsUsed")).toEqual([
+      expect.objectContaining({ operator: "greaterThan", reads: [{ variable: "minSeats" }] }),
+    ]);
+  });
+
+  it("needs no switch in the manifest for Query, which every Catalog links", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-query-"));
     const read = () =>
       JSON.parse(fs.readFileSync(path.join(root, "catalog", "data", "manifest.json"), "utf8"));
@@ -2010,12 +2050,20 @@ describe("catalog export", () => {
       createDatasource(),
       options,
     );
-    expect(read().query).toBeUndefined();
-    await exportCatalog(createRuntime(), root, createProjectConfig(root), createDatasource(), {
-      ...options,
-      query: true,
-    });
-    expect(read().query).toBe(true);
+    expect(read()).not.toHaveProperty("query");
+    // Nor for a project that keeps saved queries
+    await exportCatalog(
+      createRuntime(),
+      root,
+      createProjectConfig(root),
+      {
+        ...createDatasource(),
+        listQueries: async () => ["ownerless"],
+        readQuery: async () => ({ description: "Without an owner", query: "FROM features" }),
+      },
+      options,
+    );
+    expect(read()).not.toHaveProperty("query");
   });
 
   it("writes the datafiles Core builds beside the index, for the Query page", async () => {
@@ -2280,6 +2328,114 @@ describe("catalog export", () => {
     expect(index.entities.feature[0].environmentStatusEnvironment).toBeUndefined();
     expect(index.entities.feature[0].environments).toBeUndefined();
     expect(detail.environments).toBeUndefined();
+  });
+
+  it("counts the features a feature depends on in its status", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-"));
+    const features: Record<string, unknown> = {
+      liveChat: {
+        key: "liveChat",
+        description: "Live chat",
+        bucketBy: "userId",
+        rules: {
+          staging: [{ key: "everyone", conditions: "*", percentage: 100 }],
+          production: [{ key: "everyone", conditions: "*", percentage: 0 }],
+        },
+      },
+      chatFileUpload: {
+        key: "chatFileUpload",
+        description: "Files in chat",
+        bucketBy: "userId",
+        conditions: [{ feature: "liveChat" }],
+        rules: {
+          staging: [{ key: "everyone", conditions: "*", percentage: 100 }],
+          production: [{ key: "everyone", conditions: "*", percentage: 50 }],
+        },
+      },
+      stagingOnly: {
+        key: "stagingOnly",
+        description: "Tried in staging",
+        bucketBy: "userId",
+        rules: { staging: [{ key: "everyone", conditions: "*", percentage: 50 }] },
+      },
+    };
+    const datasource = {
+      ...createDatasource(),
+      listFeatures: async () => Object.keys(features),
+      readFeature: async (key: string) => features[key],
+    };
+
+    await exportCatalog(createRuntime(), root, createProjectConfig(root), datasource, {
+      compactStorage: false,
+      copyAssets: false,
+    });
+
+    const index = JSON.parse(
+      fs.readFileSync(path.join(root, "catalog", "data", "root", "index.json"), "utf8"),
+    );
+    const summaryOf = (key: string) =>
+      index.entities.feature.find((entity: { key: string }) => entity.key === key);
+
+    expect(summaryOf("chatFileUpload")).toMatchObject({
+      environmentStatus: "other",
+      environmentStatusEnvironment: "production",
+    });
+    expect(summaryOf("liveChat")).toMatchObject({ environmentStatus: "other" });
+    // Production comes from the project's environments, so a feature without rules there has a dot
+    expect(summaryOf("stagingOnly")).toMatchObject({
+      environmentStatus: "other",
+      environmentStatusEnvironment: "production",
+    });
+  });
+
+  it("records the commit that created each entity beside its last change", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-"));
+    const commit = (hash: string, author: string, timestamp: string, keys: string[]) => ({
+      commit: hash,
+      author,
+      timestamp,
+      entities: keys.map((key) => ({ type: "feature", key })),
+    });
+    const datasource = {
+      ...createDatasource(),
+      listFeatures: async () => ["checkout", "pricing"],
+      readFeature: async (key: string) => ({
+        key,
+        description: key,
+        bucketBy: "userId",
+        rules: { staging: [], production: [] },
+      }),
+      // Newest first, as Git logs it
+      listHistoryEntries: async () => [
+        commit("c3", "Carol", "2026-03-01T00:00:00.000Z", ["checkout"]),
+        commit("c2", "Bob", "2026-02-01T00:00:00.000Z", ["pricing", "checkout"]),
+        commit("c1", "Alice", "2026-01-01T00:00:00.000Z", ["checkout"]),
+      ],
+    };
+
+    await exportCatalog(createRuntime(), root, createProjectConfig(root), datasource, {
+      compactStorage: false,
+      copyAssets: false,
+    });
+
+    const index = JSON.parse(
+      fs.readFileSync(path.join(root, "catalog", "data", "root", "index.json"), "utf8"),
+    );
+    const summaryOf = (key: string) =>
+      index.entities.feature.find((entity: { key: string }) => entity.key === key);
+
+    expect(summaryOf("checkout").lastModified).toEqual({
+      commit: "c3",
+      author: "Carol",
+      timestamp: "2026-03-01T00:00:00.000Z",
+    });
+    expect(summaryOf("checkout").created).toEqual({
+      commit: "c1",
+      author: "Alice",
+      timestamp: "2026-01-01T00:00:00.000Z",
+    });
+    // One commit is both its last change and the one that created it
+    expect(summaryOf("pricing").created).toEqual(summaryOf("pricing").lastModified);
   });
 
   it("exports usage locations, test summaries, previews and report results", async () => {
@@ -3356,6 +3512,7 @@ describe("catalog export", () => {
         features: ["c"],
         variables: ["a", "b", "d"],
         segments: ["fromDatafile"],
+        schemas: [],
       });
       expect(readDetail("feature", "c").relationships.targets).toEqual(["chain"]);
       expect(readDetail("feature", "excluded").relationships.targets).toEqual([]);
@@ -3535,6 +3692,233 @@ describe("catalog export", () => {
         { type: "feature", key: "backend" },
         { type: "feature", key: "beta" },
       ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("counts the schemas a used schema embeds as used, and links each to what embeds it", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-schema-embed-"));
+    const schemas: Record<string, unknown> = {
+      signUp: { tags: ["web"], embed: { staging: "next", production: "current" } },
+      next: {
+        type: "object",
+        properties: { name: { type: "string" } },
+        mutations: [{ key: "dutch", conditions: ["dutch"], mutate: { required: ["name"] } }],
+      },
+      current: { type: "object", properties: { name: { type: "string" } } },
+      leftover: { type: "string" },
+      unusedRoot: { embed: { staging: "leftover", production: "leftover" } },
+    };
+    const datasource = {
+      ...createDatasource(),
+      listSegments: async () => ["dutch"],
+      readSegment: async (key: string) => ({
+        key,
+        conditions: [{ attribute: "country", operator: "equals", value: "NL" }],
+      }),
+      listAttributes: async () => ["country"],
+      listSchemas: async () => Object.keys(schemas),
+      readSchema: async (key: string) => ({ description: key, ...(schemas[key] as object) }),
+      listFeatures: async () => [],
+      listVariables: async () => [],
+    };
+    const memberships = {
+      premiumWeb: { features: [], variables: [], schemas: ["signUp"] },
+      mobile: { features: [], variables: [] },
+    };
+
+    try {
+      await exportCatalog(
+        createRuntime(memberships as never),
+        root,
+        createProjectConfig(root),
+        datasource,
+        { compactStorage: false, copyAssets: false },
+      );
+      const read = (...parts: string[]) =>
+        JSON.parse(fs.readFileSync(path.join(root, "catalog", "data", "root", ...parts), "utf8"));
+      const detail = (type: string, key: string) => read("entities", type, `${key}.json`);
+      const summary = (type: string, key: string) =>
+        read("index.json").entities[type].find((entity: any) => entity.key === key);
+
+      expect(detail("schema", "signUp").relationships.embeds).toEqual(["current", "next"]);
+      expect(Object.keys(detail("schema", "signUp").embeddedSchemas)).toEqual(["current", "next"]);
+      expect(detail("schema", "next").relationships).toMatchObject({
+        embeddedBy: ["signUp"],
+        usedThroughEmbed: ["signUp"],
+      });
+      expect(detail("schema", "next").usedBy).toEqual([
+        { type: "schema", key: "signUp", locations: ["embed › staging"] },
+      ]);
+      // A version a delivered schema embeds is used, and so is what its conditions read, by the
+      // version and by the schema that reaches it through the version.
+      expect(summary("schema", "next").usedByCount).toBe(1);
+      expect(summary("schema", "current").usedByCount).toBe(1);
+      expect(detail("segment", "dutch").relationships.schemas).toEqual(["next", "signUp"]);
+      // One only an unused schema embeds is not.
+      expect(summary("schema", "leftover").usedByCount).toBe(0);
+      expect(detail("schema", "leftover").relationships.usedThroughEmbed).toEqual([]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("counts what a schema's conditions read, at every depth, as use once the schema is used", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-schema-usage-"));
+    const segments: Record<string, unknown> = {
+      inMutation: [{ attribute: "plan", operator: "equals", value: "pro" }],
+      inNestedIssue: [{ attribute: "plan", operator: "equals", value: "free" }],
+      deepInMutation: [{ attribute: "plan", operator: "equals", value: "team" }],
+      onlyOrphan: [{ attribute: "plan", operator: "equals", value: "none" }],
+      viaSegment: [{ attribute: "plan", operator: "equals", value: "via" }],
+      hub: ["viaSegment"],
+      unread: [{ attribute: "plan", operator: "equals", value: "never" }],
+    };
+    const schemas: Record<string, unknown> = {
+      signUp: {
+        type: "object",
+        properties: {
+          address: {
+            type: "object",
+            properties: { city: { type: "string" } },
+            issues: [
+              {
+                key: "group",
+                conditions: "*",
+                issues: [
+                  { key: "deep", conditions: ["inNestedIssue"], path: "city", message: "x" },
+                ],
+              },
+            ],
+          },
+          members: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { email: { type: "string" } },
+              mutations: [
+                { key: "admin", conditions: ["deepInMutation", "hub"], mutate: { required: [] } },
+              ],
+            },
+          },
+        },
+        mutations: {
+          staging: [
+            {
+              key: "strict",
+              conditions: [
+                "inMutation",
+                { attribute: "region", operator: "equals", value: "eu" },
+                { feature: "legacy" },
+              ],
+              mutate: { required: [] },
+            },
+          ],
+          production: [],
+        },
+      },
+      orphan: {
+        type: "object",
+        mutations: [{ key: "m", conditions: ["onlyOrphan"], mutate: { required: [] } }],
+      },
+    };
+    const datasource = {
+      ...createDatasource(),
+      listSegments: async () => Object.keys(segments),
+      readSegment: async (key: string) => ({ key, conditions: segments[key] }),
+      listAttributes: async () => ["plan", "region", "country"],
+      listSchemas: async () => Object.keys(schemas),
+      readSchema: async (key: string) => ({ description: key, ...(schemas[key] as object) }),
+      listFeatures: async () => ["checkout", "legacy"],
+      readFeature: async (key: string) => ({
+        key,
+        description: key,
+        tags: ["web"],
+        bucketBy: "userId",
+        rules: { staging: [], production: [] },
+        ...(key === "legacy"
+          ? { deprecated: true }
+          : { variablesSchema: { payload: { schema: "signUp", defaultValue: {} } } }),
+      }),
+      listVariables: async () => [],
+    };
+
+    try {
+      await exportCatalog(createRuntime(), root, createProjectConfig(root), datasource, {
+        compactStorage: false,
+        copyAssets: false,
+      });
+      const read = (...parts: string[]) =>
+        JSON.parse(fs.readFileSync(path.join(root, "catalog", "data", "root", ...parts), "utf8"));
+      const detail = (type: string, key: string) => read("entities", type, `${key}.json`);
+      const index = read("index.json");
+      const summary = (type: string, key: string) =>
+        index.entities[type].find((entity: any) => entity.key === key);
+
+      // Mutations and nested issues, at the root and under a list's items, count as use.
+      for (const key of ["inMutation", "inNestedIssue", "deepInMutation", "hub", "viaSegment"])
+        expect(summary("segment", key).usedByCount).toBe(1);
+      expect(summary("segment", "onlyOrphan").usedByCount).toBe(0);
+      expect(summary("segment", "unread").usedByCount).toBe(0);
+      // A segment read through another segment is reached, an attribute read by a segment too.
+      expect(summary("attribute", "region").usedByCount).toBe(1);
+      expect(summary("attribute", "plan").usedByCount).toBe(1);
+      expect(summary("attribute", "country").usedByCount).toBe(0);
+
+      // Where each is read, as locations the Mutations and Issues tabs open.
+      expect(detail("segment", "inMutation").usedBy).toEqual([
+        { type: "schema", key: "signUp", locations: ["mutations › staging › strict"] },
+      ]);
+      expect(detail("segment", "inNestedIssue").usedBy).toEqual([
+        { type: "schema", key: "signUp", locations: ["issues › at address › deep"] },
+      ]);
+      expect(detail("segment", "deepInMutation").usedBy[0].locations).toEqual([
+        "mutations › at members[] › admin",
+      ]);
+      expect(detail("attribute", "region").usedBy).toEqual([
+        { type: "schema", key: "signUp", locations: ["mutations › staging › strict"] },
+      ]);
+      expect(detail("segment", "inMutation").relationships.schemas).toEqual(["signUp"]);
+      expect(detail("segment", "onlyOrphan").relationships.schemas).toEqual([]);
+      expect(detail("segment", "onlyOrphan").usedBy[0]).toMatchObject({
+        type: "schema",
+        key: "orphan",
+      });
+
+      // The schema's own Depends on, direct and through segments.
+      expect(summary("schema", "signUp").references).toEqual(
+        expect.arrayContaining(["segment:inMutation", "attribute:region", "segment:hub"]),
+      );
+      const dependencies = getEntityDependencies(detail("schema", "signUp"), index);
+      expect(dependencies.uses.map((entry) => `${entry.type}:${entry.key}`)).toEqual([
+        "feature:legacy",
+        "segment:deepInMutation",
+        "segment:hub",
+        "segment:inMutation",
+        "segment:inNestedIssue",
+        "attribute:region",
+      ]);
+      expect(dependencies.usesIndirectly.map((entry) => `${entry.type}:${entry.key}`)).toEqual(
+        expect.arrayContaining(["segment:viaSegment", "attribute:plan"]),
+      );
+      // A deprecated feature a schema reads is reported on the schema, and the feature lists it.
+      expect(summary("schema", "signUp").dependsOnDeprecated).toBe(true);
+      expect(summary("schema", "orphan").dependsOnDeprecated).toBeUndefined();
+      expect(detail("feature", "legacy").usedBy).toEqual([
+        {
+          type: "schema",
+          key: "signUp",
+          locations: ["mutations › staging › strict"],
+          checks: [{ location: "mutations › staging › strict", condition: { feature: "legacy" } }],
+        },
+      ]);
+      // And the segment lists a user it only reaches through another segment.
+      expect(
+        getEntityDependencies(detail("segment", "viaSegment"), index).usedIndirectlyBy.map(
+          (entry) => `${entry.type}:${entry.key}`,
+        ),
+      ).toEqual(["schema:signUp"]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

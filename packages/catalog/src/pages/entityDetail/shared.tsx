@@ -4,12 +4,7 @@ import { Link, useLocation, useOutletContext } from "react-router-dom";
 import { decodeRouteSegment } from "../../entityTypes";
 import type { EntityDetail } from "../../types";
 
-export function slugifyFragment(value: string) {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
+export { slugifyFragment } from "../../components/variables";
 
 export function RulePermalink(props: { targetId: string; label?: string }) {
   const location = useLocation();

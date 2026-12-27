@@ -2,11 +2,11 @@
 
 Full docs: <https://featurevisor.com/docs/conditions/>
 
-`conditions` is the one grammar for every place a definition selects or gates: segments, feature rules, force entries, root gates, and feature and global variable overrides. Operators are listed in [operators.md](operators.md). This file writes conditions as trees. A project with `conditionExpressions: true` can write the same conditions as text, such as `country == 'nl'` ([expressions.md](expressions.md)).
+`conditions` is the one grammar for every place a definition selects or gates: segments, feature rules, force entries, root gates, feature and global variable overrides, and a schema's mutations. Operators are listed in [operators.md](operators.md). This file writes conditions as trees. A project with `conditionExpressions: true` can write the same conditions as text, such as `country == 'nl'` ([expressions.md](expressions.md)).
 
 ## Leaves
 
-There are four kinds of leaf. Mix them freely in one condition.
+There are four kinds of leaf. Mix them freely in one condition. A schema's mutations also take a fifth, `input` ([Input leaves](#input-leaves)).
 
 ```yaml
 conditions:
@@ -33,12 +33,12 @@ conditions:
     value: Buy now
 ```
 
-| Leaf      | Fields                                                                                                             |
-| --------- | ------------------------------------------------------------------------------------------------------------------ |
-| Attribute | `attribute`, `operator`, `value` (omitted for unary operators), optional `regexFlags`                              |
-| Segment   | a bare string naming the segment                                                                                   |
-| Feature   | `feature`, optional `enabled` (default `true`), optional `variation`                                               |
-| Variable  | `variable`, optional `feature` for a feature variable, optional `path`, `operator`, `value`, optional `regexFlags` |
+| Leaf      | Fields                                                                                                                            |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Attribute | `attribute`, `operator`, `value` or `valueFrom` (omitted for unary operators), optional `regexFlags`                              |
+| Segment   | a bare string naming the segment                                                                                                  |
+| Feature   | `feature`, optional `enabled` (default `true`), optional `variation`                                                              |
+| Variable  | `variable`, optional `feature` for a feature variable, optional `path`, `operator`, `value` or `valueFrom`, optional `regexFlags` |
 
 A bare string is never a feature key. Lint catches the mistake: `Unknown segment "checkout". "checkout" is a feature: use { feature: checkout }.`
 
@@ -75,6 +75,76 @@ conditions:
 - Operands must suit the value's type, but need not satisfy its enum, minimum or pattern. A threshold can sit outside the variable's allowed range.
 - Lint warns, with `untyped_condition`, about a condition reading a value without declared types: a `json` variable, read directly, through an alias or through a composed path, or a path inside an object declared without `properties` or `additionalProperties`. Declare the shape, such as `type: object` with `properties`, to compare what it holds. Presence and emptiness checks on such an object itself still work.
 
+### Comparing with another value
+
+A comparison takes a literal `value`, or `valueFrom` naming where its other side is read. Write facts the application knows and keep the rule in the project, rather than passing a conclusion such as `shipsAbroad: true`.
+
+```yaml
+conditions:
+  # Another attribute of the same context
+  - attribute: shippingCountry
+    operator: notEquals
+    valueFrom:
+      attribute: billingCountry
+
+  # A global variable, which can differ by market through its overrides
+  - attribute: cartTotal
+    operator: greaterThanOrEquals
+    valueFrom:
+      variable: freeShippingThreshold
+
+  # A path inside a global variable
+  - attribute: seatsUsed
+    operator: lessThan
+    valueFrom:
+      variable: plans
+      path: pro.seats
+
+  # A feature's variable, so a variation decides the threshold
+  - attribute: cartTotal
+    operator: greaterThanOrEquals
+    valueFrom:
+      feature: freeShipping
+      variable: threshold
+
+  # A variable on the left, compared with an attribute
+  - variable: maxSeats
+    operator: greaterThan
+    valueFrom:
+      attribute: seatsUsed
+```
+
+- `valueFrom` reads one of `attribute`, `variable`, optionally with `path`, or `feature` with `variable`, optionally with `path`. A schema's mutations and issues also read `input`. Nothing else goes beside them.
+- A comparison takes `value` or `valueFrom`, never both. A comparison with a literal `value` keeps its own rule for a missing attribute: `country != 'nl'` matches a missing `country`, while `country != homeCountry` does not.
+- Both sides compare as written, and lint checks both suit the operator: numbers with numbers, a list for `in`, `includes` and `includesAny`. `equals` and `notEquals` never compare lists or objects, which are compared by reference. Two versions compare only with the `semver` operators, such as `semverLessThan`.
+- When the left side is missing, nothing matches, not even a negative operator. When only the other side is missing, each negative operator (`notEquals`, `notIn`, `notIncludes`, `notIncludesAny`, `notContains`, `semverNotEquals`) matches, and every other one does not. So `userId` compared with `ownerId` never matches two missing values. A variable with no value, such as a disabled feature's, is missing too.
+- `matches` and `notMatches` never take their pattern from `valueFrom`, and a feature's flag and variation take no `valueFrom`.
+- There is no clock and no arithmetic. Pass dates the application computes, such as `currentDate`, as full timestamps.
+- SDKs released before `valueFrom` read it wrongly. A target read by such applications sets `engines.featurevisor` to the lowest release they support, and lint then refuses `valueFrom` in what it delivers ([targets.md](targets.md#applications-on-older-sdks)).
+
+### Input leaves
+
+`input` reads the value a schema validates in an application, so it goes only in a schema's `mutations` and `issues` ([schemas-runtime.md](schemas-runtime.md#rules-under-conditions)). Its path is relative to the node they sit on, with dots into objects:
+
+```yaml
+conditions:
+  - input: accountType
+    operator: equals
+    value: business
+
+  # Compare two fields: valueFrom reads the other side
+  - input: shippingCountry
+    operator: notEquals
+    valueFrom:
+      input: billingCountry
+```
+
+- `value` is always a value, even an object. `valueFrom` names another field, or an attribute or a variable as any comparison reads them, and a leaf takes one of the two, never both.
+- `matches` and `notMatches` never take their pattern from `valueFrom`, since a pattern a user typed is one nobody reviewed.
+- Two fields keep their own rule for a missing side: two missing fields are equal. A field compared with an attribute or a variable, either way round, follows the rule above. So when the application leaves out the attribute, an issue's positive comparison does not match and the value passes, while a negative one matches and raises the issue.
+- Each path must name a field of the node, which lint checks.
+- Anywhere else, lint fails with `` `input` reads the value a schema validates, so it goes only in a schema's mutations and issues. `` Features, segments and global variables read the context, which already carries what an application knows.
+
 ## Lists and groups
 
 ```yaml
@@ -108,6 +178,8 @@ A single condition does not need a list. `conditions: netherlands` and `conditio
 | Feature variable override (`variableOverrides`) | yes      | Override selection within a rule or variation       |
 | Global variable root                            | no       | Gate for the whole variable, including compositions |
 | Global variable override                        | yes      | Override selection, including nested children       |
+| Schema mutation                                 | yes      | Rules that apply to a value when they match         |
+| Schema issue                                    | yes      | An issue a value gets when they match               |
 
 Use `conditions: '*'` where a selector is required but should always match.
 
@@ -126,8 +198,8 @@ module.exports = {
 }
 ```
 
-- **Locations:** `segments`, `features` (feature root), `rules`, `force`, `featureVariableOverrides`, `variables` (global variable root, compositions included) and `variableOverrides` (nested ones included).
-- **Kinds:** `attribute`, `segment`, `feature` (including `{ feature, variable }`) and `variable` (a global variable).
+- **Locations:** `segments`, `features` (feature root), `rules`, `force`, `featureVariableOverrides`, `variables` (global variable root, compositions included), `variableOverrides` (nested ones included) and `schemas` (schema mutations and issues, those an environment adds included).
+- **Kinds:** `attribute`, `segment`, `feature` (including `{ feature, variable }`), `variable` (a global variable) and `input`, which only `schemas` takes. Naming `input` for any other location fails when the configuration loads.
 - **Defaults:** a location the config leaves out accepts every kind. `'*'` is always allowed.
 - **Lint:** reports anything else with `disallowed_condition` and suggests a fix. With `rules: ['segment']`, put attribute logic in a segment and reference it from the rule. Archived definitions are not checked.
 - **Segments are not followed:** each location is checked on its own, so a rule may name a segment that reads a feature unless `segments` excludes `feature`.
@@ -191,4 +263,5 @@ To test a definition whose conditions depend on another feature or variable, fix
 
 - A missing or invalid date in context makes `before` and `after` false. `not` can turn that false into a match, so do not use `not` as the opposite of a date comparison.
 - In the JavaScript SDK, malformed stringified selector JSON reports `conditions_parse_error` and the whole selector returns false, even under `not`. Other entities keep working. See [sdk-javascript.md](sdk-javascript.md#diagnostics).
+- A condition written for a newer release than the SDK, such as an operator or a key it does not know, reports `condition_unsupported` and makes its whole selector false the same way, so `not` cannot turn it into a match.
 - SDK getters never throw. Evaluation errors return `false` or `null` and report a diagnostic.

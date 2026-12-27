@@ -52,9 +52,15 @@ function dedupe(values: string[]): void {
   if (length < 2) return;
 
   if (length > 16) {
-    const unique = Array.from(new Set(values));
-    values.length = 0;
-    for (const value of unique) values.push(value);
+    const seen: Record<string, 1> = Object.create(null);
+    let kept = 0;
+    for (let index = 0; index < length; index++) {
+      const value = values[index];
+      if (seen[value]) continue;
+      seen[value] = 1;
+      values[kept++] = value;
+    }
+    values.length = kept;
     return;
   }
 

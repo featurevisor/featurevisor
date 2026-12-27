@@ -301,6 +301,7 @@ export function getCatalogInputWatchPaths(rootDirectoryPath: string, projectConf
     projectConfig.schemasDirectoryPath,
     projectConfig.variablesDirectoryPath,
     projectConfig.testsDirectoryPath,
+    projectConfig.queriesDirectoryPath,
   );
 
   const validPaths = paths.filter(

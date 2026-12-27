@@ -1,6 +1,6 @@
 ---
 name: featurevisor
-description: Author, test, query and integrate Featurevisor feature flags, A/B experiments and remote configuration. Use in Featurevisor projects (featurevisor.config.js) for features, segments, attributes, global variables and compositions, conditions, rollouts, test specs and scenarios, datafiles, targets, Sets and promotions, the Catalog and the CLI, and for explaining why a context gets a value. Also use for Featurevisor SDKs in JavaScript, React, Vue and other languages, OpenFeature providers, CLI plugins, and upgrades from v2 or v3. A generic feature flag request outside a Featurevisor project is not enough on its own.
+description: Author, test, query and integrate Featurevisor feature flags, A/B experiments and remote configuration. Use in Featurevisor projects (featurevisor.config.js) for features, segments, attributes, global variables and compositions, conditions, rollouts, test specs and scenarios, datafiles, targets, Sets and promotions, the Catalog and the CLI, and for explaining why a context gets a value. Also use for validating application data and rendering forms against delivered schemas with @featurevisor/schemas, for Featurevisor SDKs in JavaScript, React, Vue, signals and other languages, OpenFeature providers, CLI plugins, and upgrades from v2 or v3. A generic feature flag request outside a Featurevisor project is not enough on its own.
 ---
 
 # Featurevisor
@@ -71,7 +71,7 @@ npx featurevisor info
 Four values change the **shape of everything you write**:
 
 - `sets`: when `true`, every definition lives under `sets/<set>/` and commands take `--set`. Read [sets-promotions.md](references/sets-promotions.md) first.
-- `environments`: when declared, feature `rules`, `force` and `expose`, and global variable `overrides`, are maps keyed by environment. Without it they are direct lists, and `expose` is a boolean or tag list. With `inheritEnvironments`, an environment left out of a map uses another environment's entry, so check it before saying an environment is off, and before writing entries into definitions that do not need them ([configuration.md](references/configuration.md#add-another-environment-later)).
+- `environments`: when declared, feature `rules`, `force` and `expose`, and global variable `overrides` are maps keyed by environment. Without it they are direct lists, and `expose` is a boolean or tag list. A schema's root `mutations` and `issues` are lists for every environment, or with environments maps keyed by environment to differ, and its `embed` is a map keyed by environment, which needs environments. With `inheritEnvironments`, an environment left out of a map uses another environment's entry, so check it before saying an environment is off, and before writing entries into definitions that do not need them ([configuration.md](references/configuration.md#add-another-environment-later)).
 - `parser`: author JSON for `"json"`, YAML for `"yml"` (default), or the configured custom format ([custom-parsers.md](references/custom-parsers.md)).
 - `namespaceCharacter`: separator for keys from subdirectories. Default `.`, so `features/checkout/promo.yml` is `checkout.promo`. Some projects use `/`. Every reference must use the project's separator. Confirm against real keys with `npx featurevisor list --segments --json`.
 
@@ -85,11 +85,11 @@ Also note `metadataSchema` and `requireMetadataIn` (the owner names and deadline
 | Segment         | `segments/<key>.yml`   | Names an audience through `conditions`.                                               |
 | Feature         | `features/<key>.yml`   | A flag, optional variations and feature variables, with rollout rules. Bucketed.      |
 | Global variable | `variables/<key>.yml`  | A typed value with ordered overrides, or a `compose` of other values. Never bucketed. |
-| Schema          | `schemas/<key>.yml`    | A reusable variable shape.                                                            |
+| Schema          | `schemas/<key>.yml`    | A reusable variable shape, or rules applications validate their data against.         |
 | Target          | `targets/<key>.yml`    | Which definitions go into a datafile.                                                 |
 | Test spec       | `tests/**/*.spec.yml`  | Feature, segment and variable assertions, and standalone scenarios.                   |
 
-**Conditions** are one grammar used everywhere a definition selects or gates: segments, rules, force entries, root gates and overrides. A leaf compares an attribute, names a segment with a bare string, requires a feature, or compares a variable's value. A list means AND, and `and`, `or` and `not` groups nest. `'*'` matches everyone, but only as the whole value. A project with `conditionExpressions: true` may also write conditions as text, such as `country == 'nl' and payingAccounts` ([expressions.md](references/expressions.md)). Match what the project does.
+**Conditions** are one grammar used everywhere a definition selects or gates: segments, rules, force entries, root gates and overrides. A leaf compares an attribute, names a segment with a bare string, requires a feature, or compares a variable's value. A list means AND, and `and`, `or` and `not` groups nest. `'*'` matches everyone, but only as the whole value. A project with `conditionExpressions: true` may also write conditions as text, such as `country == 'nl' and payingAccounts` ([expressions.md](references/expressions.md)). Match what the project does. A schema's mutations and issues also read `input`, the value an application validates, and only they do ([conditions.md](references/conditions.md#input-leaves)).
 
 ```yaml
 conditions:
@@ -134,7 +134,7 @@ Every SDK evaluates the same datafile, so lint enforces a portable subset:
 - **Dates** (`before`, `after`) take a full ISO 8601 timestamp with a timezone, quoted: `'2026-11-27T00:00:00Z'`. Date-only and zoneless values fail lint. Both operators are strict.
 - **Versions** (`semver*`) are quoted strings such as `'5.5'` or `'5.5.0'`, so YAML keeps them as text.
 - **Regular expressions** (`matches`, `notMatches`) allow only the `g`, `i`, `m` and `s` flags, and reject every `(?` construct, including non-capturing `(?:…)`, plus backreferences and possessive quantifiers.
-- Operators are checked against declared types. A `type: string` attribute with `format: date-time` only takes `before`, `after` and presence operators, and `in` takes a list of the attribute's type: strings, or numbers for an `integer` or `number` attribute.
+- Operators are checked against declared types. A `type: string` attribute with `format: date-time` or `format: date` only takes `before`, `after` and presence operators, and `in` takes a list of the attribute's type: strings, or numbers for an `integer` or `number` attribute.
 
 Details and lint messages: [operators.md](references/operators.md).
 
@@ -151,7 +151,7 @@ Run this loop after every change. It is how you prove a change does what the use
 3. **Specs.** Add or update the matching spec in the same change, then run `npx featurevisor test --key-pattern=<key>`. A failure prints a rerun command with an exact `--case`. `--json` gives each case's `errors` with `path`, `expected` and `actual`.
 4. **Explain representative contexts.** `npx featurevisor evaluate --feature=<key> --context='{…}' --explain` shows the matched rule, the bucket, and pass or fail for each condition. Use one context inside the audience and one outside it.
 5. **Coverage gaps.** `npx featurevisor test --uncovered` lists features and global variables without specs.
-6. **Summarize the change.** `npx featurevisor diff` reports semantic changes against `HEAD`, such as `Rule "everyone" updated, Rollout percentage: 10 → 25`. Use it for your summary to the user.
+6. **Summarize the change.** `npx featurevisor diff` reports your uncommitted changes, or a clean branch's changes since it left the primary branch, in words, such as `Rule everyone updated` and `Rollout: 10% → 25%`. Lines marked `!` are hints: changes that move users, such as a lowered rollout or a renamed feature. Use it for your summary to the user, and repeat every hint.
 
 `npx featurevisor build --no-state-files` confirms the datafiles build, and a running `npx featurevisor catalog` shows every change as it is saved.
 
@@ -187,7 +187,7 @@ Every CLI command is local and safe to run without asking, `fmt` included, excep
 | `npx featurevisor generate-code --language typescript --out-dir ./src`                    | Typed bindings for applications                                      |
 | `npx featurevisor build --no-state-files`                                                 | Build datafiles without touching state                               |
 | `npx featurevisor catalog`                                                                | Browsable read-only project UI with live reload                      |
-| `npx featurevisor catalog --with-query`                                                   | The same, with the Query page for FQL reports, in beta               |
+| `npx featurevisor query "<FQL>" --json`                                                   | A question across the project, answered as a table                   |
 
 **Prefer the CLI to reading YAML by hand** for questions such as "what uses segment X?" or "why is this feature off for me?". Its `--json` output is authoritative and parseable. Repeatable `--target=<target>` options evaluate, test or list against specific target datafiles. Full reference: [cli.md](references/cli.md). Question playbook: [querying.md](references/querying.md).
 
@@ -204,6 +204,7 @@ Read the matching file in full **before** authoring or debugging in that area. D
 | Write or change a segment                                                                                   | [segments.md](references/segments.md)                                                                         |
 | Declare an attribute, its type, format and constraints                                                      | [attributes.md](references/attributes.md)                                                                     |
 | Feature variables, types, reusable schemas and mutations                                                    | [variables-schemas.md](references/variables-schemas.md)                                                       |
+| Validate application data against delivered schemas: forms, APIs, `@featurevisor/schemas`                   | [schemas-runtime.md](references/schemas-runtime.md)                                                           |
 | Global variables: overrides, nesting, accumulation, `compose`                                               | [global-variables.md](references/global-variables.md)                                                         |
 | Mutually exclusive experiments and priority exclusion                                                       | [mutual-exclusion.md](references/mutual-exclusion.md)                                                         |
 | Bucketing, `bucketBy`, state files, sticky values                                                           | [bucketing.md](references/bucketing.md)                                                                       |
@@ -218,10 +219,11 @@ Read the matching file in full **before** authoring or debugging in that area. D
 | Any CLI command and its options                                                                             | [cli.md](references/cli.md)                                                                                   |
 | Change several definitions at once, rename everywhere, or preview edits exactly with `execute`              | [instructions.md](references/instructions.md)                                                                 |
 | Answer questions about a project, debug an evaluation, browse the Catalog                                   | [querying.md](references/querying.md)                                                                         |
-| Write FQL reports on the Catalog's Query page, in beta, with `--with-query`                                 | [catalog-query.md](references/catalog-query.md)                                                               |
+| Write FQL queries for `featurevisor query` or the Catalog, and keep them in `queries/`                      | [catalog-query.md](references/catalog-query.md)                                                               |
 | JavaScript or TypeScript SDK in any runtime                                                                 | [sdk-javascript.md](references/sdk-javascript.md)                                                             |
 | React or React Native                                                                                       | [sdk-react.md](references/sdk-react.md)                                                                       |
 | Vue                                                                                                         | [sdk-vue.md](references/sdk-vue.md)                                                                           |
+| Values that update themselves: plain JavaScript, Preact, Lit, `from`, values the hooks do not cover         | [sdk-signals.md](references/sdk-signals.md)                                                                   |
 | Go, Python, Ruby, Java, Kotlin, Swift, PHP, Rust, Elixir, and running specs through them                    | [sdk-other-languages.md](references/sdk-other-languages.md)                                                   |
 | OpenFeature providers                                                                                       | [openfeature.md](references/openfeature.md)                                                                   |
 | Typed TypeScript bindings                                                                                   | [code-generation.md](references/code-generation.md)                                                           |
@@ -246,6 +248,7 @@ Starting files without environments. Replace placeholder keys, and create anythi
 | Feature gated on other definitions | [feature-with-conditions.yml](templates/feature-with-conditions.yml)                                                                                                                                                             |
 | Global variable                    | [variable.yml](templates/variable.yml), [variable-structured.yml](templates/variable-structured.yml)                                                                                                                             |
 | Composition                        | [variable-composition.yml](templates/variable-composition.yml)                                                                                                                                                                   |
+| Schema applications validate with  | [schema-form.yml](templates/schema-form.yml)                                                                                                                                                                                     |
 | Specs                              | [test-feature.spec.yml](templates/test-feature.spec.yml), [test-segment.spec.yml](templates/test-segment.spec.yml), [test-variable.spec.yml](templates/test-variable.spec.yml), [scenario.spec.yml](templates/scenario.spec.yml) |
 | A whole project                    | [example-project/](templates/example-project/)                                                                                                                                                                                   |
 
@@ -279,6 +282,10 @@ Ask whether a configurable value belongs to a feature or stands on its own. A su
 
 `compose` builds a global variable from other evaluated values. `compose: supportEmail` is an alias, useful for renaming. A `compose` map assembles an object from flags, variations, feature variables and global variables, so an application reads one value instead of several ([templates/variable-composition.yml](templates/variable-composition.yml)). Read [global-variables.md](references/global-variables.md) before writing either. Applications read global variables with `getVariable(variableKey, context)`. Go, Rust and Elixir use `GetGlobalVariable` or `get_global_variable` ([sdk-other-languages.md](references/sdk-other-languages.md#global-variables)).
 
+### Validating forms and API bodies
+
+When rules for data users or clients send should change without a deploy, such as a display name's length or the countries checkout accepts, write a schema with `tags` ([templates/schema-form.yml](templates/schema-form.yml)), have a target deliver it, and validate with `@featurevisor/schemas` in the application. Rules that change go under `mutations`, at the root listed by environment in a project with environments, with `conditions: "*"` for a change one environment always has and other conditions for one such as a tax ID only businesses give, and rules between fields, such as a password typed twice, under `issues`. Cover it with a schema spec in `tests/schemas/` ([testing.md](references/testing.md#schema-specs)). The package is experimental. Read [schemas-runtime.md](references/schemas-runtime.md) first.
+
 ### Dependencies between definitions
 
 A feature leaf (`{ feature: liveChat }`) requires another feature's flag or variation. A variable leaf requires a value, such as a kill switch `maintenanceMode` that must be `false`. Put them in root `conditions` to gate a whole feature or global variable, or in a rule or override to narrow it. An unmet root gate reports `conditions_unmet`. Lint rejects cycles. Read [conditions.md](references/conditions.md).
@@ -303,7 +310,9 @@ Run `npx featurevisor evaluate --feature=<key> --context='{…}' --explain` rath
 
 `npx featurevisor catalog` serves a read-only UI of the whole project at `http://127.0.0.1:3000` and reloads on every saved change. For sessions with several changes, or users who prefer not to read YAML, start it once in the background and open the URL in your browser tool if you have one, or give it to the user. Use `--port=<n>` if 3000 is taken.
 
-For questions across the whole project as a table, such as what is rolling out, what differs between environments or what several people get, run it with `--with-query` and write an FQL report on its **Query** page, in beta. A report lives in its link (`/query#q=…`), which answers at `/query` even without the flag, so hand the user the link. Read [catalog-query.md](references/catalog-query.md) first.
+### Questions across the project
+
+For a question answered as a table, such as what is rolling out, what differs between environments, what several users get or who owns what, write an FQL query rather than chaining `list` calls. Run it with `npx featurevisor query "<FQL>" --json` to read the answer yourself, and hand the user a link to the Catalog's **Query** page (`/query#q=…`) when they should see it. Keep a query the team asks again in `queries/<key>.yml`, and fail CI with `npx featurevisor query --key=<key> --exit-code` when it should find nothing. Queries are in beta, so FQL may still change. Read [catalog-query.md](references/catalog-query.md) first, and [querying.md](references/querying.md#a-question-across-the-project-as-one-table) maps common questions to queries.
 
 ### Upgrades
 
@@ -324,8 +333,10 @@ Nothing takes effect until it travels the pipeline: **edit, review, merge, CI (l
 ## Application integration (SDKs)
 
 - **JavaScript or TypeScript** in Node.js, browsers, edge runtimes or React Native: read [sdk-javascript.md](references/sdk-javascript.md) in full.
-- **React**: [sdk-react.md](references/sdk-react.md). **Vue**: [sdk-vue.md](references/sdk-vue.md).
+- **React**: [sdk-react.md](references/sdk-react.md). **Vue**: [sdk-vue.md](references/sdk-vue.md). Both render or update only when a value they read changes.
+- **Signals**, for plain JavaScript, Preact, Lit and values the hooks do not cover: [sdk-signals.md](references/sdk-signals.md).
 - **Typed keys and values**: [code-generation.md](references/code-generation.md).
+- **Validating application data** against delivered schemas, with forms, server actions and React: [schemas-runtime.md](references/schemas-runtime.md).
 - **Other languages**: [sdk-other-languages.md](references/sdk-other-languages.md). Every SDK reads the same datafile and buckets identically, and each ships a CLI that runs the project's specs through that language.
 - **OpenFeature**: [openfeature.md](references/openfeature.md).
 - **Frameworks**: [Next.js](https://featurevisor.com/docs/frameworks/nextjs/), [Express](https://featurevisor.com/docs/frameworks/express/), [Fastify](https://featurevisor.com/docs/frameworks/fastify/), [Astro](https://featurevisor.com/docs/frameworks/astro/), [Nuxt](https://featurevisor.com/docs/frameworks/nuxt/).

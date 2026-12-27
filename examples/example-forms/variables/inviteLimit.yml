@@ -1,0 +1,10 @@
+description: How many people one invite form can invite
+
+type: integer
+
+defaultValue: 5
+
+overrides:
+  - key: payingAccounts
+    conditions: payingAccounts
+    value: 50

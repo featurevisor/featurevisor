@@ -1,3 +1,4 @@
+import { getComparisonReads } from "@featurevisor/expressions";
 import type { DatafileContent, Segment } from "@featurevisor/types";
 import type { Evaluation } from "@featurevisor/sdk";
 import { compileConditions, walkConditionLeaves } from "../datasource/conditions";
@@ -18,8 +19,16 @@ export function assertSegmentReferencesInDatafile(
     walkConditionLeaves(value, (leaf) => {
       if (typeof leaf === "string")
         pending.push(legacyFeatures ? { feature: leaf } : { segment: leaf });
-      else if ("variable" in leaf) pending.push({ variable: leaf.variable, feature: leaf.feature });
-      else if ("feature" in leaf) pending.push({ feature: leaf.feature });
+      else
+        for (const read of getComparisonReads(leaf)) {
+          if (read.kind === "variable") pending.push({ variable: read.key });
+          else if (read.kind === "feature")
+            pending.push(
+              read.variable === undefined
+                ? { feature: read.key }
+                : { variable: read.variable, feature: read.key },
+            );
+        }
     });
   const selectors = (value: {
     conditions?: Conditions;

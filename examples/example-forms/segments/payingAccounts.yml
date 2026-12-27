@@ -1,0 +1,3 @@
+description: Paid and enterprise accounts
+
+conditions: plan in ['paid', 'enterprise']

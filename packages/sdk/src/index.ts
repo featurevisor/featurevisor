@@ -18,7 +18,12 @@ export type {
   SpawnOptions,
 } from "./instance.js";
 export type { FeaturevisorChildInstance } from "./child.js";
-export type { Evaluation, EvaluationOptions, EvaluationReason } from "./evaluate.js";
+export type {
+  ConditionReaders,
+  Evaluation,
+  EvaluationOptions,
+  EvaluationReason,
+} from "./evaluate.js";
 export type { DependencyOf } from "./session.js";
 export type { EvaluationReads, TrackResult } from "./reads.js";
 export type {
@@ -29,6 +34,7 @@ export type {
   FeaturevisorModuleReportedDiagnostic,
 } from "./diagnostics.js";
 export type {
+  AnyEvaluation,
   ConfigureBucketKey,
   ConfigureBucketKeyOptions,
   ConfigureBucketValue,
@@ -38,6 +44,15 @@ export type {
   FeaturevisorModuleApi,
   FeaturevisorModuleUnsubscribe,
   FeaturevisorUnsubscribe,
+  ObserveEvaluationOptions,
+  PackageAnswer,
+  PackageEvaluation,
+  PackageEvaluationOptions,
+  PackageEvaluationRequest,
+  PackageEvaluationScope,
+  PackageRead,
+  PackageEvaluationType,
+  PackageEvaluations,
 } from "./modules.js";
 export type {
   ContextSetEventDetails,

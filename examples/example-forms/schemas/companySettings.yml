@@ -1,0 +1,70 @@
+description: A company's settings
+
+tags:
+  - web
+
+annotationsSchema:
+  schema: formAnnotations
+
+type: object
+
+properties:
+  name:
+    type: string
+    annotations:
+      title: Company name
+      readOnly: true
+  supportEmail:
+    schema: email
+    annotations:
+      title: Support email
+      readOnly: true
+  billing:
+    type: object
+    properties:
+      taxId:
+        type: string
+        annotations:
+          title: VAT number
+      invoiceEmail:
+        schema: email
+        annotations:
+          title: Send invoices to
+    annotations:
+      title: Billing
+      readOnly: true
+      order:
+        - taxId
+        - invoiceEmail
+  apiRequests:
+    type: integer
+    maximum: 10000
+    excluded: true
+    annotations:
+      title: API requests per minute
+
+required:
+  - name
+  - supportEmail
+
+annotations:
+  title: Company settings
+  submitLabel: Save
+  order:
+    - name
+    - supportEmail
+    - billing
+    - apiRequests
+
+mutations:
+  - key: members
+    conditions: role in ['member', 'admin']
+    mutate:
+      properties.supportEmail.annotations.readOnly: false
+
+  - key: admins
+    conditions: role == 'admin'
+    mutate:
+      properties.name.annotations.readOnly: false
+      properties.billing.annotations.readOnly: false
+      properties.apiRequests.excluded: false

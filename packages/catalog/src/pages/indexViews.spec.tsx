@@ -165,6 +165,30 @@ describe("Catalog index views", () => {
     expect(textContent(render("/variables"))).toContain("1000 of 1002 variables");
   });
 
+  it("shows the date a list is sorted by: the last change, or when it was created", () => {
+    const commit = (author: string, timestamp: string) => ({ commit: "c", author, timestamp });
+    withIndex({
+      feature: [
+        {
+          key: "checkout",
+          lastModified: commit("Carol", "2026-03-01T00:00:00Z"),
+          created: commit("Alice", "2026-01-01T00:00:00Z"),
+        },
+      ],
+    });
+
+    const modified = render("/features?sort=modified");
+    expect(textContent(modified)).toContain("Last modified");
+    expect(modified).toContain('dateTime="2026-03-01T00:00:00Z"');
+    expect(modified).toContain('<option value="created">Recently created</option>');
+
+    const created = render("/features?sort=created");
+    expect(textContent(created)).toContain("Created");
+    expect(textContent(created)).not.toContain("Last modified");
+    expect(created).toContain('dateTime="2026-01-01T00:00:00Z"');
+    expect(created).toMatch(/title="Created [^"]* by Alice"/);
+  });
+
   it("shows one filter menu per kind of filter, with small kinds sharing Properties", () => {
     withIndex({
       feature: [

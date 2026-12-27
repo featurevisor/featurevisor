@@ -23,11 +23,17 @@ import type {
 } from "@featurevisor/types";
 
 import type {
+  AnyEvaluation,
   FeaturevisorModule,
   FeaturevisorModuleApi,
   FeaturevisorModuleUnsubscribe,
+  ObserveEvaluationOptions,
+  PackageAnswer,
+  PackageEvaluation,
+  PackageEvaluationRequest,
+  PackageEvaluationScope,
 } from "./modules.js";
-import { evaluateWithModules, beforeEvaluation, afterEvaluation } from "./evaluate.js";
+import { evaluateWithModules, beforeEvaluation, afterEvaluation, withDefault } from "./evaluate.js";
 import type {
   Evaluation,
   EvaluateDependencies,
@@ -38,11 +44,18 @@ import { FeaturevisorChildInstance } from "./child.js";
 import { applyVariableOperations, copyVariableObject } from "./mutations.js";
 import type {
   ContextSetEventDetails,
+  DatafileSetEventDetails,
   EventCallback,
   EventDetailsByName,
   EventName,
 } from "./events.js";
-import { allConditionsAreMatched, valueIsMatched } from "./conditions.js";
+import {
+  allConditionsAreMatched,
+  getValueFromContext,
+  parseConditionsIfStringified,
+  readsAreMatched,
+  valueIsMatched,
+} from "./conditions.js";
 import type {
   FeaturevisorDiagnostic,
   FeaturevisorDiagnosticHandler,
@@ -64,6 +77,7 @@ import { getValueByType, type VariableGetter } from "./variable.js";
 import { getStickyChangeKeys } from "./keys.js";
 import { recordSegment, recordVariable, track } from "./reads.js";
 import { matchGroup } from "./groups.js";
+import { findUnsupportedCondition, unsupportedDiagnostic } from "./supported.js";
 import {
   entityKinds,
   invalidConditions,
@@ -81,6 +95,7 @@ import {
   type StickyState,
   DependencyError,
   evaluateSegment,
+  type DependencyOf,
 } from "./session.js";
 
 const emptyDatafile: DatafileContent = {
@@ -156,11 +171,75 @@ function assertDatafileContent(datafile: unknown): asserts datafile is DatafileC
   }
 }
 
+/**
+ * The datafile's own keys, and the names that are never sections, since
+ * assigning them would reprototype an object. Every other top level key whose
+ * value is an object is a section.
+ */
+const DATAFILE_KEYS: Record<string, boolean> = {
+  ["__proto__"]: true,
+  constructor: true,
+  prototype: true,
+  schemaVersion: true,
+  revision: true,
+  featurevisorVersion: true,
+  segments: true,
+  features: true,
+  variables: true,
+};
+
+type Section = Record<string, { hash?: string } | undefined>;
+
+function isSection(value: unknown): value is Section {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Throws a package evaluation's kept failure, if it has one. */
+function throwFailure(failure: { error: unknown } | undefined): void {
+  if (failure) throw failure.error;
+}
+
+/**
+ * A detailed evaluation for its caller, with `key`, which the SDK sets during the
+ * evaluation only when a module or an observer sees it.
+ */
+function withKey(evaluation: Evaluation): Evaluation {
+  if (evaluation.key === undefined) evaluation.key = evaluation.featureKey;
+  return evaluation;
+}
+
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+/** A section of a datafile, or undefined for one it lacks or one of the SDK's own keys. */
+function getSection(datafile: DatafileContent, key: string): Section | undefined {
+  if (hasOwn(DATAFILE_KEYS, key) || !hasOwn(datafile, key)) return undefined;
+  const value = (datafile as unknown as Record<string, unknown>)[key];
+  return isSection(value) ? value : undefined;
+}
+
+/** The sections of a datafile, by key: top level objects the SDK does not define. */
+function getSections(datafile: DatafileContent): Record<string, Section> {
+  const sections = createLookup<Section>();
+  for (const key of Object.keys(datafile)) {
+    const section = getSection(datafile, key);
+    if (section) sections[key] = section;
+  }
+  return sections;
+}
+
+/** Whether a datafile has a top level key besides the SDK's own, such as a section. */
+function hasExtraKeys(datafile: DatafileContent): boolean {
+  for (const key in datafile) if (!hasOwn(DATAFILE_KEYS, key)) return true;
+  return false;
+}
+
 function mergeStoredDatafile(
   existing: DatafileContent,
   incoming: DatafileContent,
 ): DatafileContent {
-  return {
+  const merged: DatafileContent = {
     schemaVersion: incoming.schemaVersion,
     revision: incoming.revision,
     featurevisorVersion: incoming.featurevisorVersion,
@@ -168,17 +247,33 @@ function mergeStoredDatafile(
     features: mergeLookup(existing.features, incoming.features),
     variables: mergeLookup(existing.variables, incoming.variables || {}),
   };
+
+  // Sections merge by entry, as segments do. A top level value that is not an
+  // object is carried and replaced whole.
+  if (!hasExtraKeys(existing) && !hasExtraKeys(incoming)) return merged;
+  const target = merged as unknown as Record<string, unknown>;
+  for (const source of [existing, incoming]) {
+    for (const key of Object.keys(source)) {
+      if (hasOwn(DATAFILE_KEYS, key)) continue;
+      const value = (source as unknown as Record<string, unknown>)[key];
+      const current = target[key];
+      target[key] =
+        source === incoming && isSection(value) && isSection(current)
+          ? mergeLookup(current, value)
+          : value;
+    }
+  }
+
+  return merged;
 }
 
-function isEmptyLookup(value: object): boolean {
-  for (const key in value) if (hasOwn(value, key)) return false;
+/** Whether a lookup has no entries. An absent one, such as a datafile without `variables`, has none. */
+function isEmptyLookup(value: object | undefined): boolean {
+  for (const key in value) if (hasOwn(value as object, key)) return false;
   return true;
 }
 
-function getChangedEntityKeys(
-  previous: Record<string, { hash?: string }>,
-  next: Record<string, { hash?: string }>,
-): string[] {
+function getChangedEntityKeys(previous: Section, next: Section): string[] {
   if (isEmptyLookup(previous)) return Object.keys(next);
   const keys: string[] = [];
   for (const key of Object.keys(previous)) {
@@ -197,23 +292,23 @@ function getChangedEntityKeys(
   return keys;
 }
 
-function getDatafileSetEventDetails(
+/**
+ * The changed entries of every section in either datafile, by hash: added,
+ * changed or, on replace, removed. The first datafile reports every entry.
+ */
+function getChangedSections(
   previousDatafile: DatafileContent,
   newDatafile: DatafileContent,
-  replace = false,
-) {
-  const previousRevision = previousDatafile.revision;
-  const newRevision = newDatafile.revision;
-
-  return {
-    revision: newRevision,
-    previousRevision,
-    revisionChanged: previousRevision !== newRevision,
-    features: getChangedEntityKeys(previousDatafile.features, newDatafile.features),
-    variables: getChangedEntityKeys(previousDatafile.variables || {}, newDatafile.variables || {}),
-    segments: [] as SegmentKey[],
-    replaced: replace,
-  };
+): Record<string, string[]> {
+  if (!hasExtraKeys(previousDatafile) && !hasExtraKeys(newDatafile)) return {};
+  const previous = getSections(previousDatafile);
+  const next = getSections(newDatafile);
+  const sections: Record<string, string[]> = {};
+  for (const key of Object.keys(previous).concat(Object.keys(next))) {
+    if (hasOwn(sections, key)) continue;
+    sections[key] = getChangedEntityKeys(previous[key] || {}, next[key] || {});
+  }
+  return sections;
 }
 
 function hasUnreportedKey(
@@ -221,11 +316,12 @@ function hasUnreportedKey(
   next: Record<string, unknown>,
   reported: string[],
 ) {
-  const reportedKeys = new Set(reported);
+  const reportedKeys: Record<string, 1> = Object.create(null);
+  for (const key of reported) reportedKeys[key] = 1;
 
   return (
-    Object.keys(previous).some((key) => !reportedKeys.has(key)) ||
-    Object.keys(next).some((key) => !reportedKeys.has(key))
+    Object.keys(previous).some((key) => !reportedKeys[key]) ||
+    Object.keys(next).some((key) => !reportedKeys[key])
   );
 }
 
@@ -243,6 +339,22 @@ interface InternalOverrideOptions extends OverrideOptions {
   __featurevisorChildStickyFeatures?: StickyFeatures;
   __featurevisorChildStickyVariables?: StickyVariables;
   __featurevisorReadStickyState?: () => StickyState;
+  /** Set by a bulk getter on the reads it makes, which observers see as `bulk`. */
+  __featurevisorBulk?: true;
+}
+
+const BULK: InternalOverrideOptions = { __featurevisorBulk: true };
+
+/**
+ * The options a bulk getter reads with: the caller's, marked as its own reads, which
+ * observers see as `bulk`, whether or not a module observes yet, since one may be added
+ * during the read. Without options of the caller's own, one shared object, never written.
+ * Object.assign rather than a spread, which a bundler targeting older browsers can turn
+ * into Object.defineProperties, measured at about 0.5 µs a call.
+ */
+function bulkOptions(options: OverrideOptions): InternalOverrideOptions {
+  for (const key in options) if (hasOwn(options, key)) return Object.assign({}, options, BULK);
+  return BULK;
 }
 
 export interface FeaturevisorOptions {
@@ -267,6 +379,73 @@ type Listeners = {
 
 type InstanceEvaluationDataProvider = EvaluateDependencies["datafile"];
 
+/**
+ * Whether conditions read attributes alone, so they are answered without the dependency
+ * session. A comparison of an attribute reads attributes alone unless its other side reads a
+ * variable or a feature. A leaf of another kind, such as a package's `input`, is answered in
+ * matchConditions, and a group whose value is not a list matches nothing, as matchGroup
+ * answers it.
+ */
+function readsAttributesAlone(conditions: Conditions): boolean {
+  if (typeof conditions !== "object" || conditions === null) return false;
+  if ("attribute" in conditions)
+    return (
+      conditions.valueFrom === undefined ||
+      typeof (conditions.valueFrom as { attribute?: unknown }).attribute === "string"
+    );
+  const children = Array.isArray(conditions)
+    ? conditions
+    : "and" in conditions
+      ? conditions.and
+      : "or" in conditions
+        ? conditions.or
+        : "not" in conditions
+          ? conditions.not
+          : undefined;
+  return (
+    Array.isArray(children) &&
+    children.every(readsAttributesAlone) &&
+    !("feature" in conditions || "variable" in conditions)
+  );
+}
+
+const ALONE = "__featurevisorAttributesAlone";
+
+/**
+ * Whether conditions the SDK owns read attributes alone, worked out the first time they are
+ * matched and kept on them. The SDK owns every tree of a normalized definition, parsed from
+ * text or copied when given as objects, so keeping a property on one changes nothing an
+ * application gave it, and the property is one no enumeration, spread or JSON sees. Without a
+ * WeakMap this is how the SDK remembers a fact about conditions it reads again and again.
+ */
+function ownAttributesAlone(conditions: Conditions): boolean {
+  if (typeof conditions !== "object" || conditions === null) return false;
+  const known = (conditions as unknown as Record<string, boolean | undefined>)[ALONE];
+  if (known !== undefined) return known;
+  const alone = readsAttributesAlone(conditions);
+  if (Object.isExtensible(conditions)) Object.defineProperty(conditions, ALONE, { value: alone });
+  return alone;
+}
+
+/** A package's conditions, parsed once when given as text, and what their shape says. */
+interface PackageCheck {
+  conditions: Conditions;
+  /** The construct found without readers, or undefined when every set of readers knows all. */
+  found: string | undefined;
+  /** Whether they read attributes alone, so they are answered without the session. */
+  alone: boolean;
+  /** For conditions with a leaf only a reader knows, what each set of reader names found. */
+  byNames?: Record<string, string>;
+}
+
+function checkPackageConditions(conditions: Conditions): PackageCheck {
+  return {
+    conditions,
+    found: findUnsupportedCondition(conditions),
+    alone: readsAttributesAlone(conditions),
+  };
+}
+
 export class Featurevisor {
   // from options
   private context: Context = {};
@@ -281,11 +460,37 @@ export class Featurevisor {
   private dependencyIndex?: DatafileDependencyIndex;
   private evaluationGeneration = 0;
   private regexCache: Record<string, RegExp> = {};
-  private attributeConditions = new WeakMap<object, boolean>();
+  /**
+   * A package's conditions as Core writes them, JSON text, parsed and checked once per text
+   * for the current datafile, at most 1,000 texts before starting over.
+   */
+  private packageTexts: Record<string, PackageCheck> = createLookup();
+  private packageTextCount = 0;
+  /**
+   * A package's conditions given as objects, the 32 used last, newest last, with what their
+   * shape says. Values are always read as they are now. Without a WeakMap the SDK cannot key
+   * on any object, so it compares the few a package uses again and again.
+   */
+  private packageObjects: object[] = [];
+  private packageObjectChecks: PackageCheck[] = [];
+  /**
+   * Constructs reported for a package's conditions, once per entry, set of readers and
+   * construct, at most 1,000 before starting over.
+   */
+  private packageReports: Record<string, 1> = createLookup();
+  private packageReportCount = 0;
   /** Every added module, in the order added. */
   private registeredModules: FeaturevisorModule[] = [];
   /** The added modules with evaluation hooks, which evaluations iterate. */
   private modules: FeaturevisorModule[] = [];
+  /**
+   * The modules that may observe: those with `observeEvaluation`, and any not
+   * frozen, which may set it later. Empty when none can, so a getter checks its
+   * length once.
+   */
+  private observers: FeaturevisorModule[] = [];
+  /** Modules whose observer threw, reported once per revision. */
+  private failedObservers: FeaturevisorModule[] = [];
   private moduleDiagnosticSubscriptions: FeaturevisorModuleDiagnosticSubscription[] = [];
   private listeners: Listeners = {};
   private closed = false;
@@ -335,104 +540,15 @@ export class Featurevisor {
       const storedDatafile = replace
         ? resolvedDatafile
         : mergeStoredDatafile(this.datafile, resolvedDatafile);
-      const details = getDatafileSetEventDetails(this.datafile, storedDatafile, replace);
-      // A replace considers the segments of both datafiles, each once.
-      const previousSegments = this.datafile.segments;
-      const segmentKeys = !replace
-        ? Object.keys(resolvedDatafile.segments)
-        : isEmptyLookup(previousSegments)
-          ? Object.keys(storedDatafile.segments)
-          : Object.keys(previousSegments).concat(
-              Object.keys(storedDatafile.segments).filter(
-                (segmentKey) => !hasOwn(previousSegments, segmentKey),
-              ),
-            );
-      // The first datafile reports every entity, so it needs no comparisons or
-      // dependency index. The index is built on demand by the next update.
-      const previousIsEmpty =
-        isEmptyLookup(this.datafile.features) &&
-        isEmptyLookup(this.datafile.variables || {}) &&
-        isEmptyLookup(this.datafile.segments);
-      const changedSegments = previousIsEmpty
-        ? segmentKeys
-        : segmentKeys.filter((segmentKey) => {
-            const previousSegment = hasOwn(this.datafile.segments, segmentKey)
-              ? this.datafile.segments[segmentKey]
-              : undefined;
-            const nextSegment = hasOwn(storedDatafile.segments, segmentKey)
-              ? storedDatafile.segments[segmentKey]
-              : undefined;
-            return JSON.stringify(previousSegment) !== JSON.stringify(nextSegment);
-          });
-      details.segments = changedSegments;
-
-      if (previousIsEmpty) {
-        this.dependencyIndex = undefined;
-      } else if (!replace) {
-        const hasFeatureDefinitions = Object.keys(resolvedDatafile.features).length > 0;
-        const hasVariableDefinitions = Object.keys(resolvedDatafile.variables || {}).length > 0;
-        const hasUnreportedDefinitions =
-          (hasFeatureDefinitions &&
-            hasUnreportedKey({}, resolvedDatafile.features, details.features)) ||
-          (hasVariableDefinitions &&
-            hasUnreportedKey({}, resolvedDatafile.variables || {}, details.variables));
-
-        if (
-          details.features.length > 0 ||
-          details.variables.length > 0 ||
-          changedSegments.length > 0
-        ) {
-          if (hasUnreportedDefinitions) {
-            addDatafileDependencyChanges(
-              details.features,
-              details.variables,
-              changedSegments,
-              this.dependencyIndex || createDatafileDependencyIndex(this.datafile),
-            );
-          }
-          // Segment updates can change edges even without incoming getter definitions.
-          this.dependencyIndex = createDatafileDependencyIndex(storedDatafile);
-          addDatafileDependencyChanges(
-            details.features,
-            details.variables,
-            changedSegments,
-            this.dependencyIndex,
-          );
-        } else if (hasFeatureDefinitions || hasVariableDefinitions) {
-          this.dependencyIndex = undefined;
-        }
-      } else if (
-        details.features.length > 0 ||
-        details.variables.length > 0 ||
-        changedSegments.length > 0
-      ) {
-        if (
-          hasUnreportedKey(this.datafile.features, storedDatafile.features, details.features) ||
-          hasUnreportedKey(
-            this.datafile.variables || {},
-            storedDatafile.variables || {},
-            details.variables,
-          )
-        ) {
-          const previousIndex =
-            this.dependencyIndex || createDatafileDependencyIndex(this.datafile);
-          const nextIndex = createDatafileDependencyIndex(storedDatafile);
-          addDatafileDependencyChanges(
-            details.features,
-            details.variables,
-            changedSegments,
-            previousIndex,
-          );
-          addDatafileDependencyChanges(
-            details.features,
-            details.variables,
-            changedSegments,
-            nextIndex,
-          );
-        }
-        this.dependencyIndex = undefined;
-      } else {
-        this.dependencyIndex = undefined;
+      // Only a datafile_set listener or an info diagnostic receiver reads the
+      // details, so only then are they and the dependency closure worked out.
+      // The index is dropped unless they keep it, and the next update that is
+      // read builds it again from the datafile it has.
+      const index = this.dependencyIndex;
+      this.dependencyIndex = undefined;
+      let details: DatafileSetEventDetails | undefined;
+      if (this.receivesEvent("datafile_set", "info")) {
+        details = this.getDatafileSetDetails(resolvedDatafile, storedDatafile, replace, index);
       }
 
       if (replace) {
@@ -447,17 +563,32 @@ export class Featurevisor {
       this.datafile = storedDatafile;
       this.evaluationGeneration++;
       this.regexCache = {};
+      // An observer that threw is reported again for the next revision.
+      if (this.failedObservers.length) this.failedObservers = [];
+      // Package memories start over with the datafile, built anew only once used.
+      if (this.packageTextCount) {
+        this.packageTexts = createLookup();
+        this.packageTextCount = 0;
+      }
+      this.packageObjects.length = 0;
+      this.packageObjectChecks.length = 0;
+      if (this.packageReportCount) {
+        this.packageReports = createLookup();
+        this.packageReportCount = 0;
+      }
 
       // Report after storage so callbacks can read the newly accepted datafile.
       for (const diagnostic of diagnostics) this.reportDiagnostic(diagnostic);
 
-      this.reportDiagnostic({
-        level: "info",
-        code: "datafile_set",
-        message: "Datafile set",
-        details,
-      });
-      this.trigger("datafile_set", details);
+      if (details) {
+        this.reportDiagnostic({
+          level: "info",
+          code: "datafile_set",
+          message: "Datafile set",
+          details: details as unknown as Record<string, unknown>,
+        });
+        this.trigger("datafile_set", details);
+      }
       return true;
     } catch (e) {
       this.reportDiagnostic({
@@ -469,6 +600,106 @@ export class Featurevisor {
       });
       return false;
     }
+  }
+
+  /**
+   * The details of a datafile_set event: what changed between the current and
+   * the stored datafile, following dependencies through the index the
+   * instance kept, if any. A merge keeps one for the next update.
+   */
+  private getDatafileSetDetails(
+    resolvedDatafile: DatafileContent,
+    storedDatafile: DatafileContent,
+    replace: boolean,
+    index: DatafileDependencyIndex | undefined,
+  ): DatafileSetEventDetails {
+    const previous = this.datafile;
+    // A replace considers the segments of both datafiles, each once.
+    const previousSegments = previous.segments;
+    const segmentKeys = !replace
+      ? Object.keys(resolvedDatafile.segments)
+      : isEmptyLookup(previousSegments)
+        ? Object.keys(storedDatafile.segments)
+        : Object.keys(previousSegments).concat(
+            Object.keys(storedDatafile.segments).filter(
+              (segmentKey) => !hasOwn(previousSegments, segmentKey),
+            ),
+          );
+    // The first datafile reports every entity, so it needs no comparisons or
+    // dependency index. The index is built on demand by the next update.
+    const previousIsEmpty =
+      isEmptyLookup(previous.features) &&
+      isEmptyLookup(previous.variables) &&
+      isEmptyLookup(previousSegments);
+    const changedSegments = previousIsEmpty
+      ? segmentKeys
+      : segmentKeys.filter((segmentKey) => {
+          const previousSegment = hasOwn(previousSegments, segmentKey)
+            ? previousSegments[segmentKey]
+            : undefined;
+          const nextSegment = hasOwn(storedDatafile.segments, segmentKey)
+            ? storedDatafile.segments[segmentKey]
+            : undefined;
+          return JSON.stringify(previousSegment) !== JSON.stringify(nextSegment);
+        });
+    const details: DatafileSetEventDetails = {
+      revision: storedDatafile.revision,
+      previousRevision: previous.revision,
+      revisionChanged: previous.revision !== storedDatafile.revision,
+      features: getChangedEntityKeys(previous.features, storedDatafile.features),
+      variables: getChangedEntityKeys(previous.variables || {}, storedDatafile.variables || {}),
+      segments: changedSegments,
+      sections: getChangedSections(previous, storedDatafile),
+      replaced: replace,
+    };
+
+    const changed =
+      details.features.length > 0 || details.variables.length > 0 || changedSegments.length > 0;
+    // The first datafile reports everything, with no index to keep. A failure
+    // in the dependency work never rejects the datafile: the details then go
+    // without the entities it would have added, and the next update builds
+    // the index again. It reports no diagnostic, which the size budget lacks
+    // the bytes for.
+    try {
+      if (previousIsEmpty) return details;
+      const add = (from: DatafileDependencyIndex) =>
+        addDatafileDependencyChanges(details.features, details.variables, changedSegments, from);
+      if (!replace) {
+        const hasFeatureDefinitions = !isEmptyLookup(resolvedDatafile.features);
+        const hasVariableDefinitions = !isEmptyLookup(resolvedDatafile.variables);
+        const hasUnreportedDefinitions =
+          (hasFeatureDefinitions &&
+            hasUnreportedKey({}, resolvedDatafile.features, details.features)) ||
+          (hasVariableDefinitions &&
+            hasUnreportedKey({}, resolvedDatafile.variables || {}, details.variables));
+
+        if (changed) {
+          if (hasUnreportedDefinitions) add(index || createDatafileDependencyIndex(previous));
+          // Segment updates can change edges even without incoming getter definitions.
+          this.dependencyIndex = createDatafileDependencyIndex(storedDatafile);
+          add(this.dependencyIndex);
+        } else if (!hasFeatureDefinitions && !hasVariableDefinitions) {
+          // Nothing the index holds changed, so it stays.
+          this.dependencyIndex = index;
+        }
+      } else if (changed) {
+        if (
+          hasUnreportedKey(previous.features, storedDatafile.features, details.features) ||
+          hasUnreportedKey(
+            previous.variables || {},
+            storedDatafile.variables || {},
+            details.variables,
+          )
+        ) {
+          add(index || createDatafileDependencyIndex(previous));
+          add(createDatafileDependencyIndex(storedDatafile));
+        }
+      }
+    } catch {
+      this.dependencyIndex = undefined;
+    }
+
+    return details;
   }
 
   setStickyFeatures(stickyFeatures: StickyFeatures, replace = false) {
@@ -536,7 +767,13 @@ export class Featurevisor {
     if (cached) return cached;
     const definitions = this.datafile[entityKinds[kind]];
     if (!definitions || !hasOwn(definitions, key)) return undefined;
-    const result = normalizeEntity(kind, key, definitions[key]);
+    const result = normalizeEntity(
+      kind,
+      key,
+      definitions[key],
+      false,
+      this.datafile.featurevisorVersion,
+    );
     // Cache before callbacks so diagnostic handlers can safely reenter getters.
     cache[key] = result.value;
     for (const diagnostic of result.errors || []) this.reportDiagnostic(diagnostic);
@@ -598,40 +835,25 @@ export class Featurevisor {
     );
   }
 
-  private isAttributeOnly(conditions: Conditions): boolean {
-    if (typeof conditions !== "object" || conditions === null) return false;
-    const cached = this.attributeConditions.get(conditions);
-    if (cached !== undefined) return cached;
-    const result =
-      "attribute" in conditions ||
-      ((Array.isArray(conditions)
-        ? conditions
-        : "and" in conditions
-          ? conditions.and
-          : "or" in conditions
-            ? conditions.or
-            : "not" in conditions
-              ? conditions.not
-              : []
-      ).every((condition) => this.isAttributeOnly(condition)) &&
-        !("feature" in conditions || "variable" in conditions));
-    this.attributeConditions.set(conditions, result);
-    return result;
-  }
-
   private conditionsAreMatched(
     conditions: Conditions,
     dependencies: EvaluateDependencies,
+    normalized?: boolean,
   ): boolean {
     try {
-      return this.matchConditions(conditions, dependencies);
+      return this.matchConditions(conditions, dependencies, undefined, normalized);
     } catch (error) {
       if (error === invalidConditions) return false;
       throw error;
     }
   }
 
-  private matchConditions(conditions: Conditions, dependencies: EvaluateDependencies): boolean {
+  private matchConditions(
+    conditions: Conditions,
+    dependencies: EvaluateDependencies,
+    alone?: boolean,
+    owned?: boolean,
+  ): boolean {
     if (conditions === invalidConditions) throw invalidConditions;
     if (conditions === "*") return true;
     if (!conditions) return false;
@@ -639,27 +861,45 @@ export class Featurevisor {
       recordSegment(conditions);
       const segment = this.getSegment(conditions);
       if (segment?.conditions === invalidConditions) throw invalidConditions;
-      if (segment && this.isAttributeOnly(segment.conditions))
+      if (segment && ownAttributesAlone(segment.conditions))
         return this.allConditionsAreMatched(segment.conditions, dependencies.context);
       return (
         !!segment &&
         evaluateSegment(dependencies, conditions, () =>
-          this.matchConditions(segment.conditions, dependencies),
+          this.matchConditions(segment.conditions, dependencies, undefined, true),
         )
       );
     }
     // Attribute expressions never allocate or enter the dependency session.
-    if (this.isAttributeOnly(conditions))
+    if (
+      alone === undefined
+        ? owned
+          ? ownAttributesAlone(conditions)
+          : readsAttributesAlone(conditions)
+        : alone
+    )
       return this.allConditionsAreMatched(conditions, dependencies.context);
+    const leaf = conditions as unknown as Record<string, never>;
+    // An attribute, a variable or a feature's variable compared with what its `valueFrom`
+    // reads, with the safe rule for a missing side. Nothing on the right is read when the
+    // left side is missing, since nothing can match.
+    if (leaf.valueFrom !== undefined && ("attribute" in leaf || "variable" in leaf)) {
+      const value = this.read(leaf, dependencies);
+      return readsAreMatched(
+        value,
+        value === undefined ? undefined : this.read(leaf.valueFrom, dependencies),
+        leaf as never,
+        this.reportDiagnostic,
+      );
+    }
     if ("variable" in conditions) {
-      try {
-        let value: unknown = this.evaluateRequiredVariable(conditions, dependencies);
-        if (conditions.path !== undefined)
-          value = getRequiredVariableValueAtPath(value, conditions.path);
-        return valueIsMatched(value, conditions, (pattern, flags) => this.getRegex(pattern, flags));
-      } catch (error) {
-        throw error instanceof DependencyError ? error : new DependencyError(String(error));
-      }
+      const value = this.read(leaf, dependencies);
+      // A variable with no value has always compared as null with a literal, read whole.
+      return valueIsMatched(
+        value === undefined && !(conditions.path && conditions.path.length) ? null : value,
+        conditions,
+        (pattern, flags) => this.getRegex(pattern, flags),
+      );
     }
     if ("feature" in conditions) {
       const enabled =
@@ -671,10 +911,78 @@ export class Featurevisor {
           .variationValue === conditions.variation
       );
     }
+    // A leaf only a package knows, such as `input`, is read through the package's reader.
+    const readers = dependencies.readers;
+    // The unknown check leaves one reader's key per leaf, so walking the readers finds it.
+    let kind: string | undefined;
+    if (readers)
+      for (const name in readers)
+        if (hasOwn(leaf, name)) {
+          kind = name;
+          break;
+        }
+    if (kind) return this.matchReaders(leaf, kind, readers!, dependencies);
     return matchGroup(
       conditions as Condition[] | { and?: Condition[]; or?: Condition[]; not?: Condition[] },
-      (condition: Condition) => this.matchConditions(condition, dependencies),
+      (condition: Condition) => this.matchConditions(condition, dependencies, undefined, owned),
     );
+  }
+
+  /** A leaf a package's reader answers, compared with a value or what its `valueFrom` reads. */
+  private matchReaders(
+    leaf: Record<string, never>,
+    kind: string,
+    readers: NonNullable<EvaluateDependencies["readers"]>,
+    dependencies: EvaluateDependencies,
+  ): boolean {
+    // `value` is always a value. `valueFrom` reads the other side, such as another input.
+    const from = leaf.valueFrom as Record<string, never> | undefined;
+    const getRegex = (pattern: string, flags: string) => this.getRegex(pattern, flags);
+    const value = readers[kind](leaf[kind]);
+    if (from === undefined) return valueIsMatched(value, leaf as never, getRegex);
+    let other: string | undefined;
+    for (const name in readers)
+      if (hasOwn(from, name)) {
+        other = name;
+        break;
+      }
+    // An attribute, a variable or a feature's variable is read as any comparison reads them,
+    // with the safe rule for a missing side.
+    if (!other)
+      return readsAreMatched(
+        value,
+        value === undefined ? undefined : this.read(from, dependencies),
+        leaf as never,
+        this.reportDiagnostic,
+      );
+    // Two of a package's reads keep the answers they have had since 4.14. A pattern read from
+    // a value is one nobody reviewed, so it never runs.
+    if (/atches$/.test(leaf.operator)) return false;
+    return valueIsMatched(
+      value,
+      { operator: leaf.operator, value: readers[other](from[other]) as never },
+      getRegex,
+    );
+  }
+
+  /**
+   * What one side of a comparison reads: an attribute from the context, a key a package's
+   * reader answers, or a global or feature's variable through the dependency session, with its
+   * path. A variable with no value reads as missing.
+   */
+  private read(source: Record<string, never>, dependencies: EvaluateDependencies): unknown {
+    if (typeof source.attribute === "string")
+      return getValueFromContext(dependencies.context, source.attribute);
+    const readers = dependencies.readers;
+    if (readers)
+      for (const name in readers) if (hasOwn(source, name)) return readers[name](source[name]);
+    if (typeof source.variable !== "string") return undefined;
+    try {
+      const value = this.evaluateRequiredVariable(source as never, dependencies);
+      return source.path === undefined ? value : getRequiredVariableValueAtPath(value, source.path);
+    } catch (error) {
+      throw error instanceof DependencyError ? error : new DependencyError(String(error));
+    }
   }
 
   private getMatchedTraffic(
@@ -682,7 +990,8 @@ export class Featurevisor {
     dependencies: EvaluateDependencies,
   ): Traffic | undefined {
     return traffic.find(
-      (t) => t.conditions !== undefined && this.conditionsAreMatched(t.conditions, dependencies),
+      (t) =>
+        t.conditions !== undefined && this.conditionsAreMatched(t.conditions, dependencies, true),
     );
   }
 
@@ -706,7 +1015,7 @@ export class Featurevisor {
 
       if (
         currentForce.conditions &&
-        this.conditionsAreMatched(currentForce.conditions, dependencies)
+        this.conditionsAreMatched(currentForce.conditions, dependencies, true)
       ) {
         result.force = currentForce;
         result.forceIndex = i;
@@ -732,6 +1041,15 @@ export class Featurevisor {
     }
   }
 
+  /** Names of modules whose setup is running, held until it returns. */
+  private namesInSetup: string[] = [];
+
+  private releaseName(name: string | undefined): void {
+    if (!name) return;
+    const index = this.namesInSetup.indexOf(name);
+    if (index !== -1) this.namesInSetup.splice(index, 1);
+  }
+
   addModule(module: FeaturevisorModule): FeaturevisorModuleUnsubscribe | undefined {
     if (this.closed) {
       return;
@@ -739,7 +1057,8 @@ export class Featurevisor {
 
     if (
       module.name &&
-      this.registeredModules.some((existingModule) => existingModule.name === module.name)
+      (this.namesInSetup.indexOf(module.name) !== -1 ||
+        this.registeredModules.some((existingModule) => existingModule.name === module.name))
     ) {
       this.reportDiagnostic({
         level: "error",
@@ -752,9 +1071,13 @@ export class Featurevisor {
       return;
     }
 
+    // The name is held while setup runs, so a module its setup adds, or a diagnostic
+    // handler meanwhile, cannot take it.
+    if (module.name) this.namesInSetup.push(module.name);
     try {
       module.setup?.(this.getModuleApi(module));
     } catch (error) {
+      this.releaseName(module.name);
       this.clearModuleDiagnosticSubscriptions(module);
       this.reportDiagnostic({
         level: "error",
@@ -768,6 +1091,7 @@ export class Featurevisor {
 
       return;
     }
+    this.releaseName(module.name);
     this.setRegisteredModules(this.registeredModules.concat(module));
     this.evaluationGeneration++;
 
@@ -785,9 +1109,61 @@ export class Featurevisor {
     };
   }
 
+  /**
+   * Whether an evaluation starting now may be observed: an observer exists, or a module or a
+   * diagnostic handler, which run while it does, could add one. Only observers read a bulk
+   * read's source, so bulk getters mark their reads only then.
+   */
+  private mayObserve(): boolean {
+    return !!(
+      this.observers.length ||
+      this.modules.length ||
+      this.moduleDiagnosticSubscriptions.length ||
+      this.onDiagnostic
+    );
+  }
+
   private setRegisteredModules(modules: FeaturevisorModule[]): void {
     this.registeredModules = modules;
     this.modules = modules.filter(takesPartInEvaluations);
+    this.observers = modules.filter(
+      (module) => !Object.isFrozen(module) || !!module.observeEvaluation,
+    );
+  }
+
+  /**
+   * Hands an evaluation the caller gets to every observing module, with how it was
+   * reached. An observer that throws changes nothing, and is reported once per revision.
+   * A dependency that failed is not handed on: it is seen through the error of the
+   * evaluation that asked for it.
+   */
+  private observe(
+    evaluation: Evaluation | PackageEvaluation,
+    context: Context,
+    reached: { dependencyOf?: unknown; bulk?: true },
+  ): void {
+    if (reached.dependencyOf && evaluation.error instanceof DependencyError) return;
+    const observed: ObserveEvaluationOptions = {
+      source: reached.dependencyOf ? "dependency" : reached.bulk ? "bulk" : "application",
+      context,
+    };
+    for (const module of this.observers) {
+      if (!module.observeEvaluation) continue;
+      try {
+        module.observeEvaluation(evaluation as AnyEvaluation, observed);
+      } catch (error) {
+        if (this.failedObservers.indexOf(module) !== -1) continue;
+        this.failedObservers.push(module);
+        this.reportDiagnostic({
+          level: "error",
+          code: "module_observer_error",
+          message: "observeEvaluation failed",
+          moduleName: module.name,
+          originalError: error,
+          details: { type: evaluation.type, key: evaluation.key },
+        });
+      }
+    }
   }
 
   async removeModule(name: string): Promise<void> {
@@ -873,6 +1249,15 @@ export class Featurevisor {
     this.moduleDiagnosticSubscriptions = [];
     this.listeners = {};
     this.dependencyIndex = undefined;
+  }
+
+  /**
+   * Whether an event's details reach anyone: a listener, or a receiver of the
+   * diagnostic the SDK reports with them, at its level.
+   */
+  private receivesEvent(event: EventName, level: FeaturevisorLogLevel): boolean {
+    const listeners = this.listeners[event];
+    return (listeners !== undefined && listeners.length > 0) || this.receivesDiagnostic(level);
   }
 
   /**
@@ -994,11 +1379,284 @@ export class Featurevisor {
 
     return {
       getRevision: () => this.getRevision(),
+      getGeneration: () => this.evaluationGeneration,
       onDiagnostic,
       reportDiagnostic,
       track,
+      getEntry: (section: string, key: string) => {
+        const entries = getSection(this.datafile, section);
+        return entries && hasOwn(entries, key) ? entries[key] : undefined;
+      },
+      getEntryKeys: (section: string) => {
+        const entries = getSection(this.datafile, section);
+        return entries ? Object.keys(entries) : [];
+      },
+      evaluate: (request, callback) =>
+        this.evaluatePackage(request, callback as never, true) as never,
+      read: (request, callback) => this.evaluatePackage(request, callback, false) as never,
+      findUnsupportedCondition: (conditions, options = {}) => {
+        // Text that is no JSON, such as a segment key, is a construct every SDK knows.
+        const parsed =
+          typeof conditions === "string"
+            ? parseConditionsIfStringified(conditions, () => undefined)
+            : conditions;
+        return parsed && typeof parsed === "object"
+          ? findUnsupportedCondition(parsed, options.readers)
+          : undefined;
+      },
+      matchConditions: (conditions, context, options = {}) => {
+        const type = options.type || module.name || "package";
+        // A session opens when a leaf first reads a dependency, and ends with this call.
+        const dependencies = this.getEvaluationDependencies(
+          context,
+          {},
+          { type, key: options.key, readers: options.readers },
+        );
+        try {
+          return this.matchPackageConditions(conditions, dependencies, type, options.key);
+        } finally {
+          endEvaluation(dependencies as never);
+        }
+      },
     };
   };
+
+  /**
+   * A package's evaluation of one of its entries, for the module API's `read`,
+   * and for its `evaluate` when `strict` is set. The request's context is
+   * merged over the instance's and every module's `beforeEvaluation` runs in
+   * the evaluation's session, then the callback runs with the scope. `read`
+   * returns what the callback returns. `evaluate` keeps the first failure, a module's or a
+   * condition's, fails every condition after it, and answers through
+   * `afterEvaluation` and `observeEvaluation`, with `error` after any failure.
+   */
+  private evaluatePackage<T>(
+    request: PackageEvaluationRequest,
+    callback: (scope: PackageEvaluationScope) => T,
+    strict: boolean,
+  ): T | Evaluation | PackageEvaluation {
+    const { type, key } = request;
+    let options = this.getEvaluationDependencies(request.context || {}, {}, { type, key });
+    let failure: { error: unknown } | undefined;
+    // The modules run in the evaluation's session, as a getter's do. Those
+    // without a beforeEvaluation hook are passed over.
+    if (this.modules.length) {
+      try {
+        options = beforeEvaluation(this.modules, options as never) as typeof options;
+      } catch (error) {
+        if (strict) failure = { error };
+        else
+          this.reportDiagnostic({
+            level: "error",
+            code: "evaluation_error",
+            message: "beforeEvaluation failed",
+            originalError: error,
+            details: { type, key },
+          });
+      }
+    }
+    // One copy for every condition of the evaluation, with each call's
+    // readers set while it runs, made when a condition or a read first needs
+    // it, so an evaluation that reads nothing copies nothing. It keeps the
+    // modules' session, or opens one when a leaf first reads a dependency, as
+    // matchConditions does, so the evaluation's conditions share it.
+    let session: EvaluateDependencies | undefined;
+    const sessionOf = (): EvaluateDependencies =>
+      session ||
+      (session = inheritEvaluation(options, Object.assign({}, options) as EvaluateDependencies));
+    // Closures, so a callback may destructure them.
+    const scope: PackageEvaluationScope = {
+      context: options.context,
+      matchConditions: (conditions, matchOptions = {}) => {
+        if (failure) throw failure.error;
+        const own = sessionOf();
+        const previous = own.readers;
+        own.readers = matchOptions.readers;
+        try {
+          return this.matchPackageConditions(conditions, own, type, key, strict);
+        } catch (error) {
+          failure = { error };
+          throw error;
+        } finally {
+          own.readers = previous;
+        }
+      },
+      read: (source) => {
+        if (failure) throw failure.error;
+        try {
+          return this.read(source as never, sessionOf());
+        } catch (error) {
+          // As a condition that fails: it fails the whole of evaluate, and only itself in read.
+          if (strict) {
+            failure = { error };
+            throw error;
+          }
+          this.reportDiagnostic({
+            level: "error",
+            code: "evaluation_error",
+            message: "read failed",
+            originalError: error,
+            details: { type, key },
+          });
+          return undefined;
+        }
+      },
+    };
+    if (!strict) {
+      try {
+        return callback(scope);
+      } finally {
+        endEvaluation((session || options) as never);
+      }
+    }
+
+    let evaluation: Evaluation | PackageEvaluation;
+    try {
+      const answer = (failure ? undefined : callback(scope)) as unknown as PackageAnswer;
+      // A failure, a module's or a condition's, fails the answer whatever the
+      // callback did with it.
+      throwFailure(failure);
+      if (!answer || typeof answer.reason !== "string")
+        throw new TypeError(
+          `The callback of evaluate for ${type} "${key}" answered no reason. Answer { reason, details }, or use read for a result that is not an answer.`,
+        );
+      // An error is thrown, so it has an error, one diagnostic, and no afterEvaluation.
+      if (answer.reason === "error")
+        throw new Error(
+          `The callback of evaluate for ${type} "${key}" answered error. Throw the error instead.`,
+        );
+      evaluation = { type, key, reason: answer.reason, details: answer.details };
+      // Without modules, afterEvaluation leaves a package's evaluation as it is.
+      if (this.modules.length)
+        evaluation = afterEvaluation(this.modules, evaluation as never, options as never);
+    } catch (error) {
+      evaluation = {
+        type,
+        key,
+        reason: "error",
+        error: toError(failure ? failure.error : error),
+      } as PackageEvaluation;
+      this.reportDiagnostic({
+        level: "error",
+        code: "evaluation_error",
+        message: "Package evaluation failed",
+        originalError: evaluation.error,
+        details: { type, key },
+      });
+    } finally {
+      endEvaluation((session || options) as never);
+    }
+    if (this.observers.length) this.observe(evaluation, options.context, options);
+    return evaluation;
+  }
+
+  /**
+   * Whether a package's conditions match, for both of the module API's
+   * matchConditions. Conditions given as text are parsed once per text for the
+   * current datafile. Only what parsing changes is kept: conditions given as
+   * an object, text that is not JSON, such as a segment key, and text that
+   * fails to parse all come back as they are. So text that fails is reported
+   * on every call, as before.
+   */
+  private matchPackageConditions(
+    conditions: Conditions | string,
+    dependencies: EvaluateDependencies,
+    type: string,
+    key: string | undefined,
+    rethrow?: boolean,
+  ): boolean {
+    try {
+      const readers = dependencies.readers;
+      let check: PackageCheck | undefined;
+      if (typeof conditions === "string") {
+        check = this.packageTexts[conditions];
+        if (!check) {
+          const parsed = parseConditionsIfStringified(conditions, this.reportDiagnostic);
+          // Text that is not JSON, such as a segment key, is matched as it is.
+          if (parsed === conditions) return this.conditionsAreMatched(conditions, dependencies);
+          // Text a package makes up at run time cannot grow the cache without bound.
+          if (this.packageTextCount >= 1000) {
+            this.packageTexts = createLookup();
+            this.packageTextCount = 0;
+          }
+          this.packageTextCount++;
+          check = this.packageTexts[conditions] = checkPackageConditions(parsed as Conditions);
+        }
+      } else if (conditions && typeof conditions === "object") {
+        const objects = this.packageObjects;
+        for (let index = objects.length - 1; index >= 0; index--)
+          if (objects[index] === conditions) {
+            check = this.packageObjectChecks[index];
+            break;
+          }
+        if (!check) {
+          check = checkPackageConditions(conditions);
+          if (objects.length >= 32) {
+            objects.shift();
+            this.packageObjectChecks.shift();
+          }
+          objects.push(conditions);
+          this.packageObjectChecks.push(check);
+        }
+      } else return this.conditionsAreMatched(conditions, dependencies);
+      // Conditions every set of readers knows answer from what was found. A leaf only a
+      // reader knows is checked with the readers given.
+      let found = check.found;
+      if (found !== undefined && readers) {
+        const names = Object.keys(readers).sort().join();
+        const byNames = check.byNames || (check.byNames = createLookup());
+        let known = byNames[names];
+        if (known === undefined)
+          byNames[names] = known = findUnsupportedCondition(check.conditions, readers) || "";
+        found = known || undefined;
+      }
+      if (found !== undefined) {
+        this.reportPackageConstruct(found, readers, type, key);
+        return false;
+      }
+      // Conditions parsed from text are the SDK's own, so what their shape says is kept on them.
+      return check.alone
+        ? this.allConditionsAreMatched(check.conditions, dependencies.context)
+        : this.conditionsAreMatched(check.conditions, dependencies, typeof conditions === "string");
+    } catch (error) {
+      // The module API's evaluate fails the whole evaluation instead, and reports it once.
+      if (rethrow) throw error;
+      this.reportDiagnostic({
+        level: "error",
+        code: "evaluation_error",
+        message: "matchConditions failed",
+        originalError: error,
+        details: { type, key },
+      });
+      return false;
+    }
+  }
+
+  /**
+   * Reports a construct in a package's conditions that neither this SDK nor the package's
+   * readers know, once per entry, set of readers and construct, so the same construct in
+   * several conditions of one entry reports once. Objects carry no identity the SDK keeps
+   * without a WeakMap, so it is these, not the conditions, that it remembers.
+   */
+  private reportPackageConstruct(
+    construct: string,
+    readers: EvaluateDependencies["readers"],
+    type: string,
+    key: string | undefined,
+  ): void {
+    const names = readers ? Object.keys(readers).sort().join() : "";
+    const reported = type + "\n" + key + "\n" + names + "\n" + construct;
+    if (this.packageReports[reported]) return;
+    if (this.packageReportCount >= 1000) {
+      this.packageReports = createLookup();
+      this.packageReportCount = 0;
+    }
+    this.packageReportCount++;
+    this.packageReports[reported] = 1;
+    this.reportDiagnostic(
+      unsupportedDiagnostic(type, key, construct, this.datafile.featurevisorVersion),
+    );
+  }
 
   private clearModuleDiagnosticSubscriptions = (module: FeaturevisorModule): void => {
     this.moduleDiagnosticSubscriptions = this.moduleDiagnosticSubscriptions.filter(
@@ -1023,16 +1681,14 @@ export class Featurevisor {
     this.evaluationGeneration++;
     // Only a listener or a debug diagnostic handler receives the details, so
     // only then are the changed keys worked out.
-    const listeners = this.listeners.context_set;
-    const details =
-      (listeners !== undefined && listeners.length > 0) || this.receivesDiagnostic("debug")
-        ? createContextSetDetails(
-            this.context,
-            replace,
-            previousContext,
-            replace ? undefined : context,
-          )
-        : ({ context: this.context, replaced: replace } as ContextSetEventDetails);
+    const details = this.receivesEvent("context_set", "debug")
+      ? createContextSetDetails(
+          this.context,
+          replace,
+          previousContext,
+          replace ? undefined : context,
+        )
+      : ({ context: this.context, replaced: replace } as ContextSetEventDetails);
 
     this.trigger("context_set", details);
     this.reportDiagnostic({
@@ -1061,7 +1717,7 @@ export class Featurevisor {
    */
   private getEvaluationDependencies<
     T extends {
-      type: "flag" | "variation" | "variable";
+      type: DependencyOf["type"];
       featureKey?: string;
       variableKey?: string;
     },
@@ -1084,6 +1740,7 @@ export class Featurevisor {
       },
       params,
     );
+    if (options.__featurevisorBulk) (dependencies as EvaluateDependencies).bulk = true;
     // Only modules with hooks, diagnostic handlers and onDiagnostic run while
     // an evaluation does, so only they can change sticky values during one.
     return this.modules.length || this.moduleDiagnosticSubscriptions.length || this.onDiagnostic
@@ -1105,10 +1762,13 @@ export class Featurevisor {
     dependencies: EvaluateDependencies,
     borrowed = false,
   ): Evaluation {
+    // A package's entry key and readers stay with the package, so the flag is evaluated as itself.
     const options = Object.assign({}, dependencies, {
       type,
       featureKey,
       variableKey: undefined,
+      key: undefined,
+      readers: undefined,
       modules: this.modules,
       defaultVariableValue: undefined,
       defaultVariationValue: undefined,
@@ -1135,15 +1795,29 @@ export class Featurevisor {
     );
   }
 
+  /** A variable a composition borrows, null when it has no value. */
+  private evaluateRequiredVariable(
+    required: Pick<VariableCondition, "feature" | "variable">,
+    dependencies: EvaluateDependencies,
+    borrowed: true,
+  ): VariableValue | null;
+  /** A variable a comparison reads, undefined when it has no value. */
+  private evaluateRequiredVariable(
+    required: Pick<VariableCondition, "feature" | "variable">,
+    dependencies: EvaluateDependencies,
+  ): VariableValue | null | undefined;
   private evaluateRequiredVariable(
     required: Pick<VariableCondition, "feature" | "variable">,
     dependencies: EvaluateDependencies,
     borrowed = false,
-  ): VariableValue | null {
+  ): VariableValue | null | undefined {
+    // A package's entry key and readers stay with the package, so the variable is evaluated as itself.
     const options = Object.assign({}, dependencies, {
       type: "variable" as const,
       featureKey: required.feature,
       variableKey: required.variable,
+      key: undefined,
+      readers: undefined,
       modules: this.modules,
       defaultVariableValue: undefined,
       defaultVariationValue: undefined,
@@ -1159,7 +1833,8 @@ export class Featurevisor {
             : evaluateWithModules(options as typeof options & { featureKey: FeatureKey });
         if (evaluation.error instanceof DependencyError) throw evaluation.error;
         const value = evaluation.variableValue;
-        if (value === undefined) return null;
+        // Compositions hold null for a variable with no value. A comparison reads it as missing.
+        if (value === undefined) return borrowed ? null : undefined;
         if (
           (evaluation.variableSchema?.type === "json" || evaluation.variable?.type === "json") &&
           typeof value === "string" &&
@@ -1188,6 +1863,7 @@ export class Featurevisor {
     initialOptions: VariableEvaluateOptions & EvaluateDependencies,
   ): Evaluation {
     let evaluationOptions = initialOptions;
+    let evaluation: Evaluation;
     let moduleOptions: VariableEvaluateOptions | undefined;
     recordVariable(initialOptions.variableKey);
 
@@ -1214,8 +1890,9 @@ export class Featurevisor {
       const resolvedVariableKey = evaluationOptions.variableKey;
       if (resolvedVariableKey !== initialOptions.variableKey) recordVariable(resolvedVariableKey);
       const variable = this.readEntity(2, resolvedVariableKey) as DatafileVariable | undefined;
-      let evaluation: Evaluation = {
+      evaluation = {
         type: "variable",
+        key: resolvedVariableKey,
         variableKey: resolvedVariableKey,
         reason: "variable_not_found",
       };
@@ -1228,7 +1905,7 @@ export class Featurevisor {
       } else if (variable) {
         if (
           variable.conditions !== undefined &&
-          !this.conditionsAreMatched(variable.conditions, evaluationOptions)
+          !this.conditionsAreMatched(variable.conditions, evaluationOptions, true)
         ) {
           evaluation.reason = "conditions_unmet";
           evaluation.conditions = variable.conditions;
@@ -1293,7 +1970,7 @@ export class Featurevisor {
             const override = overrides[index];
             const matched =
               override.conditions === undefined ||
-              this.conditionsAreMatched(override.conditions, evaluationOptions);
+              this.conditionsAreMatched(override.conditions, evaluationOptions, true);
             if (matched) {
               if (program) {
                 accumulatedValue = applyVariableOperations(
@@ -1379,13 +2056,13 @@ export class Featurevisor {
           details: { ...evaluation },
         });
       }
-      return evaluation;
     } catch (error) {
-      const evaluation: Evaluation = {
+      evaluation = {
         type: "variable",
+        key: evaluationOptions.variableKey,
         variableKey: evaluationOptions.variableKey,
         reason: "error",
-        error: error instanceof Error ? error : new Error(String(error)),
+        error: toError(error),
       };
       // Nested getters rethrow dependency failures, so only the public call reports them.
       if (!(error instanceof DependencyError && evaluationOptions.dependencyOf)) {
@@ -1397,10 +2074,14 @@ export class Featurevisor {
           details: { ...evaluation },
         });
       }
-      return evaluation;
+      // The call's default applies whatever failed, as for a feature's variable.
+      withDefault(evaluation, evaluationOptions);
     } finally {
       endEvaluation(evaluationOptions);
     }
+    // Observed once the evaluation's session has ended, as a getter's is.
+    if (this.observers.length) this.observe(evaluation, evaluationOptions.context, initialOptions);
+    return evaluation;
   }
 
   evaluateFlag(
@@ -1408,17 +2089,24 @@ export class Featurevisor {
     context: Context = {},
     options: OverrideOptions = {},
   ): Evaluation {
+    return withKey(this.readFeature("flag", featureKey, context, options));
+  }
+
+  /** A flag's or a variation's evaluation, for a getter that reads its value. */
+  private readFeature(
+    type: "flag" | "variation",
+    featureKey: FeatureKey,
+    context: Context,
+    options: OverrideOptions,
+  ): Evaluation {
     return evaluateWithModules(
-      this.getEvaluationDependencies(context, options, {
-        type: "flag",
-        featureKey,
-      }),
+      this.getEvaluationDependencies(context, options, { type, featureKey }),
     );
   }
 
   isEnabled(featureKey: FeatureKey, context: Context = {}, options: OverrideOptions = {}): boolean {
     try {
-      const evaluation = this.evaluateFlag(featureKey, context, options);
+      const evaluation = this.readFeature("flag", featureKey, context, options);
 
       return evaluation.enabled === true;
     } catch (e) {
@@ -1442,12 +2130,7 @@ export class Featurevisor {
     context: Context = {},
     options: OverrideOptions = {},
   ): Evaluation {
-    return evaluateWithModules(
-      this.getEvaluationDependencies(context, options, {
-        type: "variation",
-        featureKey,
-      }),
-    );
+    return withKey(this.readFeature("variation", featureKey, context, options));
   }
 
   /**
@@ -1460,7 +2143,7 @@ export class Featurevisor {
     options: OverrideOptions = {},
   ): TVariation | null {
     try {
-      const evaluation = this.evaluateVariation(featureKey, context, options);
+      const evaluation = this.readFeature("variation", featureKey, context, options);
 
       if (typeof evaluation.variationValue !== "undefined") {
         return evaluation.variationValue as TVariation;
@@ -1480,7 +2163,9 @@ export class Featurevisor {
         details: { featureKey },
       });
 
-      return null;
+      return typeof options.defaultVariationValue !== "undefined"
+        ? (options.defaultVariationValue as TVariation)
+        : null;
     }
   }
 
@@ -1499,6 +2184,18 @@ export class Featurevisor {
     options?: OverrideOptions,
   ): Evaluation;
   evaluateVariable(
+    featureKeyOrVariableKey: FeatureKey | VariableKey,
+    variableKeyOrContext: VariableKey | Context = {},
+    contextOrOptions: Context | OverrideOptions = {},
+    options: OverrideOptions = {},
+  ): Evaluation {
+    return withKey(
+      this.readVariable(featureKeyOrVariableKey, variableKeyOrContext, contextOrOptions, options),
+    );
+  }
+
+  /** A feature's or a global variable's evaluation, for a getter that reads its value. */
+  private readVariable(
     featureKeyOrVariableKey: FeatureKey | VariableKey,
     variableKeyOrContext: VariableKey | Context = {},
     contextOrOptions: Context | OverrideOptions = {},
@@ -1555,13 +2252,13 @@ export class Featurevisor {
     try {
       const evaluation =
         typeof variableKeyOrContext === "string"
-          ? this.evaluateVariable(
+          ? this.readVariable(
               featureKeyOrVariableKey,
               variableKeyOrContext,
               contextOrOptions as Context,
               options,
             )
-          : this.evaluateVariable(featureKeyOrVariableKey, variableKeyOrContext, contextOrOptions);
+          : this.readVariable(featureKeyOrVariableKey, variableKeyOrContext, contextOrOptions);
 
       if (typeof evaluation.variableValue !== "undefined") {
         if (
@@ -1592,7 +2289,10 @@ export class Featurevisor {
         },
       });
 
-      return null;
+      const defaultValue = (
+        typeof variableKeyOrContext === "string" ? options : (contextOrOptions as OverrideOptions)
+      ).defaultVariableValue;
+      return typeof defaultValue !== "undefined" ? (defaultValue as TValue) : null;
     }
   }
 
@@ -1798,42 +2498,34 @@ export class Featurevisor {
     featureKeys: string[] = [],
     options: OverrideOptions = {},
   ): EvaluatedFeatures {
+    const read = this.mayObserve() ? bulkOptions(options) : options;
     const result = createLookup<EvaluatedFeature>() as EvaluatedFeatures;
-
     const keys = featureKeys.length > 0 ? featureKeys : this.getFeatureKeys();
     for (const featureKey of keys) {
-      // isEnabled
       const evaluatedFeature: EvaluatedFeature = {
-        enabled: this.isEnabled(featureKey, context, options),
+        enabled: this.isEnabled(featureKey, context, read),
       };
 
-      // variation
       if (this.hasVariations(featureKey)) {
-        const variation = this.getVariation(featureKey, context, options);
-
-        if (variation !== null) {
-          evaluatedFeature.variation = variation;
-        }
+        const variation = this.getVariation(featureKey, context, read);
+        if (variation !== null) evaluatedFeature.variation = variation;
       }
 
-      // variables
       const variableKeys = this.getVariableKeys(featureKey);
       if (variableKeys.length > 0) {
         evaluatedFeature.variables = createLookup();
-
         for (const variableKey of variableKeys) {
           evaluatedFeature.variables[variableKey] = this.getVariable(
             featureKey,
             variableKey,
             context,
-            options,
+            read,
           );
         }
       }
 
       result[featureKey] = evaluatedFeature;
     }
-
     return result;
   }
 
@@ -1843,13 +2535,12 @@ export class Featurevisor {
     variableKeys: VariableKey[] = [],
     options: OverrideOptions = {},
   ): EvaluatedVariables {
+    const read = this.mayObserve() ? bulkOptions(options) : options;
     const result = createLookup<VariableValue | null>() as EvaluatedVariables;
     const keys = variableKeys.length > 0 ? variableKeys : this.getVariableKeys();
-
     for (const variableKey of keys) {
-      result[variableKey] = this.getVariable(variableKey, context, options);
+      result[variableKey] = this.getVariable(variableKey, context, read);
     }
-
     return result;
   }
 }

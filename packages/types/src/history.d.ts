@@ -6,7 +6,8 @@ export type EntityType =
   | "variable"
   | "target"
   | "test"
-  | "scenario";
+  | "scenario"
+  | "query";
 
 export type CommitHash = string;
 

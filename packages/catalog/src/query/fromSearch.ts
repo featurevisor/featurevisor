@@ -14,16 +14,16 @@ const quote = (text: string) => `'${text.replace(/\\/g, "\\\\").replace(/'/g, "\
 const WITH: Record<string, [string, string]> = {
   variations: ["variations notEmpty", "variations empty"],
   variables: ["variables notEmpty", "variables empty"],
-  composition: ["composed == true", "composed == false"],
-  tests: ["tested == true", "tested == false"],
-  drift: ["differs == true", "differs == false"],
-  usage: ["usedBy > 0", "usedBy == 0"],
-  dependents: ["usedBy > 0", "usedBy == 0"],
+  composition: ["composed", "not composed"],
+  tests: ["tested", "not tested"],
+  drift: ["differs", "not differs"],
+  usage: ["usedBy > 0", "usedBy = 0"],
+  dependents: ["usedBy > 0", "usedBy = 0"],
   dependencies: [
     "(segments notEmpty or attributes notEmpty or requires notEmpty)",
     "segments empty and attributes empty and requires empty",
   ],
-  "deprecated-dependency": ["usesDeprecated == true", "usesDeprecated == false"],
+  "deprecated-dependency": ["usesDeprecated", "not usesDeprecated"],
   owner: ["owner exists", "owner notExists"],
   deadlines: ["deadline exists", "deadline notExists"],
 };
@@ -34,9 +34,9 @@ export function filterToCondition(key: string, value: string): string | undefine
   if (name === "tag") return `tags includes ${quote(value)}`;
   if (name === "in") return `environments includes ${quote(value)}`;
   if (name === "archived" || name === "deprecated")
-    return `${name} == ${value.toLowerCase() === "true"}`;
-  if (name === "type") return `type == ${quote(value)}`;
-  if (name === "format") return `format == ${quote(value)}`;
+    return value.toLowerCase() === "true" ? name : `not ${name}`;
+  if (name === "type") return `type = ${quote(value)}`;
+  if (name === "format") return `format = ${quote(value)}`;
   if (name === "variation") return `variations includes ${quote(value)}`;
   if (name === "variable") return `variables includes ${quote(value)}`;
   if (name === "owner") return `owners includes ${quote(value)}`;
@@ -44,13 +44,13 @@ export function filterToCondition(key: string, value: string): string | undefine
     const status = value.toLowerCase();
     if (status === "open") return "deadlineStatus in ['overdue', 'today', 'upcoming', 'later']";
     return isDeadlineStatusFilter(status)
-      ? `deadlineStatus == ${quote(status)}`
-      : `deadlineType == ${quote(value)}`;
+      ? `deadlineStatus = ${quote(status)}`
+      : `deadlineType = ${quote(value)}`;
   }
   if (name === "metadata") {
     const [path, ...rest] = value.split("=");
     if (!/^[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*$/.test(path)) return undefined;
-    return rest.length ? `metadata.${path} == ${quote(rest.join("="))}` : `metadata.${path} exists`;
+    return rest.length ? `metadata.${path} = ${quote(rest.join("="))}` : `metadata.${path} exists`;
   }
   if (name === "with" || name === "without") {
     const pair = WITH[value.toLowerCase()];

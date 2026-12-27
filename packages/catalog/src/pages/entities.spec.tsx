@@ -232,18 +232,16 @@ describe("Catalog entity surfaces", () => {
     expect(html).not.toContain(">Groups<");
   });
 
-  it("links Query, in beta, only from a Catalog run with --with-query", () => {
-    const shell = (query?: boolean) =>
-      renderToStaticMarkup(
-        <MemoryRouter initialEntries={["/features"]}>
-          <CatalogProvider initialManifest={{ ...manifest, ...(query ? { query } : {}) }}>
-            <AppShell>Content</AppShell>
-          </CatalogProvider>
-        </MemoryRouter>,
-      );
-    expect(shell()).not.toContain('href="/query"');
-    expect(shell(true)).toContain('href="/query"');
-    expect(shell(true)).toContain(">Beta<");
+  it("links Query from the sidebar, marked Beta, in every Catalog", () => {
+    const shell = renderToStaticMarkup(
+      <MemoryRouter initialEntries={["/features"]}>
+        <CatalogProvider initialManifest={manifest}>
+          <AppShell>Content</AppShell>
+        </CatalogProvider>
+      </MemoryRouter>,
+    );
+    expect(shell).toContain('href="/query"');
+    expect(shell).toContain(">Beta<");
   });
 
   it("names a watch mode refresh to the second and a static export to the minute", () => {
@@ -763,26 +761,29 @@ describe("Catalog entity surfaces", () => {
     expect(linkFor({})).not.toContain("More ways to open this file");
   });
 
-  it("filters and sorts lists by key or last change", () => {
-    const at = (key: string, timestamp?: string): EntitySummary => ({
+  it("filters and sorts lists by key, last change or creation", () => {
+    const at = (key: string, timestamp?: string, created?: string): EntitySummary => ({
       key,
       href: "",
       description: `${key} flag`,
       ...(timestamp ? { lastModified: { commit: "c", author: "a", timestamp } } : {}),
+      ...(created ? { created: { commit: "c", author: "a", timestamp: created } } : {}),
     });
     const entities = [
-      at("beta", "2026-01-02T00:00:00Z"),
-      at("alpha10", "2026-01-03T00:00:00Z"),
+      at("beta", "2026-01-02T00:00:00Z", "2025-06-01T00:00:00Z"),
+      at("alpha10", "2026-01-03T00:00:00Z", "2025-01-01T00:00:00Z"),
       at("alpha2"),
-      at("Alpha1", "2026-01-01T00:00:00Z"),
+      at("Alpha1", "2026-01-01T00:00:00Z", "2025-12-01T00:00:00Z"),
     ];
-    const keys = (query: string, order: "name" | "-name" | "modified") =>
+    const keys = (query: string, order: "name" | "-name" | "modified" | "created") =>
       getListEntities(entities, query, order).map((entity) => entity.key);
 
     expect(keys("", "name")).toEqual(["Alpha1", "alpha10", "alpha2", "beta"]);
     expect(keys("", "-name")).toEqual(["beta", "alpha2", "alpha10", "Alpha1"]);
     // Entities without history sort last, by key.
     expect(keys("", "modified")).toEqual(["alpha10", "beta", "Alpha1", "alpha2"]);
+    // The newest first, whenever each was last changed
+    expect(keys("", "created")).toEqual(["Alpha1", "beta", "alpha10", "alpha2"]);
     expect(keys("alpha flag", "name")).toEqual(["Alpha1", "alpha10", "alpha2"]);
     // The source list is never reordered in place.
     expect(entities.map((entity) => entity.key)).toEqual(["beta", "alpha10", "alpha2", "Alpha1"]);
@@ -1058,5 +1059,37 @@ describe("Catalog entity surfaces", () => {
     });
     expect(unused).toContain("unused");
     expect(unused).toContain("only referred to by 1 segment that no feature or variable uses");
+  });
+
+  it("counts a segment read by a used schema as used, and one read by an unused schema as unused", () => {
+    const renderOverview = (detail: Record<string, unknown>) =>
+      render(
+        <Routes>
+          <Route element={<Outlet context={{ detail }} />}>
+            <Route path="*" element={<OverviewTab />} />
+          </Route>
+        </Routes>,
+        "/segments/eu",
+      );
+    const used = renderOverview({
+      type: "segment",
+      key: "eu",
+      entity: { conditions: [] },
+      relationships: { features: [], variables: [], schemas: ["signUp"] },
+      usedBy: [{ type: "schema", key: "signUp", locations: ["mutations › strict"] }],
+    });
+    expect(used).toContain("1 schema");
+    expect(used).toContain("directly by 1 schema");
+    expect(used).not.toContain(">unused<");
+
+    const unused = renderOverview({
+      type: "segment",
+      key: "eu",
+      entity: { conditions: [] },
+      relationships: { features: [], variables: [], schemas: [] },
+      usedBy: [{ type: "schema", key: "orphan", locations: ["issues › check"] }],
+    });
+    expect(unused).toContain("unused");
+    expect(unused).toContain("only referred to by 1 schema that no feature or variable uses");
   });
 });

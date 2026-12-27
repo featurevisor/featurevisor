@@ -178,9 +178,9 @@ describe("runReport, definitions", () => {
 
   it("reads several kinds of rows at once", () => {
     expect(
-      run("FROM features, variables\nWHERE owner == 'platform-team'\nSELECT kind, key").rows,
+      run("FROM features, variables\nWHERE owner = 'platform-team'\nSELECT kind, key").rows,
     ).toEqual(["feature | search", "variable | supportEmail"]);
-    expect(run("FROM segments\nWHERE usedBy == 0").rows).toEqual(["unused |  |  | "]);
+    expect(run("FROM segments\nWHERE usedBy = 0").rows).toEqual(["unused |  |  | "]);
   });
 
   it("knows deadlines, overdue first, and when things changed", () => {
@@ -210,11 +210,11 @@ describe("runReport, what people get", () => {
     ).toEqual(["checkout | 50%"]);
     expect(
       run(
-        "FROM features\nWHERE rollout(feature(key, 'staging')) == 100 and rollout(feature(key, 'production')) < 100\nSELECT feature(key, 'staging'), feature(key, 'production')",
+        "FROM features\nWHERE rollout(feature(key, 'staging')) = 100 and rollout(feature(key, 'production')) < 100\nSELECT feature(key, 'staging'), feature(key, 'production')",
       ).rows,
     ).toEqual(["checkout | On | 50%", "legacy | On | Off"]);
     expect(
-      run("FROM features\nWHERE deprecated == true and feature(key)\nENVIRONMENT staging").rows,
+      run("FROM features\nWHERE deprecated = true and feature(key)\nENVIRONMENT staging").rows,
     ).toEqual(["legacy | On"]);
   });
 
@@ -230,7 +230,7 @@ describe("runReport, what people get", () => {
     expect(result.rows[1].values[2]).toMatchObject({ text: "100%", detail: "rollout" });
     expect(
       run(
-        "VARY country ['nl', 'de']\nENVIRONMENT production\nSELECT country, override(variable('supportEmail')), rollout(feature('checkout', 'staging'))",
+        "FOR EACH country ['nl', 'de']\nENVIRONMENT production\nSELECT country, override(variable('supportEmail')), rollout(feature('checkout', 'staging'))",
       ),
     ).toMatchObject({
       headings: ["country", "supportEmail override", "checkout rollout in staging"],
@@ -258,12 +258,42 @@ describe("runReport, what people get", () => {
     ]);
   });
 
-  it("varies people into a matrix, environments across the top", () => {
+  it("makes a row for each context, environments across the top", () => {
     const { headings, rows } = run(
-      "FROM features\nWHERE key == 'checkout'\nVARY country ['nl', OTHER]\nENVIRONMENT staging, production\nSELECT feature(key)\nAS MATRIX BY ENVIRONMENT",
+      "FROM features\nWHERE key = 'checkout'\nFOR EACH country ['nl', OTHER]\nENVIRONMENT staging, production\nSELECT feature(key)\nPIVOT BY ENVIRONMENT",
     );
     expect(headings).toEqual(["key", "country", "enabled"]);
     expect(rows).toEqual(["checkout | nl | On / On", "checkout | (any other) | On / 50%"]);
+  });
+
+  it("puts one attribute's values across the top, a row for the rest of each context", () => {
+    const { headings, rows, result } = run(
+      [
+        "FROM features",
+        "WHERE key = 'checkout'",
+        "FOR EACH country ['nl', OTHER], device ['mobile', 'desktop']",
+        "ENVIRONMENT staging, production",
+        "SELECT feature(key)",
+        "PIVOT BY country",
+      ].join("\n"),
+    );
+    expect(result).toMatchObject({ across: ["nl", "(any other)"], pivot: "country", matrix: true });
+    expect(headings).toEqual(["key", "device", "environment", "enabled"]);
+    expect(rows).toEqual([
+      "checkout | mobile | staging | On / On",
+      "checkout | mobile | production | On / 50%",
+      "checkout | desktop | staging | On / On",
+      "checkout | desktop | production | On / 50%",
+    ]);
+  });
+
+  it("puts places in the rollout across the top, naming the context each row is", () => {
+    const { headings, rows, result } = run(
+      "AT 10, 90\nCONTEXT { country: 'de' }\nENVIRONMENT production\nSELECT feature('checkout')\nPIVOT BY AT",
+    );
+    expect(result).toMatchObject({ across: ["at 10", "at 90"], pivot: "AT" });
+    expect(headings).toEqual(["context", "checkout enabled"]);
+    expect(rows).toEqual(["de | On / Off"]);
   });
 
   it("reads an experiment's split and its variable for each variation", () => {
@@ -277,7 +307,7 @@ describe("runReport, what people get", () => {
   it("varies a rollout position, and keeps numbers and true or false as written", () => {
     expect(
       run(
-        "AT 10, 90\nCONTEXT { country: 'de' }\nENVIRONMENT production\nSELECT at, feature('checkout')",
+        "AT 10, 90\nCONTEXT { country: 'de' }\nENVIRONMENT production\nSELECT AT, feature('checkout')",
       ),
     ).toMatchObject({ rows: ["10 | On", "90 | Off"] });
     const compared = getComparedValues([
@@ -302,16 +332,34 @@ describe("runReport, what people get", () => {
     expect(compared.get("seats")).toEqual([10, 50]);
   });
 
-  it("picks rows by their properties before VARY finds values", () => {
+  it("picks rows by their properties before FOR EACH finds values", () => {
     // checkout compares country, search compares nothing, so only search's own rows remain
     expect(
       run(
-        "FROM features\nWHERE key == 'search' and country != 'de'\nVARY country\nSELECT feature(key)",
+        "FROM features\nWHERE key = 'search' and country != 'de'\nFOR EACH country\nSELECT feature(key)",
       ).rows,
     ).toEqual(["search | (any other) | On"]);
   });
 
-  it("leaves out of VARY * what the features a report requires bucket by", () => {
+  it("compares two properties of a row", () => {
+    expect(run("FROM features\nWHERE key = bucketBy\nSELECT key").rows).toEqual([]);
+    expect(
+      run("FROM features\nWHERE key != bucketBy and owners includes 'platform-team'\nSELECT key")
+        .rows,
+    ).toEqual(["search"]);
+    expect(parseFql("FROM features\nWHERE key = nonsense", project).errors[0].message).toContain(
+      "nonsense",
+    );
+    // A read compares either way round, as the row holds what it answers.
+    const either = [
+      "FROM features\nWHERE key != variable('supportEmail')\nSELECT key",
+      "FROM features\nWHERE variable('supportEmail') != key\nSELECT key",
+    ].map((source) => run(source).rows);
+    expect(either[0].length).toBeGreaterThan(0);
+    expect(either[0]).toEqual(either[1]);
+  });
+
+  it("leaves out of FOR EACH * what the features a report requires bucket by", () => {
     const required = datafile({
       pricing: {
         ...pricing,
@@ -333,7 +381,7 @@ describe("runReport, what people get", () => {
       value: "vip@example.com",
       conditions: JSON.stringify([{ feature: "pricing", variation: "treatment" }]),
     });
-    const { report } = parseFql("FROM variables\nVARY *\nSELECT variable(key)", project);
+    const { report } = parseFql("FROM variables\nFOR EACH *\nSELECT variable(key)", project);
     const result = runReport({
       report: report!,
       index,
@@ -357,8 +405,8 @@ describe("runReport, what people get", () => {
     const { result, headings, rows } = run(
       [
         "FROM features",
-        "WHERE key == 'checkout'",
-        "VARY [{ country: 'nl', plan: 'pro' }, { country: 'de' }, OTHER]",
+        "WHERE key = 'checkout'",
+        "FOR EACH [{ country: 'nl', plan: 'pro' }, { country: 'de' }, OTHER]",
         "ENVIRONMENT production",
         "SELECT feature(key)",
       ].join("\n"),
@@ -372,21 +420,21 @@ describe("runReport, what people get", () => {
     expect(result.evaluations).toBe(3);
   });
 
-  it("puts each context across the top of a matrix BY CONTEXT, a row per environment", () => {
+  it("puts each context across the top with PIVOT BY CONTEXT, a row per environment", () => {
     const { result, headings, rows } = run(
       [
         "FROM features",
         "WHERE key in ['checkout', 'legacy']",
-        "VARY [{ country: 'nl' }, { country: 'de' }]",
+        "FOR EACH [{ country: 'nl' }, { country: 'de' }]",
         "ENVIRONMENT staging, production",
         "SELECT feature(key)",
-        "AS MATRIX BY CONTEXT",
+        "PIVOT BY CONTEXT",
       ].join("\n"),
     );
-    expect(result).toMatchObject({ across: ["nl", "de"], acrossKind: "context" });
+    expect(result).toMatchObject({ across: ["nl", "de"], pivot: "CONTEXT" });
     // OTHER is named once across the top, whatever the contexts name
     const other = run(
-      "FROM features\nWHERE key == 'checkout'\nVARY [{ country: 'nl', plan: 'pro' }, OTHER]\nSELECT feature(key)\nAS MATRIX BY CONTEXT",
+      "FROM features\nWHERE key = 'checkout'\nFOR EACH [{ country: 'nl', plan: 'pro' }, OTHER]\nSELECT feature(key)\nPIVOT BY CONTEXT",
     );
     expect(other.result.across).toEqual(["nl · pro", "(any other)"]);
     expect(headings).toEqual(["key", "environment", "enabled"]);
@@ -398,13 +446,13 @@ describe("runReport, what people get", () => {
     ]);
   });
 
-  it("shows the names AS gives contexts, in a column of their own and across a matrix", () => {
+  it("shows the names AS gives contexts, in a column of their own and across the top", () => {
     const list =
-      "VARY [{ country: 'nl', plan: 'pro' } AS 'Dutch pros', { country: 'de' }, OTHER AS 'Elsewhere']";
+      "FOR EACH [{ country: 'nl', plan: 'pro' } AS 'Dutch pros', { country: 'de' }, OTHER AS Elsewhere]";
     const table = run(
       [
         "FROM features",
-        "WHERE key == 'checkout'",
+        "WHERE key = 'checkout'",
         list,
         "ENVIRONMENT production",
         "SELECT feature(key)",
@@ -421,9 +469,9 @@ describe("runReport, what people get", () => {
       run(
         [
           "FROM features",
-          "WHERE key == 'checkout'",
+          "WHERE key = 'checkout'",
           list,
-          "VARY device ['mobile']",
+          "FOR EACH device ['mobile']",
           "ENVIRONMENT production",
           "SELECT feature(key)",
         ].join("\n"),
@@ -432,11 +480,11 @@ describe("runReport, what people get", () => {
     const matrix = run(
       [
         "FROM features",
-        "WHERE key == 'checkout'",
+        "WHERE key = 'checkout'",
         list,
         "ENVIRONMENT production",
         "SELECT feature(key)",
-        "AS MATRIX BY CONTEXT",
+        "PIVOT BY CONTEXT",
       ].join("\n"),
     );
     expect(matrix.result.across).toEqual(["Dutch pros", "de", "Elsewhere"]);
@@ -446,7 +494,7 @@ describe("runReport, what people get", () => {
   it("names places in the rollout as at, and a single context by its attributes", () => {
     expect(
       run(
-        "FROM features\nWHERE key == 'checkout'\nENVIRONMENT production\nAT 10, 90\nSELECT feature(key)\nAS MATRIX BY CONTEXT",
+        "FROM features\nWHERE key = 'checkout'\nENVIRONMENT production\nAT 10, 90\nSELECT feature(key)\nPIVOT BY CONTEXT",
       ).result.across,
     ).toEqual(["at 10", "at 90"]);
     expect(run("CONTEXT { country: 'nl' }\nSELECT feature('checkout')").rows).toEqual(["nl | On"]);
@@ -455,8 +503,176 @@ describe("runReport, what people get", () => {
 
   it("makes a row per person, filtered by what they get", () => {
     const query =
-      "VARY country ['nl', 'de']\nENVIRONMENT production\nSELECT country, feature('checkout'), variable('supportEmail')";
+      "FOR EACH country ['nl', 'de']\nENVIRONMENT production\nSELECT country, feature('checkout'), variable('supportEmail')";
     expect(run(query).rows).toEqual(["nl | On | hulp@example.com", "de | 50% | help@example.com"]);
     expect(run(`${query}\nWHERE feature('checkout')`).rows).toEqual(["nl | On | hulp@example.com"]);
+  });
+});
+
+describe("runReport, attributes named as FQL's own words or as properties", () => {
+  const own = {
+    ...project,
+    attributes: [...project.attributes, "environment", "context", "at", "owner"],
+  };
+  // checkout is on only for the iOS app, in a modal, at the front of the page, or for partners
+  const gated = {
+    bucketBy: "userId",
+    traffic: [
+      {
+        key: "own",
+        conditions: JSON.stringify({
+          or: [
+            { attribute: "environment", operator: "equals", value: "ios" },
+            { attribute: "context", operator: "equals", value: "modal" },
+            { attribute: "at", operator: "equals", value: "front" },
+            { attribute: "owner", operator: "equals", value: "partner" },
+          ],
+        }),
+        percentage: 100000,
+        allocation: [],
+      },
+      { key: "everyone", conditions: "*", percentage: 0, allocation: [] },
+    ],
+  };
+  const files = new Map<string | null, DatafileContent>([
+    ["staging", datafile({ checkout: gated })],
+    ["production", datafile({ checkout: gated })],
+  ]);
+  const runOwn = (query: string) => {
+    const { report, errors } = parseFql(query, own);
+    if (!report) throw new Error(errors.map((error) => error.message).join("\n"));
+    const result = runReport({ report, index, datafiles: files, hasEnvironments: true, clock });
+    return {
+      across: result.across,
+      headings: result.columns.map((column) => column.heading.text),
+      rows: result.rows.map((row) =>
+        row.values
+          .map((value) =>
+            Array.isArray(value) ? value.map((item) => item.text).join(" / ") : value.text,
+          )
+          .join(" | "),
+      ),
+    };
+  };
+  const messagesOf = (query: string) => parseFql(query, own).errors.map((error) => error.message);
+
+  it("reads an environment attribute as the project's own, beside FQL's ENVIRONMENT", () => {
+    const varied = "FROM features\nWHERE key = 'checkout'\nFOR EACH environment ['web', 'ios']";
+    // Its values in its own column, and FQL's column of environments in capitals beside it
+    expect(runOwn(`${varied}\nENVIRONMENT *\nSELECT feature(key)`)).toEqual({
+      across: [],
+      headings: ["key", "environment", "ENVIRONMENT", "enabled"],
+      rows: [
+        "checkout | web | staging | Off",
+        "checkout | web | production | Off",
+        "checkout | ios | staging | On",
+        "checkout | ios | production | On",
+      ],
+    });
+    expect(runOwn(`${varied}\nENVIRONMENT *\nSELECT feature(key)\nPIVOT BY environment`)).toEqual({
+      across: ["web", "ios"],
+      headings: ["key", "environment", "enabled"],
+      rows: ["checkout | staging | Off / On", "checkout | production | Off / On"],
+    });
+    expect(runOwn(`${varied}\nENVIRONMENT *\nSELECT feature(key)\nPIVOT BY ENVIRONMENT`)).toEqual({
+      across: ["staging", "production"],
+      headings: ["key", "environment", "enabled"],
+      rows: ["checkout | web | Off / Off", "checkout | ios | On / On"],
+    });
+    // WHERE compares the attribute, since ENVIRONMENT chooses environments
+    expect(
+      runOwn(
+        "FROM features\nWHERE key = 'checkout' and environment = 'ios'\nFOR EACH environment ['web', 'ios']\nSELECT feature(key)",
+      ).rows,
+    ).toEqual(["checkout | ios | On"]);
+  });
+
+  it("reads a context attribute as the project's own, beside FQL's CONTEXT", () => {
+    // Only the attribute's values go across, and the other attribute's make the rows
+    expect(
+      runOwn(
+        "FROM features\nWHERE key = 'checkout'\nFOR EACH context ['modal', 'page'], country ['nl', 'de']\nSELECT feature(key)\nPIVOT BY context",
+      ),
+    ).toEqual({
+      across: ["modal", "page"],
+      headings: ["key", "country", "enabled"],
+      rows: ["checkout | nl | On / Off", "checkout | de | On / Off"],
+    });
+    expect(
+      runOwn(
+        "FROM features\nWHERE key = 'checkout'\nFOR EACH context ['modal', 'page'], [{ country: 'nl' } AS 'Dutch', { country: 'de' } AS 'German']\nSELECT feature(key)",
+      ),
+    ).toEqual({
+      across: [],
+      headings: ["key", "context", "CONTEXT", "enabled"],
+      rows: [
+        "checkout | modal | Dutch | On",
+        "checkout | modal | German | On",
+        "checkout | page | Dutch | Off",
+        "checkout | page | German | Off",
+      ],
+    });
+  });
+
+  it("reads an at attribute as the project's own, beside FQL's AT", () => {
+    expect(runOwn("FOR EACH at ['front', 'back']\nAT 10, 90\nSELECT feature('checkout')")).toEqual({
+      across: [],
+      headings: ["at", "AT", "checkout enabled"],
+      rows: ["front | 10 | On", "front | 90 | On", "back | 10 | Off", "back | 90 | Off"],
+    });
+    expect(runOwn("CONTEXT { at: 'front' }\nSELECT feature('checkout')").rows).toEqual([
+      "front | On",
+    ]);
+  });
+
+  it("keeps an attribute named as a property in a column of its own", () => {
+    const varied = "FROM features\nWHERE key = 'checkout'\nFOR EACH owner ['partner', 'direct']";
+    expect(runOwn(`${varied}\nSELECT key, owner AS Team, feature(key)`)).toEqual({
+      across: [],
+      headings: ["owner", "key", "Team", "enabled"],
+      rows: ["partner | checkout | growth-team | On", "direct | checkout | growth-team | Off"],
+    });
+    expect(runOwn(`${varied}\nSELECT feature(key)\nPIVOT BY owner`)).toEqual({
+      across: ["partner", "direct"],
+      headings: ["key", "enabled"],
+      rows: ["checkout | On / Off"],
+    });
+    // Where a bare name could be either, the query says so
+    expect(messagesOf(`${varied}\nSELECT key, owner, feature(key)`)).toEqual([
+      "owner is a property of these rows and an attribute FOR EACH varies, so two columns would be headed owner. Give the property a heading of its own, such as owner AS Owner.",
+    ]);
+    expect(
+      messagesOf(
+        "FROM features\nWHERE owner = 'partner'\nFOR EACH owner ['partner', 'direct']\nSELECT feature(key)",
+      ),
+    ).toEqual([
+      "owner is a property of these rows and an attribute FOR EACH varies, so WHERE cannot tell which it compares. FOR EACH already picks the attribute's values. To compare the property, write the contexts out, such as FOR EACH [{ owner: 'partner' }, OTHER].",
+    ]);
+  });
+
+  it("says how to write FQL's own words where a project has no such attribute", () => {
+    expect(
+      parseFql("FROM features\nWHERE environment = 'production'", project).errors[0]?.message,
+    ).toBe(
+      "environment is not an attribute of this project. Choose environments with ENVIRONMENT, such as ENVIRONMENT production.",
+    );
+    expect(
+      parseFql("FROM features\nENVIRONMENT *\nSELECT feature(key)\nORDER BY environment", project)
+        .errors[0]?.message,
+    ).toBe(
+      "environment is not an attribute of this project. FQL's own words are capitals, such as ORDER BY ENVIRONMENT.",
+    );
+    expect(
+      parseFql(
+        "FROM features\nENVIRONMENT *\nSELECT feature(key)\nORDER BY ENVIRONMENT, key",
+        project,
+      ).errors,
+    ).toEqual([]);
+    expect(
+      parseFql(
+        "FROM features\nENVIRONMENT *\nSELECT ENVIRONMENT, feature(key), count()\nGROUP BY ENVIRONMENT, feature(key)",
+        project,
+      ).errors,
+    ).toEqual([]);
   });
 });

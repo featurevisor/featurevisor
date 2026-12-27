@@ -1,3 +1,12 @@
+import { getComparisonReads } from "@featurevisor/expressions";
+import {
+  isNode,
+  mutateEntries,
+  nodeReads,
+  readSources,
+  walkSchemaNodes,
+  writtenReads,
+} from "./components/schemaNodes";
 import type { CatalogEntityType, DependencyCheck, DirectDependency } from "./types";
 
 /** One reference an entity authors, with where it sits and what it reads. */
@@ -79,19 +88,24 @@ export function collectAuthoredReferences(
       }
       if (!leaf || typeof leaf !== "object") return;
       const node = leaf as Record<string, unknown>;
-      if (typeof node.attribute === "string")
-        add("attribute", node.attribute.split(".")[0], location);
-      else if (typeof node.feature === "string")
-        add(
-          "feature",
-          node.feature,
-          typeof node.variable === "string"
-            ? joinUsageLocation([...parts, `variable ${node.variable}`], operators)
-            : location,
-          { condition: { ...node } },
-        );
-      else if (typeof node.variable === "string")
-        add("variable", node.variable, location, { condition: { ...node } });
+      // Both sides of a comparison, so what `valueFrom` reads is a reference too.
+      for (const read of getComparisonReads(node)) {
+        const check = {
+          condition: { ...node },
+          ...(read.side === "other" ? { side: "other" as const } : {}),
+        };
+        if (read.kind === "attribute") add("attribute", read.key.split(".")[0], location);
+        else if (read.kind === "feature")
+          add(
+            "feature",
+            read.key,
+            read.variable !== undefined
+              ? joinUsageLocation([...parts, `variable ${read.variable}`], operators)
+              : location,
+            check,
+          );
+        else if (read.kind === "variable") add("variable", read.key, location, check);
+      }
     });
   };
 
@@ -177,12 +191,67 @@ export function collectAuthoredReferences(
     }
   } else if (type === "segment") {
     addConditions(entity.conditions, ["conditions"]);
+  } else if (type === "schema") {
+    // What a schema's mutations and issues read, at any node and in the entries nested under
+    // others. A location says the list, the environment, the node ("at members[]") and the
+    // entry's key, so the Mutations and Issues tabs can be linked to its card.
+    // What a keyword, a default or an issue's param reads in place of a written value.
+    const addReads = (read: unknown, parts: Array<string | undefined>) => {
+      const location = joinUsageLocation(parts, []);
+      for (const { attribute, feature, variable } of readSources(read)) {
+        if (typeof attribute === "string") add("attribute", attribute.split(".")[0], location);
+        else if (typeof variable !== "string") continue;
+        else if (typeof feature === "string")
+          add("feature", feature, joinUsageLocation([...parts, `variable ${variable}`], []));
+        else add("variable", variable, location);
+      }
+    };
+    const visitEntries = (
+      entries: unknown,
+      nested: "mutations" | "issues",
+      parts: Array<string | undefined>,
+    ) => {
+      if (!Array.isArray(entries)) return;
+      entries.forEach((entry, index) => {
+        const row = isNode(entry) ? entry : {};
+        addConditions(row.conditions, [
+          ...parts,
+          typeof row.key === "string" ? row.key : `#${index + 1}`,
+        ]);
+        const named = [...parts, typeof row.key === "string" ? row.key : `#${index + 1}`];
+        for (const param of Object.values(isNode(row.params) ? row.params : {}))
+          addReads(param, named);
+        for (const [notation, value] of mutateEntries(row.mutate))
+          for (const read of writtenReads(notation, value)) addReads(read, named);
+        visitEntries(row[nested], nested, parts);
+      });
+    };
+    walkSchemaNodes(entity, (node, _fieldPath, cardPath) => {
+      const where = cardPath ? `at ${cardPath}` : undefined;
+      for (const { holder, read } of nodeReads(node)) addReads(read, ["rules", where, holder]);
+      for (const field of ["mutations", "issues"] as const)
+        for (const [environment, list] of byEnvironment(node[field]))
+          visitEntries(list, field, [field, environment, where]);
+    });
+    // The schema each environment embeds, whose rules, and so whose reads, it takes.
+    if (isNode(entity.embed)) {
+      for (const [environment, embedded] of Object.entries(entity.embed)) {
+        if (typeof embedded === "string" && embedded)
+          add("schema", embedded, joinUsageLocation(["embed", environment], []));
+      }
+    }
   }
 
   return references;
 }
 
-const REFERENCE_TYPE_ORDER: CatalogEntityType[] = ["feature", "variable", "segment", "attribute"];
+const REFERENCE_TYPE_ORDER: CatalogEntityType[] = [
+  "feature",
+  "variable",
+  "segment",
+  "attribute",
+  "schema",
+];
 
 export function compareReferences(
   left: { type: CatalogEntityType; key: string },

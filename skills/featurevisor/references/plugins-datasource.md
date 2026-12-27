@@ -114,6 +114,7 @@ The same calls exist for `Segment`, `Attribute`, `Schema`, `Variable` (global va
 | `listDatafiles()` / `readDatafile(opts)` / `writeDatafile(content, opts)`        | Generated datafiles                                                                                         |
 | `listHistoryEntries(entityType?, key?)` / `readCommit(hash, …)`                  | Git history of the project or one definition, of any kind from `feature` to `scenario`                      |
 | `getConfig()` / `getExtension()`                                                 | Active config and file extension for the configured parser                                                  |
+| `listQueries()` / `queryExists(key)` / `readQuery(key)`                          | Saved queries, read only ([catalog-query.md](catalog-query.md))                                             |
 | `listSets()` / `getSet()` / `forSet(set)`                                        | Sets projects. `forSet()` returns a datasource scoped to one set ([sets-promotions.md](sets-promotions.md)) |
 
 In a sets project a plugin that ignores `forSet()` will read the wrong tree. Scope explicitly, or accept `--set` and honour it.

@@ -1,0 +1,129 @@
+schema: teamInvites
+
+assertions:
+  - description: An admin invite needs a name
+    value:
+      invites:
+        - email: user-2@example.com
+          role: member
+        - email: user-3@example.com
+          role: admin
+    expectedIssues:
+      - path:
+          - invites
+          - 1
+          - name
+        code: required
+        mutation: adminInvite
+        message: teamInvites.name.required
+
+  - description: A free plan's form takes 1 to 5 people
+    context:
+      plan: free
+    value:
+      invites: []
+    expectedConstraints:
+      - path:
+          - invites
+        minItems: 1
+        maxItems: 5
+
+  - description: A paid plan's form takes up to 50
+    context:
+      plan: paid
+    value:
+      invites: []
+    expectedConstraints:
+      - path:
+          - invites
+        maxItems: 50
+
+  - description: A free plan invites ${{ people }} people at most
+    matrix:
+      people:
+        - 5
+    context:
+      plan: free
+    value:
+      invites:
+        - email: user-2@example.com
+          role: member
+        - email: user-3@example.com
+          role: member
+        - email: user-4@example.com
+          role: member
+        - email: user-5@example.com
+          role: member
+        - email: user-6@example.com
+          role: member
+        - email: user-7@example.com
+          role: member
+    expectedIssues:
+      - path:
+          - invites
+        code: maxItems
+        params:
+          maxItems: ${{ people }}
+
+  - description: An invite needs an email address and a role
+    value:
+      invites:
+        - {}
+
+    expectedIssues:
+      - path:
+          - invites
+          - 0
+          - email
+        code: required
+      - path:
+          - invites
+          - 0
+          - role
+        code: required
+
+  - description: An invite keeps its limits
+    value:
+      invites:
+        - email: user-2
+          role: owner
+    expectedIssues:
+      - path:
+          - invites
+          - 0
+          - email
+        code: pattern
+        message: errors.email.pattern
+      - path:
+          - invites
+          - 0
+          - role
+        code: enum
+
+  - description: A form nobody added a row to asks for one
+    value: {}
+    expectedIssues:
+      - path:
+          - invites
+        code: required
+        message: teamInvites.invites.minItems
+
+  - description: An empty list asks for one
+    value:
+      invites: []
+    expectedIssues:
+      - path:
+          - invites
+        code: minItems
+        message: teamInvites.invites.minItems
+
+  - description: The note is short
+    value:
+      invites:
+        - email: user-2@example.com
+          role: member
+      note: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    expectedIssues:
+      - path:
+          - note
+        code: maxLength

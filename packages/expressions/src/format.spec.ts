@@ -21,10 +21,43 @@ describe("formatExpression", () => {
     ).toBe("audiences.workspaceAdmins\nand permissions includesAny ['write', 'admin']");
   });
 
+  it("writes input(...) as it writes other reads, where the caller allows it", () => {
+    expect(
+      formatExpression(
+        "input('password')==input('confirmPassword')  and input('tag') in ['a','b']",
+        {
+          input: true,
+        },
+      ),
+    ).toBe("input('password') == input('confirmPassword')\nand input('tag') in ['a', 'b']");
+    expect(formatExpression("input('a') == input('b')")).toBeUndefined();
+  });
+
   it("keeps a single condition on one line", () => {
     expect(formatExpression("roles   notEmpty")).toBe("roles notEmpty");
-    expect(formatExpression("not (plan in ['free'])")).toBe("not plan in ['free']");
+    expect(formatExpression("not  plan in ['free']")).toBe("not plan in ['free']");
     expect(formatExpression("(netherlands)")).toBe("netherlands");
+  });
+
+  it("keeps parentheses written after not, which read the same tree", () => {
+    const kept = (source: string, formatted: string, options = {}) => {
+      expect(formatExpression(source, options)).toBe(formatted);
+      expect(compile(formatted, options).conditions).toEqual(compile(source, options).conditions);
+    };
+    kept("not (plan in ['free'])", "not (plan in ['free'])");
+    kept("not ( ( netherlands ) )", "not (netherlands)");
+    kept("not (not (country=='nl'))", "not (not (country == 'nl'))");
+    kept("not (country == 'nl') and plan == 'paid'", "not (country == 'nl')\nand plan == 'paid'");
+    kept("not (input('expiresAt') after today)", "not (input('expiresAt') after today)", {
+      input: true,
+    });
+    kept("not (input('end') after input('start'))", "not (input('end') after input('start'))", {
+      input: true,
+    });
+    // without them, not still applies to the whole condition after it
+    expect(compile("not input('end') after input('start')", { input: true }).conditions).toEqual(
+      compile("not (input('end') after input('start'))", { input: true }).conditions,
+    );
   });
 
   it("keeps a list of up to three items on its condition's line while the line fits", () => {
@@ -43,8 +76,11 @@ describe("formatExpression", () => {
         "\n",
       ),
     );
-    expect(formatExpression("not (age in [1, 2, 3, 4, 5])")).toBe(
+    expect(formatExpression("not age in [1, 2, 3, 4, 5]")).toBe(
       ["not age in [", "  1,", "  2,", "  3,", "  4,", "  5", "]"].join("\n"),
+    );
+    expect(formatExpression("not (age in [1, 2, 3, 4, 5])")).toBe(
+      ["not (age in [", "  1,", "  2,", "  3,", "  4,", "  5", "])"].join("\n"),
     );
   });
 
@@ -381,6 +417,31 @@ describe("treeToExpression", () => {
       ] as Conditions),
     ).toBeUndefined();
     expect(treeToExpression(["a", "plan = 'x'"])).toBeUndefined();
+  });
+
+  it("writes reads on the value side, and keeps ones that would build differently", () => {
+    const threshold = {
+      attribute: "cartTotal",
+      operator: "greaterThanOrEquals",
+      valueFrom: { variable: "plans", path: ["pro", "threshold"] },
+    };
+    expect(treeToExpression(["a", threshold] as Conditions)).toBe(
+      "a\nand cartTotal >= variable('plans').pro.threshold",
+    );
+    // A dotted path builds as the same list, so it is written the same way.
+    expect(
+      treeToExpression([
+        "a",
+        { ...threshold, valueFrom: { variable: "plans", path: "pro.threshold" } },
+      ] as Conditions),
+    ).toBe("a\nand cartTotal >= variable('plans').pro.threshold");
+    // A feature's variable written with `variable` first builds in another key order.
+    expect(
+      treeToExpression([
+        "a",
+        { ...threshold, valueFrom: { variable: "threshold", feature: "freeShipping" } },
+      ] as Conditions),
+    ).toBeUndefined();
   });
 
   it("keeps a tree whose comments have no condition to sit above", () => {

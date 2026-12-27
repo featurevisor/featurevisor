@@ -19,6 +19,8 @@ export type FeaturevisorDiagnosticCode =
   | "no_variations"
   | "condition_match_error"
   | "conditions_parse_error"
+  | "condition_unsupported"
+  | "condition_read_missing"
   | (string & {});
 
 export interface FeaturevisorDiagnostic {

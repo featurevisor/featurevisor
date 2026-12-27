@@ -1,0 +1,33 @@
+description: A household, whose two addresses share a schema and differ in a few rules
+
+tags:
+  - web
+
+type: object
+
+properties:
+  moving:
+    type: boolean
+  home:
+    schema: address
+    annotations:
+      title: Home
+  holiday:
+    schema: address
+
+required:
+  - home
+
+mutations:
+  - key: holidayRules
+    conditions: "*"
+    mutate:
+      properties.holiday.required:removeValue: city
+      properties.holiday.properties.country.enum:append: FR
+  - key: moving
+    conditions:
+      - input: moving
+        operator: equals
+        value: true
+    mutate:
+      properties.home.properties.city.minLength: 3

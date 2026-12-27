@@ -1,0 +1,3 @@
+description: The most a customer may pay up front, in cents
+
+type: integer

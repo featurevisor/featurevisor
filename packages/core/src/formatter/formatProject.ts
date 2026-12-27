@@ -95,6 +95,7 @@ const LIST_KEYS: Record<EntityType, (datasource: Datasource) => Promise<string[]
   target: (datasource) => datasource.listTargets(),
   test: (datasource) => datasource.listTests(),
   scenario: (datasource) => datasource.listScenarios(),
+  query: (datasource) => datasource.listQueries(),
 };
 
 function relative(filePath: string) {

@@ -9,7 +9,7 @@ import {
 } from "../metadata";
 import type { EntitySummary } from "../types";
 
-import { ANY_OTHER, formatValue, type Person } from "./engine";
+import { ANY_OTHER, formatValue, PLACE, type Person } from "./engine";
 
 /**
  * A Query report, as FQL describes it. Rows are definitions, features, global variables,
@@ -26,8 +26,6 @@ export const SUBJECTS: Record<string, Subject> = {
   segments: "segment",
   attributes: "attribute",
 };
-
-export type ReportLayout = "table" | "matrix";
 
 /**
  * An attribute the rows vary by. No values means the values the rows' conditions compare, plus
@@ -47,7 +45,7 @@ export interface ReportVary {
   labels?: Array<string | undefined>;
 }
 
-/** The attributes a VARY sets: its own, or every key its people name, in the order they appear */
+/** The attributes a FOR EACH item sets: its own, or every key its people name, in the order they appear */
 export function varyAttributes(vary: ReportVary): string[] {
   if (!vary.people) return [vary.attribute];
   const keys = new Set<string>();
@@ -117,9 +115,11 @@ export interface Report {
   group: ReportColumn[];
   sort: ReportSort[];
   limit?: number;
-  as: ReportLayout;
-  /** What a matrix puts across the top: `BY ENVIRONMENT` each environment, `BY CONTEXT` each context */
-  across?: "environment" | "context";
+  /**
+   * What PIVOT BY puts across the top: `environment` each environment, `context` each context,
+   * or an attribute FOR EACH varies, or `at`, each of its values. None is a table.
+   */
+  pivot?: string;
 }
 
 /** Whether a report reads what someone gets, so it needs datafiles and people */
@@ -157,6 +157,36 @@ export function readText(read: Read): string {
   if (read.kind === "variation") return `${call}.variation`;
   return `${call}${formatPath([read.variable, ...read.path])}`;
 }
+
+/**
+ * FQL's own environment as a column, named ENVIRONMENT in a query. Its name is one no attribute
+ * can have, so a project's own `environment` attribute keeps its name.
+ */
+export const ENVIRONMENT_COLUMN = "@environment";
+
+/**
+ * An attribute FOR EACH varies, shown in a column of its own when the rows have a property of
+ * the same name, so the column holds the attribute's values rather than the property's
+ */
+export const ATTRIBUTE_COLUMN = "@attribute:";
+
+/** A column's name as a heading shows it: FQL's own in lowercase, an attribute by its name */
+export const shownName = (name: string) =>
+  name === ENVIRONMENT_COLUMN
+    ? "environment"
+    : name === PLACE
+      ? "at"
+      : name.startsWith(ATTRIBUTE_COLUMN)
+        ? name.slice(ATTRIBUTE_COLUMN.length)
+        : name;
+
+/** A name as a query writes it, for messages: FQL's own environment and place in capitals */
+export const writtenName = (name: string) =>
+  name === ENVIRONMENT_COLUMN ? "ENVIRONMENT" : name === PLACE ? "AT" : shownName(name);
+
+/** Whether rows of these kinds have a property of this name, which a bare name then reads */
+export const isRowProperty = (name: string, subjects: Subject[]) =>
+  Boolean(propertyOf(name)?.subjects.some((subject) => subjects.includes(subject)));
 
 /** An expression as FQL writes it, the same however it was spaced, for matching SORT and GROUP */
 export function exprText(expr: Expr): string {
@@ -196,7 +226,7 @@ function readHeading(read: Read): Omit<Heading, "text"> & { words: string } {
 
 export function columnHeading(column: ReportColumn): Heading {
   const { expr } = column;
-  if (expr.kind === "property") return { text: column.alias ?? expr.name };
+  if (expr.kind === "property") return { text: column.alias ?? shownName(expr.name) };
   if (expr.kind === "count") return { text: column.alias ?? "count" };
   const { words, ...heading } = readHeading(expr.read);
   if (expr.kind === "read") return { ...heading, text: column.alias ?? words };
@@ -217,7 +247,7 @@ export interface ReportPerson {
   values: Record<string, unknown>;
   label: string;
   person: Person;
-  /** For each VARY list whose people `AS` names, this context's name in it, by its place in VARY */
+  /** For each FOR EACH list whose people `AS` names, this context's name in it, by its place */
   names?: Record<number, string>;
   /** CONTEXT's alone, with nothing varied, so a row's title leaves it out */
   base?: true;
@@ -226,8 +256,8 @@ export interface ReportPerson {
 const joined = (label: string, part: string) => (label ? `${label} · ${part}` : part);
 
 /** How one varied value reads in a context's name: `at 50` for a place in the rollout */
-const partOf = (attribute: string, value: unknown) =>
-  attribute === "at" ? `at ${formatValue(value)}` : formatValue(value);
+export const partOf = (attribute: string, value: unknown) =>
+  attribute === PLACE ? `at ${formatValue(value)}` : formatValue(value);
 
 /** The contexts a report evaluates for: CONTEXT's, or one per combination of the values varied */
 export function peopleOf(person: Person | undefined, vary: ReportVary[]): ReportPerson[] {
@@ -287,11 +317,11 @@ export function whoGetsThisQuery(
 ) {
   return [
     `FROM ${type === "feature" ? "features" : "variables"}`,
-    `WHERE key == ${quote(key)}`,
-    "VARY *",
+    `WHERE key = ${quote(key)}`,
+    "FOR EACH *",
     ...(environments.length ? [`ENVIRONMENT ${environments.join(", ")}`] : []),
     `SELECT ${type === "feature" ? "feature(key)" : "variable(key)"}`,
-    "AS MATRIX BY ENVIRONMENT",
+    "PIVOT BY ENVIRONMENT",
   ].join("\n");
 }
 
@@ -361,7 +391,8 @@ export const PROPERTIES: Record<string, Property> = {
   },
   status: {
     type: "text",
-    about: "production, other or disabled, as the list shows",
+    about:
+      "production, other or disabled, or enabled without environments, as lists show, counting what the features it depends on get",
     subjects: ["feature"],
     get: (entity) => entity.environmentStatus,
     order: ["production", "enabled", "other", "disabled"],

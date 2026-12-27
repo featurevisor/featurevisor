@@ -23,7 +23,7 @@ import type {
   Variation,
 } from "@featurevisor/types";
 
-import { containsExpression } from "@featurevisor/expressions";
+import { containsExpression, getComparisonReads } from "@featurevisor/expressions";
 import type { CustomParser } from "@featurevisor/parsers";
 
 import type { ProjectConfig } from "../config";
@@ -45,6 +45,7 @@ import { getCheckReferences } from "../tester/checks";
 import type { Plugin } from "../cli";
 import { applyCombinationToValue, getMatrixCombinations } from "../list/matrix";
 import { extractSchemaReferences } from "../utils/schemaReferences";
+import { getEmbeddedSchemas } from "../schemaNodes";
 import { classifyTestSpec } from "../datasource/testSpecs";
 import { conditionLeaves, definitionConditionLeaves } from "../utils/conditionReferences";
 import {
@@ -53,9 +54,13 @@ import {
   featureFlagNode,
   variableNode,
 } from "../datasource/dependencies";
+import { getTargetSchemaKeys, getTargetsSchemaKeys } from "../targeting";
 
 type ConflictPolicy = "source" | "destination" | "fail";
 type PromotionAuditFormat = "json" | "markdown";
+/** What promotion moves between sets. Saved queries stay in the set they were written for. */
+type PromotedType = Exclude<EntityType, "query">;
+
 type EntityValue =
   | Attribute
   | Segment
@@ -110,7 +115,7 @@ export interface PromoteProjectSetsResult {
     tags: string[];
     conflicts: ConflictPolicy;
   };
-  dependencies: Record<EntityType, number>;
+  dependencies: Record<PromotedType, number>;
   files: {
     created: string[];
     updated: string[];
@@ -601,7 +606,9 @@ function collectConditionDependencies(
 ) {
   for (const leaf of conditionLeaves(value)) {
     if (typeof leaf === "string") segments.add(leaf);
-    else if ("attribute" in leaf) attributes.add(leaf.attribute.split(".")[0]);
+    else
+      for (const read of getComparisonReads(leaf))
+        if (read.kind === "attribute") attributes.add(read.key.split(".")[0]);
   }
 }
 
@@ -622,7 +629,9 @@ function collectFeatureDependencies(
   );
   for (const leaf of definitionConditionLeaves(promotableFeature(feature))) {
     if (typeof leaf === "string") segmentKeys.add(leaf);
-    else if ("attribute" in leaf) attributeKeys.add(leaf.attribute.split(".")[0]);
+    else
+      for (const read of getComparisonReads(leaf))
+        if (read.kind === "attribute") attributeKeys.add(read.key.split(".")[0]);
   }
 }
 
@@ -1288,6 +1297,23 @@ async function getPromotionPlan(
       }
     }
 
+    // Schemas the selected tags or targets deliver, with every schema they reference.
+    if (tagSelectors.length > 0 || selectedTargets.length > 0) {
+      const byTargets =
+        selectedTargets.length > 0
+          ? new Set(getTargetsSchemaKeys(selectedTargets, schemaKeys, schemas))
+          : undefined;
+      const byTags =
+        tagSelectors.length > 0
+          ? new Set(getTargetSchemaKeys({ tags: { or: tagSelectors } }, schemaKeys, schemas))
+          : undefined;
+      for (const key of schemaKeys) {
+        if ((!byTargets || byTargets.has(key)) && (!byTags || byTags.has(key))) {
+          promotedSchemaKeys.add(key);
+        }
+      }
+    }
+
     const promotionGraph = await buildDependencyGraph(
       {
         listFeatures: async () => featureKeys,
@@ -1381,6 +1407,8 @@ async function getPromotionPlan(
 
     const beforeSize = promotedSchemaKeys.size;
     extractSchemaReferences(schema).forEach((key) => promotedSchemaKeys.add(key));
+    // A schema that embeds needs the schemas it embeds, or the next set fails lint.
+    getEmbeddedSchemas(schema).forEach((key) => promotedSchemaKeys.add(key));
 
     if (promotedSchemaKeys.size > beforeSize) {
       pendingSchemas.push(
@@ -1827,7 +1855,7 @@ function getEntityFilePath(
 ) {
   if (type === "scenario" && datasource) return datasource.getScenarioSourcePath(key);
   if (type === "test" && datasource) return datasource.getTestSourcePath(key);
-  const directories: Record<EntityType, string> = {
+  const directories: Record<PromotedType, string> = {
     attribute: projectConfig.attributesDirectoryPath,
     segment: projectConfig.segmentsDirectoryPath,
     feature: projectConfig.featuresDirectoryPath,

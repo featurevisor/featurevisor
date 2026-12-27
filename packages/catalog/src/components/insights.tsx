@@ -4,7 +4,9 @@ import { Link } from "react-router-dom";
 import { fetchEntityDetail } from "../api";
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import type { CatalogEntityType, EntityDetail, EntityReference } from "../types";
+import { OtherReadChip, toOtherRead } from "./conditionExpression";
 import { useEntityDependencies, useSummaryLookup } from "./dependencies";
+import { describeRead } from "./schemaNodes";
 import { CodeBlock, EntityChip, OverviewSection } from "./ui";
 
 export function countUsedBy(detail: EntityDetail) {
@@ -57,8 +59,8 @@ export function AttributeConditionValues(props: {
                     <td className="px-3 py-2 font-mono text-xs text-text">{entry.path}</td>
                     <td className="px-3 py-2 text-xs text-slate-500">{entry.operator}</td>
                     <td className="px-3 py-2">
-                      {entry.values.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
+                      {entry.values.length > 0 || entry.reads?.length ? (
+                        <div className="flex flex-wrap items-center gap-1">
                           {entry.values.map((value, index) =>
                             entry.users?.[index]?.length ? (
                               <button
@@ -91,6 +93,16 @@ export function AttributeConditionValues(props: {
                           {entry.moreValues ? (
                             <span className="text-xs text-faint">+{entry.moreValues} more</span>
                           ) : null}
+                          {(entry.reads || []).map((value, index) => {
+                            const read = toOtherRead(value);
+                            return read ? (
+                              <OtherReadChip
+                                key={`read-${index}`}
+                                read={read}
+                                setKey={props.setKey}
+                              />
+                            ) : null;
+                          })}
                         </div>
                       ) : (
                         <span className="text-xs text-faint">no value</span>
@@ -154,6 +166,34 @@ function collectSchemaRefs(schema: unknown, refs: Set<string>) {
   Object.values(node).forEach((value) => collectSchemaRefs(value, refs));
 }
 
+/** A value each `format` takes. */
+const FORMAT_EXAMPLES: Record<string, string> = {
+  date: "2026-01-01",
+  "date-time": "2026-01-01T00:00:00Z",
+  semver: "1.0.0",
+};
+
+/** A number near a node's lower bound, or its upper one, that keeps its other rules where it can. */
+function exampleNumber(node: SchemaNode): number {
+  const integer = node.type === "integer";
+  const step = integer ? Number(node.multipleOf) || 1 : 0;
+  const { minimum, exclusiveMinimum, exclusiveMaximum } = node;
+  if (typeof minimum === "number" || typeof exclusiveMinimum === "number") {
+    const low = Math.max(
+      typeof minimum === "number" ? minimum : -Infinity,
+      typeof exclusiveMinimum === "number" ? exclusiveMinimum : -Infinity,
+    );
+    const open = low === exclusiveMinimum;
+    if (!integer) return open ? low + 0.5 : low;
+    const first = Math.ceil(low / step) * step;
+    return open && first === low ? first + step : first;
+  }
+  const usual = integer ? step : 0.5;
+  return typeof exclusiveMaximum === "number" && usual >= exclusiveMaximum
+    ? exclusiveMaximum - usual
+    : usual;
+}
+
 /** A representative value for a schema: enums pick their first option, bounds their minimum. */
 export function generateSchemaExample(
   schema: unknown,
@@ -164,6 +204,13 @@ export function generateSchemaExample(
 
   const node = schema as SchemaNode;
 
+  // A schema file's own default and examples pass the field's rules, which lint checks, so either is a real value.
+  const annotations = node.annotations as { default?: unknown; examples?: unknown } | undefined;
+  // One that is read has no value until an application runs.
+  const isRead = node.type !== "object" && describeRead(annotations?.default) !== undefined;
+  if (annotations && "default" in annotations && !isRead) return annotations.default;
+  const examples = annotations?.examples;
+  if (Array.isArray(examples) && examples.length > 0) return examples[0];
   if ("const" in node) return node.const;
   if (Array.isArray(node.enum) && node.enum.length > 0) return node.enum[0];
   if (typeof node.schema === "string") {
@@ -171,20 +218,23 @@ export function generateSchemaExample(
     return referenced ? generateSchemaExample(referenced, resolve, depth + 1) : null;
   }
   if (Array.isArray(node.oneOf) && node.oneOf.length > 0) {
-    return generateSchemaExample(node.oneOf[0], resolve, depth + 1);
+    const branch = generateSchemaExample(node.oneOf[0], resolve, depth + 1);
+    if (!node.properties || !branch || typeof branch !== "object") return branch;
+    // The fields every variant shares, then those of the first one.
+    const shared = generateSchemaExample({ ...node, oneOf: undefined }, resolve, depth + 1);
+    return { ...(shared as object), ...branch };
   }
 
   switch (node.type) {
     case "string": {
-      if (node.format === "date-time") return "2026-01-01T00:00:00Z";
-      if (node.format === "semver") return "1.0.0";
+      const formatted = typeof node.format === "string" ? FORMAT_EXAMPLES[node.format] : undefined;
+      if (formatted) return formatted;
       const minLength = Number(node.minLength) || 0;
       return minLength > 7 ? "x".repeat(minLength) : "example";
     }
     case "integer":
-      return typeof node.minimum === "number" ? Math.ceil(node.minimum) : 1;
     case "number":
-      return typeof node.minimum === "number" ? node.minimum : 0.5;
+      return exampleNumber(node);
     case "boolean":
       return true;
     case "array": {
@@ -196,10 +246,10 @@ export function generateSchemaExample(
     case "object": {
       const properties = (node.properties || {}) as Record<string, unknown>;
       return Object.fromEntries(
-        Object.entries(properties).map(([key, value]) => [
-          key,
-          generateSchemaExample(value, resolve, depth + 1),
-        ]),
+        Object.entries(properties)
+          // What does not apply is never sent.
+          .filter(([, value]) => !(value as SchemaNode | null)?.excluded)
+          .map(([key, value]) => [key, generateSchemaExample(value, resolve, depth + 1)]),
       );
     }
     case "json":
@@ -259,7 +309,8 @@ export function SchemaExample(props: { schema: unknown; setKey?: string; title?:
     <OverviewSection title={props.title || "Example value"}>
       <CodeBlock value={example} />
       <p className="mt-1.5 text-xs text-faint">
-        Generated from the schema: first enum options, minimum bounds and one item per array.
+        Generated from the schema: its defaults and examples, first enum options, minimum bounds and
+        one item per array.
       </p>
     </OverviewSection>
   );

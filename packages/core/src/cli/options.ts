@@ -86,10 +86,6 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     assets: { type: "boolean", description: "copy Catalog UI assets" },
     noAssets: { type: "boolean", description: "skip copying Catalog UI assets" },
     hashRouter: { type: "boolean", description: "use hash based browser routes" },
-    withQuery: {
-      type: "boolean",
-      description: "link the Query page, in beta, from the sidebar and lists",
-    },
     testReport: {
       type: "string",
       description: "show results from a `featurevisor test --json` report file",
@@ -103,6 +99,37 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     ...setOption,
     from: { type: "string", description: "starting Git reference (or working-tree)" },
     to: { type: "string", description: "ending Git reference (or working-tree)" },
+    format: {
+      type: "string",
+      choices: ["text", "diff"],
+      description: "text (default), or diff for a diff code block that colours lines in a comment",
+    },
+    failOn: {
+      type: "string",
+      choices: ["widening"],
+      description:
+        "exit with 1 when a schema a target delivers may accept values it rejected before, after printing every change",
+    },
+  },
+  query: {
+    ...outputOptions,
+    ...setOption,
+    file: { type: "string", description: "read the FQL query from a file" },
+    key: { type: "string", description: "run a query kept in the project's queries directory" },
+    format: {
+      type: "string",
+      choices: ["text", "markdown", "csv"],
+      description:
+        "print a text table, a Markdown table for pull request comments, or CSV for spreadsheets",
+    },
+    exitCode: {
+      type: "boolean",
+      description: "exit with 1 when the query returns any rows",
+    },
+    maxEvaluations: {
+      type: "number",
+      description: "evaluations a query may run, 20000 by default",
+    },
   },
   evaluate: {
     ...outputOptions,
@@ -140,8 +167,19 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     tag: { type: "array", description: "include one or more feature or variable tags" },
     target: { type: "array", description: "include one or more feature or variable targets" },
     react: { type: "boolean", description: "generate React helpers" },
+    schemas: {
+      type: "boolean",
+      description: "generate a typed createSchemas, and typed schema hooks with --react",
+    },
+    environment: {
+      type: "string",
+      description:
+        "type schemas that vary by environment from this one, by default the one starting with prod",
+    },
     importSdkPath: { type: "string", hidden: true },
     importReactPath: { type: "string", hidden: true },
+    importSchemasPath: { type: "string", hidden: true },
+    importSchemasReactPath: { type: "string", hidden: true },
   },
   execute: {
     ...outputOptions,
@@ -185,6 +223,7 @@ const definitions: Record<string, CLIOptionDefinitions> = {
         "target",
         "test",
         "scenario",
+        "query",
       ],
     },
     keyPattern: { type: "string", description: "filter entity keys by regular expression" },
@@ -247,6 +286,7 @@ const definitions: Record<string, CLIOptionDefinitions> = {
         "variable",
         "test",
         "scenario",
+        "query",
       ],
     },
     keyPattern: { type: "string", description: "filter entity keys by regular expression" },
@@ -271,6 +311,12 @@ const definitions: Record<string, CLIOptionDefinitions> = {
       description: "emit the versioned test execution document",
       hidden: true,
     },
+    withSchemas: {
+      type: "boolean",
+      alias: "with-schemas",
+      description: "include schema specs in the test execution document, for runners that validate",
+      hidden: true,
+    },
     executionMetadata: {
       type: "boolean",
       description: "include test source and case identities",
@@ -279,17 +325,31 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     case: { type: "string", description: "select an exact expanded test case", hidden: true },
     ...outputOptions,
     ...setOption,
-    datafiles: { type: "boolean", description: "list built datafiles and their sizes" },
+    datafiles: {
+      type: "boolean",
+      description: "list built datafiles with their sizes, and what schemas add to them",
+    },
     features: { type: "boolean", description: "list features" },
     segments: { type: "boolean", description: "list segments" },
     schemas: { type: "boolean", description: "list reusable schemas" },
+    messages: {
+      type: "boolean",
+      description: "with --schemas, list every message they hold, and the params each may use",
+    },
     attributes: { type: "boolean", description: "list context attributes" },
     targets: { type: "boolean", description: "list build targets" },
+    queries: { type: "boolean", description: "list queries kept in the project" },
     variables: { type: "boolean", description: "list global variables" },
     tests: { type: "boolean", description: "list test specifications" },
     scenarios: { type: "boolean", description: "list authored scenario definitions" },
-    target: { type: "array", description: "filter features or variables by one or more targets" },
-    entityType: { type: "string", choices: ["feature", "segment", "variable", "scenario"] },
+    target: {
+      type: "array",
+      description: "filter features, variables or schemas by one or more targets",
+    },
+    entityType: {
+      type: "string",
+      choices: ["feature", "segment", "variable", "scenario", "schema"],
+    },
     applyMatrix: { type: "boolean", description: "expand test assertion matrices" },
     assertionPattern: { type: "string", description: "filter assertion descriptions" },
     keyPattern: { type: "string", description: "filter keys by regular expression" },
@@ -308,7 +368,10 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     },
     disabled: { type: "boolean", description: "filter disabled features, without environments" },
     enabled: { type: "boolean", description: "filter enabled features, without environments" },
-    tag: { type: "array", description: "filter features or variables by one or more tags" },
+    tag: {
+      type: "array",
+      description: "filter features, variables or schemas by one or more tags",
+    },
     owner: { type: "array", description: "filter definitions by one or more owners in metadata" },
     deadline: {
       type: "array",
@@ -350,7 +413,10 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     ...targetOption,
     keyPattern: { type: "string", description: "filter test keys by regular expression" },
     assertionPattern: { type: "string", description: "filter assertions by regular expression" },
-    entityType: { type: "string", choices: ["feature", "segment", "variable", "scenario"] },
+    entityType: {
+      type: "string",
+      choices: ["feature", "segment", "variable", "scenario", "schema"],
+    },
     onlyFailures: { type: "boolean" },
     quiet: { type: "boolean", description: "suppress SDK warnings" },
     showDatafile: { type: "boolean" },

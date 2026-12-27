@@ -1,0 +1,57 @@
+description: What a form reads beside each field. A schema names it in `annotationsSchema`, and a project changes it as it likes
+
+type: object
+
+properties:
+  input:
+    description: The kind of text input, such as which keyboard a phone shows
+    type: string
+    enum:
+      - text
+      - email
+      - tel
+      - url
+      - number
+      - decimal
+      - password
+      - newPassword
+      - oneTimeCode
+      - search
+      - multiline
+
+  autocomplete:
+    description: What the system may fill in, as HTML's autofill names it, such as `email` or `postal-code`
+    type: string
+
+  autocapitalize:
+    description: How text is capitalized while it is typed
+    type: string
+    enum:
+      - none
+      - words
+      - sentences
+      - characters
+
+  placeholder:
+    description: Text, or a translation key, shown in an empty field
+    type: string
+
+  help:
+    description: Text, or a translation key, shown beside the field
+    type: string
+
+  group:
+    description: The part of a long form the field belongs to
+    type: string
+
+  step:
+    description: The step of a wizard the field belongs to
+    type: string
+
+  rowTitle:
+    description: How a summary names a row of a list, such as `Guest {n}`
+    type: string
+
+  submitLabel:
+    description: Text, or a translation key, on the button that submits the form
+    type: string

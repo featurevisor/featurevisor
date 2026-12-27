@@ -1,5 +1,5 @@
 import type { Plugin } from "./cli";
-import { createCatalogPlugin } from "@featurevisor/catalog";
+import { createCatalogPlugin, createQueryPlugin } from "@featurevisor/catalog";
 
 import { initPlugin } from "../init";
 import { lintPlugin } from "../linter";
@@ -20,27 +20,10 @@ import { fmtPlugin } from "../formatter";
 import { migratePlugin } from "../migrate";
 import { convertPlugin } from "../convert";
 import { executePlugin } from "../instructions";
-import { getProjectSetExecutions } from "../sets";
-import { getTestInputFingerprint, getTestInputStatePaths } from "../tester/provenance";
-import {
-  getCatalogDatafiles,
-  getCatalogTargetMemberships,
-  reloadCatalogProject,
-  resolveCatalogOverrideValue,
-} from "../catalog";
+import { catalogRuntime } from "../catalogRuntime";
 
 // that do not require an existing project
 export const nonProjectPlugins: Plugin[] = [initPlugin];
-
-const catalogRuntime = {
-  getTestInputFingerprint,
-  getTestInputStatePaths,
-  getProjectSetExecutions,
-  getCatalogTargetMemberships,
-  getCatalogDatafiles,
-  reloadCatalogProject,
-  resolveOverrideValue: resolveCatalogOverrideValue,
-};
 
 // that require an existing Featurevisor project
 export const projectBasedPlugins: Plugin[] = [
@@ -62,6 +45,7 @@ export const projectBasedPlugins: Plugin[] = [
   convertPlugin,
   executePlugin,
   createCatalogPlugin(catalogRuntime),
+  createQueryPlugin(catalogRuntime),
 ];
 
 // that load the project themselves, since its configuration may not load yet

@@ -5,7 +5,7 @@ import { same } from "../rewrite/lines";
 import { isSpaced, nodeAt, pairOf, rootMap, seqOf, setKey, spaceItems } from "./documents";
 
 /**
- * Test specs in each shape. Feature, variable and scenario assertions name an environment
+ * Test specs in each shape. Feature, variable, schema and scenario assertions name an environment
  * when the project has environments, and so do segment assertions whose segment depends on
  * a feature or a variable. Children take their parent's environment, so only top level
  * assertions and a scenario's root change.
@@ -18,11 +18,12 @@ const MATRIX_KEY = "environment";
 const BEFORE_MATRIX = ["key", "description", "promotable"];
 const BEFORE_ENVIRONMENT = [...BEFORE_MATRIX, "matrix"];
 
-export type SpecKind = "feature" | "segment" | "variable" | "scenario";
+export type SpecKind = "schema" | "feature" | "segment" | "variable" | "scenario";
 
 export function specKind(value: unknown): SpecKind {
   const spec = (value || {}) as Record<string, unknown>;
-  for (const owner of ["feature", "segment", "variable"] as const) {
+  // In lint's order, since the first of these keys a spec has says what it is.
+  for (const owner of ["schema", "feature", "segment", "variable"] as const) {
     if (Object.prototype.hasOwnProperty.call(spec, owner)) return owner;
   }
   return "scenario";

@@ -124,4 +124,4 @@ conditions:
     value: nl
 ```
 
-`npx featurevisor list --segments --archived=true` lists archived segments. `npx featurevisor find-usage --unused-segments` finds active segments nothing active references. Archived ones are left out, and `find-usage` marks archived users with `(archived)`.
+`npx featurevisor list --segments --archived=true` lists archived segments. `npx featurevisor find-usage --unused-segments` finds active segments nothing active references, the conditions of schemas' mutations and issues included. Archived ones are left out, and `find-usage` marks archived users with `(archived)`.

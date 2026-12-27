@@ -22,8 +22,9 @@ import { EXPRESSION_LAYOUT, HOUSE_STYLE } from "../formatter/style";
  * the condition they sit above.
  */
 
-export type ConditionKind = "feature" | "segment" | "variable";
+export type ConditionKind = "feature" | "segment" | "variable" | "schema";
 
+/** The definitions fmt --simplify and promote write conditions in. */
 export const CONDITION_KINDS: string[] = ["feature", "segment", "variable"];
 
 /** What writing a definition's conditions another way did */

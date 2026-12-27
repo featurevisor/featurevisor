@@ -1,0 +1,20 @@
+description: Countries we sell to
+
+type: string
+
+enum:
+  - nl
+  - de
+  - be
+  - ch
+
+annotations:
+  options:
+    nl:
+      title: Netherlands
+    de:
+      title: Germany
+    be:
+      title: Belgium
+    ch:
+      title: Switzerland

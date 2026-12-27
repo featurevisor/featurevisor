@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shop</title>
+    <style>
+      body {
+        font: 16px/1.5 system-ui;
+        max-width: 36rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      nav [aria-current] {
+        font-weight: 600;
+      }
+      label,
+      legend {
+        font-weight: 600;
+      }
+      fieldset {
+        margin-bottom: 1rem;
+      }
+      form :is(input, select, textarea) {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        padding: 0.4rem;
+        font: inherit;
+      }
+      form input[type='checkbox'] {
+        width: auto;
+      }
+      form p {
+        min-height: 1.5rem;
+        margin: 0 0 0.5rem;
+      }
+      [aria-invalid='true'] ~ p,
+      [data-issue],
+      [role='alert'] {
+        color: #b00020;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

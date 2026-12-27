@@ -1,0 +1,36 @@
+description: Express shipping at checkout, offered from an order size each market sets
+
+tags:
+  - all
+  - checkout
+
+metadata:
+  owner: checkout-team
+
+bucketBy: userId
+
+variablesSchema:
+  minimumOrder:
+    description: The cart total from which express shipping is offered, in cents
+    type: integer
+    defaultValue: 2500
+
+rules:
+  staging:
+    - key: everyone
+      conditions: "*"
+      percentage: 100
+
+  production:
+    - key: netherlands
+      conditions:
+        - attribute: country
+          operator: equals
+          value: nl
+      percentage: 100
+      variables:
+        minimumOrder: 2000
+
+    - key: everyone
+      conditions: "*"
+      percentage: 100

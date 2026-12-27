@@ -14,24 +14,35 @@ import {
   useFullView,
 } from "../components/fullView";
 import { TOKEN_CLASSES } from "../components/trees";
-import { Badge, EmptyState, EntityKey, PageHeader } from "../components/ui";
+import { Badge, Button, EmptyState, EntityKey, PageHeader } from "../components/ui";
 import { getDeadlineClock } from "../metadata";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
 import type { CatalogIndex } from "../types";
-import type { Cell, Why } from "../query/engine";
+import { getComparedValues, type Cell, type Why } from "../query/engine";
 import {
   completeFql,
+  expectsMore,
+  matchLabel,
   type CompletionItem,
   type CompletionKind,
   type CompletionSource,
 } from "../query/complete";
+import { toCsv } from "../query/csv";
 import { FIRST_QUERY, examplesFor, type ExampleGroup, type ExampleSource } from "../query/examples";
-import { parseFql, type FqlError, type FqlProject } from "../query/fql";
-import { queryHash, queryOf, searchWithoutQuery } from "../query/link";
+import { parseFql, projectOf, type FqlError, type FqlProject } from "../query/fql";
+import {
+  queryHash,
+  queryOf,
+  savedQueryHash,
+  savedQueryKeyOf,
+  searchWithoutQuery,
+} from "../query/link";
+import { toMarkdown } from "../query/markdown";
 import { evaluates, type Report } from "../query/report";
+import { summaryOf } from "../query/summary";
 import { QueryCheatSheet } from "./QueryCheatSheet";
-import { KEYWORD_CLASS, highlight } from "./queryHighlight";
+import { KEYWORD_CLASS, highlight, markErrors } from "./queryHighlight";
 import {
   EVALUATION_LIMIT,
   datafileEnvironments,
@@ -50,10 +61,42 @@ const SCENARIO_PEOPLE = 40;
 
 type ScenarioPerson = NonNullable<CompletionSource["scenarios"]>[number];
 
+/**
+ * Each attribute's values the conditions compare, in the datafile a query reads unless it names
+ * environments: the last environment's, or the project's own. A query evaluating features has it
+ * loaded already, and one datafile, rather than each environment's, keeps a large project light.
+ */
+function useComparedValues(
+  wanted: boolean,
+  environment: string | null,
+  setKey: string | undefined,
+) {
+  const [values, setValues] = React.useState<Record<string, unknown[]>>();
+  React.useEffect(() => {
+    if (!wanted) return;
+    let active = true;
+    fetchDatafile(environment, setKey)
+      .then((datafile) => {
+        if (active) setValues(Object.fromEntries(getComparedValues([datafile])));
+      })
+      // Without datafiles, as from an older export, values are simply not offered
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [wanted, environment, setKey]);
+  return values;
+}
+
 /** Test scenarios' people: each scenario's context, and its place in the rollout */
-function useScenarioPeople(index: CatalogIndex | undefined, setKey: string | undefined) {
+function useScenarioPeople(
+  wanted: boolean,
+  index: CatalogIndex | undefined,
+  setKey: string | undefined,
+) {
   const [people, setPeople] = React.useState<ScenarioPerson[]>([]);
   React.useEffect(() => {
+    if (!wanted) return;
     const keys = (index?.entities.test || [])
       .filter((entity) => entity.testKind === "scenario")
       .slice(0, SCENARIO_PEOPLE)
@@ -88,7 +131,7 @@ function useScenarioPeople(index: CatalogIndex | undefined, setKey: string | und
     return () => {
       current = false;
     };
-  }, [index, setKey]);
+  }, [wanted, index, setKey]);
   return people;
 }
 
@@ -103,8 +146,11 @@ export function QueryPage() {
     () => manifest.projectConfig.environments || [],
     [manifest.projectConfig.environments],
   );
-  // The query lives after `#`, so a long one is never cut off on its way to a server
-  const written = queryOf(location) ?? FIRST_QUERY;
+  // The query lives after `#`, so a long one is never cut off on its way to a server. A link to a
+  // saved query names it by key instead, so it always opens the query as the project has it now.
+  const savedKey = queryOf(location) === null ? savedQueryKeyOf(location) : null;
+  const saved = savedKey ? index?.queries?.find((query) => query.key === savedKey) : undefined;
+  const written = queryOf(location) ?? saved?.query ?? FIRST_QUERY;
   const [draft, setDraft] = React.useState(written);
   const [ran, setRan] = React.useState(written);
   // The cheat sheet, and what to give focus back to once it closes
@@ -148,33 +194,38 @@ export function QueryPage() {
   const { expanded, open, close } = useFullView(FULL_VIEW_PARAM);
   const expandRef = React.useRef<HTMLButtonElement | null>(null);
   useFocusOnClose(expanded, () => expandRef.current?.focus());
-  // Runs as you type, once you pause
-  React.useEffect(() => {
-    if (draft === ran) return;
-    const timer = setTimeout(() => run(draft), 400);
-    return () => clearTimeout(timer);
-  }, [draft, ran, run]);
-
   // Names the query may read, checked once the index loads
   const project = React.useMemo<FqlProject>(
-    () =>
-      index
-        ? {
-            environments,
-            features: Object.fromEntries(
-              (index.entities.feature || []).map((entity) => [
-                entity.key,
-                entity.variableKeys || [],
-              ]),
-            ),
-            variables: (index.entities.variable || []).map((entity) => entity.key),
-            attributes: (index.entities.attribute || []).map((entity) => entity.key),
-          }
-        : { environments },
+    () => (index ? projectOf(index, environments) : { environments }),
     [index, environments],
   );
+  // Runs as you type, once you pause. A query that does not parse yet waits longer, and not at
+  // all while completions are open, since the next words often finish it: its errors would
+  // interrupt a thought. Cmd+Enter runs at once.
+  const [completing, setCompleting] = React.useState(false);
+  const draftParses = React.useMemo(
+    () => parseFql(draft, project).errors.length === 0,
+    [draft, project],
+  );
+  React.useEffect(() => {
+    if (draft === ran || (completing && !draftParses)) return;
+    const timer = setTimeout(() => run(draft), draftParses ? 400 : 1500);
+    return () => clearTimeout(timer);
+  }, [draft, ran, run, draftParses, completing]);
   const parsed = React.useMemo(() => parseFql(ran, project), [ran, project]);
-  const scenarios = useScenarioPeople(index, setKey);
+  // Errors are about the query that ran, so the editor marks them only while it shows that query
+  const marked = draft === ran ? parsed.errors : undefined;
+  const editorRef = React.useRef<HTMLTextAreaElement | null>(null);
+  // What completions offer beyond the index loads once the editor is first used: test scenarios'
+  // contexts, each in a storage block of its own, and the values conditions compare, from a
+  // datafile. Opening the page to read results fetches neither.
+  const [editorUsed, setEditorUsed] = React.useState(false);
+  const scenarios = useScenarioPeople(editorUsed, index, setKey);
+  const comparedValues = useComparedValues(
+    editorUsed,
+    environments.length ? environments[environments.length - 1] : null,
+    setKey,
+  );
   // Names the editor completes
   const completions = React.useMemo<CompletionSource>(() => {
     const entities = index?.entities;
@@ -197,9 +248,10 @@ export function QueryPage() {
       })),
       tags: [...new Set(definitions.flatMap((entity) => entity.tags || []))].sort(),
       owners: [...new Set(definitions.flatMap((entity) => entity.owners || []))].sort(),
+      values: comparedValues,
       scenarios,
     };
-  }, [index, environments, scenarios]);
+  }, [index, environments, scenarios, comparedValues]);
   // Examples name this project's own features, teams and attributes
   const exampleGroups = React.useMemo(() => {
     const entities = index?.entities;
@@ -248,6 +300,8 @@ export function QueryPage() {
   if (error) return <EmptyState title="Unable to load catalog index" description={error} />;
   if (!index) return null;
   const report = parsed.report || lastGood;
+  // A query that ran with errors keeps the last good one's results, dimmed and out of reach
+  const stale = !parsed.report;
   // Shown in one place at a time, so a report evaluates once
   const workspace = (
     <>
@@ -256,9 +310,29 @@ export function QueryPage() {
         onChange={setDraft}
         onRun={() => run(draft)}
         completions={completions}
+        onUse={() => setEditorUsed(true)}
+        onCompleting={setCompleting}
+        errors={marked}
+        textareaRef={editorRef}
       />
-      <Errors errors={parsed.errors} />
-      {report && <Results report={report} index={index} setKey={setKey} />}
+      <Errors
+        errors={parsed.errors}
+        outdated={!marked}
+        onSelect={
+          marked &&
+          ((error) => {
+            // Selects what the error is about, or puts the caret where something is missing
+            const textarea = editorRef.current;
+            textarea?.focus();
+            textarea?.setSelectionRange(error.start, error.end);
+          })
+        }
+      />
+      {report && (
+        <div className={`transition-opacity ${stale ? "opacity-40" : ""}`} inert={stale}>
+          <Results report={report} index={index} setKey={setKey} name={saved?.key} stale={stale} />
+        </div>
+      )}
     </>
   );
   // An example replaces what is typed, and runs at once
@@ -266,7 +340,53 @@ export function QueryPage() {
     setDraft(query);
     run(query);
   };
-  const examples = <ExamplesMenu groups={exampleGroups} onChoose={choose} />;
+  // Queries the project keeps, grouped by their namespace, each opened by its key
+  const namespace = manifest.projectConfig.namespaceCharacter || ".";
+  const savedGroups: MenuGroup[] = [];
+  for (const query of index.queries || []) {
+    const cut = query.key.lastIndexOf(namespace);
+    const section = cut === -1 ? "In this project" : query.key.slice(0, cut);
+    let group = savedGroups.find((candidate) => candidate.section === section);
+    if (!group) savedGroups.push((group = { section, examples: [] }));
+    group.examples.push({
+      key: query.key,
+      title: cut === -1 ? query.key : query.key.slice(cut + 1),
+      about: query.description || "",
+      query: query.query,
+    });
+  }
+  const openSaved = (key: string) => {
+    const { pathname, search } = where.current;
+    navigate(
+      { pathname, search: searchWithoutQuery(search), hash: savedQueryHash(key) },
+      {
+        replace: true,
+      },
+    );
+  };
+  // Saved comes first when the project keeps any, and is left out when it keeps none
+  const menus = (
+    <div className="flex items-center gap-2">
+      {savedGroups.length > 0 && (
+        <ExamplesMenu
+          label="Saved"
+          groups={savedGroups}
+          onChoose={(example) => example.key && openSaved(example.key)}
+        />
+      )}
+      <ExamplesMenu
+        label="Examples"
+        groups={exampleGroups}
+        onChoose={(example) => choose(example.query)}
+      />
+    </div>
+  );
+  // A link naming a saved query this set does not keep says so, above the query it shows instead
+  const missing = savedKey && !saved && (
+    <p role="status" className="text-sm text-muted">
+      No saved query called <code className="font-mono text-text">{savedKey}</code> in this project.
+    </p>
+  );
   const closeHelp = () => {
     setHelping(false);
     requestAnimationFrame(() => helpOpener.current?.focus());
@@ -290,17 +410,11 @@ export function QueryPage() {
     <div className="pb-8">
       <PageHeader
         title="Query"
-        // In beta, which a visit straight to /query sees too, without the sidebar's badge
-        titleAction={
-          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-3 tracking-wide text-slate-600">
-            Beta
-          </span>
-        }
         description="Ask the project a question in FQL: what is defined, who owns it, and what people get."
       />
       <div className="space-y-4 px-6">
         <div className="flex items-center justify-between gap-3">
-          {examples}
+          {menus}
           <div className="flex items-center gap-2">
             {help}
             <button
@@ -315,6 +429,7 @@ export function QueryPage() {
             </button>
           </div>
         </div>
+        {missing}
         {!expanded && workspace}
       </div>
       {expanded && (
@@ -326,7 +441,7 @@ export function QueryPage() {
         >
           <div className="h-full space-y-4 overflow-auto p-4">
             <div className="flex items-center justify-between gap-3">
-              {examples}
+              {menus}
               {help}
             </div>
             {workspace}
@@ -382,7 +497,15 @@ function menuPlace(button: HTMLElement) {
 }
 
 /** Questions ready to run, by what they are about */
-function ExamplesMenu(props: { groups: ExampleGroup[]; onChoose: (query: string) => void }) {
+/** An item of the Examples or Saved menu, a saved one with its key */
+type MenuItem = ExampleGroup["examples"][number] & { key?: string };
+type MenuGroup = { section: string; examples: MenuItem[] };
+
+function ExamplesMenu(props: {
+  label: string;
+  groups: MenuGroup[];
+  onChoose: (item: MenuItem) => void;
+}) {
   const [open, setOpen] = React.useState(false);
   const buttonRef = React.useRef<HTMLButtonElement | null>(null);
   const menuRef = React.useRef<HTMLDivElement | null>(null);
@@ -432,7 +555,7 @@ function ExamplesMenu(props: { groups: ExampleGroup[]; onChoose: (query: string)
         onClick={() => setOpen((current) => !current)}
         className="flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-300 bg-surface px-3 py-1 text-xs font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50"
       >
-        Examples
+        {props.label}
         <span aria-hidden="true" className="text-faint">
           ▾
         </span>
@@ -453,17 +576,19 @@ function ExamplesMenu(props: { groups: ExampleGroup[]; onChoose: (query: string)
                 </div>
                 {group.examples.map((example) => (
                   <button
-                    key={example.title}
+                    key={example.key ?? example.title}
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       setOpen(false);
-                      props.onChoose(example.query);
+                      props.onChoose(example);
                     }}
                     className="block w-full cursor-pointer px-3 py-1.5 text-left hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
                   >
                     <span className="block text-sm font-medium text-text">{example.title}</span>
-                    <span className="block text-xs text-muted">{example.about}</span>
+                    {example.about && (
+                      <span className="block text-xs text-muted">{example.about}</span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -477,6 +602,10 @@ function ExamplesMenu(props: { groups: ExampleGroup[]; onChoose: (query: string)
 
 const EDITOR_TEXT =
   "m-0 p-4 font-mono text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]";
+
+/** A wavy line under what an error is about, as editors mark them */
+const ERROR_MARK =
+  "underline decoration-rose-500 decoration-wavy decoration-[1.5px] underline-offset-[5px] [text-decoration-skip-ink:none]";
 
 /** How each kind of completion shows its label, as the editor colours the same words */
 const COMPLETION_CLASSES: Record<CompletionKind, string> = {
@@ -492,21 +621,54 @@ const COMPLETION_CLASSES: Record<CompletionKind, string> = {
 /** Characters that open completions as they are typed: names, the start of a key, or a read */
 const OPENS_COMPLETIONS = /^[\w'.{*]$/;
 
+/** Characters that open completions where the query waits for something (`expectsMore`) */
+const WAITS = /^[ ,([:]$/;
+
+/** The list's width, wide enough for a namespaced key and what it is */
+const COMPLETIONS_WIDTH = 384;
+
+/** A label with the letters typed marked, as the list matched them */
+function Matched(props: { label: string; typed: string }) {
+  const letters = new Set(matchLabel(props.typed, props.label)?.letters);
+  if (!letters.size) return <>{props.label}</>;
+  return (
+    <>
+      {props.label.split("").map((character, at) =>
+        letters.has(at) ? (
+          <span key={at} className="font-bold underline decoration-1 underline-offset-2">
+            {character}
+          </span>
+        ) : (
+          character
+        ),
+      )}
+    </>
+  );
+}
+
 /**
  * A plain text area over its own highlighted copy, so typing, selecting and the caret are the
- * browser's own while the text shows in colour. Completions open as names are typed, or with
- * Ctrl+Space, under where the text they complete starts.
+ * browser's own while the text shows in colour. Completions open as names are typed, where the
+ * query waits for something, or with Ctrl+Space, under where the text they complete starts.
  */
 function FqlEditor(props: {
   value: string;
   onChange: (value: string) => void;
   onRun: () => void;
   completions: CompletionSource;
+  /** The editor is focused or typed in, first of all, so what completions need can load */
+  onUse?: () => void;
+  /** Whether completions are showing, while which a query that does not parse waits to run */
+  onCompleting?: (showing: boolean) => void;
+  /** Errors in the query shown, each underlined where it is */
+  errors?: FqlError[];
+  textareaRef?: React.MutableRefObject<HTMLTextAreaElement | null>;
 }) {
-  const { value } = props;
-  const segments = React.useMemo(() => highlight(value), [value]);
+  const { value, errors } = props;
+  const segments = React.useMemo(() => markErrors(highlight(value), errors || []), [value, errors]);
   const boxRef = React.useRef<HTMLDivElement | null>(null);
-  const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const ownRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const textareaRef = props.textareaRef ?? ownRef;
   const markerRef = React.useRef<HTMLSpanElement | null>(null);
   const activeRef = React.useRef<HTMLLIElement | null>(null);
   const [caret, setCaret] = React.useState<number | null>(null);
@@ -515,6 +677,8 @@ function FqlEditor(props: {
   const [position, setPosition] = React.useState<{ top: number; left: number } | null>(null);
   // Where the caret goes once a chosen completion is in the text
   const pendingCaret = React.useRef<number | null>(null);
+  // Set while a completion goes in through the browser's editing, which reports it as typing
+  const accepting = React.useRef(false);
   const listId = React.useId();
 
   const completion = React.useMemo(
@@ -523,6 +687,10 @@ function FqlEditor(props: {
   );
   const items = completion?.items || [];
   const showing = items.length > 0 && position !== null;
+  const { onCompleting } = props;
+  React.useEffect(() => onCompleting?.(showing), [showing, onCompleting]);
+  // What is written of the item so far, whose letters the list marks in each label
+  const written = completion && caret !== null ? value.slice(completion.from, caret) : "";
 
   React.useLayoutEffect(() => {
     const marker = markerRef.current;
@@ -531,7 +699,7 @@ function FqlEditor(props: {
       setPosition(null);
       return;
     }
-    const width = 288;
+    const width = COMPLETIONS_WIDTH;
     setPosition({
       top: marker.offsetTop + marker.offsetHeight,
       left: Math.max(0, Math.min(marker.offsetLeft, box.clientWidth - width - 8)),
@@ -551,11 +719,40 @@ function FqlEditor(props: {
   }, [active, showing]);
 
   const accept = (item: CompletionItem) => {
-    if (!completion) return;
-    pendingCaret.current = completion.from + (item.cursor ?? item.insert.length);
+    const textarea = textareaRef.current;
+    if (!completion || !textarea) return;
+    let insert = item.insert;
+    let target = completion.from + (item.cursor ?? insert.length);
+    // A keyword's space is not doubled where one already follows, and the caret steps over it
+    if (
+      item.cursor === undefined &&
+      insert.endsWith(" ") &&
+      /\s/.test(value.charAt(completion.to))
+    ) {
+      insert = insert.slice(0, -1);
+      target = completion.from + insert.length + 1;
+    }
+    const next = value.slice(0, completion.from) + insert + value.slice(completion.to);
     setActive(0);
     setOpen(Boolean(item.chain));
-    props.onChange(value.slice(0, completion.from) + item.insert + value.slice(completion.to));
+    if (next === value) {
+      // Completing a word already written in full changes no text, so nothing later would move
+      // the caret. It moves now, rather than at the next keystroke.
+      textarea.setSelectionRange(target, target);
+      setCaret(target);
+      return;
+    }
+    pendingCaret.current = target;
+    // Through the browser's own editing, so Undo takes the completion back as it does typing
+    textarea.setSelectionRange(completion.from, completion.to);
+    accepting.current = true;
+    let inserted = false;
+    try {
+      inserted = document.execCommand("insertText", false, insert);
+    } finally {
+      accepting.current = false;
+    }
+    if (!inserted) props.onChange(next);
   };
 
   const caretOf = (textarea: HTMLTextAreaElement) =>
@@ -568,8 +765,16 @@ function FqlEditor(props: {
     >
       <pre aria-hidden="true" className={`${EDITOR_TEXT} pointer-events-none text-text`}>
         {segments.map((segment, index) =>
-          segment.className ? (
-            <span key={index} className={segment.className}>
+          segment.error && !segment.text ? (
+            // Where something is missing: a mark one character wide that takes no room
+            <span key={index} className={`absolute ${ERROR_MARK}`}>
+              {"\u00a0"}
+            </span>
+          ) : segment.className || segment.error ? (
+            <span
+              key={index}
+              className={[segment.className, segment.error && ERROR_MARK].filter(Boolean).join(" ")}
+            >
               {segment.text}
             </span>
           ) : (
@@ -593,18 +798,32 @@ function FqlEditor(props: {
         ref={textareaRef}
         value={value}
         onChange={(event) => {
-          const input = event.nativeEvent as InputEvent;
-          const typed = input.inputType === "insertText" ? input.data || "" : "";
-          if (OPENS_COMPLETIONS.test(typed.slice(-1))) setOpen(true);
-          else if (!input.inputType?.startsWith("delete")) setOpen(false);
-          setActive(0);
+          // A completion going in has set the list already
+          if (!accepting.current) {
+            // Typing starts afresh: a caret a completion meant to place no longer applies
+            pendingCaret.current = null;
+            const input = event.nativeEvent as InputEvent;
+            const typed = input.inputType === "insertText" ? input.data || "" : "";
+            const char = typed.slice(-1);
+            // A name, a quote or a read opens the list, and so does a space or bracket where
+            // the query waits for something particular, such as after WHERE or an operator
+            if (
+              OPENS_COMPLETIONS.test(char) ||
+              (WAITS.test(char) && expectsMore(event.target.value, event.target.selectionEnd ?? 0))
+            )
+              setOpen(true);
+            else if (!input.inputType?.startsWith("delete")) setOpen(false);
+            setActive(0);
+          }
           setCaret(caretOf(event.target));
           props.onChange(event.target.value);
         }}
         onSelect={(event) => setCaret(caretOf(event.currentTarget))}
         onMouseDown={() => setOpen(false)}
+        onFocus={props.onUse}
         onBlur={() => setOpen(false)}
         onKeyDown={(event) => {
+          props.onUse?.();
           if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
             event.preventDefault();
             setOpen(false);
@@ -650,8 +869,8 @@ function FqlEditor(props: {
           aria-label="Completions"
           // Keeps the caret in the text area while an item is clicked
           onMouseDown={(event) => event.preventDefault()}
-          className="absolute z-30 max-h-64 w-72 overflow-auto rounded-lg border border-border bg-surface py-1 text-xs shadow-lg"
-          style={{ top: position.top, left: position.left }}
+          className="absolute z-30 max-h-64 overflow-auto rounded-lg border border-border bg-surface py-1 text-xs shadow-lg"
+          style={{ top: position.top, left: position.left, width: COMPLETIONS_WIDTH }}
         >
           {items.map((item, index) => (
             <li
@@ -665,29 +884,54 @@ function FqlEditor(props: {
               className={`flex cursor-pointer items-baseline gap-3 px-3 py-1 ${index === active ? "bg-elevated" : ""}`}
             >
               <span className={`shrink-0 font-mono ${COMPLETION_CLASSES[item.kind]}`}>
-                {item.label}
+                <Matched label={item.label} typed={written} />
               </span>
               {item.detail && <span className="ml-auto truncate text-faint">{item.detail}</span>}
             </li>
           ))}
+          {completion?.more ? (
+            <li aria-hidden="true" className="px-3 py-1 text-faint">
+              {completion.more.toLocaleString()} more. Type to narrow them.
+            </li>
+          ) : null}
         </ul>
       )}
     </div>
   );
 }
 
-function Errors(props: { errors: FqlError[] }) {
+function Errors(props: {
+  errors: FqlError[];
+  /** The editor shows another query now, so these fade until it runs, as results do */
+  outdated?: boolean;
+  onSelect?: (error: FqlError) => void;
+}) {
   if (!props.errors.length) return null;
   return (
-    <ul className="space-y-1 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800">
-      {props.errors.map((error, index) => (
-        <li key={index}>
-          <span className="font-semibold">
-            Line {error.line}, column {error.column}:
-          </span>{" "}
-          {error.message}
-        </li>
-      ))}
+    <ul
+      className={`space-y-1 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800 transition-opacity ${props.outdated ? "opacity-50" : ""}`}
+    >
+      {props.errors.map((error, index) => {
+        const where = `Line ${error.line}, column ${error.column}:`;
+        return (
+          <li key={index}>
+            {/* Selects what the error is about in the editor, once it shows the query that ran */}
+            {props.onSelect ? (
+              <button
+                type="button"
+                onClick={() => props.onSelect!(error)}
+                title="Select it in the query"
+                className="cursor-pointer rounded-sm font-semibold underline decoration-rose-300 underline-offset-2 outline-none hover:decoration-rose-600 focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                {where}
+              </button>
+            ) : (
+              <span className="font-semibold">{where}</span>
+            )}{" "}
+            {error.message}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -731,8 +975,20 @@ function useDatafiles(wanted: Array<string | null>, setKey?: string) {
   return state.key === key ? state : { key, datafiles: undefined, error: undefined };
 }
 
-function Results(props: { report: Report; index: CatalogIndex; setKey?: string }) {
-  const { report, index, setKey } = props;
+/**
+ * Memoised, so typing in the editor never renders the rows again: its props change only when a
+ * query runs
+ */
+const Results = React.memo(function Results(props: {
+  report: Report;
+  index: CatalogIndex;
+  setKey?: string;
+  /** A saved query's key, which names a download */
+  name?: string;
+  /** The query that ran has errors, so these are the last good query's results */
+  stale?: boolean;
+}) {
+  const { report, index, setKey, stale } = props;
   const { manifest } = useCatalog();
   const hasEnvironments = Boolean(manifest.projectConfig.environments?.length);
   const wanted = evaluates(report) ? datafileEnvironments(report, hasEnvironments) : [];
@@ -747,8 +1003,12 @@ function Results(props: { report: Report; index: CatalogIndex; setKey?: string }
     [report, index, datafiles, hasEnvironments, clock],
   );
   const [why, setWhy] = React.useState<{ title: string; cell: Cell } | null>(null);
-  // A new report has new cells, so an open explanation would be about the old one
+  // A new report has new cells, so an open explanation would be about the old one, and errors
+  // in the query that ran leave it explaining results no longer current
   React.useEffect(() => setWhy(null), [report]);
+  React.useEffect(() => {
+    if (stale) setWhy(null);
+  }, [stale]);
 
   if (error) return <EmptyState title="Unable to evaluate" description={error} />;
   if (!result) return <p className="text-sm text-muted">Loading datafiles…</p>;
@@ -756,13 +1016,13 @@ function Results(props: { report: Report; index: CatalogIndex; setKey?: string }
     return (
       <EmptyState
         title={`${result.tooMany.toLocaleString()} evaluations is more than the page runs at once`}
-        description={`It runs up to ${EVALUATION_LIMIT.toLocaleString()}. Narrow the report with WHERE, fewer values, columns or environments.`}
+        description={`It runs up to ${EVALUATION_LIMIT.toLocaleString()}. Narrow the query with WHERE, fewer values, columns or environments.`}
       />
     );
   }
   return (
     <div className="space-y-3">
-      <Summary result={result} />
+      <Summary result={result} name={props.name} />
       {result.rows.length === 0 ? (
         <EmptyState title="Nothing matches" />
       ) : (
@@ -782,9 +1042,21 @@ function Results(props: { report: Report; index: CatalogIndex; setKey?: string }
       )}
     </div>
   );
+});
+
+/** Saves text as a file, as a link with `download` does */
+function download(fileName: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url));
 }
 
-function Summary(props: { result: Result }) {
+function Summary(props: { result: Result; name?: string }) {
   const { result } = props;
   const [copied, setCopied] = React.useState("");
   const copy = (what: string, text: string) =>
@@ -792,27 +1064,11 @@ function Summary(props: { result: Result }) {
       setCopied(what);
       setTimeout(() => setCopied(""), 1500);
     });
-  const grouped = result.columns.some((column) => column.column.expr.kind === "count");
-  const noun = grouped ? "group" : "row";
-  const shown =
-    result.rows.length < result.total
-      ? `${result.rows.length} of ${result.total} ${noun}s`
-      : `${result.total} ${noun}${result.total === 1 ? "" : "s"}`;
-  const { lenses } = result;
-  const lens = !result.evaluations
-    ? undefined
-    : lenses.has("audience")
-      ? lenses.has("context")
-        ? "Mixed: some cells describe audiences, others one context"
-        : "Audience: a share of everyone matching each row, as rollouts give it"
-      : lenses.has("context")
-        ? "One context: the exact answer for each row's context"
-        : "Exact: everyone matching each row gets the same value";
-  // Some answers are one context's and some are shares: say what CONTEXT lacks for the rest
-  const missing =
-    lenses.has("audience") && lenses.has("context") && result.missing.length
-      ? result.missing
-      : undefined;
+  // The CSV `query --format=csv` prints, after a byte order mark so a spreadsheet reads it as UTF-8.
+  // A saved query names the file by its key.
+  const downloadCsv = () =>
+    download(`${props.name ?? "query"}.csv`, `\uFEFF${toCsv(result)}\n`, "text/csv;charset=utf-8");
+  const { shown, lens, missing } = summaryOf(result);
 
   return (
     <div className="space-y-1">
@@ -841,6 +1097,13 @@ function Summary(props: { result: Result }) {
             onClick={() => copy("markdown", toMarkdown(result))}
           >
             {copied === "markdown" ? "Copied" : "Copy as Markdown"}
+          </button>
+          <button
+            type="button"
+            className="cursor-pointer font-medium text-muted hover:text-text"
+            onClick={downloadCsv}
+          >
+            Download CSV
           </button>
         </span>
       </div>
@@ -871,6 +1134,9 @@ function CodeList(props: { items: string[] }) {
 }
 
 const CELL_PLACEHOLDER = <span className="text-faint">—</span>;
+
+/** Rows a result shows at first, and how many more each frame adds once all are asked for */
+const RESULT_ROWS = 500;
 
 /** A property's value, as the lists show the same things */
 function ValueView(props: {
@@ -999,6 +1265,19 @@ function ResultTable(props: {
 }) {
   const { result } = props;
   const variations = variationsOf(result);
+  // The first rows at once, and the rest a chunk per frame once asked, so thousands of rows
+  // never block one task. Asking belongs to the result it was asked for.
+  const [asked, setAsked] = React.useState<{ result: Result; rows: number } | null>(null);
+  const shownRows = asked?.result === result ? asked.rows : RESULT_ROWS;
+  const growing = asked?.result === result && shownRows < result.rows.length;
+  React.useEffect(() => {
+    if (!growing) return;
+    const frame = window.requestAnimationFrame(() =>
+      React.startTransition(() => setAsked({ result, rows: shownRows + RESULT_ROWS })),
+    );
+    return () => window.cancelAnimationFrame(frame);
+  }, [growing, result, shownRows]);
+  const hidden = result.rows.length - shownRows;
   // A matrix splits each read into a column for each environment, or with BY CONTEXT each context
   const split = result.matrix && result.across.length > 1;
   const headingClass = (column: ResultColumn) =>
@@ -1058,7 +1337,7 @@ function ResultTable(props: {
           )}
         </thead>
         <tbody>
-          {result.rows.map((row) => (
+          {result.rows.slice(0, shownRows).map((row) => (
             <tr key={row.id} className="hover:bg-elevated/60">
               {result.columns.map((column, index) => {
                 const value = row.values[index];
@@ -1082,6 +1361,13 @@ function ResultTable(props: {
           ))}
         </tbody>
       </table>
+      {hidden > 0 && !growing && (
+        <div className="flex justify-center border-t border-border p-3">
+          <Button onClick={() => setAsked({ result, rows: shownRows + RESULT_ROWS })}>
+            Show all {result.rows.length.toLocaleString()} rows
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -1238,28 +1524,4 @@ function WhyPanel(props: { title: string; cell: Cell; why: Why; onClose: () => v
       </dl>
     </div>
   );
-}
-
-/** The rows as a Markdown table, what goes across a matrix's top each a column of its own */
-function toMarkdown(result: Result) {
-  const escape = (text: string) => text.replace(/\|/g, "\\|").replace(/\n/g, " ");
-  // Split as the table splits: only when more than one environment or context goes across
-  const split = result.matrix && result.across.length > 1;
-  const headings = result.columns.flatMap((column) =>
-    column.spread && split
-      ? result.across.map((label) => `${column.heading.text} (${label ?? "none"})`)
-      : [column.heading.text],
-  );
-  const line = (cells: string[]) => `| ${cells.map(escape).join(" | ")} |`;
-  return [
-    line(headings),
-    line(headings.map(() => "---")),
-    ...result.rows.map((row) =>
-      line(
-        row.values.flatMap((value) =>
-          (Array.isArray(value) ? value : [value]).map((item) => item.text),
-        ),
-      ),
-    ),
-  ].join("\n");
 }

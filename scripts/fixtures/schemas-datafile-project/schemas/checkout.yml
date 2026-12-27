@@ -1,0 +1,34 @@
+description: Checkout
+
+tags:
+  - web
+
+type: object
+
+properties:
+  billingCountry:
+    type: string
+  shippingCountry:
+    type: string
+  customsDescription:
+    type: string
+  password:
+    type: string
+  confirmPassword:
+    type: string
+  billing:
+    schema: address
+  shipping:
+    schema: address
+
+required:
+  - billingCountry
+
+mutations:
+  production:
+    - key: shipsAbroad
+      conditions: |
+        input('shippingCountry') != input('billingCountry')
+        and paying
+      mutate:
+        required:appendUnique: customsDescription

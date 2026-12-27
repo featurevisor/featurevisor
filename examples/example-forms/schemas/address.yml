@@ -1,0 +1,71 @@
+description: A postal address
+
+annotationsSchema:
+  schema: formAnnotations
+
+type: object
+
+properties:
+  country:
+    schema: country
+    annotations:
+      title: Country
+  street:
+    type: string
+    minLength: 2
+    trim: true
+    annotations:
+      title: Street and number
+      autocomplete: address-line1
+  postcode:
+    type: string
+    trim: true
+    annotations:
+      title: Postcode
+      autocomplete: postal-code
+  city:
+    type: string
+    trim: true
+    annotations:
+      title: City
+      autocomplete: address-level2
+
+required:
+  - country
+  - street
+  - postcode
+  - city
+
+annotations:
+  order:
+    - country
+    - street
+    - postcode
+    - city
+
+mutations:
+  - key: dutchPostcode
+    conditions: input('country') == 'nl'
+    mutate:
+      properties.postcode.pattern: ^[1-9][0-9]{3} ?[A-Z]{2}$
+      properties.postcode.messages:
+        pattern: Enter a postcode such as 1012 LG
+      annotations.order:
+        - country
+        - postcode
+        - street
+        - city
+
+  - key: germanPostcode
+    conditions: input('country') == 'de'
+    mutate:
+      properties.postcode.pattern: ^[0-9]{5}$
+      properties.postcode.messages:
+        pattern: Enter five digits, such as 10115
+
+  - key: fourDigitPostcode
+    conditions: input('country') in ['be', 'ch']
+    mutate:
+      properties.postcode.pattern: ^[1-9][0-9]{3}$
+      properties.postcode.messages:
+        pattern: Enter four digits, such as 8001

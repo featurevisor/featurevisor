@@ -1,0 +1,62 @@
+schema: companySettings
+
+assertions:
+  - description: A company needs a name and a support email
+    value: {}
+    expectedIssues:
+      - path:
+          - name
+        code: required
+      - path:
+          - supportEmail
+        code: required
+
+  - description: Emails are checked in billing too
+    value:
+      name: Acme
+      supportEmail: help@example.com
+      billing:
+        invoiceEmail: books
+    expectedIssues:
+      - path:
+          - billing
+          - invoiceEmail
+        code: pattern
+
+  - description: A viewer has no API limit
+    context:
+      role: viewer
+    value:
+      name: Acme
+      supportEmail: help@example.com
+    expectedExcluded:
+      - - apiRequests
+
+  - description: A member has no API limit
+    context:
+      role: member
+    value:
+      name: Acme
+      supportEmail: help@example.com
+    expectedExcluded:
+      - - apiRequests
+
+  - description: An admin has the API limit
+    context:
+      role: admin
+    value:
+      name: Acme
+      supportEmail: help@example.com
+    expectedExcluded: []
+
+  - description: The API limit has a maximum
+    context:
+      role: admin
+    value:
+      name: Acme
+      supportEmail: help@example.com
+      apiRequests: 10001
+    expectedIssues:
+      - path:
+          - apiRequests
+        code: maximum

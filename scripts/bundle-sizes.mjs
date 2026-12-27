@@ -10,13 +10,14 @@ import { build } from "vite";
 
 const rootDir = process.cwd();
 
+// A budget is Terser plus gzip bytes, about five percent above what the package measured when it
+// was set. Raise one deliberately, with the reason in the commit.
 const packages = [
   {
     name: "@featurevisor/sdk",
     entry: path.join(rootDir, "packages/sdk/src/index.ts"),
     fileName: "featurevisor-sdk",
-    // Terser plus gzip bytes. Raise deliberately, with the reason in the commit.
-    budget: 15_000,
+    budget: 18_850,
     external: [],
   },
   {
@@ -75,10 +76,34 @@ const packages = [
     external: ["@featurevisor/sdk", "signal-polyfill"],
   },
   {
+    name: "@featurevisor/schemas",
+    entry: path.join(rootDir, "packages/schemas/src/index.ts"),
+    fileName: "featurevisor-schemas",
+    budget: 32_900,
+    external: ["@featurevisor/sdk"],
+  },
+  {
+    name: "@featurevisor/schemas-react",
+    entry: path.join(rootDir, "packages/schemas-react/src/index.tsx"),
+    fileName: "featurevisor-schemas-react",
+    // The hooks alone, since applications install @featurevisor/schemas beside them.
+    budget: 7_300,
+    external: [
+      "react",
+      "react-dom",
+      "@featurevisor/sdk",
+      "@featurevisor/react",
+      "@featurevisor/schemas",
+      "@featurevisor/schemas/internal",
+    ],
+  },
+  {
     name: "@featurevisor/openfeature-provider-web",
     entry: path.join(rootDir, "packages/openfeature-provider-web/src/index.ts"),
     fileName: "featurevisor-openfeature-provider-web",
-    budget: 22_600,
+    // Bundles the SDK, so it keeps the SDK's own headroom: the SDK can grow to its
+    // budget before this one fails.
+    budget: 26_650,
     external: [
       // "@openfeature/web-sdk"
     ],

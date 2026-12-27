@@ -1,0 +1,18 @@
+description: A profile whose fields have no order, which come in name order by code point
+
+tags:
+  - web
+
+type: object
+
+properties:
+  zeta:
+    type: string
+  alpha:
+    type: string
+  Beta:
+    type: string
+  ｚ:
+    type: string
+  😀:
+    type: string

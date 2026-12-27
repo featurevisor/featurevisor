@@ -62,7 +62,7 @@ f.isEnabled('checkout', context)
 
 Attribute names and types must match the project's `attributes/`. Check with `npx featurevisor list --attributes --json` instead of guessing. The SDK does not validate context, so a wrong type silently fails to match.
 
-- **Timestamps** for `format: date-time` attributes: pass a `Date` or a full ISO 8601 string with a timezone, such as `'2026-11-28T10:00:00Z'`. A date only string makes `before` and `after` false.
+- **Timestamps** for `format: date-time` attributes: pass a `Date` or a full ISO 8601 string with a timezone, such as `'2026-11-28T10:00:00Z'`. A day alone, such as `'2026-11-28'`, reads as midnight UTC, so pass one only where days are compared with days.
 - **Versions**: pass strings such as `'5.5.0'`.
 - **Objects**: pass the object, such as `account: { seats: 60 }`, for dotted attribute paths such as `account.seats`.
 
@@ -112,7 +112,7 @@ f.getVariation('pricing', context, { defaultVariationValue: 'control' })
 f.getVariable('checkout', 'paymentMethods', context, { defaultVariableValue: ['card'] })
 ```
 
-Defaults are presence based: `""`, `0`, `false` and `null` are honoured as written. Do not write `getVariable(...) || 'x'`, which discards a deliberate `false` or `0`. Prefer `defaultValue`, `disabledValue` and `useDefaultWhenDisabled` in the project. Per call defaults are the application's safety net.
+Defaults are presence based: `""`, `0`, `false` and `null` are honoured as written. Do not write `getVariable(...) || 'x'`, which discards a deliberate `false` or `0`. Prefer `defaultValue`, `disabledValue` and `useDefaultWhenDisabled` in the project. Per call defaults are the application's safety net: a failed variation or variable returns the default too, whatever failed, a module, the evaluation or a dependency cycle, and `evaluateVariation` and `evaluateVariable` carry it with `reason: 'error'`.
 
 ### Several at once
 
@@ -209,9 +209,10 @@ setInterval(async () => {
 ## Events
 
 ```js
-const unsubscribe = f.on('datafile_set', ({ revision, previousRevision, revisionChanged, features, variables, replaced }) => {
+const unsubscribe = f.on('datafile_set', ({ revision, previousRevision, revisionChanged, features, variables, segments, sections, replaced }) => {
   // features and variables list everything whose result may have changed,
-  // including through segments, conditions and compositions
+  // including through segments, conditions and compositions.
+  // sections lists changed entries of other sections by hash, such as { schemas: ['signUp'] }
 })
 
 f.on('context_set', ({ context, replaced }) => {})
@@ -332,6 +333,8 @@ f.setLogLevel('warn')
 A throwing diagnostic handler never breaks evaluation. Codes worth knowing:
 
 - `deprecated_feature` and `deprecated_variable`: something deprecated is still read, at `warn` level. A feature variable's details include `featureKey`, a global variable's do not.
+- `condition_unsupported`: conditions holding something this SDK does not know, such as an operator or a key a newer CLI writes. It is reported at warn level once per definition per datafile load, with details `{ entityType, entityKey, construct, featurevisorVersion }`, and the whole selector returns false, even under `not`.
+- `condition_read_missing`: at debug level only, a comparison whose `valueFrom` found one side missing, with details `{ condition, side }`.
 - `conditions_parse_error`: malformed stringified selector JSON in the datafile. It is reported at error level once per selector per datafile load, on first read for v4 datafiles and during `setDatafile()` for v3 datafiles, with details `{ conditions: raw, entityType, entityKey }` where `entityType` is `'feature'`, `'segment'` or `'variable'`. The whole selector returns false, even under `not` or when it references a malformed segment, and other entities keep working. Replacing an entity lets its diagnostic fire again. Retained entities do not repeat it.
 - `evaluation_error`: a dependency cycle or too deep a chain. The getter returns `false` or `null` with reason `error`.
 
@@ -349,6 +352,9 @@ const myModule = {
   afterEvaluation(evaluation, options) {
     return evaluation // always return it
   },
+  observeEvaluation(evaluation, { source, context }) {
+    // sees the final answer once, cannot change it
+  },
   bucketKey({ featureKey, context, bucketBy, bucketKey }) {
     return bucketKey
   },
@@ -363,9 +369,12 @@ const f = createFeaturevisor({ modules: [myModule] })
 const remove = f.addModule(myModule)
 ```
 
-- `beforeEvaluation` and `afterEvaluation` run for feature and global variable evaluations. A variable evaluation without `featureKey` is a global variable.
-- **Always return** the options or evaluation from every branch. Returning nothing turns every flag off.
-- Dependency reads from conditions arrive with `options.dependencyPurpose === 'condition'` and `dependencyOf`. Skip them when recording exposure. Reads for a composition arrive with `'composition'` and are real exposures.
+- `beforeEvaluation`, `afterEvaluation` and `observeEvaluation` run for feature and global variable evaluations. Every evaluation has `type` and `key`, the feature's or the global variable's. A variable evaluation without `featureKey` is a global variable.
+- They also run when a schema validates, with `type === 'schema'` and the schema's `key` instead of a `featureKey`, and the evaluation's `reason` is `valid`, `invalid`, `schema_not_found` or `error`, with `details` holding `valid`, `hash` and `issues` by path and code. Check `type` before reading or changing anything else, and type stored options as `EvaluationOptions | PackageEvaluationOptions`.
+- `observeEvaluation` is where to record what users got: it sees each answer the caller gets once, errors included, after `afterEvaluation`. `source` is `application`, `dependency` when another evaluation asked for it, or `bulk` for `getFeatureEvaluations` and `getVariableEvaluations`. What it returns is ignored, and an error it throws is reported once per module and revision as `module_observer_error`. It gets no `dependencyPurpose`, so a tracker that counts variations consumed through compositions acts in `afterEvaluation` instead ([tracking.md](tracking.md)).
+- **Always return** the options or evaluation from every branch, a new object to change one rather than writing into it. Returning nothing fails the evaluation, as throwing does, with an error naming the module: flags read `false`, and variations and variables the call's default or `null`.
+- Dependency reads from conditions arrive with `options.dependencyPurpose === 'condition'` and `dependencyOf`. Skip them when recording exposure. Reads for a composition arrive with `'composition'` and are real exposures. A schema's conditions arrive with `dependencyOf: { type: 'schema', key: 'signUp' }`: `type` is a package's own, or the asking module's name, and `key` the package's entry.
+- **Package evaluations** (experimental, for package authors only, never applications): `setup(api)` gets `getEntry(section, key)` and `getEntryKeys(section)` for a datafile section such as `schemas`, read only, `matchConditions(conditions, context, { type, key, readers })`, where `readers` answer leaves only the package knows, such as `{ input: (path) => ... }`, and `valueFrom: { input: 'email' }` compares two reads, as `valueFrom` with an attribute or a variable does through the SDK, and `evaluate({ type, key, context }, callback)` and `read` with the same arguments, which run every module's `beforeEvaluation` and then `callback(scope)` with `scope.context` and `scope.matchConditions` in one dependency session. `evaluate` answers: the callback returns `{ reason, details }`, and the evaluation goes through `afterEvaluation` and `observeEvaluation`. `read` returns the callback's result as it is, for what answers nothing on its own. The callback must be synchronous, since the session ends when it returns.
 - `bucketKey` and `bucketValue` apply to features only. Global variables are never bucketed.
 
 `await f.close()` removes listeners and closes modules when the application shuts down.

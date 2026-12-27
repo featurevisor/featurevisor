@@ -44,6 +44,13 @@ same way, through `npm test` or `node --no-maglev ../../node_modules/jest/bin/je
   `make test-catalog-browser`.
 - packages/signals holds the reactive engine the React and Vue hooks and
   composables build on. They have no other way to update.
+- packages/schemas holds `@featurevisor/schemas`, which validates data against
+  the schemas targets deliver. The SDK carries them, as a datafile section
+  its modules read with `getEntry`, and answers the conditions of their
+  mutations and issues through the module API's `matchConditions`. Core
+  resolves environments at build time and runs schema specs with the package,
+  and Core's lint and the package must agree on every rule.
+  `conformance/schemas-validation.json` holds the portable cases.
 - Instructions, JSON requests that read and change definitions all or
   nothing, live in packages/core/src/instructions, with their types in
   packages/types. `featurevisor execute` runs them, and they write files

@@ -1,0 +1,17 @@
+description: The oldest app version still supported
+
+tags:
+  - all
+
+metadata:
+  owner: platform-team
+
+type: string
+
+defaultValue: 5.5.0
+
+overrides:
+  staging:
+    - key: staging
+      conditions: "*"
+      value: 5.6.0

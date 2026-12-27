@@ -1,0 +1,445 @@
+{
+  "kind": "featurevisor.sdk-observations",
+  "schemaVersion": 1,
+  "description": "The evaluation contract: every evaluation runs beforeEvaluation, the evaluation, afterEvaluation and observeEvaluation once each. Each case lists what an observer sees, in order, and the answers and diagnostics around it.",
+  "datafile": {
+    "schemaVersion": "4",
+    "revision": "1",
+    "segments": {},
+    "features": {
+      "paid": {
+        "hash": "paid-1",
+        "bucketBy": "userId",
+        "traffic": [{ "key": "everyone", "conditions": "*", "percentage": 100000 }]
+      },
+      "plain": {
+        "hash": "plain-1",
+        "bucketBy": "userId",
+        "variations": [{ "value": "control" }, { "value": "treatment" }],
+        "variablesSchema": { "limit": { "type": "integer", "defaultValue": 5 } },
+        "traffic": [
+          {
+            "key": "everyone",
+            "conditions": "*",
+            "percentage": 100000,
+            "allocation": [{ "variation": "treatment", "range": [0, 100000] }]
+          }
+        ]
+      },
+      "checkout": {
+        "hash": "checkout-1",
+        "bucketBy": "userId",
+        "traffic": [
+          { "key": "paying", "conditions": [{ "feature": "paid" }], "percentage": 100000 }
+        ]
+      },
+      "beta": {
+        "hash": "beta-1",
+        "bucketBy": "userId",
+        "traffic": [
+          {
+            "key": "light",
+            "conditions": [{ "variable": "theme", "operator": "equals", "value": "light" }],
+            "percentage": 100000
+          }
+        ]
+      },
+      "twice": {
+        "hash": "twice-1",
+        "bucketBy": "userId",
+        "traffic": [
+          {
+            "key": "dutch",
+            "conditions": [
+              { "feature": "paid" },
+              { "attribute": "country", "operator": "equals", "value": "nl" }
+            ],
+            "percentage": 100000
+          },
+          { "key": "paying", "conditions": [{ "feature": "paid" }], "percentage": 100000 }
+        ]
+      },
+      "loop": {
+        "hash": "loop-1",
+        "bucketBy": "userId",
+        "traffic": [{ "key": "self", "conditions": [{ "feature": "loop" }], "percentage": 100000 }]
+      }
+    },
+    "variables": {
+      "theme": { "hash": "theme-1", "type": "string", "defaultValue": "light" }
+    },
+    "tests": {
+      "first": { "value": 1 }
+    }
+  },
+  "context": { "userId": "user-1" },
+  "cases": [
+    {
+      "name": "every getter's application read is observed once, with its key",
+      "calls": [
+        { "method": "isEnabled", "args": ["paid"], "value": true },
+        { "method": "getVariation", "args": ["plain"], "value": "treatment" },
+        { "method": "getVariable", "args": ["plain", "limit"], "value": 5 },
+        { "method": "getVariable", "args": ["theme"], "value": "light" },
+        { "method": "isEnabled", "args": ["missing"], "value": false }
+      ],
+      "observations": [
+        { "type": "flag", "key": "paid", "source": "application", "reason": "rule", "value": true },
+        {
+          "type": "variation",
+          "key": "plain",
+          "source": "application",
+          "reason": "allocated",
+          "value": "treatment"
+        },
+        {
+          "type": "variable",
+          "key": "plain",
+          "source": "application",
+          "reason": "variable_default",
+          "value": 5
+        },
+        {
+          "type": "variable",
+          "key": "theme",
+          "source": "application",
+          "reason": "variable_default",
+          "value": "light"
+        },
+        { "type": "flag", "key": "missing", "source": "application", "reason": "feature_not_found" }
+      ]
+    },
+    {
+      "name": "a dependency is observed as its own evaluation, before the one that asked for it",
+      "calls": [
+        { "method": "isEnabled", "args": ["checkout"], "value": true },
+        { "method": "isEnabled", "args": ["beta"], "value": true }
+      ],
+      "observations": [
+        { "type": "flag", "key": "paid", "source": "dependency", "reason": "rule", "value": true },
+        {
+          "type": "flag",
+          "key": "checkout",
+          "source": "application",
+          "reason": "rule",
+          "value": true
+        },
+        {
+          "type": "variable",
+          "key": "theme",
+          "source": "dependency",
+          "reason": "variable_default",
+          "value": "light"
+        },
+        { "type": "flag", "key": "beta", "source": "application", "reason": "rule", "value": true }
+      ]
+    },
+    {
+      "name": "a dependency read twice in one evaluation is observed once",
+      "calls": [
+        { "method": "isEnabled", "args": ["twice"], "value": true },
+        {
+          "method": "evaluate",
+          "entry": {
+            "type": "test",
+            "key": "first",
+            "conditions": [{ "feature": "paid" }],
+            "catch": true,
+            "then": [{ "feature": "paid" }]
+          },
+          "value": {
+            "type": "test",
+            "key": "first",
+            "reason": "answered",
+            "details": { "matched": true }
+          }
+        }
+      ],
+      "observations": [
+        { "type": "flag", "key": "paid", "source": "dependency", "reason": "rule", "value": true },
+        {
+          "type": "flag",
+          "key": "twice",
+          "source": "application",
+          "reason": "rule",
+          "value": true
+        },
+        { "type": "flag", "key": "paid", "source": "dependency", "reason": "rule", "value": true },
+        {
+          "type": "test",
+          "key": "first",
+          "source": "application",
+          "reason": "answered",
+          "value": { "matched": true }
+        }
+      ]
+    },
+    {
+      "name": "getFeatureEvaluations and getVariableEvaluations are bulk reads, a child's included, and a child's other reads are application reads",
+      "calls": [
+        { "method": "getFeatureEvaluations", "args": [{}, ["paid"]] },
+        { "method": "getVariableEvaluations", "args": [{}, ["theme"]] },
+        { "method": "isEnabled", "args": ["paid"], "child": { "userId": "user-2" }, "value": true },
+        {
+          "method": "getFeatureEvaluations",
+          "args": [{}, ["paid"]],
+          "child": { "userId": "user-2" }
+        },
+        {
+          "method": "getVariableEvaluations",
+          "args": [{}, ["theme"]],
+          "child": { "userId": "user-2" }
+        }
+      ],
+      "observations": [
+        { "type": "flag", "key": "paid", "source": "bulk", "reason": "rule", "value": true },
+        {
+          "type": "variable",
+          "key": "theme",
+          "source": "bulk",
+          "reason": "variable_default",
+          "value": "light"
+        },
+        { "type": "flag", "key": "paid", "source": "application", "reason": "rule", "value": true },
+        { "type": "flag", "key": "paid", "source": "bulk", "reason": "rule", "value": true },
+        {
+          "type": "variable",
+          "key": "theme",
+          "source": "bulk",
+          "reason": "variable_default",
+          "value": "light"
+        }
+      ]
+    },
+    {
+      "name": "an observer sees what afterEvaluation returned, and an error, which afterEvaluation never gets",
+      "modules": [
+        { "beforeEvaluation": { "throwFor": { "type": "flag", "key": "plain" } } },
+        { "afterEvaluation": { "type": "flag", "set": { "enabled": false } } }
+      ],
+      "calls": [
+        { "method": "isEnabled", "args": ["paid"], "value": false },
+        { "method": "isEnabled", "args": ["plain"], "value": false }
+      ],
+      "observations": [
+        {
+          "type": "flag",
+          "key": "paid",
+          "source": "application",
+          "reason": "rule",
+          "value": false
+        },
+        { "type": "flag", "key": "plain", "source": "application", "reason": "error" }
+      ],
+      "afterEvaluation": [{ "type": "flag", "key": "paid" }],
+      "diagnostics": ["evaluation_error"]
+    },
+    {
+      "name": "an observer cannot change an answer, and one that throws is reported once per module and revision",
+      "modules": [{ "observeEvaluation": { "throws": true } }],
+      "calls": [
+        { "method": "isEnabled", "args": ["paid"], "value": true },
+        { "method": "isEnabled", "args": ["paid"], "value": true },
+        { "method": "setDatafile", "revision": "2" },
+        { "method": "isEnabled", "args": ["paid"], "value": true }
+      ],
+      "observations": [
+        { "type": "flag", "key": "paid", "source": "application", "reason": "rule", "value": true },
+        { "type": "flag", "key": "paid", "source": "application", "reason": "rule", "value": true },
+        { "type": "flag", "key": "paid", "source": "application", "reason": "rule", "value": true }
+      ],
+      "diagnostics": ["module_observer_error", "module_observer_error"]
+    },
+    {
+      "name": "evaluate answers through every phase, with what its conditions read observed first",
+      "modules": [{ "beforeEvaluation": { "context": { "region": "eu" } } }],
+      "observeContext": ["region"],
+      "calls": [
+        {
+          "method": "evaluate",
+          "entry": { "type": "test", "key": "first", "conditions": [{ "feature": "paid" }] },
+          "value": {
+            "type": "test",
+            "key": "first",
+            "reason": "answered",
+            "details": { "matched": true, "region": "eu" }
+          }
+        }
+      ],
+      "observations": [
+        {
+          "type": "flag",
+          "key": "paid",
+          "source": "dependency",
+          "reason": "rule",
+          "value": true,
+          "context": { "region": "eu" }
+        },
+        {
+          "type": "test",
+          "key": "first",
+          "source": "application",
+          "reason": "answered",
+          "value": { "matched": true, "region": "eu" },
+          "context": { "region": "eu" }
+        }
+      ],
+      "afterEvaluation": [
+        { "type": "flag", "key": "paid" },
+        { "type": "test", "key": "first" }
+      ]
+    },
+    {
+      "name": "a failed dependency fails evaluate's answer once, even when the callback catches it",
+      "calls": [
+        {
+          "method": "evaluate",
+          "entry": {
+            "type": "test",
+            "key": "first",
+            "conditions": [{ "feature": "loop" }],
+            "catch": true,
+            "then": "*"
+          },
+          "value": { "type": "test", "key": "first", "reason": "error" }
+        }
+      ],
+      "observations": [
+        { "type": "test", "key": "first", "source": "application", "reason": "error" }
+      ],
+      "diagnostics": ["evaluation_error"]
+    },
+    {
+      "name": "a failed evaluation is named and observed as a successful one would be: by the feature a module redirected to, with the context after every beforeEvaluation",
+      "modules": [
+        { "beforeEvaluation": { "context": { "region": "eu" }, "featureKey": { "paid": "loop" } } }
+      ],
+      "observeContext": ["region"],
+      "calls": [{ "method": "isEnabled", "args": ["paid"], "value": false }],
+      "observations": [
+        {
+          "type": "flag",
+          "key": "loop",
+          "source": "application",
+          "reason": "error",
+          "context": { "region": "eu" }
+        }
+      ],
+      "diagnostics": ["evaluation_error"]
+    },
+    {
+      "name": "a beforeEvaluation that throws leaves none of its phase's changes, so the failed evaluation is named as asked",
+      "modules": [
+        { "beforeEvaluation": { "featureKey": { "paid": "checkout" } } },
+        { "beforeEvaluation": { "throwFor": { "type": "flag", "key": "checkout" } } }
+      ],
+      "calls": [{ "method": "isEnabled", "args": ["paid"], "value": false }],
+      "observations": [
+        { "type": "flag", "key": "paid", "source": "application", "reason": "error" }
+      ],
+      "diagnostics": ["evaluation_error"]
+    },
+    {
+      "name": "an evaluation that fails while evaluating, as when a bucketKey hook throws, never reaches afterEvaluation and is reported once",
+      "modules": [{ "bucketKey": { "throws": true } }],
+      "calls": [
+        { "method": "isEnabled", "args": ["paid"], "value": false },
+        { "method": "getVariation", "args": ["plain"], "value": null }
+      ],
+      "observations": [
+        { "type": "flag", "key": "paid", "source": "application", "reason": "error" },
+        { "type": "variation", "key": "plain", "source": "application", "reason": "error" }
+      ],
+      "afterEvaluation": [],
+      "diagnostics": ["evaluation_error", "evaluation_error"]
+    },
+    {
+      "name": "a failed variation or variable returns the call's default, whatever failed, and is observed with it",
+      "modules": [
+        { "beforeEvaluation": { "throwFor": { "type": "variation", "key": "plain" } } },
+        { "beforeEvaluation": { "throwFor": { "type": "variable", "key": "theme" } } },
+        { "afterEvaluation": { "throwFor": { "type": "variable", "key": "plain" } } }
+      ],
+      "calls": [
+        {
+          "method": "getVariation",
+          "args": ["plain"],
+          "options": { "defaultVariationValue": "control" },
+          "value": "control"
+        },
+        { "method": "getVariation", "args": ["plain"], "value": null },
+        {
+          "method": "getVariable",
+          "args": ["plain", "limit"],
+          "options": { "defaultVariableValue": 9 },
+          "value": 9
+        },
+        {
+          "method": "getVariable",
+          "args": ["theme"],
+          "options": { "defaultVariableValue": "dark" },
+          "value": "dark"
+        },
+        {
+          "method": "getVariation",
+          "args": ["loop"],
+          "options": { "defaultVariationValue": "control" },
+          "value": "control"
+        }
+      ],
+      "observations": [
+        {
+          "type": "variation",
+          "key": "plain",
+          "source": "application",
+          "reason": "error",
+          "value": "control"
+        },
+        { "type": "variation", "key": "plain", "source": "application", "reason": "error" },
+        {
+          "type": "variable",
+          "key": "plain",
+          "source": "application",
+          "reason": "error",
+          "value": 9
+        },
+        {
+          "type": "variable",
+          "key": "theme",
+          "source": "application",
+          "reason": "error",
+          "value": "dark"
+        },
+        {
+          "type": "variation",
+          "key": "loop",
+          "source": "application",
+          "reason": "error",
+          "value": "control"
+        }
+      ],
+      "afterEvaluation": [],
+      "diagnostics": [
+        "evaluation_error",
+        "evaluation_error",
+        "evaluation_error",
+        "evaluation_error",
+        "evaluation_error"
+      ]
+    },
+    {
+      "name": "read does not answer, so only what its conditions read is observed",
+      "modules": [{ "afterEvaluation": { "type": "test", "set": { "reason": "changed" } } }],
+      "calls": [
+        {
+          "method": "read",
+          "entry": { "type": "test", "key": "first", "conditions": [{ "feature": "paid" }] },
+          "value": true
+        }
+      ],
+      "observations": [
+        { "type": "flag", "key": "paid", "source": "dependency", "reason": "rule", "value": true }
+      ]
+    }
+  ]
+}

@@ -2,7 +2,35 @@ import { isDeepStrictEqual } from "node:util";
 
 import { ENVIRONMENT_KEYS, writesEnvironment } from "../config/environmentSettings";
 import { DEADLINE_FIELDS } from "../metadata";
-import { describeConditions, sameConditions, type ConditionsView } from "./conditions";
+import { lineEdits } from "../rewrite/diff";
+import { alignLines } from "./align";
+import {
+  built,
+  conditionLines,
+  LOCATED_KINDS,
+  describeConditions,
+  sameConditions,
+  withBuiltConditions,
+  type ConditionsView,
+} from "./conditions";
+import { ENTITY_SHAPES, titleOf, type Brief, type BriefWords, type Shape } from "./shapes";
+import { textStyle, type DiffStyle } from "./style";
+import {
+  blockLines,
+  fitsOnOneLine,
+  inline,
+  nameOf,
+  record,
+  type Stringify,
+  type ValueFormat,
+  without,
+} from "./values";
+
+/** A line of a value written as a block: kept, removed or added */
+export interface DiffLine {
+  kind: " " | "-" | "+";
+  text: string;
+}
 
 /** Authored identities for readable reports, separate from positional JSON field changes. */
 export interface DiffDetail {
@@ -11,312 +39,928 @@ export interface DiffDetail {
   before?: unknown;
   after?: unknown;
   position?: number;
+  /** An item of a list or a map, whose changes read as `<label> updated` */
+  item?: boolean;
   children?: DiffDetail[];
-  /** Conditions on one line each, as the report shows them */
+  /** The values on one line each, as the report writes them */
   text?: { before?: string; after?: string };
+  /** A value too long for one line, as its lines, the changed ones with a few around them */
+  lines?: DiffLine[];
+  /** Names added to and removed from a list whose order means nothing */
+  items?: { added: string[]; removed: string[] };
 }
 
-type Context =
-  | "feature"
-  | "variable"
-  | "segment"
-  | "rule"
-  | "override"
-  | "variation"
-  /** The root of an attribute, target or schema, whose keys read as written */
-  | "definition"
-  | "plain";
-type RecordValue = Record<string, unknown>;
-const record = (value: unknown): value is RecordValue =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-const own = (value: RecordValue, key: string) => Object.prototype.hasOwnProperty.call(value, key);
-const quote = (value: unknown) => JSON.stringify(value);
-const title = (key: string) => {
-  if (key === "percentage") return "Rollout percentage";
-  if (key === "mutate") return "Mutations";
-  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
-  return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
-};
+/** How diff reads and writes a project's definitions */
+export interface DiffView extends ConditionsView {
+  /** Writes a long value as a block, in the project's own format */
+  stringify?: Stringify;
+}
 
-function changed(label: string, before: unknown, after: unknown): DiffDetail[] {
-  if (isDeepStrictEqual(before, after)) return [];
+type RecordValue = Record<string, unknown>;
+const own = (value: RecordValue, key: string) => Object.prototype.hasOwnProperty.call(value, key);
+const field = (value: RecordValue, key: string) => (own(value, key) ? value[key] : undefined);
+
+/** Keys in the order given, then the after side's own, then keys only the before side has */
+function keysOf(order: readonly string[], before: RecordValue, after: RecordValue): string[] {
+  const keys = new Set(order.filter((key) => own(before, key) || own(after, key)));
+  for (const key of [...Object.keys(after), ...Object.keys(before)]) keys.add(key);
+  return Array.from(keys);
+}
+
+const VALUE: Shape = { kind: "value" };
+
+/** Lines kept around a change in a block */
+const CONTEXT = 3;
+
+/** The lines of two blocks that changed, with up to three lines around each change */
+export function lineDiff(before: string[], after: string[]): DiffLine[] {
+  const edits = lineEdits(before, after, alignLines);
+  const near = edits.map((_, index) =>
+    edits
+      .slice(Math.max(0, index - CONTEXT), index + CONTEXT + 1)
+      .some((edit) => edit.kind !== " "),
+  );
+  const lines: DiffLine[] = [];
+  edits.forEach((edit, index) => {
+    if (near[index]) lines.push({ kind: edit.kind, text: edit.line });
+    // lines left out, before, between or after the changes, show once as ⋯
+    else if (index === 0 || near[index - 1]) lines.push({ kind: " ", text: "⋯" });
+  });
+  return lines;
+}
+
+function wordsFor(view: DiffView): BriefWords {
+  return {
+    conditions: (value) => describeConditions(value, view),
+    value: (value, format) => inline(value, format),
+  };
+}
+
+const group = (label: string, children: DiffDetail[], item = false): DiffDetail[] =>
+  children.length ? [{ label, kind: "changed", children, ...(item ? { item } : {}) }] : [];
+
+/** A value changed: on one line when both sides fit, otherwise as a line diff of blocks */
+function changedValue(
+  label: string,
+  before: unknown,
+  after: unknown,
+  view: DiffView,
+  format?: ValueFormat,
+): DiffDetail[] {
+  const text = { before: inline(before, format), after: inline(after, format) };
+  // values a format writes alike, such as userId and [userId] as names, read as written
+  if (format && text.before === text.after) return changedValue(label, before, after, view);
+  const multiline = (value: unknown) => typeof value === "string" && value.includes("\n");
+  if (
+    fitsOnOneLine(text.before) &&
+    fitsOnOneLine(text.after) &&
+    !multiline(before) &&
+    !multiline(after)
+  ) {
+    return [{ label, kind: "changed", before, after, text }];
+  }
+  const lines = lineDiff(blockLines(before, view.stringify), blockLines(after, view.stringify));
+  // blocks alike line for line, such as text differing only in its final line break, read
+  // as their quoted values, which show the difference
+  if (lines.every((line) => line.kind === " ")) {
+    return [
+      {
+        label,
+        kind: "changed",
+        before,
+        after,
+        text: { before: inline(before), after: inline(after) },
+      },
+    ];
+  }
+  return [{ label, kind: "changed", before, after, lines }];
+}
+
+function changedConditions(
+  label: string,
+  before: unknown,
+  after: unknown,
+  view: DiffView,
+): DiffDetail[] {
+  if (sameConditions(before, after, view)) return [];
+  const outlines = { before: conditionLines(before, view), after: conditionLines(after, view) };
+  // One condition each side reads on one line, and more as an outline showing what changed.
+  if (outlines.before.length === 1 && outlines.after.length === 1) {
+    const text = {
+      before: describeConditions(before, view),
+      after: describeConditions(after, view),
+    };
+    // conditions that read alike, such as two malformed groups, read as written
+    if (text.before === text.after) return changedValue(label, before, after, view);
+    if (fitsOnOneLine(text.before) && fitsOnOneLine(text.after)) {
+      return [{ label, kind: "changed", before, after, text }];
+    }
+  }
+  const lines = lineDiff(outlines.before, outlines.after);
+  return [{ label, kind: "changed", before, after, lines }];
+}
+
+const scalar = (value: unknown) => value === null || typeof value !== "object";
+
+function changedNames(
+  label: string,
+  before: unknown,
+  after: unknown,
+  view: DiffView,
+): DiffDetail[] {
+  if (!Array.isArray(before) || !Array.isArray(after) || ![...before, ...after].every(scalar)) {
+    return changedValue(label, before, after, view, "names");
+  }
+  // compared by value, so 1 and "1" differ though they read alike, and written as names
+  const identity = (item: unknown) => JSON.stringify(item);
+  const previous = new Set(before.map(identity));
+  const next = new Set(after.map(identity));
+  const added = after.filter((item) => !previous.has(identity(item)));
+  const removed = before.filter((item) => !next.has(identity(item)));
+  if (added.length || removed.length) {
+    // names bare when every item is one, otherwise values, so 1 and "1" never read alike
+    const strings = [...before, ...after].every((item) => typeof item === "string");
+    const names = (items: unknown[]) =>
+      items.map((item) => inline(item, strings ? "names" : "value"));
+    return [
+      {
+        label,
+        kind: "changed",
+        before,
+        after,
+        items: { added: names(added), removed: names(removed) },
+      },
+    ];
+  }
+  // the same names with some repeated a different number of times is a changed value
+  const sorted = (items: unknown[]) => items.map(identity).sort();
+  if (!isDeepStrictEqual(sorted(before), sorted(after))) {
+    return changedValue(label, before, after, view, "names");
+  }
   return [
     {
       label,
-      kind: before === undefined ? "added" : after === undefined ? "removed" : "changed",
-      ...(before !== undefined ? { before } : {}),
-      ...(after !== undefined ? { after } : {}),
+      kind: "reordered",
+      before,
+      after,
+      text: { before: inline(before, "names"), after: inline(after, "names") },
     },
   ];
 }
 
-function group(label: string, children: DiffDetail[]): DiffDetail[] {
-  return children.length ? [{ label, kind: "changed", children }] : [];
+/** The field `about` names an item by, which its fields then leave out */
+function subjectOf(item: unknown): string[] {
+  if (!record(item)) return [];
+  const key = ["feature", "segment", "variable", "schema"].find(
+    (name) => typeof item[name] === "string",
+  );
+  return key ? [key] : [];
 }
 
-function collection(
+/** What the item at a position is about, for lists matched by position */
+function about(item: unknown): string {
+  if (!record(item)) return "";
+  for (const key of ["feature", "segment", "variable", "schema"]) {
+    if (typeof item[key] === "string") return ` (${key} ${nameOf(item[key])})`;
+  }
+  const where = [
+    typeof item.environment === "string" ? item.environment : undefined,
+    typeof item.at === "number" ? `at ${item.at}` : undefined,
+  ].filter(Boolean);
+  return where.length ? ` (${where.join(", ")})` : "";
+}
+
+type ListShape = Extract<Shape, { kind: "list" }>;
+
+/** A value's leaves, by their path, to measure how alike two items are */
+function leaves(value: unknown, path = "", into = new Map<string, string>()) {
+  if (value !== null && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) leaves(child, `${path}/${key}`, into);
+  } else into.set(path, JSON.stringify(value));
+  return into;
+}
+
+/** How alike two items are, from 0 to 1: the share of their leaves both hold */
+function likeness(left: Map<string, string>, right: Map<string, string>): number {
+  let same = 0;
+  for (const [path, value] of left) if (right.get(path) === value) same++;
+  return left.size + right.size ? (2 * same) / (left.size + right.size) : 1;
+}
+
+/** Items at least this alike are one item changed, and less alike ones one removed and one added */
+const ALIKE = 0.5;
+
+/** The most pairs of items one gap weighs, about 2 MB of tables */
+const MOST_PAIRS_WEIGHED = 250_000;
+
+/**
+ * Items without an identity, paired as a text diff pairs lines: equal items first, then
+ * between them the most alike, in order. An item inserted or removed then changes no other.
+ * Each pair is [before index, after index], one side missing for an item added or removed.
+ */
+function pairs(
+  before: unknown[],
+  after: unknown[],
+  /** An item as it is compared, such as with its conditions as the trees they build */
+  comparable: (value: unknown) => unknown = (value) => value,
+): Array<[number?, number?]> {
+  const forms = { before: before.map(comparable), after: after.map(comparable) };
+  const matched = alignLines(
+    forms.before.map((value) => JSON.stringify(value)),
+    forms.after.map((value) => JSON.stringify(value)),
+  );
+  const result: Array<[number?, number?]> = [];
+  // leaves only for items left between equal ones, measured once each
+  const previous: Array<Map<string, string> | undefined> = [];
+  const next: Array<Map<string, string> | undefined> = [];
+  let i = 0;
+  let j = 0;
+  const gap = (endI: number, endJ: number) => {
+    const rows = endI - i;
+    const columns = endJ - j;
+    // a gap too large to weigh every pair is paired by position, as lines are without a diff
+    if (rows * columns > MOST_PAIRS_WEIGHED) {
+      for (let offset = 0; offset < Math.max(rows, columns); offset++) {
+        result.push([
+          offset < rows ? i + offset : undefined,
+          offset < columns ? j + offset : undefined,
+        ]);
+      }
+      i = endI;
+      j = endJ;
+      return;
+    }
+    const width = columns + 1;
+    const alike = new Float64Array(rows * columns);
+    for (let row = 0; row < rows; row++) {
+      const left = (previous[i + row] ??= leaves(forms.before[i + row]));
+      for (let column = 0; column < columns; column++) {
+        const right = (next[j + column] ??= leaves(forms.after[j + column]));
+        alike[row * columns + column] = likeness(left, right);
+      }
+    }
+    // the best total likeness pairing items in order, from each corner to the end of the gap
+    const best = new Float64Array((rows + 1) * width);
+    const paired = (row: number, column: number) => {
+      const score = alike[row * columns + column];
+      return score >= ALIKE ? score + best[(row + 1) * width + column + 1] : 0;
+    };
+    for (let row = rows - 1; row >= 0; row--) {
+      for (let column = columns - 1; column >= 0; column--) {
+        best[row * width + column] = Math.max(
+          best[(row + 1) * width + column],
+          best[row * width + column + 1],
+          paired(row, column),
+        );
+      }
+    }
+    let row = 0;
+    let column = 0;
+    while (row < rows && column < columns) {
+      const score = paired(row, column);
+      if (score > 0 && best[row * width + column] === score) {
+        result.push([i + row++, j + column++]);
+      } else if (best[(row + 1) * width + column] >= best[row * width + column + 1]) {
+        result.push([i + row++, undefined]);
+      } else {
+        result.push([undefined, j + column++]);
+      }
+    }
+    while (row < rows) result.push([i + row++, undefined]);
+    while (column < columns) result.push([undefined, j + column++]);
+    i = endI;
+    j = endJ;
+  };
+  matched.forEach((to, from) => {
+    if (to === -1) return;
+    gap(from, to);
+    result.push([from, to]);
+    i = from + 1;
+    j = to + 1;
+  });
+  gap(before.length, after.length);
+  return result;
+}
+
+/** Each item's identity on both sides, or undefined to match them by position */
+function identities(
+  shape: ListShape,
+  before: unknown[],
+  after: unknown[],
+):
+  | { label: (id: string) => string; ids: (items: unknown[]) => string[]; field: string }
+  | undefined {
+  const by = (fieldName: string, quote = false) => {
+    const ids = (items: unknown[]) =>
+      items.map((item) => (record(item) ? item[fieldName] : undefined)) as string[];
+    const valid = (items: unknown[]) => {
+      const values = ids(items);
+      return (
+        values.every((value) => typeof value === "string" && value !== "") &&
+        new Set(values).size === values.length
+      );
+    };
+    if (!valid(before) || !valid(after)) return undefined;
+    return {
+      ids,
+      field: fieldName,
+      label: (id: string) => `${shape.noun} ${quote ? JSON.stringify(id) : nameOf(id)}`,
+    };
+  };
+  switch (shape.identity) {
+    case "key":
+    case "optionalKey":
+      return by("key");
+    case "value":
+      return by("value");
+    case "assertion":
+      return by("key") ?? by("description", true);
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * An item's label on its own, by its identity when it has one, otherwise by its position, and
+ * the field it is named by, which its description leaves out
+ */
+function itemLabel(shape: ListShape, item: unknown, index: number): [string, string[]] {
+  const fieldName =
+    shape.identity === "value" ? "value" : shape.identity === "position" ? undefined : "key";
+  const id = fieldName && record(item) ? item[fieldName] : undefined;
+  if (typeof id === "string" && id) return [`${shape.noun} ${nameOf(id)}`, [fieldName!]];
+  if (shape.identity === "assertion" && record(item) && typeof item.description === "string") {
+    return [`${shape.noun} ${JSON.stringify(item.description)}`, ["description"]];
+  }
+  return [`${shape.noun} ${index + 1}${about(item)}`, subjectOf(item)];
+}
+
+/** Items of a list: matched by identity, or by position */
+function changedList(
+  shape: ListShape,
   label: string,
   before: unknown,
   after: unknown,
-  context: "rule" | "override" | "variation",
-  view: ConditionsView,
+  view: DiffView,
 ): DiffDetail[] {
-  if (isDeepStrictEqual(before, after)) return [];
-  if (
-    (before !== undefined && !Array.isArray(before)) ||
-    (after !== undefined && !Array.isArray(after))
-  ) {
-    return changed(label, before, after);
+  if (!Array.isArray(before) || !Array.isArray(after)) {
+    return changedValue(label, before, after, view);
   }
-  const previous = (before ?? []) as unknown[];
-  const next = (after ?? []) as unknown[];
-  const identity = context === "variation" ? "value" : "key";
-  const unique = (items: unknown[]) =>
-    items.every(
-      (item) => record(item) && typeof item[identity] === "string" && item[identity] !== "",
-    ) && new Set(items.map((item: RecordValue) => item[identity])).size === items.length;
-  const noun = title(context);
   const children: DiffDetail[] = [];
-  if (unique(previous) && unique(next)) {
-    const oldItems = new Map(
-      (previous as RecordValue[]).map((item) => [item[identity] as string, item]),
-    );
-    const newItems = new Map(
-      (next as RecordValue[]).map((item) => [item[identity] as string, item]),
-    );
-    const oldKeys = Array.from(oldItems.keys());
-    const newKeys = Array.from(newItems.keys());
-    for (const key of oldKeys.filter((key) => !newItems.has(key))) {
-      children.push({ label: `${noun} ${quote(key)}`, kind: "removed", before: oldItems.get(key) });
+  const matched = identities(shape, before, after);
+  if (matched) {
+    const previous = new Map(matched.ids(before).map((id, index) => [id, before[index]]));
+    const nextIds = matched.ids(after);
+    const next = new Map(nextIds.map((id, index) => [id, after[index]]));
+    for (const id of previous.keys()) {
+      if (!next.has(id)) {
+        children.push(
+          describeAs(
+            "removed",
+            shape.item,
+            matched.label(id),
+            previous.get(id),
+            view,
+            shape.brief,
+            [matched.field],
+          ),
+        );
+      }
     }
-    for (const [index, key] of newKeys.entries()) {
-      const itemLabel = `${noun} ${quote(key)}`;
-      if (!oldItems.has(key)) {
+    nextIds.forEach((id, index) => {
+      const itemLabel = matched.label(id);
+      if (!previous.has(id)) {
         children.push({
-          label: itemLabel,
-          kind: "added",
-          after: newItems.get(key),
+          ...describeAs("added", shape.item, itemLabel, next.get(id), view, shape.brief, [
+            matched.field,
+          ]),
           position: index + 1,
         });
       } else {
         children.push(
-          ...group(itemLabel, fields(oldItems.get(key), newItems.get(key), context, view)),
+          ...item(compare(shape.item, itemLabel, previous.get(id), next.get(id), view)),
+        );
+      }
+    });
+    // An item whose identity alone changed, in the same place, reads as renamed.
+    renames(children, matched.field, previous, next, nextIds, Array.from(previous.keys()), shape);
+    // An insertion shifts positions, but only a change in relative order reorders existing items.
+    const kept = (ids: string[], other: Map<string, unknown>) => ids.filter((id) => other.has(id));
+    const order = {
+      before: kept(Array.from(previous.keys()), next),
+      after: kept(nextIds, previous),
+    };
+    if (!isDeepStrictEqual(order.before, order.after)) {
+      children.push({
+        label: `${shape.noun} order`,
+        kind: "reordered",
+        before: Array.from(previous.keys()),
+        after: nextIds,
+        text: {
+          before: Array.from(previous.keys()).map(nameOf).join(", "),
+          after: nextIds.map(nameOf).join(", "),
+        },
+      });
+    }
+  } else {
+    // Lists whose items need an identity say so when they fall back to positions.
+    const explained = shape.identity === "key" || shape.identity === "value";
+    // An item that moved says where it was, so it never shares a number with one removed.
+    const name = (index: number, value: unknown, was = index) => {
+      const at = was === index ? `${index + 1}` : `${was + 1}, now ${index + 1}`;
+      return explained ? `${shape.noun} at position ${at}` : `${shape.noun} ${at}${about(value)}`;
+    };
+    // items alike once their conditions are built pair, so a condition written another way
+    // changes no item
+    const comparable = (value: unknown) => withBuiltShape(shape.item, value, view);
+    for (const [from, to] of pairs(before, after, comparable)) {
+      if (from === undefined) {
+        children.push({
+          ...describeAs(
+            "added",
+            shape.item,
+            name(to!, after[to!]),
+            after[to!],
+            view,
+            shape.brief,
+            explained ? [] : subjectOf(after[to!]),
+          ),
+          position: to! + 1,
+        });
+      } else if (to === undefined) {
+        children.push(
+          describeAs(
+            "removed",
+            shape.item,
+            name(from, before[from]),
+            before[from],
+            view,
+            shape.brief,
+            explained ? [] : subjectOf(before[from]),
+          ),
+        );
+      } else {
+        children.push(
+          ...item(compare(shape.item, name(to, after[to], from), before[from], after[to], view)),
         );
       }
     }
-    // An insertion shifts positions, but only a change in relative order reorders existing items.
-    if (
-      !isDeepStrictEqual(
-        oldKeys.filter((key) => newItems.has(key)),
-        newKeys.filter((key) => oldItems.has(key)),
-      )
-    ) {
-      children.push({ label: `${noun} order`, kind: "reordered", before: oldKeys, after: newKeys });
-    }
-  } else {
-    label += " (compared by position: missing or duplicate identities)";
-    for (let index = 0; index < Math.max(previous.length, next.length); index++) {
-      const itemLabel = `${noun} at position ${index + 1}`;
-      if (index >= previous.length || index >= next.length) {
-        children.push(...changed(itemLabel, previous[index], next[index]));
-      } else {
-        children.push(...group(itemLabel, fields(previous[index], next[index], context, view)));
-      }
+    if (explained && children.length) {
+      label += " (compared by position: missing or duplicate identities)";
     }
   }
-  // Adding or removing an explicitly empty list is still an authored change.
-  return children.length ? group(label, children) : changed(label, before, after);
+  return group(label, children);
 }
 
-function environments(
+/**
+ * A removed and an added item at the same position, alike in everything but their identity,
+ * become one detail: `Rule renamed: 1 → everyone`.
+ */
+function renames(
+  children: DiffDetail[],
+  identity: string,
+  previous: Map<string, unknown>,
+  next: Map<string, unknown>,
+  nextIds: string[],
+  previousIds: string[],
+  shape: ListShape,
+) {
+  const bare = (value: unknown) => (record(value) ? without(value, identity) : value);
+  nextIds.forEach((id, index) => {
+    const old = previousIds[index];
+    if (old === undefined || previous.has(id) || next.has(old)) return;
+    if (!isDeepStrictEqual(bare(previous.get(old)), bare(next.get(id)))) return;
+    const removed = children.findIndex(
+      (detail) => detail.kind === "removed" && detail.before === previous.get(old),
+    );
+    const added = children.findIndex(
+      (detail) => detail.kind === "added" && detail.after === next.get(id),
+    );
+    if (removed === -1 || added === -1) return;
+    children[added] = {
+      label: `${shape.noun} renamed`,
+      kind: "changed",
+      before: old,
+      after: id,
+      text: { before: nameOf(old), after: nameOf(id) },
+    };
+    children.splice(removed, 1);
+  });
+}
+
+/** A list or map item's changes, which read as `<label> updated` */
+const item = (details: DiffDetail[]): DiffDetail[] =>
+  details.map((detail) => (detail.children ? { ...detail, item: true } : detail));
+
+/** Variable mutations: a map of paths, or a list matched whole, since a path can repeat */
+function changedMutations(
   label: string,
   before: unknown,
   after: unknown,
-  context: "rule" | "override",
-  view: ConditionsView,
+  view: DiffView,
 ): DiffDetail[] {
-  if (Array.isArray(before) || Array.isArray(after))
-    return collection(label, before, after, context, view);
-  if ((before !== undefined && !record(before)) || (after !== undefined && !record(after))) {
-    return changed(label, before, after);
-  }
-  const oldMap = (before ?? {}) as RecordValue;
-  const newMap = (after ?? {}) as RecordValue;
-  const children = keys(oldMap, newMap).flatMap((key) =>
-    collection(
-      `${label} (${quote(key)})`,
-      own(oldMap, key) ? oldMap[key] : undefined,
-      own(newMap, key) ? newMap[key] : undefined,
-      context,
-      view,
-    ),
-  );
-  return children.length ? children : changed(label, before, after);
-}
-
-const keys = (before: RecordValue, after: RecordValue) =>
-  Array.from(new Set([...Object.keys(before), ...Object.keys(after)])).sort();
-
-function variables(
-  before: unknown,
-  after: unknown,
-  overrides: boolean,
-  view: ConditionsView,
-): DiffDetail[] {
-  if ((before !== undefined && !record(before)) || (after !== undefined && !record(after))) {
-    return changed(overrides ? "Variable overrides" : "Variables", before, after);
-  }
-  const oldMap = (before ?? {}) as RecordValue;
-  const newMap = (after ?? {}) as RecordValue;
-  const children = keys(oldMap, newMap).flatMap((key) => {
-    const oldValue = own(oldMap, key) ? oldMap[key] : undefined;
-    const newValue = own(newMap, key) ? newMap[key] : undefined;
-    const label = `Variable ${quote(key)}`;
-    if (overrides)
-      return group(label, collection("Overrides", oldValue, newValue, "override", view));
-    if (oldValue === undefined || newValue === undefined) return changed(label, oldValue, newValue);
-    return group(label, fields(oldValue, newValue, "plain", view));
-  });
-  return children.length
-    ? children
-    : changed(overrides ? "Variable overrides" : "Variables", before, after);
-}
-
-function mutations(before: unknown, after: unknown, view: ConditionsView): DiffDetail[] {
-  if (
-    before !== undefined &&
-    after !== undefined &&
-    Array.isArray(before) !== Array.isArray(after)
-  ) {
-    return group("Mutations", [
-      ...changed(
+  if (Array.isArray(before) !== Array.isArray(after)) {
+    return group(label, [
+      ...changedValue(
         "Form",
         Array.isArray(before) ? "list" : "map",
         Array.isArray(after) ? "list" : "map",
+        view,
       ),
-      ...changed("Entries", before, after),
+      ...changedValue("Entries", before, after, view),
     ]);
   }
   if (!Array.isArray(before) || !Array.isArray(after)) {
-    return record(before) && record(after)
-      ? group("Mutations", fields(before, after, "plain", view))
-      : changed("Mutations", before, after);
+    if (!record(before) || !record(after)) return changedValue(label, before, after, view);
+    return compare({ kind: "dict", value: VALUE }, label, before, after, view);
   }
-  // Match whole items, not paths, because a path can occur several times.
   const remaining = [...before];
   const reordered =
     before.length === after.length &&
-    after.every((item) => {
-      const index = remaining.findIndex((previous) => isDeepStrictEqual(previous, item));
+    after.every((entry) => {
+      const index = remaining.findIndex((previous) => isDeepStrictEqual(previous, entry));
       if (index === -1) return false;
       remaining.splice(index, 1);
       return true;
     });
   if (reordered) {
-    return group("Mutations", [{ label: "Item order", kind: "reordered", before, after }]);
+    return group(label, [
+      {
+        label: "Item order",
+        kind: "reordered",
+        before,
+        after,
+        text: { before: inline(before), after: inline(after) },
+      },
+    ]);
   }
-  return group(
-    "Mutations",
-    Array.from({ length: Math.max(before.length, after.length) }, (_, index) =>
-      changed(`Mutation at position ${index + 1}`, before[index], after[index]),
-    ).flat(),
-  );
-}
-
-/**
- * A change of conditions, on one line each side. Conditions that build the same tree are the
- * same, whether written as a tree or as an expression.
- */
-function conditions(before: unknown, after: unknown, view: ConditionsView): DiffDetail[] {
-  if (before !== undefined && after !== undefined && sameConditions(before, after, view)) return [];
-  return changed("Conditions", before, after).map((detail) => ({
-    ...detail,
-    text: {
-      ...(before !== undefined ? { before: describeConditions(before, view) } : {}),
-      ...(after !== undefined ? { after: describeConditions(after, view) } : {}),
-    },
-  }));
-}
-
-function fields(
-  before: unknown,
-  after: unknown,
-  context: Context,
-  view: ConditionsView,
-): DiffDetail[] {
-  if (isDeepStrictEqual(before, after)) return [];
-  if (!record(before) || !record(after)) return changed("Value", before, after);
-  // keys of arbitrary values, and of segments, read as written
-  const label = (key: string) =>
-    context === "plain" || context === "segment" || context === "definition"
-      ? quote(key)
-      : title(key);
-  return keys(before, after).flatMap((key) => {
-    const oldValue = own(before, key) ? before[key] : undefined;
-    const newValue = own(after, key) ? after[key] : undefined;
-    if (isDeepStrictEqual(oldValue, newValue)) return [];
-    if (key === "conditions" && context !== "plain" && context !== "definition")
-      return conditions(oldValue, newValue, view);
-    if (context === "feature" && key === "rules")
-      return environments("Rules", oldValue, newValue, "rule", view);
-    if (context === "variable" && key === "overrides")
-      return environments("Overrides", oldValue, newValue, "override", view);
-    if (context === "override" && key === "overrides")
-      return collection("Overrides", oldValue, newValue, "override", view);
-    if (context === "feature" && key === "variations")
-      return collection("Variations", oldValue, newValue, "variation", view);
-    if (context === "feature" && key === "variablesSchema")
-      return variables(oldValue, newValue, false, view);
-    if ((context === "rule" || context === "variation") && key === "variableOverrides")
-      return variables(oldValue, newValue, true, view);
-    if (context === "override" && key === "mutate") return mutations(oldValue, newValue, view);
-    if (key === "metadata" && context !== "plain") return metadata(oldValue, newValue, view);
-    if (record(oldValue) && record(newValue)) {
-      // Arbitrary variable values never acquire rule or override semantics just from their field names.
-      return group(label(key), fields(oldValue, newValue, "plain", view));
-    }
-    return changed(label(key), oldValue, newValue);
-  });
+  const children: DiffDetail[] = [];
+  for (let index = 0; index < Math.max(before.length, after.length); index++) {
+    const mutationLabel = `Mutation at position ${index + 1}`;
+    if (index >= before.length)
+      children.push(describeAs("added", VALUE, mutationLabel, after[index], view));
+    else if (index >= after.length)
+      children.push(describeAs("removed", VALUE, mutationLabel, before[index], view));
+    else children.push(...compare(VALUE, mutationLabel, before[index], after[index], view));
+  }
+  return group(label, children);
 }
 
 /** Metadata reads by its own keys: the owner, each deadline by its type, then the project's keys */
-function metadata(before: unknown, after: unknown, view: ConditionsView): DiffDetail[] {
-  if (!record(before) || !record(after)) return changed("Metadata", before, after);
-  const children = keys(before, after).flatMap((key) => {
-    const oldValue = own(before, key) ? before[key] : undefined;
-    const newValue = own(after, key) ? after[key] : undefined;
-    if (isDeepStrictEqual(oldValue, newValue)) return [];
-    if (key === "owner") return changed("Owner", oldValue, newValue);
-    if (key === "deadlines" && record(oldValue) && record(newValue)) {
-      return keys(oldValue, newValue).flatMap((type) => {
-        const label = `Deadline ${quote(type)}`;
-        const oldDeadline = own(oldValue, type) ? oldValue[type] : undefined;
-        const newDeadline = own(newValue, type) ? newValue[type] : undefined;
-        if (!record(oldDeadline) || !record(newDeadline)) {
-          return changed(label, oldDeadline, newDeadline);
-        }
+function changedMetadata(
+  label: string,
+  before: unknown,
+  after: unknown,
+  view: DiffView,
+): DiffDetail[] {
+  if (!record(before) || !record(after)) return changedValue(label, before, after, view);
+  const children = keysOf(["owner", "deadlines"], before, after).flatMap((key) => {
+    const previous = field(before, key);
+    const next = field(after, key);
+    if (isDeepStrictEqual(previous, next)) return [];
+    if (key === "owner") return compare(VALUE, "Owner", previous, next, view);
+    if (key === "deadlines" && record(previous) && record(next)) {
+      return keysOf([], previous, next).flatMap((type) => {
+        const label = `Deadline ${nameOf(type)}`;
+        const was = field(previous, type);
+        const now = field(next, type);
+        if (!record(was) || !record(now)) return compare(DEADLINE, label, was, now, view);
+        // a deadline's own fields read as titles, and the project's as written
         return group(
           label,
-          keys(oldDeadline, newDeadline).flatMap((field) =>
-            changed(
-              DEADLINE_FIELDS.includes(field) ? title(field) : quote(field),
-              own(oldDeadline, field) ? oldDeadline[field] : undefined,
-              own(newDeadline, field) ? newDeadline[field] : undefined,
+          keysOf(DEADLINE_FIELDS, was, now).flatMap((name) =>
+            compare(
+              VALUE,
+              DEADLINE_FIELDS.includes(name) ? titleOf(name) : JSON.stringify(name),
+              field(was, name),
+              field(now, name),
+              view,
             ),
           ),
         );
       });
     }
-    if (key === "deadlines") return changed("Deadlines", oldValue, newValue);
-    if (record(oldValue) && record(newValue)) {
-      return group(quote(key), fields(oldValue, newValue, "plain", view));
-    }
-    return changed(quote(key), oldValue, newValue);
+    return compare(
+      VALUE,
+      key === "deadlines" ? "Deadlines" : JSON.stringify(key),
+      previous,
+      next,
+      view,
+    );
   });
-  return group("Metadata", children);
+  return group(label, children);
 }
 
-/** Conditions read as every command reads them, shown as trees */
+const DEADLINE: Shape = { kind: "map", order: DEADLINE_FIELDS, fields: () => ({}) };
+
+/** The changes between two values of a shape, under one label */
+function compare(
+  shape: Shape,
+  label: string,
+  before: unknown,
+  after: unknown,
+  view: DiffView,
+): DiffDetail[] {
+  if (isDeepStrictEqual(before, after)) return [];
+  // A value for every environment alike, as in a project without environments, is that value.
+  if (shape.kind === "environments" && !record(before) && !record(after)) {
+    return compare(shape.value, label, before, after, view);
+  }
+  // Entries by environment, or entries that name themselves, added or removed together read
+  // one by one, as they would among others.
+  const oneByOne = (value: unknown) =>
+    record(value) &&
+    Object.keys(value).length > 0 &&
+    (shape.kind === "environments" || (shape.kind === "dict" && shape.noun !== undefined));
+  if (before === undefined && oneByOne(after)) return compare(shape, label, {}, after, view);
+  if (after === undefined && oneByOne(before)) return compare(shape, label, before, {}, view);
+  // A switch that is off unless written, such as archived, reads off → on when it is written.
+  if (shape.kind === "value" && shape.absent !== undefined) {
+    const [was, now] = [before ?? shape.absent, after ?? shape.absent];
+    // writing out what leaving it out means changes nothing, so it reads as written
+    if (!isDeepStrictEqual(was, now)) return changedValue(label, was, now, view, shape.format);
+  }
+  if (before === undefined) return [describeAs("added", shape, label, after, view)];
+  if (after === undefined) return [describeAs("removed", shape, label, before, view)];
+  switch (shape.kind) {
+    case "map":
+      if (!record(before) || !record(after)) return changedValue(label, before, after, view);
+      return group(label, fields(shape, before, after, view));
+    case "dict": {
+      if (!record(before) || !record(after)) return changedValue(label, before, after, view);
+      const children = keysOf([], before, after).flatMap((key) => {
+        const name = shape.noun ? `${shape.noun} ${nameOf(key)}` : nameOf(key);
+        const previous = field(before, key);
+        const next = field(after, key);
+        if (previous === undefined || next === undefined) {
+          return isDeepStrictEqual(previous, next)
+            ? []
+            : [
+                describeAs(
+                  previous === undefined ? "added" : "removed",
+                  shape.value,
+                  name,
+                  previous ?? next,
+                  view,
+                  shape.brief,
+                ),
+              ];
+        }
+        return item(compare(shape.value, name, previous, next, view));
+      });
+      // A map whose entries name themselves, such as variables, needs no heading of its own.
+      return shape.noun ? children : group(label, children);
+    }
+    case "list":
+      return changedList(shape, label, before, after, view);
+    case "environments": {
+      const byEnvironment = (value: unknown) => record(value);
+      if (byEnvironment(before) && byEnvironment(after)) {
+        const previous = before as RecordValue;
+        const next = after as RecordValue;
+        return keysOf([], previous, next).flatMap((environment) =>
+          compare(
+            shape.value,
+            `${label} in ${nameOf(environment)}`,
+            field(previous, environment),
+            field(next, environment),
+            view,
+          ),
+        );
+      }
+      if (byEnvironment(before) !== byEnvironment(after)) {
+        return [
+          describeAs("removed", shape, label, before, view),
+          describeAs("added", shape, label, after, view),
+        ];
+      }
+      return compare(shape.value, label, before, after, view);
+    }
+    case "names":
+      return changedNames(label, before, after, view);
+    case "conditions":
+      return changedConditions(label, before, after, view);
+    case "mutations":
+      return changedMutations(label, before, after, view);
+    case "metadata":
+      return changedMetadata(label, before, after, view);
+    default:
+      return changedValue(label, before, after, view, shape.format);
+  }
+}
+
+/** The changes to a map of Featurevisor's own keys, in house order */
+function fields(
+  shape: Extract<Shape, { kind: "map" }>,
+  before: RecordValue,
+  after: RecordValue,
+  view: DiffView,
+): DiffDetail[] {
+  const shapes = shape.fields();
+  return keysOf(shape.order, before, after).flatMap((key) =>
+    compare(shapes[key] ?? VALUE, titleOf(key), field(before, key), field(after, key), view),
+  );
+}
+
+/** Something added or removed, written in full: on one line, as fields, or as a block */
+function describeAs(
+  kind: "added" | "removed",
+  shape: Shape,
+  label: string,
+  value: unknown,
+  view: DiffView,
+  brief?: Brief,
+  /** Fields the label already names */
+  omit: string[] = [],
+): DiffDetail {
+  const side = kind === "added" ? "after" : "before";
+  return { label, kind, [side]: value, ...describe(kind, shape, label, value, view, brief, omit) };
+}
+
+function oneLine(
+  kind: "added" | "removed",
+  text: string,
+  lines: () => string[],
+): Pick<DiffDetail, "text" | "lines"> {
+  const side = kind === "added" ? "after" : "before";
+  if (fitsOnOneLine(text)) return { text: { [side]: text } };
+  const marker = kind === "added" ? "+" : "-";
+  return { lines: lines().map((line) => ({ kind: marker, text: line })) };
+}
+
+function describe(
+  kind: "added" | "removed",
+  shape: Shape,
+  label: string,
+  value: unknown,
+  view: DiffView,
+  brief?: Brief,
+  omit: string[] = [],
+): Pick<DiffDetail, "text" | "lines" | "children"> {
+  const briefing = brief ?? (shape.kind === "map" ? shape.brief : undefined);
+  const briefly = briefing && record(value) ? briefing(value, wordsFor(view)) : undefined;
+  if (briefly !== undefined && fitsOnOneLine(briefly)) {
+    return { text: { [kind === "added" ? "after" : "before"]: briefly } };
+  }
+  const none = { text: { [kind === "added" ? "after" : "before"]: "none" } };
+  switch (shape.kind) {
+    case "map":
+      if (!record(value)) break;
+      return { children: members(kind, shape, value, view, omit) };
+    case "dict":
+      if (!record(value)) break;
+      if (!Object.keys(value).length) return none;
+      return {
+        children: Object.entries(value).map(([key, child]) =>
+          describeAs(
+            kind,
+            shape.value,
+            shape.noun ? `${shape.noun} ${nameOf(key)}` : nameOf(key),
+            child,
+            view,
+            shape.brief,
+          ),
+        ),
+      };
+    case "list":
+      if (!Array.isArray(value)) break;
+      if (!value.length) return none;
+      return {
+        children: value.map((child, index) => {
+          const [name, omit] = itemLabel(shape, child, index);
+          return describeAs(kind, shape.item, name, child, view, shape.brief, omit);
+        }),
+      };
+    case "environments":
+      if (record(value)) {
+        return {
+          children: Object.entries(value).map(([environment, child]) =>
+            describeAs(kind, shape.value, `${label} in ${nameOf(environment)}`, child, view),
+          ),
+        };
+      }
+      return describe(kind, shape.value, label, value, view);
+    case "conditions":
+      return oneLine(kind, describeConditions(value, view), () => conditionLines(value, view));
+    case "mutations":
+      if (record(value)) return describe(kind, { kind: "dict", value: VALUE }, label, value, view);
+      if (Array.isArray(value)) {
+        return describe(
+          kind,
+          { kind: "list", item: VALUE, noun: "Mutation", identity: "position" },
+          label,
+          value,
+          view,
+        );
+      }
+      break;
+    case "metadata":
+      if (record(value)) {
+        return {
+          children: Object.entries(value).flatMap(([key, child]) => {
+            if (key === "owner") return [describeAs(kind, VALUE, "Owner", child, view)];
+            if (key === "deadlines" && record(child)) {
+              return Object.entries(child).map(([type, deadline]) =>
+                describeAs(kind, DEADLINE, `Deadline ${nameOf(type)}`, deadline, view),
+              );
+            }
+            return [describeAs(kind, VALUE, JSON.stringify(key), child, view)];
+          }),
+        };
+      }
+      break;
+    case "names":
+    case "value": {
+      const format = shape.kind === "names" ? "names" : shape.format;
+      return oneLine(kind, inline(value, format), () => blockLines(value, view.stringify));
+    }
+  }
+  return oneLine(kind, inline(value), () => blockLines(value, view.stringify));
+}
+
+/** A map's fields in house order, each written in full, those by environment one each */
+function members(
+  kind: "added" | "removed",
+  shape: Extract<Shape, { kind: "map" }>,
+  value: RecordValue,
+  view: DiffView,
+  omit: string[] = [],
+): DiffDetail[] {
+  const shapes = shape.fields();
+  return keysOf(shape.order, {}, value).flatMap((key) => {
+    if (omit.includes(key)) return [];
+    const child = shapes[key] ?? VALUE;
+    const label = titleOf(key);
+    // lists by environment read as one line each, Rules in production, never nested
+    if (child.kind === "environments" && record(value[key])) {
+      return describe(kind, child, label, value[key], view).children ?? [];
+    }
+    // a map whose entries name themselves needs no heading of its own
+    if (child.kind === "dict" && child.noun && record(value[key])) {
+      return describe(kind, child, label, value[key], view).children ?? [];
+    }
+    return [describeAs(kind, child, label, value[key], view)];
+  });
+}
+
+/** A definition added or removed, field by field, without its description, which heads it */
+export function describeDefinition(
+  entity: string,
+  value: unknown,
+  kind: "added" | "removed",
+  view: DiffView = TREES,
+): DiffDetail[] {
+  const shape = ENTITY_SHAPES[entity];
+  if (!shape || shape.kind !== "map" || !record(value)) {
+    return [describeAs(kind, VALUE, "Definition", value, view)];
+  }
+  if (entity === "test") return describeTestSpec(kind, shape, value);
+  return members(kind, shape, value, view, ["description"]);
+}
+
+/** Test specs added at most list this many assertions, by name */
+const LISTED_ASSERTIONS = 5;
+
+/** A test spec in brief: how many assertions it has, and the first few by name */
+function describeTestSpec(
+  kind: "added" | "removed",
+  shape: Extract<Shape, { kind: "map" }>,
+  value: RecordValue,
+): DiffDetail[] {
+  const assertions = Array.isArray(value.assertions) ? value.assertions : [];
+  const list = shape.fields().assertions as ListShape;
+  const listed = assertions.slice(0, LISTED_ASSERTIONS);
+  const labels = listed.map((assertion, index) => itemLabel(list, assertion, index)[0]);
+  // assertions named alike but for their number say what they test with, when it is short
+  const alike = (label: string) => label.replace(/^\S+ \d+/, "");
+  const repeated = new Set(
+    labels.map(alike).filter((about, index, all) => all.indexOf(about) !== index),
+  );
+  const named: DiffDetail[] = listed.map((assertion, index) => {
+    const context = record(assertion) && record(assertion.context) ? assertion.context : undefined;
+    const words = context
+      ? Object.entries(context)
+          .map(([key, value]) => `${nameOf(key)} ${inline(value)}`)
+          .join(", ")
+      : "";
+    const withContext =
+      repeated.has(alike(labels[index])) && words && fitsOnOneLine(`${labels[index]}: ${words}`);
+    return { label: withContext ? `${labels[index]}: ${words}` : labels[index], kind };
+  });
+  if (assertions.length > LISTED_ASSERTIONS) {
+    named.push({ label: `and ${assertions.length - LISTED_ASSERTIONS} more`, kind });
+  }
+  const side = kind === "added" ? "after" : "before";
+  return [
+    {
+      label: `${assertions.length} ${assertions.length === 1 ? "assertion" : "assertions"}`,
+      kind,
+      [side]: assertions,
+      children: named,
+    },
+  ];
+}
+
 /** A change to one environment's list, as it reaches an environment that inherits from it */
 export interface InheritanceChange {
   environment: string;
@@ -366,53 +1010,136 @@ export function formatInheritanceChange({
     : `${environment} now inherits ${key} from ${from}.`;
 }
 
-const TREES: ConditionsView = { options: {}, expressions: false };
+const TREES: DiffView = { options: {}, expressions: false };
+
+/** A value with every `conditions` its shape holds as the tree it builds, for comparing meaning */
+function withBuiltShape(shape: Shape, value: unknown, view: DiffView): unknown {
+  switch (shape.kind) {
+    case "conditions":
+      return built(value, view);
+    case "map": {
+      if (!record(value)) return value;
+      const shapes = shape.fields();
+      return Object.fromEntries(
+        Object.entries(value).map(([key, child]) => [
+          key,
+          shapes[key] ? withBuiltShape(shapes[key], child, view) : child,
+        ]),
+      );
+    }
+    case "list":
+      return Array.isArray(value)
+        ? value.map((child) => withBuiltShape(shape.item, child, view))
+        : value;
+    case "dict":
+    case "environments":
+      if (record(value)) {
+        return Object.fromEntries(
+          Object.entries(value).map(([key, child]) => [
+            key,
+            withBuiltShape(shape.value, child, view),
+          ]),
+        );
+      }
+      // one value for every environment alike is that value
+      return shape.kind === "environments" ? withBuiltShape(shape.value, value, view) : value;
+    default:
+      return value;
+  }
+}
+
+/**
+ * A definition with every `conditions` value as the tree it builds, so definitions that only
+ * write conditions another way compare equal. Other entity types, such as attributes with
+ * schema mutations, are read through their shape.
+ */
+export function withMeaning(entity: string, value: unknown, view: DiffView): unknown {
+  if (LOCATED_KINDS.includes(entity)) return withBuiltConditions(entity, value, view);
+  const shape = ENTITY_SHAPES[entity];
+  return shape ? withBuiltShape(shape, value, view) : value;
+}
 
 export function describeDefinitionChanges(
   entity: string,
   before: unknown,
   after: unknown,
-  view: ConditionsView = TREES,
+  view: DiffView = TREES,
 ): DiffDetail[] {
-  if (before === undefined || after === undefined) return changed("Definition", before, after);
-  const context =
-    entity === "feature" || entity === "variable" || entity === "segment" ? entity : "definition";
-  return fields(before, after, context, view);
+  if (before === undefined || after === undefined) {
+    return describeDefinition(
+      entity,
+      before ?? after,
+      before === undefined ? "added" : "removed",
+      view,
+    );
+  }
+  const shape = ENTITY_SHAPES[entity];
+  if (!shape || shape.kind !== "map" || !record(before) || !record(after)) {
+    return compare(VALUE, "Definition", before, after, view);
+  }
+  return fields(shape, before, after, view);
 }
 
-export function formatDetails(details: DiffDetail[], colour = false, indent = 2): string[] {
-  const paint = (value: string, code: number) => (colour ? `\x1b[${code}m${value}\x1b[0m` : value);
+/** Lines of something added or removed: its label, then its fields or its block, marked alike */
+function formatWhole(
+  detail: DiffDetail,
+  style: DiffStyle,
+  prefix: string,
+  kind: "added" | "removed",
+  nested: boolean,
+): string[] {
+  const write = kind === "added" ? style.added : style.removed;
+  const head = nested ? detail.label : `${detail.label} ${kind}`;
+  const position = !nested && detail.position ? ` (position ${detail.position})` : "";
+  const text = kind === "added" ? detail.text?.after : detail.text?.before;
+  if (text !== undefined) return [write(prefix, `${head}${position}: ${text}`)];
+  return [
+    write(prefix, `${head}${position}`),
+    ...(detail.children ?? []).flatMap((child) =>
+      formatWhole(child, style, `${prefix}  `, kind, true),
+    ),
+    ...(detail.lines ?? []).map((line) => write(`${prefix}  `, line.text)),
+  ];
+}
+
+/** The details of a definition added or removed: every line marked alike, without the kind */
+export function formatDefinition(
+  details: DiffDetail[],
+  kind: "added" | "removed",
+  style: DiffStyle = textStyle(),
+): string[] {
+  return details.flatMap((detail) => formatWhole(detail, style, "  ", kind, true));
+}
+
+export function formatDetails(
+  details: DiffDetail[],
+  style: DiffStyle = textStyle(),
+  indent = 2,
+): string[] {
   const lines: string[] = [];
+  const prefix = " ".repeat(indent);
   for (const detail of details) {
-    const prefix = " ".repeat(indent);
-    if (detail.children) {
-      lines.push(
-        `${prefix}${paint(detail.label, 36)}${/^(Rule|Override|Variation|Variable) "/.test(detail.label) ? " updated" : ""}`,
-      );
-      lines.push(...formatDetails(detail.children, colour, indent + 2));
-      continue;
-    }
-    if (detail.kind === "changed" || detail.kind === "reordered") {
-      const before = detail.text?.before ?? quote(detail.before);
-      const after = detail.text?.after ?? quote(detail.after);
-      lines.push(
-        `${prefix}${detail.label}${detail.kind === "reordered" ? " (reordered)" : ""}: ${paint(before, 31)} → ${paint(after, 32)}`,
-      );
+    if (detail.kind === "added" || detail.kind === "removed") {
+      lines.push(...formatWhole(detail, style, prefix, detail.kind, false));
+    } else if (detail.children) {
+      lines.push(style.group(prefix, detail.label, detail.item ? " updated" : ""));
+      lines.push(...formatDetails(detail.children, style, indent + 2));
+    } else if (detail.items) {
+      lines.push(...style.items(prefix, detail.label, detail.items.added, detail.items.removed));
+    } else if (detail.lines) {
+      // a block without a label, such as a configuration file, sits at the label's place
+      const inner = detail.label ? `${prefix}  ` : prefix;
+      if (detail.label) lines.push(style.group(prefix, detail.label, ""));
+      for (const line of detail.lines) lines.push(style.line(inner, line.kind, line.text));
     } else {
-      const code = detail.kind === "added" ? 32 : 31;
       lines.push(
-        `${prefix}${paint(detail.label + " " + detail.kind, code)}${detail.position ? ` (position ${detail.position})` : ""}`,
+        ...style.changed(
+          prefix,
+          `${detail.label}${detail.kind === "reordered" ? " (reordered)" : ""}`,
+          detail.text?.before ?? inline(detail.before),
+          detail.text?.after ?? inline(detail.after),
+        ),
       );
-      const text = detail.kind === "added" ? detail.text?.after : detail.text?.before;
-      if (text !== undefined) {
-        lines.push(`${prefix}  ${paint(text, code)}`);
-        continue;
-      }
-      const value = detail.kind === "added" ? detail.after : detail.before;
-      // Definitions are printed as readable blocks, not long single line JSON objects.
-      for (const line of JSON.stringify(value, null, 2).split("\n")) {
-        lines.push(`${prefix}  ${paint(line, code)}`);
-      }
     }
   }
   return lines;

@@ -223,7 +223,12 @@ function compareDatafiles(
   const more: string[] = [];
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (!ENTRIES.includes(key)) {
-      if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) problems.push(key);
+      // A schema's conditions are simplified with the rest, so schemas compare as entries do.
+      const equal =
+        key === "schemas"
+          ? same(before[key], after[key])
+          : JSON.stringify(before[key]) === JSON.stringify(after[key]);
+      if (!equal) problems.push(key);
       continue;
     }
     const a = before[key] || {};
@@ -348,8 +353,10 @@ export async function checkPlan(
         const lintAfter = await lintAll(copy, converted);
         result.lint = lintAfter.length;
         for (const error of lintAfter.slice(0, 10)) {
+          // Lint names a file from where the command runs, and the project is a copy elsewhere.
+          const file = path.relative(copy, path.resolve(error.filePath));
           result.problems.push(
-            `Lint after converting: ${path.relative(copy, path.resolve(copy, error.filePath))} ${error.path.join(".")}: ${error.message}`,
+            `Lint after converting: ${file} ${error.path.join(".")}: ${error.message}`,
           );
         }
         // tests and builds of a project lint rejects say nothing more

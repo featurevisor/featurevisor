@@ -1,3 +1,4 @@
+import { getComparisonReads } from "@featurevisor/expressions";
 import type { ConditionLeaf, Conditions } from "@featurevisor/types";
 import { walkConditionLeaves } from "../datasource/conditions";
 
@@ -22,4 +23,24 @@ export function definitionConditionLeaves(value: unknown): ConditionLeaf[] {
         result.push(...definitionConditionLeaves(entries));
   }
   return result;
+}
+
+/**
+ * Whether conditions read a feature or a variable, on either side of a comparison, directly or
+ * through the segments they name. Such conditions answer only inside an environment.
+ */
+export function readsFeatureOrVariable(
+  conditions: unknown,
+  segmentConditions: (key: string) => unknown,
+  seen = new Set<string>(),
+): boolean {
+  return conditionLeaves(conditions).some((leaf) => {
+    if (typeof leaf !== "string")
+      return getComparisonReads(leaf).some(
+        (read) => read.kind === "feature" || read.kind === "variable",
+      );
+    if (seen.has(leaf)) return false;
+    seen.add(leaf);
+    return readsFeatureOrVariable(segmentConditions(leaf), segmentConditions, seen);
+  });
 }

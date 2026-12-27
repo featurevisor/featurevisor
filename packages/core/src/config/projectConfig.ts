@@ -22,6 +22,7 @@ export const SCHEMAS_DIRECTORY_NAME = "schemas";
 export const VARIABLES_DIRECTORY_NAME = "variables";
 export const TARGETS_DIRECTORY_NAME = "targets";
 export const TESTS_DIRECTORY_NAME = "tests";
+export const QUERIES_DIRECTORY_NAME = "queries";
 export const STATE_DIRECTORY_NAME = ".featurevisor";
 export const DATAFILES_DIRECTORY_NAME = "datafiles";
 export const DATAFILE_NAME_PATTERN = "featurevisor-%s.json";
@@ -43,6 +44,14 @@ export const DEFAULT_PRETTY_DATAFILE = false;
 
 export const DEFAULT_PARSER: Parser = "yml";
 
+/** How schemas read what people enter: the `blank` and `trim` of every field that has none. */
+export interface SchemaInputConfig {
+  blank?: "absent" | "value";
+  trim?: boolean;
+}
+
+export const DEFAULT_SCHEMA_INPUT: Required<SchemaInputConfig> = { blank: "absent", trim: false };
+
 export interface ProjectConfig {
   promotionFlows?: Array<{
     from: string;
@@ -56,6 +65,8 @@ export interface ProjectConfig {
   variablesDirectoryPath: string;
   targetsDirectoryPath: string;
   testsDirectoryPath: string;
+  /** Queries kept in the project, run by key and listed on the Catalog's Query page */
+  queriesDirectoryPath: string;
   stateDirectoryPath: string;
   datafilesDirectoryPath: string;
   datafileNamePattern: string;
@@ -109,6 +120,19 @@ export interface ProjectConfig {
    * with `--simplify`, and promote writes the conditions it changes that way. Defaults to false.
    */
   simplifyConditions?: boolean;
+  /**
+   * A regular expression every message and title in a schema must match, such as one for
+   * translation keys, so lint reports a sentence written where a key belongs. Any text passes
+   * without it.
+   */
+  schemaMessagePattern?: string;
+  /**
+   * How schemas read what people enter, on every field that does not say for itself. `blank` is
+   * `absent` by default, so an input left empty counts as missing, as a browser's `required`
+   * reads it, and `value` reads `null`, `NaN` and empty text like any other value. `trim`, off
+   * by default, reads text without the white space around it.
+   */
+  schemaInput?: SchemaInputConfig;
 
   enforceCatchAllRule?: boolean;
   maxVariableStringLength?: number;
@@ -145,6 +169,8 @@ export function getProjectConfig(rootDirectoryPath: string): ProjectConfig {
     allowedConditions: undefined,
     conditionExpressions: false,
     simplifyConditions: false,
+    schemaMessagePattern: undefined,
+    schemaInput: DEFAULT_SCHEMA_INPUT,
 
     adapter: FilesystemAdapter,
 
@@ -156,6 +182,7 @@ export function getProjectConfig(rootDirectoryPath: string): ProjectConfig {
     variablesDirectoryPath: path.join(rootDirectoryPath, VARIABLES_DIRECTORY_NAME),
     targetsDirectoryPath: path.join(rootDirectoryPath, TARGETS_DIRECTORY_NAME),
     testsDirectoryPath: path.join(rootDirectoryPath, TESTS_DIRECTORY_NAME),
+    queriesDirectoryPath: path.join(rootDirectoryPath, QUERIES_DIRECTORY_NAME),
     stateDirectoryPath: path.join(rootDirectoryPath, STATE_DIRECTORY_NAME),
     datafilesDirectoryPath: path.join(rootDirectoryPath, DATAFILES_DIRECTORY_NAME),
     datafileNamePattern: DATAFILE_NAME_PATTERN,
@@ -294,6 +321,33 @@ export function getProjectConfig(rootDirectoryPath: string): ProjectConfig {
     );
   }
 
+  if (finalConfig.schemaMessagePattern !== undefined) {
+    const { schemaMessagePattern } = finalConfig;
+    try {
+      if (typeof schemaMessagePattern !== "string" || schemaMessagePattern === "") throw undefined;
+      new RegExp(schemaMessagePattern, "u");
+    } catch (error) {
+      throw new Error(
+        `Invalid schemaMessagePattern: ${schemaMessagePattern}. It must be a regular expression as text, such as "^[a-z][A-Za-z0-9]*(\\.[A-Za-z0-9]+)+$" for translation keys.${error instanceof Error ? ` ${error.message}` : ""}`,
+      );
+    }
+  }
+
+  const { schemaInput } = finalConfig;
+  const knownInput: Record<string, unknown[]> = { blank: ["absent", "value"], trim: [true, false] };
+  if (
+    !schemaInput ||
+    typeof schemaInput !== "object" ||
+    Object.entries(schemaInput).some(
+      ([key, value]) => !Object.keys(knownInput).includes(key) || !knownInput[key].includes(value),
+    )
+  ) {
+    throw new Error(
+      `Invalid schemaInput: ${JSON.stringify(schemaInput)}. It takes \`blank\`, "absent" or "value", and \`trim\`, true or false, such as { blank: "absent", trim: true }.`,
+    );
+  }
+  finalConfig.schemaInput = { ...DEFAULT_SCHEMA_INPUT, ...schemaInput };
+
   if (!Array.isArray(finalConfig.reservedKeys)) {
     throw new Error(
       `Invalid reservedKeys: ${finalConfig.reservedKeys}. It must be an array of unique, non-empty strings.`,
@@ -404,6 +458,7 @@ export function getProjectConfigForSet(projectConfig: ProjectConfig, set: string
     variablesDirectoryPath: path.join(setRootDirectoryPath, VARIABLES_DIRECTORY_NAME),
     targetsDirectoryPath: path.join(setRootDirectoryPath, TARGETS_DIRECTORY_NAME),
     testsDirectoryPath: path.join(setRootDirectoryPath, TESTS_DIRECTORY_NAME),
+    queriesDirectoryPath: path.join(setRootDirectoryPath, QUERIES_DIRECTORY_NAME),
     stateDirectoryPath: path.join(projectConfig.stateDirectoryPath, SETS_DIRECTORY_NAME, set),
     datafilesDirectoryPath: path.join(projectConfig.datafilesDirectoryPath, set),
   };

@@ -659,6 +659,35 @@ describe("convert", () => {
     expect(snapshot()).toEqual(before);
   });
 
+  it("refuses schemas that differ by environment, naming each, and writes nothing", async () => {
+    environmentsProject();
+    write("schemas/signUp/v1.yml", "type: object\nproperties:\n  name:\n    type: string\n");
+    write("schemas/signUp.yml", "embed:\n  staging: signUp.v1\n  production: signUp.v1\n");
+    write(
+      "schemas/coupon.yml",
+      'type: string\nmutations:\n  staging:\n    - key: longer\n      conditions: "*"\n      mutate:\n        maxLength: 20\n  production: []\n',
+    );
+    write(
+      "schemas/form.yml",
+      "type: object\nproperties:\n  name:\n    type: string\nissues:\n  staging:\n    - key: named\n      conditions: input('name') exists\n      message: Named\n  production: []\n",
+    );
+    // Lists at the root are the same in every environment, so nothing stops this one.
+    write(
+      "schemas/plain.yml",
+      'type: string\nmutations:\n  - key: longer\n    conditions: "*"\n    mutate:\n      maxLength: 20\n',
+    );
+    const before = snapshot();
+    const project = () => readProject(root, config());
+
+    for (const options of [{ to: "sets" as const }, { to: "flat" as const, keep: "production" }]) {
+      expect(planConversion(project(), options).conflicts).toEqual([
+        `Schemas differ by environment, which convert cannot write ${options.to === "sets" ? "as sets" : "without environments"} yet: schemas/coupon.yml (\`mutations\` per environment), schemas/form.yml (\`issues\` per environment), schemas/signUp.yml (\`embed\`). Give each the same rules in every environment first.`,
+      ]);
+    }
+    expect(await run({ to: "sets", apply: true })).toBe(2);
+    expect(snapshot()).toEqual(before);
+  });
+
   it("shares metadata between sets, and refuses sets whose metadata differs", async () => {
     environmentsProject();
     write(
@@ -788,6 +817,24 @@ describe("convert", () => {
     const plan = planConversion(readProject(root, config()), { to: "environments" });
     expect(plan.from).toBe("sets and environments");
     expect(plan.conflicts).toHaveLength(1);
+  });
+
+  it("gives a schema's spec the environments, and takes them away again", async () => {
+    write("featurevisor.config.js", 'module.exports = {\n  tags: ["all"],\n};\n');
+    write("targets/all.yml", "description: Everything\nincludeSchemas: '*'\n");
+    write("schemas/name.yml", "description: A name\n\ntype: string\n");
+    write(
+      "tests/schemas/name.spec.yml",
+      "schema: name\n\nassertions:\n  - value: Ada\n    expectedToBeValid: true\n",
+    );
+
+    expect(await run({ to: "environments", environments: "staging,production", apply: true })).toBe(
+      0,
+    );
+    expect(read("tests/schemas/name.spec.yml")).toContain("environment: ${{ environment }}");
+
+    expect(await run({ to: "flat", keep: "production", apply: true })).toBe(0);
+    expect(read("tests/schemas/name.spec.yml")).not.toContain("environment");
   });
 
   describe("environments that inherit", () => {
@@ -1035,6 +1082,25 @@ describe("convert", () => {
       ]);
     });
 
+    it.each([path.parse(__dirname).root, os.tmpdir(), __dirname])(
+      "names a file by its place in the project when the command runs in %s",
+      async (directory) => {
+        environmentsProject();
+        const { config, plan } = planned();
+        plan.writes.delete(path.join(root, "sets/staging/features/checkout.yml"));
+        const from = process.cwd();
+        process.chdir(directory);
+        try {
+          const [problem] = (await checkPlan(plan, root, config)).problems;
+          expect(problem).toBe(
+            'Lint after converting: sets/staging/tests/checkout.spec.yml feature: Unknown feature "checkout".',
+          );
+        } finally {
+          process.chdir(from);
+        }
+      },
+    );
+
     it("catch a lost feature that no test reads", async () => {
       environmentsProject();
       fs.rmSync(path.join(root, "tests/banner.spec.yml"));
@@ -1257,6 +1323,115 @@ describe("convert", () => {
       expect(printed).toContain("--exact applies only to --to=expressions.");
       expect(await run({ to: "sets", exact: true })).toBe(2);
       expect(printed).toContain("--exact applies only to --to=expressions.");
+    });
+
+    /** A target that delivers the schema, so the checks compare its datafile entry too */
+    const deliverSignUp = () =>
+      write("targets/all.yml", "description: Everything\n\nincludeSchemas:\n  - signUp\n");
+
+    it("writes a schema's conditions too, reading the value it validates", async () => {
+      conditionsProject(
+        "module.exports = {\n  conditionExpressions: true,\n  tags: ['all'],\n};\n",
+      );
+      deliverSignUp();
+      write(
+        "schemas/signUp.yml",
+        [
+          "description: Sign up",
+          "",
+          "tags:",
+          "  - all",
+          "",
+          "type: object",
+          "",
+          "properties:",
+          "  password:",
+          "    type: string",
+          "  confirmPassword:",
+          "    type: string",
+          "  displayName:",
+          "    type: string",
+          "    maxLength: 40",
+          "",
+          "mutations:",
+          "  - key: payingNames",
+          "    conditions: |",
+          "      netherlands",
+          "      and plan == 'paid'",
+          "    mutate:",
+          "      properties.displayName.maxLength: 80",
+          "",
+          "issues:",
+          "  - key: passwordsDiffer",
+          "    conditions: input('confirmPassword') != input('password')",
+          "    path: confirmPassword",
+          "    message: The passwords do not match",
+          "",
+        ].join("\n"),
+      );
+      write(
+        "features/checkout.yml",
+        read("features/checkout.yml").replace(
+          /conditions:\n {6}# Dutch accounts\n {6}- netherlands\n {6}# paying ones\n {6}- attribute: plan\n {8}operator: equals\n {8}value: paid/,
+          "conditions: netherlands and plan == 'paid'",
+        ),
+      );
+      const before = read("schemas/signUp.yml");
+
+      expect(await run({ to: "trees", apply: true })).toBe(0);
+      expect(printed).toContain("Conditions: 3 expressions written as trees");
+      expect(printed).toContain("Every datafile builds the same");
+      expect(read("schemas/signUp.yml")).toContain(
+        [
+          "  - key: passwordsDiffer",
+          "    conditions:",
+          "      input: confirmPassword",
+          "      operator: notEquals",
+          "      valueFrom:",
+          "        input: password",
+        ].join("\n"),
+      );
+      expect(read("schemas/signUp.yml")).toContain(
+        ["    conditions:", "      - netherlands", "      - attribute: plan"].join("\n"),
+      );
+
+      expect(await run({ to: "expressions", exact: true, apply: true })).toBe(0);
+      expect(read("schemas/signUp.yml")).toBe(before);
+    });
+
+    it("simplifies a schema's conditions, which still evaluate the same", async () => {
+      conditionsProject();
+      deliverSignUp();
+      write(
+        "schemas/signUp.yml",
+        [
+          "description: Sign up",
+          "",
+          "tags:",
+          "  - all",
+          "",
+          "type: object",
+          "",
+          "properties:",
+          "  displayName:",
+          "    type: string",
+          "    maxLength: 40",
+          "",
+          "mutations:",
+          "  - key: payingNames",
+          "    conditions:",
+          "      - attribute: plan",
+          "        operator: equals",
+          "        value: paid",
+          "    mutate:",
+          "      properties.displayName.maxLength: 80",
+          "",
+        ].join("\n"),
+      );
+
+      expect(await run({ to: "expressions", apply: true })).toBe(0);
+      expect(printed).toContain("Every datafile evaluates the same");
+      expect(read("schemas/signUp.yml")).toContain("    conditions: plan == 'paid'\n");
     });
 
     it("changes no lanes", async () => {

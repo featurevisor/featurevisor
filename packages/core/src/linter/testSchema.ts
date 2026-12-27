@@ -9,6 +9,7 @@ import { applyCombinationToValue, getMatrixCombinations } from "../list/matrix";
 import { scenarioToExecution } from "../list/scenarios";
 import { classifyTestSpec } from "../datasource/testSpecs";
 import { findDisallowedOperators } from "./comparisonOperators";
+import { readsFeatureOrVariable } from "../utils/conditionReferences";
 
 // Mirrors the SDK EvaluationReason union. Test specs compare these strings exactly.
 const evaluationReasons = [
@@ -137,7 +138,7 @@ export function getChecksZodSchema() {
 
 function rootOwnerSuggestion(value: unknown): { key: string; owner: string } | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const candidates = ["feature", "segment", "variable"];
+  const candidates = ["feature", "segment", "variable", "schema"];
   for (const key of Object.keys(value)) {
     for (const owner of candidates) {
       if (key === owner) continue;
@@ -164,6 +165,7 @@ export function getTestAuthoringShapes(
   availableVariableKeys: [string, ...string[]] = [] as unknown as [string, ...string[]],
   featuresByKey: Record<string, ParsedFeature> = {},
   segmentsByKey: Record<string, Segment> = {},
+  availableSchemaKeys: string[] = [],
 ) {
   const checksZodSchema = getChecksZodSchema();
   /** Feature assertions named sticky features `sticky` before v4. */
@@ -597,6 +599,17 @@ export function getTestAuthoringShapes(
               description: z.string().optional(),
               context: z.record(z.string(), z.unknown()),
               environment: environmentZodSchema(false),
+              target: refineWithMessage(
+                z.string(),
+                (value) => {
+                  if (value.indexOf("${{") === 0) {
+                    return true;
+                  }
+
+                  return availableTargetKeys.includes(value);
+                },
+                (value) => `Unknown target "${value}"`,
+              ).optional(),
               at: atZodSchema.optional(),
               stickyFeatures: stickyFeaturesZodSchema.optional(),
               stickyVariables: stickyVariablesZodSchema.optional(),
@@ -626,23 +639,9 @@ export function getTestAuthoringShapes(
     })
     .strict()
     .superRefine((spec, ctx) => {
-      function hasDependency(expression: unknown, seen = new Set<string>()): boolean {
-        if (typeof expression === "string") {
-          if (expression === "*" || seen.has(expression)) return false;
-          return hasDependency(
-            segmentsByKey[expression]?.conditions,
-            new Set(seen).add(expression),
-          );
-        }
-        if (Array.isArray(expression))
-          return expression.some((child) => hasDependency(child, seen));
-        if (!expression || typeof expression !== "object") return false;
-        if ("feature" in expression || "variable" in expression) return true;
-        return ["and", "or", "not"].some((key) => hasDependency(expression[key], seen));
-      }
       if (
         Array.isArray(projectConfig.environments) &&
-        hasDependency(segmentsByKey[spec.segment]?.conditions)
+        readsFeatureOrVariable(spec.segment, (key) => segmentsByKey[key]?.conditions)
       ) {
         spec.assertions.forEach((assertion, index) => {
           if (assertion.environment === undefined)
@@ -966,17 +965,144 @@ export function getTestAuthoringShapes(
     })
     .strict();
 
+  // A schema spec validates values, each against the schema an environment and a context give.
+  const expectedSchemaIssueZodSchema = z
+    .object({
+      path: z.array(z.union([z.string(), z.number()])).optional(),
+      code: z.string().min(1).optional(),
+      mutation: z.string().min(1).optional(),
+      message: z.string().optional(),
+      params: z.record(z.string(), z.unknown()).optional(),
+    })
+    .strict();
+  const schemaTestZodSchema = z
+    .object({
+      promotable: z.boolean().optional(),
+      schema: refineWithMessage(
+        z.string(),
+        (value) => availableSchemaKeys.includes(value),
+        (value) => `Unknown schema "${value}".${suggestKey(value, availableSchemaKeys)}`,
+      ),
+      assertions: z
+        .array(
+          z
+            .object({
+              key: z.string().min(1).optional(),
+              promotable: z.boolean().optional(),
+              matrix: matrixZodSchema.optional(),
+              description: z.string().optional(),
+              environment: environmentZodSchema(true),
+              target: refineWithMessage(
+                z.string(),
+                (value) => value.indexOf("${{") === 0 || availableTargetKeys.includes(value),
+                (value) => `Unknown target "${value}"`,
+              ).optional(),
+              stickyFeatures: stickyFeaturesZodSchema.optional(),
+              stickyVariables: stickyVariablesZodSchema.optional(),
+              context: z.record(z.string(), z.unknown()).optional(),
+              value: z.unknown().optional(),
+              expectedToBeValid: z.union([z.boolean(), matrixPlaceholderZodSchema]).optional(),
+              expectedIssues: z.array(expectedSchemaIssueZodSchema).optional(),
+              expectedConstraints: z
+                .array(
+                  z
+                    .object({
+                      path: z.array(z.union([z.string(), z.number()]), {
+                        error:
+                          "A `path` in expectedConstraints is a list, such as [address, city].",
+                      }),
+                      required: z.union([z.boolean(), matrixPlaceholderZodSchema]).optional(),
+                      minLength: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      maxLength: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      min: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      max: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      step: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      multiple: z.union([z.boolean(), matrixPlaceholderZodSchema]).optional(),
+                      minItems: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                      maxItems: z.union([z.number(), matrixPlaceholderZodSchema]).optional(),
+                    })
+                    .strict()
+                    .refine(
+                      (expected) => Object.keys(expected).length > 1,
+                      "Name at least one constraint to compare, such as `required: true`.",
+                    ),
+                )
+                .optional(),
+              expectedExcluded: z
+                .array(
+                  z
+                    .array(z.union([z.string(), z.number()]), {
+                      error: "Write each excluded field as a list, such as [address, city].",
+                    })
+                    .min(1, "An excluded field's path names at least one key."),
+                )
+                .optional(),
+            })
+            .strict()
+            .superRefine((assertion, ctx) => {
+              validateMatrixPlaceholders(assertion, assertion.matrix, [], ctx);
+              validateMatrixSelectorValues(
+                assertion.environment,
+                assertion.matrix,
+                projectConfig.environments || [],
+                "environment",
+                ctx,
+              );
+              validateStickyFeatureMatrixValues(
+                assertion.stickyFeatures,
+                assertion.matrix,
+                ["stickyFeatures"],
+                ctx,
+              );
+              if (!Object.prototype.hasOwnProperty.call(assertion, "value")) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["value"],
+                  message: "Add the `value` to validate.",
+                });
+              }
+              if (
+                assertion.expectedToBeValid === undefined &&
+                !assertion.expectedIssues &&
+                !assertion.expectedConstraints &&
+                !assertion.expectedExcluded
+              ) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["expectedToBeValid"],
+                  message:
+                    "Add `expectedToBeValid`, `expectedIssues`, `expectedConstraints` or `expectedExcluded`.",
+                });
+              }
+              if (assertion.expectedToBeValid === true && assertion.expectedIssues?.length) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["expectedIssues"],
+                  message:
+                    "`expectedToBeValid: true` leaves no issue to expect. Remove one of the two.",
+                });
+              }
+            }),
+        )
+        .min(1, "Test spec must contain at least one assertion")
+        .superRefine(validateAssertionKeys),
+    })
+    .strict();
+
   const schema = z.unknown().superRefine((value, ctx) => {
     const candidate = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-    const schema = Object.prototype.hasOwnProperty.call(candidate, "feature")
-      ? featureTestZodSchema
-      : Object.prototype.hasOwnProperty.call(candidate, "segment")
-        ? segmentTestZodSchema
-        : Object.prototype.hasOwnProperty.call(candidate, "variable")
-          ? variableTestZodSchema
-          : Object.prototype.hasOwnProperty.call(candidate, "scenario")
-            ? scenarioTestZodSchema
-            : z.never();
+    // The first of these keys a spec has decides which kind of spec it is.
+    const shapes: Record<string, z.ZodTypeAny> = {
+      schema: schemaTestZodSchema,
+      feature: featureTestZodSchema,
+      segment: segmentTestZodSchema,
+      variable: variableTestZodSchema,
+      scenario: scenarioTestZodSchema,
+    };
+    const owner = Object.keys(shapes).find((key) =>
+      Object.prototype.hasOwnProperty.call(candidate, key),
+    );
+    const schema = owner ? shapes[owner] : z.never();
     const result = schema.safeParse(value);
     if (!result.success) {
       result.error.issues.forEach((issue) => ctx.addIssue({ ...issue }));

@@ -2,7 +2,7 @@ import type { ProjectConfig } from "../config";
 import { ENVIRONMENT_KEYS, writesEnvironment } from "../config/environmentSettings";
 import { FeaturevisorCLIError } from "../error";
 
-type InheritConfig = Pick<ProjectConfig, "inheritEnvironments">;
+export type InheritConfig = Pick<ProjectConfig, "inheritEnvironments">;
 
 /** The environment this one inherits from, when the project says so. */
 export function getInheritedEnvironment(

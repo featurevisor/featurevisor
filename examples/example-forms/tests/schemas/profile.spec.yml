@@ -1,0 +1,59 @@
+schema: profile
+
+assertions:
+  - description: A profile needs a display name
+    value: {}
+    expectedIssues:
+      - path:
+          - displayName
+        code: required
+
+  - description: A profile keeps its limits
+    value:
+      displayName: A
+      bio: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      birthDate: soon
+      interests:
+        - books
+        - music
+        - games
+        - books
+    expectedIssues:
+      - path:
+          - displayName
+        code: minLength
+      - path:
+          - bio
+        code: maxLength
+      - path:
+          - birthDate
+        code: format
+      - path:
+          - interests
+        code: maxItems
+
+  - description: Only the listed interests
+    value:
+      displayName: Ada
+      interests:
+        - cooking
+    expectedIssues:
+      - path:
+          - interests
+          - 0
+        code: enum
+
+  - description: Text messages need a phone number
+    value:
+      displayName: Ada
+      textMessages: true
+    expectedIssues:
+      - path:
+          - phone
+        code: required
+
+  - description: A phone number is optional without them
+    value:
+      displayName: Ada
+      textMessages: false
+    expectedToBeValid: true

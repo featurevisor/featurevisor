@@ -1,0 +1,25 @@
+segment: expressEligible
+
+assertions:
+  - description: Over the minimum the feature sets everywhere
+    environment: production
+    context:
+      userId: user-1
+      cartTotal: 3000
+    expectedToMatch: true
+
+  - description: Over the Dutch minimum, read from the rule that matched
+    environment: production
+    context:
+      userId: user-1
+      country: nl
+      cartTotal: 2000
+    expectedToMatch: true
+
+  - description: Below the minimum elsewhere
+    environment: production
+    context:
+      userId: user-1
+      country: de
+      cartTotal: 2000
+    expectedToMatch: false

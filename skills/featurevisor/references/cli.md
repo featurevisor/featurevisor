@@ -116,7 +116,7 @@ Changes a project's shape between `flat` (no environments and no sets), `environ
 - From flat, `--environments` or `--sets` name the lanes, staging and production by default. Assertions that need an environment run in each through a `matrix`.
 - To flat, `--keep` names the lane to keep, and the preview lists what the others lose.
 
-`--to=expressions` writes every condition tree that has an exact expression form as an [expression](expressions.md), then each condition in its simplest form as `fmt --simplify` does, and sets `conditionExpressions: true`. Its datafiles change shape, so every datafile must evaluate the same. `--exact` skips simplifying, keeping every datafile byte identical. `--to=trees` writes every expression as the tree it builds and removes the option, and every datafile must build byte identical. Both keep comments with their conditions and work in any shape of project. Do not propose either unprompted.
+`--to=expressions` writes every condition tree that has an exact expression form as an [expression](expressions.md), then each condition in its simplest form as `fmt --simplify` does, and sets `conditionExpressions: true`. Its datafiles change shape, so every datafile must evaluate the same. `--exact` skips simplifying, keeping every datafile byte identical. `--to=trees` writes every expression as the tree it builds and removes the option, and every datafile must build byte identical. Both convert schema files' mutations and issues too, keep comments with their conditions and work in any shape of project. Do not propose either unprompted.
 
 A project with sets and environments together cannot change its shape. Exits with 0 after a preview or a conversion and 2 when it cannot convert. `--json` prints the plan and checks. Do not propose a conversion unprompted ([sets-promotions.md](sets-promotions.md#when-to-use-sets-and-when-not-to)).
 
@@ -161,30 +161,43 @@ In a project that allows expressions, declared conditions print as expressions, 
 npx featurevisor diff
 npx featurevisor diff --from=main --to=HEAD
 npx featurevisor diff --from=HEAD --to=working-tree --json --pretty
+npx featurevisor diff --from=main --to=HEAD --format=diff
 ```
 
-Compares authored definitions between Git references, semantically:
+Compares authored definitions between Git references, in words:
 
 ```text
-Comparing HEAD → working-tree
+Changes on checkout-rollout since it branched from main (6f3c763)
 
-~ feature checkout
-  Rules
-    Rule "everyone" updated
-      Rollout percentage: 10 → 25
+~ Feature checkout
+  Rules in production
+    Rule everyone updated
+      Rollout: 50% → 30%
+  ! Rule everyone in production goes down from 50% to 30%, so some matching users lose the feature.
 
-+ variable maintenanceMode
-  Definition added
+→ Feature liveChat renamed to supportChat
+  ! A feature key is part of its bucket key, so every user is bucketed again.
 
-1 added, 1 changed, 0 removed
++ Variable maintenanceMode: Kill switch for the whole checkout
+  Tags: web, mobile
+  Metadata
+    Owner: "platform-team"
+  Type: boolean
+  Default value: false
+
+1 feature changed and 1 renamed. 1 variable added.
 ```
 
-- Without options it compares `HEAD` with the working tree when there are uncommitted changes, otherwise the current branch with the primary branch.
+- Without options it compares `HEAD` with the working tree when the project has uncommitted changes, otherwise a branch with where it left the primary branch, as a pull request does, or on the primary branch its unpushed commits with its upstream. The first line says which. Only the project's definitions and configuration count as uncommitted.
+- Every definition type reads in words: rollouts as shares, switches as `on` and `off`, conditions in words or as expressions, long values as only their changed lines. A removed definition is one line, an added one is written out, and a definition removed and another added with the same value is one rename.
 - Rules and overrides match by key, variations by value and variables by name, so inserting a rule is one addition rather than changes to every rule after it. Formatting, comments and key order are ignored.
 - Conditions that evaluate the same are the same, such as an expression and the tree it builds, or a list of one condition and that condition. Files that only change like this, after `convert` or `fmt --simplify`, are listed apart and not reported as changed.
+- `!` lines are hints about users who move: a feature renamed or bucketed by something else, variations or weights changed, a rule lowered, replaced, added above others or reordered, exposure removed or a definition archived. They compare the definitions at both ends, not the last build's state files. JSON gives each one's `code` and `message` under `hints`.
+- A file that does not parse is listed as `! Feature <key>` with the parser's message, the rest still prints, and the command exits with 2, as it does for any error.
+- `--format=diff` prints the same report for a `diff` code block, for a pull request comment. Wrap it in a fence of four backticks.
 - It reads definitions only. It does not evaluate, lint or build.
 
-Use it to summarize your own changes for the user, and to review a branch.
+Use it to summarize your own changes for the user, repeating its hints, and to review a branch. Full docs: <https://featurevisor.com/docs/cli/#diff>.
 
 ## build
 
@@ -212,6 +225,7 @@ npx featurevisor list --targets --json
 npx featurevisor list --tests --json
 npx featurevisor list --scenarios --json
 npx featurevisor list --datafiles --json
+npx featurevisor list --queries --json
 ```
 
 Feature filters combine with AND:
@@ -235,7 +249,7 @@ Feature filters combine with AND:
 
 Use `--enabled-in` and `--disabled-in` in projects with environments, and `--enabled` and `--disabled` in projects without them. The CLI rejects the wrong pair, and unknown environment names, with `invalid_environment`. Force entries and root conditions are not considered, only rule percentages.
 
-Segments, attributes, variables, schemas and targets take `--key-pattern`, `--description`, `--archived`, `--promotable`, `--owner` and `--deadline`. Variables also take `--tag`, `--target` and `--with-tests` or `--without-tests`. `list --tests --apply-matrix --json` expands matrices into individual assertions. `list --datafiles` shows built datafiles with their sizes, so run `build` first.
+Segments, attributes, variables, schemas and targets take `--key-pattern`, `--description`, `--archived`, `--promotable`, `--owner` and `--deadline`. Global variables also take `--tag`, `--target` and `--with-tests` or `--without-tests`, schemas `--tag` and `--target`, and segments `--with-tests` or `--without-tests`. `list --tests --apply-matrix --json` expands matrices into individual assertions. `list --datafiles` shows built datafiles with their sizes, so run `build` first.
 
 ## find-usage
 
@@ -250,6 +264,26 @@ npx featurevisor find-usage --segment=netherlands --authors
 ```
 
 One query per call. `--feature` lists the features and global variables referencing it. `--variable` lists what the variable depends on and what references it. `--authors` adds the Git authors of each file. Archived users are marked `(archived)`, and the unused lists ignore archived definitions on both sides. Run it before renaming, archiving or deleting anything. Application code is not part of the project, so search it separately.
+
+## query
+
+```bash
+npx featurevisor query "FROM features WHERE owner notExists SELECT key, description"
+npx featurevisor query --file=gaps.fql --json --pretty
+npx featurevisor query --key=rollouts.inProgress --format=markdown
+npx featurevisor query --key=ownerless --exit-code
+```
+
+Answers a question across the project as a table, written in FQL, which [catalog-query.md](catalog-query.md) teaches. It reads the definitions on disk, builds each environment's datafile in memory and evaluates with the JavaScript SDK, so nothing has to be built first and its answers match `evaluate`. Queries are in beta, so FQL and this command may change in a minor release.
+
+- The query comes as an argument, from `--file`, from standard input, or by key from `queries/` with `--key`.
+- Environments come from the query's `ENVIRONMENT` clause, never `--environment`. `--set=<set>` picks a set.
+- `--json` prints `headings`, `rows`, `total`, `evaluations`, `environments`, `lenses` and `missing`, the attributes CONTEXT would need for one context's answer. Each row has `values`, and each value its `text`, its `value` and, for what someone gets, `why`: the reason, the rule and the share. `--pretty` indents it.
+- `--format=markdown` prints a Markdown table for a pull request comment, and `--format=csv` CSV for a spreadsheet.
+- `--exit-code` exits with 1 when rows come back, so a query that should find nothing is a CI check.
+- A query that does not run exits with 2. Its error names the line and column, with carets under the place. With `--json` the code is `query_parse` for FQL that does not parse, `query_limit` past `--max-evaluations` (20,000 by default), `query_input` for no query or more than one, a missing file or an unknown key, or `query_options` for `--json` beside `--format` or a `--max-evaluations` that is not a whole number above 0.
+
+Saved queries live in `queries/<key>.yml`: `lint` parses each against the project, `fmt` formats them, `list --queries` lists them and `diff` shows their changes ([catalog-query.md](catalog-query.md#saved-queries)).
 
 ## find-duplicate-segments
 
@@ -332,10 +366,9 @@ npx featurevisor catalog --port=4000
 npx featurevisor catalog export
 npx featurevisor catalog export --out-dir=./out --hash-router
 npx featurevisor catalog serve
-npx featurevisor catalog --with-query
 ```
 
-`catalog` exports, serves at `http://127.0.0.1:3000` and reloads on every saved change. When the project's remote is on GitHub, GitLab or Bitbucket, each definition has a Propose change link that opens it in the Git host's editor, which suits people who would rather not clone the repository. `catalog export` writes a static site to `catalog/` for hosting. `--hash-router` suits static hosts without a fallback to `index.html`. `--test-report=<file>` shows results from a saved `test --json` report. `--with-query` links the Query page, in beta, from the sidebar, lists and Overviews, for FQL reports ([catalog-query.md](catalog-query.md)). The page answers at `/query` without it too. Set `catalogBasePath` in the configuration to host it under a path. Full docs: <https://featurevisor.com/docs/catalog/>.
+`catalog` exports, serves at `http://127.0.0.1:3000` and reloads on every saved change. When the project's remote is on GitHub, GitLab or Bitbucket, each definition has a Propose change link that opens it in the Git host's editor, which suits people who would rather not clone the repository. `catalog export` writes a static site to `catalog/` for hosting. `--hash-router` suits static hosts without a fallback to `index.html`. `--test-report=<file>` shows results from a saved `test --json` report. Its sidebar links the Query page, in beta, for FQL queries ([catalog-query.md](catalog-query.md)). Set `catalogBasePath` in the configuration to host it under a path. Full docs: <https://featurevisor.com/docs/catalog/>.
 
 ## version
 

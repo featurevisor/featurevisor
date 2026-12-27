@@ -1,0 +1,17 @@
+description: The most an order can be insured for, by product
+
+tags:
+  - web
+
+type: object
+
+properties:
+  insurance:
+    type: object
+    properties:
+      maximum:
+        type: integer
+
+defaultValue:
+  insurance:
+    maximum: 5000

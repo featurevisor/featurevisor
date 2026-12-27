@@ -17,6 +17,7 @@ function minimalProjectConfig(overrides: Partial<ProjectConfig> = {}): ProjectCo
     targetsDirectoryPath: "",
     variablesDirectoryPath: "",
     testsDirectoryPath: "",
+    queriesDirectoryPath: "",
     stateDirectoryPath: "",
     datafilesDirectoryPath: "",
     datafileNamePattern: "",
@@ -1481,6 +1482,21 @@ describe("testSchema.ts :: getTestsZodSchema", () => {
         },
       ],
     });
+  });
+
+  it("lets a segment assertion name a target, as feature and variable assertions do", () => {
+    expectTestSuccess({
+      segment: "desktop",
+      assertions: [{ target: "web", context: { device: "desktop" }, expectedToMatch: true }],
+    });
+
+    expectTestFailure(
+      {
+        segment: "desktop",
+        assertions: [{ target: "nope", context: { device: "desktop" }, expectedToMatch: true }],
+      },
+      'Unknown target "nope"',
+    );
   });
 
   it("requires every assertion to have a unique key when keys are used", () => {

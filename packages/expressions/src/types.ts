@@ -7,6 +7,18 @@ export interface ExpressionOptions {
   maxLength?: number;
   /** Deepest nesting of groups and `not` accepted. Defaults to 64. */
   maxDepth?: number;
+  /**
+   * Reads `input('...')`, the value a schema validates, as a schema's mutations take it:
+   * `input('password') == input('confirmPassword')` compiles to an `input` leaf whose
+   * `valueFrom` reads the other field. Defaults to false.
+   */
+  input?: boolean;
+  /**
+   * Compares with a single `=`, as SQL does, and refuses `==`, for query languages built on
+   * expressions, such as Query's WHERE. Messages then write `=` too. Conditions keep `==`.
+   * Defaults to false.
+   */
+  singleEquals?: boolean;
 }
 
 export type ExpressionSeverity = "error" | "warning";
@@ -40,7 +52,34 @@ export type ExpressionValue =
   | { type: "null"; value: null; start: number; end: number }
   | { type: "list"; items: ExpressionValue[]; start: number; end: number }
   | { type: "regex"; pattern: string; flags: string; start: number; end: number }
-  | { type: "semver"; version: string; start: number; end: number };
+  | { type: "semver"; version: string; start: number; end: number }
+  /** `input('...')` on the value side, which compiles to `valueFrom`. */
+  | { type: "input"; path: string; start: number; end: number }
+  /** A bare name on the value side, which reads an attribute through `valueFrom`. */
+  | { type: "attribute"; attribute: string; start: number; end: number }
+  /** `variable('...')` or `feature('...').name` on the value side, which compiles to `valueFrom`. */
+  | {
+      type: "variable";
+      variable: string;
+      /** Set when reading a feature's own variable: `feature('x').label`. */
+      feature?: string;
+      path: ExpressionPath;
+      start: number;
+      end: number;
+    }
+  /** `semver(...)` around a read, which compares what it reads as a version. */
+  | { type: "semverRead"; read: ExpressionReadValue; start: number; end: number };
+
+/** What the value side of a comparison reads, instead of writing a literal. */
+export type ExpressionReadValue = Extract<
+  ExpressionValue,
+  { type: "input" } | { type: "attribute" } | { type: "variable" }
+>;
+
+/** Whether a value side reads from elsewhere instead of writing a literal. */
+export function isReadValue(value: ExpressionValue | undefined): value is ExpressionReadValue {
+  return value?.type === "input" || value?.type === "attribute" || value?.type === "variable";
+}
 
 export interface ExpressionComparison {
   operator: Operator;
@@ -93,6 +132,14 @@ export interface ExpressionVariableNode extends ExpressionNodeBase {
   comparison: ExpressionComparison;
 }
 
+/** `input('address.country') == 'NL'`, which reads the value a schema validates. */
+export interface ExpressionInputNode extends ExpressionNodeBase {
+  kind: "input";
+  input: string;
+  subjectEnd: number;
+  comparison: ExpressionComparison;
+}
+
 export interface ExpressionLogicNode extends ExpressionNodeBase {
   kind: "and" | "or";
   children: ExpressionNode[];
@@ -107,7 +154,8 @@ export type ExpressionLeafNode =
   | ExpressionSegmentNode
   | ExpressionAttributeNode
   | ExpressionFeatureNode
-  | ExpressionVariableNode;
+  | ExpressionVariableNode
+  | ExpressionInputNode;
 export type ExpressionNode = ExpressionLeafNode | ExpressionLogicNode | ExpressionNotNode;
 
 export interface ExpressionParseResult {
