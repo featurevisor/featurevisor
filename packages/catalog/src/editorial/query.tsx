@@ -36,8 +36,9 @@ export const useQueryDraft: Editorial["useQueryDraft"] = (key, setKey) => {
   const manifest = useOptionalCatalog()?.manifest;
   const { definition } = locate({ detail: toDetail(key ?? ""), setKey }, [], manifest);
   const [entry] = useWatched(key ? [definition] : []);
-  const text = key ? valueOf(entry)?.query : undefined;
-  if (typeof text !== "string") return undefined;
+  if (!key || (entry?.missing && !entry.draft)) return undefined;
+  const text = valueOf(entry)?.query;
+  if (typeof text !== "string") return { change: () => undefined };
   // A block in YAML ends in a line break, which stays in the file and out of the editor
   const [end] = text.match(/\s*$/)!;
   return {

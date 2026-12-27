@@ -79,9 +79,12 @@ export function QueryPage() {
   const saved = savedKey ? index?.queries?.find((query) => query.key === savedKey) : undefined;
   // Where definitions can be changed, what is typed over a saved query is a draft of it
   const kept = useQueryDraft(savedKey, setKey);
-  const written = queryOf(location) ?? kept?.text ?? saved?.query ?? FIRST_QUERY;
-  const [draft, setDraft] = React.useState(written);
-  const [ran, setRan] = React.useState(written);
+  // For as long as that is still being read, what is there stays
+  const isReading = kept !== undefined && kept.text === undefined;
+  const written =
+    queryOf(location) ?? kept?.text ?? saved?.query ?? (isReading ? undefined : FIRST_QUERY);
+  const [draft, setDraft] = React.useState(written ?? FIRST_QUERY);
+  const [ran, setRan] = React.useState(draft);
   // The cheat sheet, and what to give focus back to once it closes
   const [helping, setHelping] = React.useState(false);
   const helpOpener = React.useRef<HTMLElement | null>(null);
@@ -94,7 +97,10 @@ export function QueryPage() {
   shown.current = ran;
   const typed = React.useRef(draft);
   typed.current = draft;
+  // The saved query that was typed over before it was read
+  const early = React.useRef<string | null>(null);
   React.useEffect(() => {
+    if (written === undefined || (early.current !== null && early.current === savedKey)) return;
     // A draft is as it was typed, apart from any space at its end
     if (written === shown.current || written === typed.current.trimEnd()) return;
     setDraft(written);
@@ -105,6 +111,18 @@ export function QueryPage() {
   where.current = location;
   const keeping = React.useRef(kept);
   keeping.current = kept;
+  React.useEffect(() => {
+    if (isReading) return;
+    if (early.current !== null && early.current === savedKey) kept?.change(typed.current);
+    early.current = null;
+  }, [isReading, savedKey]);
+  const type = (query: string) => {
+    setDraft(query);
+    if (isReading) early.current = savedKey;
+    else kept?.change(query);
+  };
+  const typing = React.useRef(type);
+  typing.current = type;
   const run = React.useCallback(
     (query: string, isAnother = false) => {
       setRan(query);
@@ -123,7 +141,7 @@ export function QueryPage() {
 
   // An older link's `?q=` moves after `#` as the page opens
   React.useEffect(() => {
-    if (new URLSearchParams(location.search).has("q")) run(written);
+    if (written !== undefined && new URLSearchParams(location.search).has("q")) run(written);
   }, [location.search, run, written]);
 
   // `?view=full` shows the editor and results over the page, with room for wide reports
@@ -204,8 +222,7 @@ export function QueryPage() {
   const order = React.useCallback(
     (column: ReportColumn, descending: boolean) => {
       const query = orderFql(typed.current, column, descending);
-      setDraft(query);
-      keeping.current?.change(query);
+      typing.current(query);
       run(query);
     },
     [run],
@@ -226,10 +243,7 @@ export function QueryPage() {
       <CodeEditor
         label="FQL query"
         value={draft}
-        onChange={(text) => {
-          setDraft(text);
-          kept?.change(text);
-        }}
+        onChange={type}
         onSubmit={() => run(draft)}
         highlight={highlight}
         complete={complete}

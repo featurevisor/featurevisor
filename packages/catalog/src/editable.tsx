@@ -153,11 +153,14 @@ export interface Editorial {
     detail: EntityDetail | null,
     address: { type?: CatalogEntityType; key?: string; setKey?: string },
   ) => EntityDetail | null;
-  /** The same for a saved query, and what keeps more that is typed over it */
+  /**
+   * The same for a saved query, and what keeps more that is typed over it. Without a text for as
+   * long as its file is still being read.
+   */
   useQueryDraft: (
     key: string | null,
     setKey?: string,
-  ) => { text: string; change: (text: string) => void } | undefined;
+  ) => { text?: string; change: (text: string) => void } | undefined;
   /** What a query evaluates with once what is unsaved is saved, where anything is */
   useUnsaved: (environments: Array<string | null>, setKey?: string) => Unsaved | undefined;
 }
