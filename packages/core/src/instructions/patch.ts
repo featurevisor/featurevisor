@@ -78,6 +78,23 @@ function edit(
   return { root, removed };
 }
 
+/**
+ * A move to another name in the same object, which only calls it something else. It keeps its place,
+ * as a file is read in its order and changes in one line that way.
+ */
+function rename(root: unknown, from: string, to: string): boolean {
+  const [old, name] = [from, to].map((pointer) => parsePointer(pointer));
+  const parent = formatPointer(old.slice(0, -1));
+  if (parent !== formatPointer(name.slice(0, -1))) return false;
+  const container = getPointer(root, parent);
+  if (!isObject(container)) return false;
+  const [last, next] = [old, name].map((tokens) => tokens[tokens.length - 1]);
+  const entries = Object.entries(container).filter(([key]) => key !== next);
+  for (const key of Object.keys(container)) delete container[key];
+  for (const [key, value] of entries) container[key === last ? next : key] = value;
+  return true;
+}
+
 /** The most text the copies of one patch may add, far past what any definition holds */
 const MOST_COPIED = 10_000_000;
 
@@ -104,7 +121,7 @@ export function applyPatch(value: unknown, operations: PatchOperation[]): unknow
             );
           }
           getPointer(root, operation.from);
-          if (from === to) break;
+          if (from === to || rename(root, from, to)) break;
           const moved = edit(root, operation.from, "remove");
           root = edit(moved.root, operation.path, "add", moved.removed).root;
           break;

@@ -357,6 +357,21 @@ describe("JSON Patch", () => {
     expect(patched.list[2]).not.toBe(patched.list[0]);
   });
 
+  it("keeps the place of what only goes by another name", () => {
+    const prices = { nl: { price: 3 }, de: { price: 4 }, us: { price: 9 } };
+    const renamed = applyPatch({ prices }, [
+      { op: "move", from: "/prices/nl", path: "/prices/netherlands" },
+      { op: "move", from: "/prices/de", path: "/prices/us" },
+    ]) as { prices: object };
+
+    expect(Object.entries(renamed.prices)).toEqual([
+      ["netherlands", { price: 3 }],
+      // What had the name makes way for it, as anything that is added does
+      ["us", { price: 4 }],
+    ]);
+    expect(Object.keys(prices)).toEqual(["nl", "de", "us"]);
+  });
+
   it("refuses to move a value into itself, or to remove the whole definition", () => {
     expect(() => applyPatch({ a: { b: 1 } }, [{ op: "move", from: "/a", path: "/a/b/c" }])).toThrow(
       "cannot move into itself",
