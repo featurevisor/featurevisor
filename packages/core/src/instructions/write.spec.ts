@@ -6,8 +6,9 @@ import { InstructionError } from "./errors";
 import { hashText } from "./hash";
 import { lockPath, uninterrupted, withLock, writeFiles } from "./write";
 
-// as it is, but open to jest.spyOn
+// as they are, but open to jest.spyOn
 jest.mock("fs", () => ({ __esModule: true, ...jest.requireActual("fs") }));
+jest.mock("os", () => ({ __esModule: true, ...jest.requireActual("os") }));
 
 describe("writing files", () => {
   let root: string;
@@ -156,6 +157,68 @@ describe("writing files", () => {
     }
   });
 
+  it.each([
+    ["changes", (name: string) => fs.writeFileSync(name, "theirs\n"), "theirs\n"],
+    ["deletes", (name: string) => fs.rmSync(name), undefined],
+  ])("leaves alone what somebody else %s once writing has begun", (_, work, theirs) => {
+    const now = (name: string) => (fs.existsSync(file(name)) ? read(name) : undefined);
+    const writes = [
+      { file: file("segments/deep/new.yml"), text: "new\n" },
+      { file: file("segments/a.yml"), text: "changed\n", hash: hashText("a\n") },
+      { file: file("segments/countries/nl.yml"), text: null, hash: hashText("nl\n") },
+    ];
+    const { renameSync } = fs;
+    /** Has somebody be there right after these were written */
+    const writeWith = (count: number, others: string[]) => {
+      const place = jest.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+        renameSync(from, to);
+        if (--count === 0) others.forEach((name) => work(file(name)));
+      });
+      const error = failure(() => writeFiles(root, writes, [file("segments")]));
+      place.mockRestore();
+      return error;
+    };
+
+    // one that was still to be written has nothing written of it, nor of the others
+    const before = writeWith(1, ["segments/a.yml"]);
+    expect(before).toMatchObject({ code: "conflict", extra: { file: "segments/a.yml" } });
+    expect(["segments/a.yml", "segments/countries/nl.yml"].map(now)).toEqual([theirs, "nl\n"]);
+    expect(fs.existsSync(file("segments/deep"))).toBe(false);
+
+    // one that was written by then is not put back over what they did, and is named
+    fs.writeFileSync(file("segments/a.yml"), "a\n");
+    const after = writeWith(2, ["segments/a.yml", "segments/countries/nl.yml"]);
+    expect(after).toMatchObject({
+      code: "write_failed",
+      message:
+        "Writing failed, and could not be undone in segments/a.yml: segments/countries/nl.yml changed while the request ran",
+      extra: { details: { left: ["segments/a.yml"] } },
+    });
+    expect(["segments/a.yml", "segments/countries/nl.yml"].map(now)).toEqual([theirs, theirs]);
+    expect(fs.existsSync(file("segments/deep"))).toBe(false);
+  });
+
+  it("writes one file under two names only once", () => {
+    for (const name of ["one", "two"]) fs.symlinkSync("a.yml", file(`segments/${name}.yml`));
+    const writes = ["one", "two"].map((name) => ({
+      file: file(`segments/${name}.yml`),
+      text: `${name}\n`,
+      hash: hashText("a\n"),
+    }));
+    expect(failure(() => writeFiles(root, writes, [])).code).toBe("conflict");
+    expect(read("segments/a.yml")).toBe("a\n");
+  });
+
+  it("keeps whether a file can be run, unless it is told otherwise", () => {
+    const canRun = () => (fs.statSync(file("segments/a.yml")).mode & 0o111) !== 0;
+    const put = (isExecutable?: boolean) => {
+      const hash = hashText(read("segments/a.yml"));
+      writeFiles(root, [{ file: file("segments/a.yml"), text: "b\n", hash, isExecutable }], []);
+      return canRun();
+    };
+    expect([put(), put(true), put(), put(false)]).toEqual([false, true, true, false]);
+  });
+
   it("finishes a write before a signal stops the process, which hears it then", async () => {
     const heard: string[] = [];
     const kill = jest.spyOn(process, "kill").mockImplementation((_pid, signal) => {
@@ -218,17 +281,57 @@ describe("writing files", () => {
     fs.rmSync(lock);
   });
 
-  it("takes over a lock whose writer is gone, or that is too old to be live", async () => {
+  it("takes over a lock whose writer is gone, and never one from a writer that lives", async () => {
     const takes = () => withLock(root, async () => true, 0);
-    fs.writeFileSync(lockPath(root), JSON.stringify({ pid: 2 ** 22 + 7, at: Date.now() }));
+    const leave = (pid: number, at: number) =>
+      fs.writeFileSync(lockPath(root), JSON.stringify({ pid, at }));
+    const uptime = jest.spyOn(os, "uptime").mockReturnValue(2 * 60 * 60);
+    leave(2 ** 22 + 7, Date.now());
     expect(await takes()).toBe(true);
-    const old = Date.now() - 60 * 60 * 1000;
-    fs.writeFileSync(lockPath(root), JSON.stringify({ pid: process.pid, at: old }));
+    // however long it takes, as one that waits for a hook
+    leave(process.pid, Date.now() - 60 * 60 * 1000);
+    await expect(takes()).rejects.toMatchObject({
+      code: "busy",
+      message: expect.stringContaining(`If nothing is running, remove ${lockPath(root)}`),
+    });
+    // from before the machine started, by which its number is another one's
+    leave(process.pid, Date.now() - 3 * 60 * 60 * 1000);
     expect(await takes()).toBe(true);
+    uptime.mockRestore();
     fs.writeFileSync(lockPath(root), "{ half written");
     await expect(takes()).rejects.toMatchObject({ code: "busy" });
     const past = new Date(Date.now() - 5000);
     fs.utimesSync(lockPath(root), past, past);
     expect(await takes()).toBe(true);
+  });
+
+  it("lets one at a time take over a lock that was left behind", async () => {
+    const dead = JSON.stringify({ pid: 2 ** 22 + 7, at: Date.now() });
+    const theirs = JSON.stringify({ pid: process.pid, at: Date.now() });
+    const lock = lockPath(root);
+    const takes = () => withLock(root, async () => true, 0);
+    fs.writeFileSync(lock, dead);
+    // while another one has its turn it only waits
+    fs.writeFileSync(`${lock}.turn`, theirs);
+    await expect(takes()).rejects.toMatchObject({ code: "busy" });
+    expect(fs.readFileSync(lock, "utf8")).toBe(dead);
+    fs.rmSync(`${lock}.turn`);
+
+    // one that has it by the time of its own turn keeps it
+    const { writeFileSync } = fs;
+    const write = jest.spyOn(fs, "writeFileSync").mockImplementation((name, ...how) => {
+      writeFileSync(name, ...how);
+      if (name === `${lock}.turn`) writeFileSync(lock, theirs);
+    });
+    await expect(takes()).rejects.toMatchObject({ code: "busy" });
+    write.mockRestore();
+    expect(fs.readFileSync(lock, "utf8")).toBe(theirs);
+    expect(fs.existsSync(`${lock}.turn`)).toBe(false);
+
+    // and one that was gone before it was done with its turn is in nobody's way
+    fs.writeFileSync(lock, dead);
+    fs.writeFileSync(`${lock}.turn`, dead);
+    expect(await withLock(root, async () => true)).toBe(true);
+    expect([lock, `${lock}.turn`].filter((name) => fs.existsSync(name))).toEqual([]);
   });
 });

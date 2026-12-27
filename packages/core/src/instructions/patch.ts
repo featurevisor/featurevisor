@@ -83,6 +83,8 @@ function edit(
  * as a file is read in its order and changes in one line that way.
  */
 function rename(root: unknown, from: string, to: string): boolean {
+  // the whole definition has no name
+  if (from === "" || to === "") return false;
   const [old, name] = [from, to].map((pointer) => parsePointer(pointer));
   const parent = formatPointer(old.slice(0, -1));
   if (parent !== formatPointer(name.slice(0, -1))) return false;

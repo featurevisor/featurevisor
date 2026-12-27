@@ -10,22 +10,25 @@ import { hashText } from "./hash";
  * Writing a request's files. One request that writes runs at a time per project, from its first
  * read to its last write, so two that are each valid alone can never break the project together.
  * Other programs take no lock, so every file is checked to be as the request read it before any is
- * written. Each is replaced whole through a temporary sibling, and a failure restores whatever was
- * already written.
+ * written, and once more when it is its turn, which leaves them no more than a moment. Each is
+ * replaced whole through a temporary sibling, and a failure restores whatever was already written,
+ * unless somebody else has changed it since.
  */
 
 export interface FileWrite {
   file: string;
   /** The new text, or null to delete the file */
   text: string | null;
+  /** Whether it can be run, where that is to be another than it is, or it is not there */
+  isExecutable?: boolean;
   /** The hash the file had when the request read it, or undefined when it did not exist */
   hash?: string;
   /** The name the file had, removed first, when only its case changes */
   from?: string;
 }
 
-/** Writers older than this have certainly finished or died, whatever their process says */
-const STALE_LOCK_MS = 5 * 60 * 1000;
+/** How far apart a clock may tell when the machine started and when a lock was taken */
+const CLOCK_MS = 60 * 1000;
 /** How long a request waits for the one before it, and how often it looks */
 const LOCK_WAIT_MS = 10 * 1000;
 const LOCK_POLL_MS = 20;
@@ -52,11 +55,15 @@ function alive(pid: number) {
   }
 }
 
-/** Whether a lock was left by a writer that has finished or died */
+/**
+ * Whether a lock was left by a writer that has finished or died. One that lives still writes,
+ * however long that takes, as with a hook of Git that waits. A process has the number of another
+ * one once the machine has started anew.
+ */
 function stale(lock: string): boolean {
   try {
     const { pid, at } = JSON.parse(fs.readFileSync(lock, "utf8"));
-    return !alive(pid) || Date.now() - (at ?? 0) > STALE_LOCK_MS;
+    return !alive(pid) || (at ?? 0) < Date.now() - os.uptime() * 1000 - CLOCK_MS;
   } catch {
     // unreadable, it is a writer still taking it, or one that died doing so
     try {
@@ -82,6 +89,26 @@ function take(lock: string, owner: string): boolean {
 }
 
 /**
+ * Removes a lock that was left behind, and says whether it did. Of several that find it, only one
+ * at a time looks and removes, or a second one would remove what the first has taken by then.
+ */
+function reclaim(lock: string, owner: string): boolean {
+  if (!stale(lock)) return false;
+  const turn = `${lock}.turn`;
+  if (!take(turn, owner)) {
+    if (stale(turn)) fs.rmSync(turn, { force: true });
+    return false;
+  }
+  try {
+    if (!stale(lock)) return false;
+    fs.rmSync(lock, { force: true });
+    return true;
+  } finally {
+    fs.rmSync(turn, { force: true });
+  }
+}
+
+/**
  * Holds the project's write lock while `work` runs, once whoever has it is done. It is kept outside
  * the project, so Git never sees it.
  */
@@ -94,21 +121,19 @@ export async function withLock<T>(
   const owner = JSON.stringify({ pid: process.pid, at: Date.now(), id: randomUUID() });
   const until = Date.now() + wait;
   while (!take(lock, owner)) {
-    if (stale(lock)) {
-      fs.rmSync(lock, { force: true });
-    } else if (Date.now() < until) {
-      await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
-    } else {
+    if (reclaim(lock, owner)) continue;
+    if (Date.now() >= until) {
       throw new InstructionError(
         "busy",
-        "Another request is still writing to this project. Try again once it finishes.",
+        `Another request is still writing to this project. Try again once it finishes. If nothing is running, remove ${lock}.`,
       );
     }
+    await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
   }
   try {
     return await work();
   } finally {
-    // one that ran so long it was taken for dead no longer has the lock to give back
+    // somebody may have removed it, and then it is another's by now
     if (read(lock)?.toString() === owner) fs.rmSync(lock, { force: true });
   }
 }
@@ -123,6 +148,9 @@ function read(file: string): Buffer | undefined {
     throw error;
   }
 }
+
+export const isLink = (file: string) =>
+  fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() === true;
 
 const hashOf = (file: string) => {
   const bytes = read(file);
@@ -183,59 +211,77 @@ export async function uninterrupted(write: () => void): Promise<void> {
 
 /**
  * Writes every file, or none: each must still be as the request read it, and a failure part way
- * restores the files already written. Directories a deletion empties are removed, up to the
- * project's own definition directories, which `keep` names.
+ * restores the files already written, naming those that it could not. Directories a deletion empties
+ * are removed, up to the project's own definition directories, which `keep` names.
  */
 export function writeFiles(rootDirectoryPath: string, writes: FileWrite[], keep: string[]): void {
   const kept = new Set([rootDirectoryPath, ...keep].map((directory) => path.resolve(directory)));
   const relative = (file: string) =>
     path.relative(rootDirectoryPath, file).split(path.sep).join("/");
-  for (const { file, from = file, hash } of writes) {
-    const moved = from !== file ? hashOf(file) : undefined;
-    // where capitals count, the new name of a file must still be free
-    const changed = hashOf(from) !== hash ? from : moved && moved !== hash ? file : undefined;
-    if (!changed) continue;
-    const name = relative(changed);
-    throw new InstructionError(
+  const conflict = (file: string) =>
+    new InstructionError(
       "conflict",
-      `${name} changed while the request ran. Nothing was written. Read it again and retry.`,
-      { file: name },
+      `${relative(file)} changed while the request ran. Nothing was written. Read it again and retry.`,
+      { file: relative(file) },
     );
+  for (const { file, from = file, hash } of writes) {
+    if (hashOf(from) !== hash) throw conflict(from);
+    // where capitals count, the new name of a file must still be free
+    const moved = from !== file ? hashOf(file) : undefined;
+    if (moved && moved !== hash) throw conflict(file);
   }
 
   const undo: { file: string; restore: () => void }[] = [];
-  const place = (file: string, content: string | Buffer, mode?: number) =>
+  const place = (file: string, content: string | Buffer, mode?: number, canRun?: boolean) =>
     placeFile(file, kept, (temporary) => {
       fs.writeFileSync(temporary, content);
       if (mode !== undefined) fs.chmodSync(temporary, mode);
+      if (canRun === undefined) return;
+      const now = fs.statSync(temporary).mode;
+      // by whoever can read it, which is all that Git keeps of a mode
+      fs.chmodSync(temporary, canRun ? now | ((now & 0o444) >> 2) : now & ~0o111);
     });
   /** Writes or deletes a file, noting how to put back what was there, and returns its mode */
-  const put = (file: string, text: string | null, mode?: number) => {
+  const put = (
+    { file, text, hash, isExecutable }: Omit<FileWrite, "from">,
+    mode?: number,
+  ): number | undefined => {
     // a linked file is written where it is
     const at = text !== null && fs.existsSync(file) ? fs.realpathSync(file) : file;
+    const target = text === null && isLink(file) ? fs.readlinkSync(file) : undefined;
     const previous = read(at);
+    // a link goes without what it leads to, which may be gone by now
+    const now = target === undefined ? previous && hashText(previous) : hash;
+    if (now !== hash) throw conflict(file);
     let restore = () => removeFile(at, kept);
     if (previous) {
       mode = fs.statSync(at).mode & 0o777;
       restore = () => place(at, previous, mode);
-      if (text === null && fs.lstatSync(file).isSymbolicLink()) {
-        const target = fs.readlinkSync(file);
-        restore = () => placeFile(file, kept, (temporary) => fs.symlinkSync(target, temporary));
-      }
+    }
+    if (target !== undefined) {
+      restore = () => placeFile(file, kept, (temporary) => fs.symlinkSync(target, temporary));
     }
     if (text === null) removeFile(file, kept);
-    else place(at, text, mode);
-    undo.push({ file, restore });
+    else place(at, text, mode, isExecutable);
+    const written = text === null ? undefined : hashText(text);
+    undo.push({
+      file,
+      restore() {
+        // what somebody else made of it meanwhile is theirs
+        if (hashOf(at) !== written) throw conflict(file);
+        restore();
+      },
+    });
     return mode;
   };
   try {
-    for (const { file, from, text } of writes) {
-      if (text === null) continue;
-      const mode = from === undefined ? undefined : put(from, null);
-      put(file, text, mode);
+    for (const { from, ...write } of writes) {
+      if (write.text === null) continue;
+      if (from === undefined) put(write);
+      else put({ ...write, hash: undefined }, put({ file: from, text: null, hash: write.hash }));
     }
     // deletions go last, so stopping part way leaves a definition twice rather than not at all
-    for (const { file, text } of writes) if (text === null) put(file, null);
+    for (const write of writes) if (write.text === null) put(write);
   } catch (error) {
     const left: string[] = [];
     for (const { file, restore } of undo.reverse()) {
@@ -245,9 +291,12 @@ export function writeFiles(rootDirectoryPath: string, writes: FileWrite[], keep:
         left.push(relative(file));
       }
     }
+    const isConflict = error instanceof InstructionError;
+    if (isConflict && !left.length) throw error;
+    const why = isConflict ? `${error.extra.file} changed while the request ran` : messageOf(error);
     throw new InstructionError(
       "write_failed",
-      `Writing failed, and ${left.length ? `could not be undone in ${left.join(", ")}` : "every file already written was restored"}: ${messageOf(error)}`,
+      `Writing failed, and ${left.length ? `could not be undone in ${left.join(", ")}` : "every file already written was restored"}: ${why}`,
       left.length ? { details: { left } } : {},
     );
   }

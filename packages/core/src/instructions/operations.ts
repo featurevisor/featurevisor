@@ -314,8 +314,7 @@ const OPERATIONS: {
       warnings.push({ code, message, ...about, ...(path ? { path } : {}), instruction: index });
     const updated: EntityReference[] = [];
     if (updateReferences !== false) {
-      const { matrixMentions, patternsMatching, renameReferences, takenPlace } =
-        modules.references();
+      const { matrixMentions, patternsLeft, renameReferences, takenPlace } = modules.references();
       const { referenceOptions } = modules.usages();
       const options = await referenceOptions(stage, type === "attribute" ? [key] : []);
       const renamed = { type, from: key, to };
@@ -345,12 +344,12 @@ const OPERATIONS: {
       }
       // a pattern selects a key without naming it
       for await (const { key: target, value } of stage.definitions(["target"])) {
-        for (const found of patternsMatching(value, type, key)) {
+        for (const found of patternsLeft(value, renamed)) {
           const path = keyedPointer(value, found);
           warn(
             "pattern_reference",
             reference("target", target),
-            `Target "${target}" selects "${key}" with the pattern at ${path}, which a rename cannot rewrite. Check it still selects "${to}".`,
+            `The pattern at ${path} of target "${target}" matches "${key}" and not "${to}", so what the target has changes. Change the pattern if that is not meant.`,
             path,
           );
         }

@@ -3,7 +3,7 @@ import * as path from "node:path";
 
 import type { EntityType, InstructionIssue } from "@featurevisor/types";
 
-import type { ProjectConfig } from "../config";
+import { getProjectConfigForSet, type ProjectConfig } from "../config";
 import { getDeadlineWarnings } from "../linter/deadlineWarnings";
 import { lintProject, type LintErrorItem } from "../linter/lintProject";
 import { getDeadlineClock } from "../metadata";
@@ -14,6 +14,7 @@ import { ENTITY_TYPES, entityOf } from "./request";
 import { Stage, type StagedChange } from "./stage";
 import { usedBy, usesOf } from "./usages";
 import { exactly } from "./values";
+import { isLink } from "./write";
 
 /**
  * A lint finding as an instruction issue, naming the instruction that last changed its definition.
@@ -104,54 +105,107 @@ function realPath(file: string): string | undefined {
   }
 }
 
-/**
- * A definition can be a link to the file of another, so that both are always the same. A request
- * says what it does to each definition, so it may not change the other through the link, or take
- * away what a link leads to.
- */
-function brokenLinks(stage: Stage, changes: StagedChange[]): InstructionIssue[] {
-  if (!stage.fileBacked) return [];
-  const links = entriesIn(stage.config, (entry) => entry.isSymbolicLink());
-  if (!links.length) return [];
-  const leaving = changes.filter(({ change }) => change === "delete" || change === "rename");
-  const gone = new Set(leaving.map((change) => change.previousPath));
-  const directories = directoriesOf(stage.config).map(([, directory]) => ({
-    directory,
-    real: realPath(directory) + path.sep,
-  }));
+/** Where a file is itself, which for a link is not where that leads */
+const placeOf = (file: string) =>
+  path.join(realPath(path.dirname(file)) ?? path.dirname(file), path.basename(file));
 
-  return links.flatMap((link) => {
-    const file = realPath(link);
-    const own = directories.find(({ real }) => file?.startsWith(real));
-    if (!file || !own || gone.has(link)) return [];
-    const from = stage.relative(link);
-    const to = stage.relative(path.join(own.directory, file.slice(own.real.length)));
-    const issue = (change: StagedChange, message: string, hint: string): InstructionIssue => ({
-      code: "linked_file",
-      message,
-      ...reference(change.type, change.from ?? change.key),
-      file: from,
-      hint,
-      instruction: change.instruction,
-    });
-    return changes.flatMap((change) => {
-      if (change.change === "update" && change.path === link) {
-        return issue(
-          change,
-          `${from} is a link to ${to}, so changing it would change that definition too.`,
-          "Change the definition it links to, or put a file in place of the link first.",
-        );
-      }
-      if (leaving.includes(change) && realPath(change.previousPath!) === file) {
-        return issue(
-          change,
-          `${from} is a link to ${to}, which this request ${change.change}s.`,
-          "Delete the definition that is a link in the same request.",
-        );
-      }
-      return [];
-    });
+/**
+ * A definition can be a link to the file of another, or to one that another leads to as well, so
+ * that both are always the same. A request says what it does to each definition, so it may not
+ * change the other through the link, or take away what a link leads to.
+ */
+async function checkLinks(
+  stage: Stage,
+  changes: StagedChange[],
+): Promise<Record<"errors" | "warnings", InstructionIssue[]>> {
+  const errors: InstructionIssue[] = [];
+  const warnings: InstructionIssue[] = [];
+  if (!stage.fileBacked) return { errors, warnings };
+  const leaving = changes.filter(({ change }) => change === "delete" || change === "rename");
+  const linked = changes.filter(({ change, path: file }) => change === "update" && isLink(file!));
+  // one Set may have a link to what another one has
+  const sets = await stage.deps.datasource.listSets();
+  const configs = sets.length
+    ? sets.map((set) => getProjectConfigForSet(stage.config, set))
+    : [stage.config];
+  const gone = new Set(leaving.map((change) => change.previousPath));
+  const links = configs
+    .flatMap((config) => entriesIn(config, (entry) => entry.isSymbolicLink()))
+    .filter((link) => !gone.has(link));
+  if (!links.length) return { errors, warnings };
+  const directories = configs.flatMap((config) =>
+    directoriesOf(config).map(([, directory]) => ({
+      directory,
+      real: realPath(directory) + path.sep,
+    })),
+  );
+  const issue = (
+    change: StagedChange,
+    file: string,
+    message: string,
+    hint?: string,
+  ): InstructionIssue => ({
+    code: "linked_file",
+    message: `${stage.relative(file)} ${message}`,
+    ...reference(change.type, change.from ?? change.key),
+    file: stage.relative(file),
+    ...(hint !== undefined ? { hint } : {}),
+    instruction: change.instruction,
   });
+
+  for (const change of linked) {
+    const link = change.path!;
+    const file = realPath(link);
+    if (file === undefined) continue;
+    const own = directories.find(({ real }) => file.startsWith(real));
+    const other = links.find((each) => each !== link && realPath(each) === file);
+    if (own) {
+      const to = stage.relative(path.join(own.directory, file.slice(own.real.length)));
+      errors.push(
+        issue(
+          change,
+          link,
+          `is a link to ${to}, so changing it would change that definition too.`,
+          "Change the definition it links to, or put a file in place of the link first.",
+        ),
+      );
+    } else if (other !== undefined) {
+      errors.push(
+        issue(
+          change,
+          link,
+          `is a link to the same file as ${stage.relative(other)}, so changing it would change that definition too.`,
+          "Put a file in place of one of the two links first.",
+        ),
+      );
+    }
+  }
+  for (const change of changes) {
+    if (change.change === "create" || linked.includes(change)) continue;
+    const from = change.previousPath!;
+    const place = placeOf(from);
+    for (const link of links) {
+      if (change.change === "update") {
+        if (realPath(link) !== place) continue;
+        warnings.push(
+          issue(change, link, `is a link to ${stage.relative(from)}, so it changes too.`),
+        );
+      } else if (
+        realPath(link) === place ||
+        placeOf(path.resolve(path.dirname(link), fs.readlinkSync(link))) === place
+      ) {
+        errors.push(
+          issue(
+            change,
+            link,
+            `is a link to ${stage.relative(from)}, which this request ${change.change}s.`,
+            "Delete the definition that is a link in the same request.",
+          ),
+        );
+      }
+    }
+  }
+  return { errors, warnings };
 }
 
 /**
@@ -215,12 +269,13 @@ export async function validate(
   const touched = (item: LintErrorItem) =>
     stage.touchedBy(item.entityType as EntityType, item.key) !== undefined;
 
-  const errors = [
-    ...brokenLinks(stage, changes),
-    ...(await lintIssues(after.errors.filter(touched), stage)),
-  ];
+  const links = await checkLinks(stage, changes);
+  const errors = [...links.errors, ...(await lintIssues(after.errors.filter(touched), stage))];
   const untouched = after.errors.filter((item) => !touched(item));
-  const warnings = await lintIssues((after.warnings || []).filter(touched), stage);
+  const warnings = [
+    ...links.warnings,
+    ...(await lintIssues((after.warnings || []).filter(touched), stage)),
+  ];
 
   const dangling = await leftBehind(stage, changes);
   const naming = new Set(dangling.map(definitionOf));

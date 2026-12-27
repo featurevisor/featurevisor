@@ -4,7 +4,7 @@ import type { InstructionsResponse, ProjectEvent } from "@featurevisor/types";
 
 import { HttpError, readJson, refuseOthers } from "../utils/localRequests";
 import { messageOf, refused } from "./errors";
-import { executeInstructions, type ExecuteOptions } from "./execute";
+import { executeWith, type ExecuteOptions } from "./execute";
 import { LiveProject } from "./live";
 
 /**
@@ -73,17 +73,21 @@ export function createInstructionsHandler({
 
   async function execute(request: IncomingMessage, response: ServerResponse) {
     const input = await readJson(request);
-    let project: ReturnType<LiveProject["project"]>;
-    try {
-      project = live.project();
-    } catch (error) {
-      throw new HttpError(
-        500,
-        `Could not load Featurevisor project configuration: ${messageOf(error)}`,
-        "invalid_project_configuration",
-      );
-    }
-    const answer = await executeInstructions(project, input, options);
+    let broken: HttpError | undefined;
+    const load = () => {
+      try {
+        return live.project();
+      } catch (error) {
+        broken = new HttpError(
+          500,
+          `Could not load Featurevisor project configuration: ${messageOf(error)}`,
+          "invalid_project_configuration",
+        );
+        throw broken;
+      }
+    };
+    const answer = await executeWith(rootDirectoryPath, load, input, options);
+    if (broken) throw broken;
     if (answer.written) live.changed();
     send(response, 200, answer);
   }

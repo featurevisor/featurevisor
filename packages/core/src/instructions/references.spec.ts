@@ -1,12 +1,7 @@
 import type { EntityType } from "@featurevisor/types";
 
 import { formatPointer } from "./pointer";
-import {
-  patternsMatching,
-  referencesIn,
-  renameReferences,
-  type ReferenceOptions,
-} from "./references";
+import { patternsLeft, referencesIn, renameReferences, type ReferenceOptions } from "./references";
 
 const options: ReferenceOptions = {
   namespaceCharacter: ".",
@@ -213,8 +208,10 @@ describe("the definitions specs and Targets refer to", () => {
       includeSchemas: ["place", "add*"],
       excludeSchemas: ["place", "other"],
     });
-    expect(patternsMatching(target, "schema", "address")).toEqual([["includeSchemas", 1]]);
-    expect(patternsMatching(target, "segment", "address")).toEqual([]);
+    expect(patternsLeft(target, schema)).toEqual([["includeSchemas", 1]]);
+    expect(patternsLeft(target, { ...schema, type: "segment" })).toEqual([]);
+    // Which matches it by both keys, so nothing changes
+    expect(patternsLeft(target, { ...schema, to: "addresses" })).toEqual([]);
   });
 
   it("renames the Target a spec or scenario asks for, by key or from a matrix", () => {

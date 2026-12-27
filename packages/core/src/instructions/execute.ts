@@ -127,11 +127,12 @@ function datasourceOf(project: Datasource, set: string | undefined): Datasource 
 
 /** Runs a request that has been read, filling in its response */
 async function run(
-  deps: InstructionsDependencies,
+  load: () => InstructionsDependencies,
   request: InstructionsRequest,
   options: ExecuteOptions,
   response: InstructionsResponse,
 ) {
+  const deps = load();
   // A Set is the boundary of a request, and only describing a project needs none
   const sets: string[] | false = deps.projectConfig.sets ? await deps.datasource.listSets() : false;
   const set = request.set ?? options.set;
@@ -170,7 +171,8 @@ async function run(
   }
 
   try {
-    await runStaged(stage, request.instructions, { set, sets }, response);
+    const isCurrent = () => load() === deps;
+    await runStaged(stage, request.instructions, { set, sets }, response, isCurrent);
   } finally {
     response.warnings.push(...stage.unread.values());
   }
@@ -186,6 +188,7 @@ async function runStaged(
   instructions: Instruction[],
   project: Pick<OperationContext, "set" | "sets">,
   response: InstructionsResponse,
+  isCurrent: () => boolean,
 ) {
   let stopped: InstructionIssue | undefined;
   for (const [index, instruction] of instructions.entries()) {
@@ -231,6 +234,12 @@ async function runStaged(
   if (stopped && !response.errors.length) response.errors.push(stopped);
 
   if (changes.length && !response.errors.length && !response.dryRun) {
+    if (!isCurrent()) {
+      throw new InstructionError(
+        "conflict",
+        "The project's configuration changed while the request ran. Nothing was written. Try again, to have it checked against the new one.",
+      );
+    }
     if (stage.fileBacked) {
       // a deletion never removes a definition directory, even one it empties
       const keep = directoriesOf(stage.config).map(([, directory]) => directory);
@@ -256,18 +265,32 @@ async function runStaged(
  * then, unless it is a dry run, writing every change or none. Any input is accepted, and a
  * malformed request is answered with errors, never thrown.
  */
-export async function executeInstructions(
+export function executeInstructions(
   deps: InstructionsDependencies,
   input: unknown,
   options: ExecuteOptions = {},
+): Promise<InstructionsResponse> {
+  return executeWith(deps.rootDirectoryPath, () => deps, input, options);
+}
+
+/**
+ * The same for a project that may be another by the time that it is the request's turn. It is asked
+ * for then, and once more right before anything is written, and is the same one for as long as its
+ * configuration is.
+ */
+export async function executeWith(
+  rootDirectoryPath: string,
+  load: () => InstructionsDependencies,
+  input: unknown,
+  options: ExecuteOptions,
 ): Promise<InstructionsResponse> {
   const response = unanswered(options.dryRun === true);
   try {
     const request = readRequest(input);
     response.dryRun = options.dryRun === true || request.dryRun === true;
-    const work = () => run(deps, request, options, response);
+    const work = () => run(load, request, options, response);
     if (!response.dryRun && request.instructions.some(isWrite)) {
-      await withLock(deps.rootDirectoryPath, work);
+      await withLock(rootDirectoryPath, work);
     } else {
       await work();
     }

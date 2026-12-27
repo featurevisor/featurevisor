@@ -524,8 +524,11 @@ export function takenPlace(
     .find((path) => own(at(value, path) as object, to));
 }
 
-/** Target patterns such as `checkout.*` that matched a key, which a rename cannot rewrite */
-export function patternsMatching(value: unknown, type: EntityType, key: string): Path[] {
+/** Target patterns such as `checkout.*` that match a key and not the new one it gets */
+export function patternsLeft(
+  value: unknown,
+  { type, from, to }: { type: EntityType; from: string; to: string },
+): Path[] {
   if (!isObject(value) || !(type in SELECTORS)) return [];
   const fields = SELECTORS[type as keyof typeof SELECTORS];
   const found: Path[] = [];
@@ -536,7 +539,8 @@ export function patternsMatching(value: unknown, type: EntityType, key: string):
       if (
         typeof pattern === "string" &&
         pattern.includes("*") &&
-        matchesFeaturePatterns(key, [pattern])
+        matchesFeaturePatterns(from, [pattern]) &&
+        !matchesFeaturePatterns(to, [pattern])
       ) {
         found.push([field, i]);
       }

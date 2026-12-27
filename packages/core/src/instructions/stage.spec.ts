@@ -297,11 +297,83 @@ type: string
     );
     expect(read("features/checkout.yml")).toBe(before);
 
-    // the link itself is a definition like any other
-    expect(await problems({ op: "update", feature: "checkout", patch })).toEqual([]);
+    // the link itself is a definition like any other, which goes along with the one it leads to
+    expect(await run({ op: "update", feature: "checkout", patch })).toMatchObject({
+      errors: [],
+      warnings: [
+        {
+          code: "linked_file",
+          message: "features/linked.yml is a link to features/checkout.yml, so it changes too.",
+        },
+      ],
+    });
     expect(read("features/linked.yml")).toContain("description: Changed");
     expect(await problems([...away, { op: "delete", feature: "linked" }])).toEqual([]);
     expect(fs.readdirSync(at("features"))).toEqual([]);
+  });
+
+  it("changes no file that is two definitions, whatever leads to it", async () => {
+    const describe = (attribute: string, description: string) => ({
+      op: "update",
+      attribute,
+      patch: [{ op: "add", path: "/description", value: description }],
+    });
+    write("shared.yml", "description: Shared\ntype: string\n");
+    for (const name of ["one", "two"])
+      fs.symlinkSync("../shared.yml", at(`attributes/${name}.yml`));
+    fs.symlinkSync("two.yml", at("attributes/three.yml"));
+    const isShared = (one: string, other: string) =>
+      `linked_file: attributes/${one}.yml is a link to the same file as attributes/${other}.yml, so changing it would change that definition too.`;
+    for (const dryRun of [true, false]) {
+      const instructions = [describe("one", "First"), describe("two", "Second")];
+      expect(await problems({ dryRun, instructions })).toEqual([
+        isShared("one", "three"),
+        isShared("two", "one"),
+      ]);
+    }
+    expect(await problems(describe("one", "First"))).toEqual([isShared("one", "three")]);
+    expect(read("shared.yml")).toContain("description: Shared");
+
+    // a link goes without what others lead to, unless they lead to it
+    expect(await problems({ op: "delete", attribute: "two" })).toEqual([
+      "linked_file: attributes/three.yml is a link to attributes/two.yml, which this request deletes.",
+    ]);
+    const two = { op: "delete", attribute: "two" };
+    expect(await problems([two, { op: "delete", attribute: "three" }])).toEqual([]);
+    expect(read("attributes/one.yml")).toContain("description: Shared");
+    // and one that is all there is of a file is changed where that is
+    expect(await problems(describe("one", "Mine"))).toEqual([]);
+    expect(read("shared.yml")).toContain("description: Mine");
+    expect(fs.lstatSync(at("attributes/one.yml")).isSymbolicLink()).toBe(true);
+  });
+
+  it("changes nothing in another Set through a link", async () => {
+    write("featurevisor.config.js", "module.exports = { sets: true, tags: ['all'] };\n");
+    for (const key of ["country", "city"]) {
+      write(`sets/dev/attributes/${key}.yml`, "description: Where\ntype: string\n");
+    }
+    fs.mkdirSync(at("sets/production/attributes"), { recursive: true });
+    const link = "sets/production/attributes/country.yml";
+    fs.symlinkSync("../../dev/attributes/country.yml", at(link));
+    const patch = replace("/description", "Changed");
+    const update = { op: "update", attribute: "country", patch };
+    expect(await problems({ set: "production", instructions: [update] })).toEqual([
+      `linked_file: ${link} is a link to sets/dev/attributes/country.yml, so changing it would change that definition too.`,
+    ]);
+    const remove = (attribute: string) => ({
+      set: "dev",
+      instructions: [{ op: "delete", attribute }],
+    });
+    expect(await problems(remove("country"))).toEqual([
+      `linked_file: ${link} is a link to sets/dev/attributes/country.yml, which this request deletes.`,
+    ]);
+    expect(await problems(remove("city"))).toEqual([]);
+    expect(await run({ set: "dev", instructions: [update] })).toMatchObject({
+      written: true,
+      warnings: [
+        { message: `${link} is a link to sets/dev/attributes/country.yml, so it changes too.` },
+      ],
+    });
   });
 
   it("warns of what still names a deleted definition where lint allows it", async () => {
@@ -932,7 +1004,7 @@ type: string
   it("warns of each place that may still mean the old key after a rename, and no other", async () => {
     const pattern = (kind: string, ...patterns: string[]) =>
       `description: Web\n${kind}: ${JSON.stringify(patterns)}\n`;
-    write("targets/web.yml", pattern("includeFeatures", "sign*", "check*", "checkout"));
+    write("targets/web.yml", pattern("includeFeatures", "*", "sign*", "check*", "checkout"));
     write("queries/words.yml", `description: Words\nquery: FROM features WHERE key = 'checkout'\n`);
     const assertion = (matrix: string, text: string) =>
       `  - description: ${text}\n    at: 1\n    matrix: ${matrix}\n    context: { userId: user-1 }\n    expectedToBeEnabled: false\n`;
@@ -948,7 +1020,13 @@ type: string
     expect(response.errors).toEqual([]);
     expect(response.warnings).toMatchObject([
       { code: "matrix_reference", test: "matrix" },
-      { code: "pattern_reference", target: "web", path: "/includeFeatures/@check*" },
+      {
+        code: "pattern_reference",
+        message:
+          'The pattern at /includeFeatures/@check* of target "web" matches "checkout" and not "purchase", so what the target has changes. Change the pattern if that is not meant.',
+        target: "web",
+        path: "/includeFeatures/@check*",
+      },
       { code: "rename_rebuckets", feature: "purchase" },
     ]);
   });

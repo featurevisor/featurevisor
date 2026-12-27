@@ -398,6 +398,17 @@ describe("JSON Patch", () => {
     );
   });
 
+  it("moves a part of the definition to where all of it was", () => {
+    const next = { description: "Next", "": { type: "string" } };
+    const move = (from: string, path: string) =>
+      applyPatch({ next, a: 1 }, [{ op: "move", from, path }]);
+    expect(move("/next", "")).toEqual(next);
+    // which is not the property without a name
+    expect(move("/next", "/")).toEqual({ "": next, a: 1 });
+    expect(applyPatch(next, [{ op: "move", from: "/", path: "" }])).toEqual({ type: "string" });
+    expect(() => move("", "/a")).toThrow("cannot move into itself");
+  });
+
   it("replaces the root, and fails to replace what is not there", () => {
     expect(applyPatch({ a: 1 }, [{ op: "replace", path: "", value: { b: 2 } }])).toEqual({ b: 2 });
     expect(() => applyPatch({ a: 1 }, [{ op: "replace", path: "/b", value: 2 }])).toThrow(

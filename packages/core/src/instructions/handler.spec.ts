@@ -14,10 +14,23 @@ import {
   type InstructionsHandlerOptions,
 } from "./handler";
 import { LiveProject } from "./live";
+import { withLock } from "./write";
 
 jest.mock("../linter/lintProject", () => {
   const actual = jest.requireActual("../linter/lintProject");
   return { __esModule: true, ...actual, lintProject: jest.fn(actual.lintProject) };
+});
+
+// Jest keeps the text of every module, whatever is deleted from the cache of Node
+jest.mock("../config/reload", () => {
+  const actual = jest.requireActual("../config/reload");
+  const reloadProjectConfig = (root: string) => {
+    const module = { exports: {} };
+    const text = jest.requireActual("fs").readFileSync(`${root}/featurevisor.config.js`, "utf8");
+    new Function("module", text)(module);
+    return { ...actual.reloadProjectConfig(root), ...module.exports };
+  };
+  return { ...actual, reloadProjectConfig };
 });
 
 jest.mock("@featurevisor/catalog", () => {
@@ -299,6 +312,51 @@ describe("instructions over HTTP", () => {
       const { body } = await post({ op: "read", attribute: "country", path: "/description" });
       expect(body.results).toMatchObject([{ value: description }]);
     }
+  });
+
+  it("checks a change against the project as it is once it is its turn", async () => {
+    let arrived = 0;
+    const { handler, post } = await serve({}, (handle) => (request, response) => {
+      arrived++;
+      void handle(request, response);
+    });
+    await handler.ready;
+    const value = { description: "Paying", tags: ["all"], bucketBy: "userId", rules: [] };
+    const create = (feature: string) => post({ op: "create", feature, value });
+    const allow = (tag: string) =>
+      write("featurevisor.config.js", `module.exports = { tags: ['${tag}'] };\n`);
+
+    // it waits for another one, and somebody edits the configuration meanwhile
+    const waiting = withLock(root, async () => {
+      const answer = create("checkout");
+      await until(() => arrived === 1);
+      await sleep(50);
+      allow("other");
+      return { answer };
+    });
+    const { body } = await (await waiting).answer;
+    expect(body).toMatchObject({ ok: false, written: false });
+    expect(body.errors[0].message).toMatch(/^Unknown tag "all"/);
+
+    // or while it is checked
+    allow("all");
+    expect((await post({ op: "lint" })).body.results).toMatchObject([{ valid: true }]);
+    const lint = jest.mocked(lintProject);
+    const actual = lint.getMockImplementation()!;
+    lint.mockImplementationOnce((...args) => {
+      allow("other");
+      return actual(...args);
+    });
+    expect((await create("checkout")).body).toMatchObject({
+      written: false,
+      errors: [{ code: "conflict", message: expect.stringMatching(/^The project's config/) }],
+    });
+    write("featurevisor.config.js", "module.exports = {");
+    expect(await create("checkout")).toMatchObject({
+      status: 500,
+      body: { errors: [{ code: "invalid_project_configuration" }] },
+    });
+    expect(fs.existsSync(path.join(root, "features"))).toBe(false);
   });
 
   it("keeps every Set ready, and tells which one changed", async () => {
