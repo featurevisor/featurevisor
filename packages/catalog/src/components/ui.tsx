@@ -765,23 +765,38 @@ function moveFocusBetweenLinks(event: React.KeyboardEvent<HTMLElement>) {
 const TAB_CLASS =
   "relative inline-flex h-10 shrink-0 items-center whitespace-nowrap text-ui font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 before:absolute before:-inset-x-1.5 before:inset-y-1.5 before:rounded focus-visible:text-text focus-visible:before:ring-2 focus-visible:before:ring-accent";
 
-function TabItem(props: { to: string; label: string; count?: number; search?: string }) {
+/** Told apart at a glance from a tab with something in it, whether or not it opens */
+const EMPTY_TAB_CLASS = "text-slate-400 contrast-more:text-muted";
+
+function TabItem(props: {
+  to: string;
+  label: string;
+  count?: number;
+  search?: string;
+  opensEmpty?: boolean;
+}) {
   const resolved = useResolvedPath(props.to);
   const isActive = Boolean(useMatch({ path: resolved.pathname, end: props.to === "." }));
-  const empty = props.count === 0;
+  const isEmpty = props.count === 0;
+  const count = isEmpty ? (
+    <span className="sr-only"> (none)</span>
+  ) : (
+    props.count !== undefined && (
+      <span className="ml-1.5 text-xs font-normal tabular-nums text-faint">{props.count}</span>
+    )
+  );
 
-  // Empty tabs are not links, unless already open through a direct URL. They hold their place, so
-  // the others stay where they are from one definition to the next, but not on a phone, where they
-  // would push the others out of sight.
-  if (empty && !isActive) {
+  // Empty tabs hold their place, so the others stay where they are from one definition to the
+  // next, but not on a phone, where they would push the others out of sight.
+  if (isEmpty && !isActive && !props.opensEmpty) {
     return (
       <span
         aria-disabled="true"
         data-tip="Nothing to show"
-        className={`${TAB_CLASS} cursor-default text-slate-400 max-sm:hidden`}
+        className={`${TAB_CLASS} cursor-default ${EMPTY_TAB_CLASS} max-sm:hidden`}
       >
         {props.label}
-        <span className="sr-only"> (none)</span>
+        {count}
       </span>
     );
   }
@@ -790,15 +805,16 @@ function TabItem(props: { to: string; label: string; count?: number; search?: st
     <NavLink
       to={{ pathname: props.to, search: props.search }}
       end={props.to === "."}
+      data-tip={isEmpty && !isActive ? "Nothing here yet" : undefined}
       className={[
         TAB_CLASS,
-        isActive ? "text-text after:bg-accent" : "text-muted hover:text-text",
+        isActive
+          ? "text-text after:bg-accent"
+          : `${isEmpty ? EMPTY_TAB_CLASS : "text-muted"} hover:text-text`,
       ].join(" ")}
     >
       {props.label}
-      {!empty && props.count !== undefined && (
-        <span className="ml-1.5 text-xs font-normal tabular-nums text-faint">{props.count}</span>
-      )}
+      {count}
     </NavLink>
   );
 }
@@ -836,8 +852,10 @@ function useScrollFade(ref: React.RefObject<HTMLElement | null>) {
 }
 
 export function Tabs(props: {
-  /** A count of 0 disables the tab, as there is nothing to show. Others say theirs. */
+  /** A tab with a count of 0 is dimmed, as there is nothing to show. Others say theirs. */
   items: { to: string; label: string; count?: number }[];
+  /** Empty tabs open too, where something can be added to them. Otherwise they are no links. */
+  opensEmpty?: boolean;
   /** What every tab's address carries, such as the environment a definition is shown as in */
   search?: string;
   children?: React.ReactNode;
@@ -868,7 +886,7 @@ export function Tabs(props: {
           style={fade}
         >
           {props.items.map((item) => (
-            <TabItem key={item.to} {...item} search={props.search} />
+            <TabItem key={item.to} {...item} search={props.search} opensEmpty={props.opensEmpty} />
           ))}
         </div>
       </nav>

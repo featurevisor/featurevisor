@@ -213,13 +213,6 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
   );
 }
 
-/** A tab with nothing in it opens where something can be added to it */
-function withRoomForMore<Tab extends { to: string; count?: number }>(tab: Tab): Tab {
-  return tab.to === "usage" || tab.to === "contents"
-    ? tab
-    : { ...tab, count: tab.count || undefined };
-}
-
 /** The file itself, for whatever is quicker to type and for all that has no place of its own */
 export function SourceTab() {
   if (!useIsEditorial()) return <Navigate to=".." replace />;
@@ -430,8 +423,8 @@ function EntityDetailView() {
     );
   }
 
-  // Tabs with nothing to show are faint and cannot be opened. History is left enabled, since its
-  // entries are only known once they load.
+  // Tabs with nothing to show are dimmed. History never is, since its entries are only known once
+  // they load.
   const entity = detail.entity as Record<string, unknown>;
   const tabs = [
     { to: ".", label: "Overview" },
@@ -531,8 +524,9 @@ function EntityDetailView() {
       <DeprecatedDependencies detail={detail} setKey={setKey} />
       {/* Going from tab to tab stays in the environment chosen */}
       <Tabs
+        items={tabs}
         // Where there is nothing yet, there is something to add
-        items={isEditorial ? tabs.map(withRoomForMore) : tabs}
+        opensEmpty={isEditorial}
         search={shownIn ? `?${new URLSearchParams({ [ENVIRONMENT_PARAM]: shownIn })}` : undefined}
       />
       <div className="page-x py-6">
