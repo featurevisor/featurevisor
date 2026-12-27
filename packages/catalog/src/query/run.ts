@@ -74,6 +74,8 @@ export interface ResultValue {
   tone?: Cell["tone"];
   /** What an evaluation says beside its answer, shown as itself rather than as the answer */
   detail?: Detail;
+  /** What it is without what is unsaved, where that is something else */
+  was?: ResultValue;
 }
 
 export interface ResultColumn {
@@ -124,6 +126,11 @@ export interface RunInput {
   index: CatalogIndex;
   /** By environment, or by null in a project without environments */
   datafiles?: Map<string | null, DatafileContent>;
+  /**
+   * The datafiles whose conditions make the rows of FOR EACH, its own unless given, so that results
+   * from others have the same rows
+   */
+  compared?: DatafileContent[];
   hasEnvironments: boolean;
   clock: DeadlineClock;
   /** Evaluations a report may run, the page's EVALUATION_LIMIT unless given */
@@ -283,7 +290,7 @@ export function runReport(input: RunInput): Result {
   }
 
   // Who the rows are for, and in which environments
-  const loaded = datafiles ? [...datafiles.values()] : [];
+  const loaded = input.compared ?? (datafiles ? [...datafiles.values()] : []);
   let vary = report.vary;
   if (evaluating && loaded.length) {
     const reads = [...neededExprs(report, report.columns).values()]

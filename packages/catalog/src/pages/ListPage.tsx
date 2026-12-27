@@ -1458,6 +1458,10 @@ export function ListPage() {
   const setSearch = (key: string, value?: string) =>
     setSearchParams(setSearchParam(searchParams, key, value), { replace: true });
 
+  const create = (name?: string) => (
+    <Editable kind="create" type={type} setKey={setKey && decodeRouteSegment(setKey)} name={name} />
+  );
+
   return (
     <div>
       <PageHeader
@@ -1511,7 +1515,8 @@ export function ListPage() {
                 Open in Query
               </Link>
             )}
-            <Editable kind="create" type={type} setKey={setKey && decodeRouteSegment(setKey)} />
+            {/* With none yet, it is in the middle of the page instead */}
+            {total > 0 && create()}
           </div>
         }
       />
@@ -1562,7 +1567,12 @@ export function ListPage() {
                 kind={type}
                 title={`No ${plural} yet`}
                 description={TYPE_INTRODUCTIONS[type].text}
-                action={<ReadAboutLink docs={TYPE_INTRODUCTIONS[type].docs} what={plural} />}
+                action={
+                  <>
+                    {create()}
+                    <ReadAboutLink docs={TYPE_INTRODUCTIONS[type].docs} what={plural} />
+                  </>
+                }
               />
             ) : query.trim().toLowerCase() === "without:usage" && USAGE_OWNERS[type] ? (
               <EmptyState
@@ -1578,7 +1588,12 @@ export function ListPage() {
                   </>
                 }
                 description="Try a shorter search, or fewer filters."
-                action={<Button onClick={() => setSearch("q")}>Clear search</Button>}
+                action={
+                  <>
+                    {create(query.trim())}
+                    <Button onClick={() => setSearch("q")}>Clear search</Button>
+                  </>
+                }
               />
             )}
           </div>

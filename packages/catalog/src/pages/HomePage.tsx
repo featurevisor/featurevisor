@@ -191,7 +191,8 @@ function ProjectSentence(props: {
       )}
       {others.length > 0 && (
         <>
-          , alongside{" "}
+          {/* With nothing live there is nothing for them to be alongside */}
+          {live > 0 ? ", alongside " : total > 0 ? ". It also has " : ". It has "}
           {others.map((type, position) => (
             <React.Fragment key={type}>
               {position > 0 && " and "}

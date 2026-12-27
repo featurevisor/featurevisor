@@ -206,9 +206,12 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
           </div>
         </div>
       )}
-      <Link to={getEntityListRoute(props.type, props.setKey)} className={`mt-6 ${BUTTON_CLASS}`}>
-        Browse all {label.plural.toLowerCase()}
-      </Link>
+      <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <Editable kind="create" type={props.type} setKey={props.setKey} name={fullKey} />
+        <Link to={getEntityListRoute(props.type, props.setKey)} className={BUTTON_CLASS}>
+          Browse all {label.plural.toLowerCase()}
+        </Link>
+      </div>
     </div>
   );
 }

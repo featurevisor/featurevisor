@@ -26,6 +26,8 @@ function createProject(files: Record<string, Value>) {
       get: (id: string) => Value,
     ) => string | undefined,
     test: (): string[] => [],
+    /** What a change of the feature means for users */
+    hints: [] as Array<{ code: string; message: string }>,
     /** Runs before a request is answered, as what happens elsewhere meanwhile */
     meanwhile: undefined as (() => void) | undefined,
     write: (id: string, value: Value) => sources.set(id, JSON.stringify(value)),
@@ -45,7 +47,15 @@ function createProject(files: Record<string, Value>) {
       const results: unknown[] = [];
       const getStaged = (id: string) => JSON.parse(stage.get(id)!) as Value;
       for (const each of request.instructions) {
-        const { op, patch, source, ifMatch } = each as unknown as Record<string, never>;
+        const { op, patch, source, ifMatch, environment } = each as unknown as Record<
+          string,
+          never
+        >;
+        if (op === "datafile") {
+          if (errors.length > 0) break;
+          results.push({ datafile: { of: environment, rules: getStaged("feature:checkout") } });
+          continue;
+        }
         const { kind, key } = definitionOf(each as never)!;
         const id = `${kind}:${key}`;
         if (op === "test") {
@@ -94,7 +104,9 @@ function createProject(files: Record<string, Value>) {
       }
       const ok = errors.length === 0;
       if (ok && !request.dryRun) stage.forEach((source, id) => sources.set(id, source));
-      return { ok, results, errors, changes: [], warnings: [] } as unknown as InstructionsResponse;
+      const hints = project.hints;
+      const changes = hints.length > 0 ? [{ feature: "checkout", hints, diff: "" }] : [];
+      return { ok, results, errors, changes, warnings: [] } as unknown as InstructionsResponse;
     },
   };
   return project;
@@ -945,4 +957,40 @@ describe("reading", () => {
     expect(project.requests).toHaveLength(2);
     stop();
   });
+});
+
+describe("the datafiles there would be", () => {
+  test("have all that is unsaved in them, and nothing is written", async () => {
+    const { project, drafts } = await open();
+    drafts.change(checkout, setPercentage(50));
+    await settle();
+    expect(drafts.getBuilt(undefined).map(({ definition }) => definition)).toEqual([checkout]);
+    const built = await drafts.build(undefined, ["staging", "production"]);
+    expect([...built!.keys()]).toEqual(["staging", "production"]);
+    expect(built!.get("production")).toEqual({
+      of: "production",
+      rules: { rules: [everyone(50)] },
+    });
+    expect(project.getWritten()).toEqual([]);
+  });
+
+  test("are not there where there is a problem, or where nobody answers", async () => {
+    const { project, drafts } = await open();
+    drafts.change(checkout, setPercentage(500));
+    project.lint = () => "Too much";
+    expect(await drafts.build(undefined, [null])).toBeUndefined();
+    project.execute = () => Promise.reject(new Error("Gone"));
+    expect(await drafts.build(undefined, [null])).toBeUndefined();
+  });
+});
+
+test("what a change means is told, unless it is what the change is", async () => {
+  const { project, drafts } = await open();
+  project.hints = [
+    { code: "rule_added_above", message: "It is above" },
+    { code: "bucket_by_changed", message: "Everyone is bucketed again" },
+  ];
+  drafts.change(checkout, setPercentage(50));
+  await settle();
+  expect(drafts.get(checkout)!.lastCheck!.hints).toEqual(["Everyone is bucketed again"]);
 });

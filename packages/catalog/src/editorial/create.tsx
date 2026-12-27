@@ -34,7 +34,7 @@ import { getItems, getTypeName, isBlank, TypePicker } from "./variables";
 import { omit, type Value } from "./values";
 import { ValueInput } from "./valueEditor";
 import { PlainList } from "./valueInputs";
-import { getWanted, openCreate, subscribe, type Wanted } from "./wanted";
+import { getWanted, isKey, openCreate, subscribe, type Wanted } from "./wanted";
 
 export const CREATABLE: CatalogEntityType[] = [
   "feature",
@@ -46,18 +46,19 @@ export const CREATABLE: CatalogEntityType[] = [
   "test",
 ];
 
-export function CreateControl({ type, setKey, subject }: Places["create"]) {
-  if (!CREATABLE.includes(type)) return null;
+export function CreateControl({ type, setKey, subject, name }: Places["create"]) {
+  if (!CREATABLE.includes(type) || (name !== undefined && !isKey(name))) return null;
   return (
     <button
       type="button"
       className={BUTTON_CLASS}
       onClick={() =>
-        openCreate({ type, setKey, subject: subject && `${subject.type}:${subject.key}` })
+        openCreate({ type, setKey, name, subject: subject && `${subject.type}:${subject.key}` })
       }
     >
       <Icon name="plus" className="h-3.5 w-3.5 text-faint" />
       New {getNoun(type)}
+      {name && <span className="max-w-[16rem] truncate font-mono text-xs">{name}</span>}
     </button>
   );
 }
@@ -66,7 +67,7 @@ export function CreateControl({ type, setKey, subject }: Places["create"]) {
 export const getCreateCommands = (setKey?: string, name?: string): Command[] =>
   CREATABLE.map((type) => ({
     label: `New ${getNoun(type)}`,
-    icon: "plus",
+    icon: { kind: type },
     run: () => openCreate({ type, setKey, name }),
   }));
 

@@ -592,6 +592,7 @@ export function HistoryPage() {
   const inPeriod =
     period && countCommits(activity?.filter(([day]) => day >= period.from && day <= period.to));
   const hasSettled = history.page > 0 || Boolean(history.error);
+  const isEmpty = hasSettled && history.entries.length === 0;
 
   return (
     <div>
@@ -600,7 +601,7 @@ export function HistoryPage() {
         count={
           commits && inPeriod !== undefined && inPeriod < commits
             ? `${inPeriod} of ${commits}`
-            : commits
+            : commits || undefined
         }
         description="What changed in the project’s definitions, commit by commit"
       />
@@ -620,7 +621,7 @@ export function HistoryPage() {
         </div>
         {/* Below a chart whose height is not known yet, they would move once it is */}
         <div
-          className={`mb-6 mt-6 flex flex-wrap items-center gap-2 ${hasSettled ? "" : "invisible"}`}
+          className={`mb-6 mt-6 flex flex-wrap items-center gap-2 ${isEmpty ? "hidden" : hasSettled ? "" : "invisible"}`}
         >
           <SearchField
             type="search"

@@ -350,7 +350,12 @@ export function GlobalSearch(props: { commands: Command[] }) {
                           itemIndex === active ? "bg-raised" : ""
                         }`}
                       >
-                        <PaletteRow item={item} active={itemIndex === active} index={index} />
+                        <PaletteRow
+                          item={item}
+                          active={itemIndex === active}
+                          index={index}
+                          repeats={iconOf(items[itemIndex - 1]) === iconOf(item)}
+                        />
                       </li>
                     </React.Fragment>
                   ))}
@@ -378,7 +383,19 @@ function hasDeadlines(index: CatalogIndex) {
   );
 }
 
-function PaletteRow(props: { item: Item; active: boolean; index?: CatalogIndex | null }) {
+/** Of what is done with one definition, which has the same icon a row after another */
+const iconOf = (item?: Item) =>
+  item?.kind === "command" && typeof item.command.icon !== "string"
+    ? `${item.group}:${item.command.icon.kind}`
+    : item?.id;
+
+function PaletteRow(props: {
+  item: Item;
+  active: boolean;
+  index?: CatalogIndex | null;
+  /** Its icon is that of the row before, and says nothing again */
+  repeats?: boolean;
+}) {
   const { item } = props;
   const iconProps = {
     className: `h-4 w-4 ${props.active ? "text-muted" : "text-faint"}`,
@@ -389,7 +406,9 @@ function PaletteRow(props: { item: Item; active: boolean; index?: CatalogIndex |
     const keys = item.kind === "page" ? ["g", item.page.key] : item.command.keys;
     return (
       <>
-        {item.kind === "page" ? (
+        {props.repeats ? (
+          <span className="w-4 shrink-0" />
+        ) : item.kind === "page" ? (
           <KindIcon kind={item.page.kind} {...iconProps} />
         ) : typeof item.command.icon === "string" ? (
           <Icon name={item.command.icon} {...iconProps} />

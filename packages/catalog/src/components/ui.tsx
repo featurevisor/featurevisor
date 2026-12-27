@@ -763,7 +763,7 @@ function moveFocusBetweenLinks(event: React.KeyboardEvent<HTMLElement>) {
 }
 
 const TAB_CLASS =
-  "relative inline-flex h-10 shrink-0 items-center whitespace-nowrap text-ui font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 before:absolute before:-inset-x-1.5 before:inset-y-1.5 before:rounded focus-visible:text-text focus-visible:before:ring-2 focus-visible:before:ring-accent";
+  "scroll-mx-6 relative inline-flex h-10 shrink-0 items-center whitespace-nowrap text-ui font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 before:absolute before:-inset-x-1.5 before:inset-y-1.5 before:rounded focus-visible:text-text focus-visible:before:ring-2 focus-visible:before:ring-accent";
 
 /** Told apart at a glance from a tab with something in it, whether or not it opens */
 const EMPTY_TAB_CLASS = "text-slate-400 contrast-more:text-muted";
@@ -867,11 +867,14 @@ export function Tabs(props: {
   // On narrow screens tabs scroll sideways. Keep the active tab in view after navigating.
   const fade = useScrollFade(scrollerRef);
 
+  // A count that comes later makes them wider
+  const counts = props.items.map(({ count }) => count).join();
+
   React.useEffect(() => {
     scrollerRef.current
       ?.querySelector('[aria-current="page"]')
       ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [location.pathname]);
+  }, [location.pathname, counts]);
 
   return (
     <Wrapper>

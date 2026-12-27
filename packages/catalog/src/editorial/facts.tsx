@@ -152,7 +152,8 @@ export function FactsControl(props: { children?: React.ReactNode }) {
 
   return (
     <AddingContext.Provider value={context}>
-      <div>
+      {/* With nothing said yet, it goes on where what a target selects ends */}
+      <div className="has-[dl:empty]:not-first:-mt-5">
         {props.children}
         {isNaming ? (
           <span className="mt-2 flex pl-1 font-mono text-xs leading-6 text-text">

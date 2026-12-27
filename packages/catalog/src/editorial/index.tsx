@@ -13,7 +13,7 @@ import { DeadlineControl, FactControl, FactsControl, TargetsControl } from "./fa
 import { ActionsControl, KeyControl } from "./header";
 import { EnabledControl, VariationControl, WeightControl, WeightsControl } from "./outcome";
 import { PercentageControl } from "./rollout";
-import { QueryControl, useQueryDraft } from "./query";
+import { QueryControl, useQueryDraft, useUnsaved } from "./query";
 import { AddControl, EnvironmentControl, RowControl } from "./rows";
 import { SaveBar } from "./SaveBar";
 import { SourceControl } from "./source";
@@ -53,6 +53,7 @@ export const editorial: Editorial = {
   Provider,
   useDraft,
   useQueryDraft,
+  useUnsaved,
   getCommands,
   controls: {
     page: Page,

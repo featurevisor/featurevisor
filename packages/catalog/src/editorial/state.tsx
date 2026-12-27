@@ -248,7 +248,7 @@ export function useShown() {
 }
 
 /** Environments that are sets of their own in the project, where the Catalog shows them as one */
-function getLanes(manifest: CatalogManifest | undefined) {
+export function getLanes(manifest: CatalogManifest | undefined) {
   const config = manifest?.projectConfig;
   return config?.environmentSets ? config.environments || [] : undefined;
 }

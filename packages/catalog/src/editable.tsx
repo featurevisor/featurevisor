@@ -1,4 +1,5 @@
 import * as React from "react";
+import type { DatafileContent } from "@featurevisor/types";
 
 import type { Command } from "./components/search";
 import type { CatalogEntityType, EntityDetail } from "./types";
@@ -32,8 +33,13 @@ export interface Places {
   definition: { detail: EntityDetail; setKey?: string };
   /** The definitions viewed last, among which those that are unsaved are kept */
   recent: { setKey?: string };
-  /** After a list of definitions' other actions, for one more of them */
-  create: { type: CatalogEntityType; setKey?: string; subject?: { type: string; key: string } };
+  /** After a list of definitions' other actions, for one more of them, or the one of a `name` */
+  create: {
+    type: CatalogEntityType;
+    setKey?: string;
+    subject?: { type: string; key: string };
+    name?: string;
+  };
 
   /** A definition's own key */
   key: object;
@@ -125,6 +131,16 @@ export interface Editorial {
     key: string | null,
     setKey?: string,
   ) => { text: string; change: (text: string) => void } | undefined;
+  /** What a query evaluates with once what is unsaved is saved, where anything is */
+  useUnsaved: (environments: Array<string | null>, setKey?: string) => Unsaved | undefined;
+}
+
+export interface Unsaved {
+  /** By environment as they are asked for, and nothing where there is a problem with them */
+  datafiles?: Map<string | null, DatafileContent>;
+  isReady: boolean;
+  /** What is unsaved */
+  definitions: Array<{ type: CatalogEntityType; key: string }>;
 }
 
 interface Children {
@@ -196,3 +212,9 @@ const onlyRuns: Editorial["useQueryDraft"] = () => undefined;
 /** The saved query that is open on the Query page, where what is typed there can be kept */
 export const useQueryDraft: Editorial["useQueryDraft"] = (key, setKey) =>
   (React.useContext(EditorialContext)?.useQueryDraft ?? onlyRuns)(key, setKey);
+
+const nothingUnsaved: Editorial["useUnsaved"] = () => undefined;
+
+/** The datafiles that a query of the Query page reads, with what is unsaved in them */
+export const useUnsaved: Editorial["useUnsaved"] = (environments, setKey) =>
+  (React.useContext(EditorialContext)?.useUnsaved ?? nothingUnsaved)(environments, setKey);

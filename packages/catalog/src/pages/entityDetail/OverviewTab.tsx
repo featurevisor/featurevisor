@@ -684,7 +684,10 @@ function DatafileSize(props: { datafile: NonNullable<EntityDetail["datafiles"]>[
   );
 }
 
-/** A name, how much of the whole it is, and the amount, in three lanes that line up */
+/**
+ * A name, how much of the whole it is, and the amount, in three lanes that line up. On a phone the
+ * bar has a line of its own below the two.
+ */
 function MeterRow(props: {
   label: React.ReactNode;
   share: number;
@@ -692,9 +695,9 @@ function MeterRow(props: {
   note?: React.ReactNode;
 }) {
   return (
-    <li className="grid grid-cols-[8rem_minmax(0,1fr)_9rem] items-center gap-4 px-4 py-2.5 text-ui leading-5">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-2.5 text-ui leading-5 sm:grid-cols-[8rem_minmax(0,1fr)_9rem]">
       <span className="flex min-w-0 items-center gap-2 text-text">{props.label}</span>
-      <Meter value={props.share} />
+      <Meter value={props.share} className="max-sm:order-last max-sm:col-span-2" />
       <span className="whitespace-nowrap tabular-nums text-text">
         {props.value}
         {props.note && <span className="ml-1.5 text-muted">{props.note}</span>}

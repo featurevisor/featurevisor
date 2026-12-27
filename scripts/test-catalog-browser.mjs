@@ -3060,6 +3060,28 @@ async function runEditorial() {
     rmSync(file("variables"), { recursive: true });
     rmSync(file("schemas"), { recursive: true });
 
+    // What a change means is said before it is saved, and so is who gets something else with it
+    writeFileSync(file("features", "checkout.yml"), written);
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+    await waitFor("Boolean(" + rollout + ")");
+    await evaluate(rollout + ".focus(); " + rollout + ".select()");
+    await type("5");
+    await press("Enter");
+    await waitFor(has("1 warning"), "The bar says there is something to know");
+    await clickText("button", "1 warning");
+    await waitFor(has("goes down from 10% to 5%, so some matching users lose the feature."));
+    await evaluate(
+      "[...document.querySelectorAll('a')].findLast(el => el.innerText === 'Who gets this?').click()",
+    );
+    await waitFor(has("With what is unsaved in checkout, which changes one answer."));
+    assert.match(await evaluate("document.querySelector('table').textContent"), /10%.*5%/);
+    // The line leads back to what is unsaved, where it is saved or let go of
+    await clickText("main p a", "checkout");
+    await waitFor("location.pathname === '/features/checkout'");
+    await clickText("button", "Cancel");
+    await waitFor("!" + save);
+    assert.equal(read("features", "checkout.yml"), written);
+
     // A query that was typed can be kept, and is then typed over like anything else
     await cdp.send("Page.navigate", { url: origin + "/query" });
     await clickText("button", "Save query");

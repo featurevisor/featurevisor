@@ -23,7 +23,7 @@ import {
 } from "../components/ui";
 import { formatDate, formatFullTimestamp, formatTime } from "../dates";
 import { getDeadlineClock } from "../metadata";
-import { Editable, useQueryDraft } from "../editable";
+import { Editable, useQueryDraft, useUnsaved, type Unsaved } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
 import type { CatalogIndex } from "../types";
@@ -55,6 +55,7 @@ import {
   type ResultRow,
   type ResultValue,
 } from "../query/run";
+import { isChanged, runUnsaved } from "../query/unsaved";
 
 /** `?view=full` opens the full view */
 const FULL_VIEW_PARAM = "view";
@@ -625,12 +626,22 @@ const Results = React.memo(function Results(props: {
   const { datafiles, error } = useDatafiles(wanted, setKey);
   // Deadlines read against the browser's clock, as everywhere in the Catalog
   const clock = React.useMemo(() => getDeadlineClock(), []);
-  const result = React.useMemo(
+  const unsaved = useUnsaved(wanted, setKey);
+  const next = unsaved?.datafiles;
+  const { result, changed } = React.useMemo((): { result?: Result; changed?: number } => {
+    if (!evaluates(report)) return { result: runReport({ report, index, hasEnvironments, clock }) };
+    if (!datafiles) return {};
+    const input = { report, index, datafiles, hasEnvironments, clock };
+    return next ? runUnsaved(input, next) : { result: runReport(input) };
+  }, [report, index, datafiles, next, hasEnvironments, clock]);
+  const [onlyChanged, setOnlyChanged] = React.useState(false);
+  const shown = React.useMemo(
+    // Once nothing is different there is nothing to show only, and all of it is back
     () =>
-      evaluates(report) && !datafiles
-        ? undefined
-        : runReport({ report, index, datafiles, hasEnvironments, clock }),
-    [report, index, datafiles, hasEnvironments, clock],
+      result && changed && onlyChanged
+        ? { ...result, rows: result.rows.filter(isChanged) }
+        : result,
+    [result, changed, onlyChanged],
   );
   const [why, setWhy] = React.useState<{ title: string; cell: Cell } | null>(null);
   // A new report has new cells, so an open explanation would be about the old one, and errors
@@ -641,7 +652,7 @@ const Results = React.memo(function Results(props: {
   }, [stale]);
 
   if (error) return <EmptyState title="Unable to evaluate" description={error} />;
-  if (!result) return <p className="text-sm text-muted">Loading datafiles…</p>;
+  if (!result || !shown) return <p className="text-sm text-muted">Loading datafiles…</p>;
   if (result.tooMany) {
     return (
       <EmptyState
@@ -652,13 +663,30 @@ const Results = React.memo(function Results(props: {
   }
   return (
     <div className="space-y-3">
-      <Summary result={result} name={props.name} />
-      {result.rows.length === 0 ? (
+      <div className="space-y-1">
+        <Summary result={shown} name={props.name} />
+        {unsaved && (
+          <WithUnsaved unsaved={unsaved} changed={changed} setKey={setKey}>
+            {/* Where every row is a changed one, the two would be the same */}
+            {!result.rows.every(isChanged) && (
+              <button
+                type="button"
+                aria-pressed={onlyChanged}
+                onClick={() => setOnlyChanged(!onlyChanged)}
+                className="cursor-pointer rounded-sm text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                {onlyChanged ? "Show every row" : "Show only what changes"}
+              </button>
+            )}
+          </WithUnsaved>
+        )}
+      </div>
+      {shown.rows.length === 0 ? (
         <EmptyState title="Nothing matches" />
       ) : (
         <ResultTable
           report={report}
-          result={result}
+          result={shown}
           setKey={setKey}
           onOrder={props.onOrder}
           onWhy={(title, cell) => setWhy({ title, cell })}
@@ -723,20 +751,24 @@ function Summary(props: { result: Result; name?: string }) {
           >
             {copied === "link" ? "Copied" : "Copy link"}
           </button>
-          <button
-            type="button"
-            className="cursor-pointer text-muted hover:text-text"
-            onClick={() => copy("markdown", toMarkdown(result))}
-          >
-            {copied === "markdown" ? "Copied" : "Copy as Markdown"}
-          </button>
-          <button
-            type="button"
-            className="cursor-pointer text-muted hover:text-text"
-            onClick={downloadCsv}
-          >
-            Download CSV
-          </button>
+          {result.rows.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="cursor-pointer text-muted hover:text-text"
+                onClick={() => copy("markdown", toMarkdown(result))}
+              >
+                {copied === "markdown" ? "Copied" : "Copy as Markdown"}
+              </button>
+              <button
+                type="button"
+                className="cursor-pointer text-muted hover:text-text"
+                onClick={downloadCsv}
+              >
+                Download CSV
+              </button>
+            </>
+          )}
         </span>
       </div>
       {missing && (
@@ -748,6 +780,38 @@ function Summary(props: { result: Result; name?: string }) {
         </p>
       )}
     </div>
+  );
+}
+
+/** What unsaved changes there are, and what becomes of the answers with them */
+function WithUnsaved(props: {
+  unsaved: Unsaved;
+  changed?: number;
+  setKey?: string;
+  /** What can be done about the answers that change, where any do */
+  children?: React.ReactNode;
+}) {
+  const { unsaved, changed = 0, setKey } = props;
+  const { definitions, datafiles, isReady } = unsaved;
+  const [first, ...others] = definitions;
+  if (!isReady) return null;
+  return (
+    <p role="status" className="text-xs text-muted">
+      {datafiles ? "With" : "Without"} what is unsaved in{" "}
+      <Link
+        to={getEntityRoute(first.type, first.key, setKey)}
+        className="rounded-sm font-mono text-text underline decoration-line underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        {first.key}
+      </Link>
+      {others.length > 0 && ` and ${others.length} more`}
+      {!datafiles
+        ? ", as there is a problem with it."
+        : changed === 0
+          ? ", which changes none of these answers."
+          : `, which changes ${changed === 1 ? "one answer" : `${changed.toLocaleString()} answers`}. `}
+      {changed > 0 && props.children}
+    </p>
   );
 }
 
@@ -778,6 +842,18 @@ function ValueView(props: {
   onWhy: (cell: Cell) => void;
 }) {
   const { value } = props;
+  if (value.was) {
+    const { was, ...now } = value;
+    return (
+      <span className="flex flex-wrap items-center gap-1.5">
+        <span className="sr-only">Now</span>
+        <span className="font-mono text-xs text-faint">{was.text || "—"}</span>
+        <Icon name="arrowRight" className="h-3 w-3 text-faint" />
+        <span className="sr-only">then</span>
+        <ValueView {...props} value={now} />
+      </span>
+    );
+  }
   if (value.cell && value.detail) {
     // A rule, reason, override or share, opening the same explanation as the answer it is about
     return (

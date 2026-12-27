@@ -1,4 +1,6 @@
 import type {
+  DatafileResult,
+  EntityType,
   Instruction,
   InstructionIssue,
   InstructionsResponse,
@@ -55,6 +57,8 @@ export interface Check {
   elsewhere: InstructionIssue[];
   /** Expectations of its specs that it would break, which does not keep it from being saved */
   failures: InstructionIssue[];
+  /** What it means for users that is easily missed, such as that all of them are bucketed again */
+  hints: string[];
   /** The file's change, as Git would show it */
   diff: string;
   /** The file it would leave */
@@ -143,6 +147,12 @@ function isTakenOver({ path, message }: InstructionIssue, all: InstructionIssue[
     all.some((other) => other.message === message && other.path?.endsWith(`/defaultValue${place}`))
   );
 }
+
+/** What a datafile of all there is depends on */
+const BUILT: EntityType[] = ["feature", "segment", "attribute", "variable", "schema"];
+
+/** What a change means that is what it was made for: a rule goes before those below it */
+const PLAIN_HINTS = ["rule_added_above"];
 
 /** How long after the last change it is looked at */
 const CHECK_DELAY = 250;
@@ -540,6 +550,9 @@ export function createDrafts(options: {
         // Told once, with the first of them
         failures: index === 0 ? failures : [],
         ...(index === 0 && needs.length > 0 && { needs: needs.map((need) => need.definition) }),
+        hints: (change?.hints || [])
+          .filter(({ code }) => !PLAIN_HINTS.includes(code))
+          .map(({ message }) => message),
         diff: change?.diff || "",
         ...(result?.source !== undefined && {
           text: { source: result.source, value: result.value as Value },
@@ -826,6 +839,35 @@ export function createDrafts(options: {
     },
 
     /**
+     * The datafiles of a set for some environments as they would be with all that is unsaved in it,
+     * by which who gets what is known before it is. Nothing where they cannot be built like that.
+     */
+    async build(set: string | undefined, environments: Array<string | null>) {
+      const changes = store
+        .getBuilt(set)
+        .flatMap(({ definition, draft }) => toInstructions(definition, draft!));
+      const datafiles = environments.map(
+        (environment) => ({ op: "datafile", ...(environment && { environment }) }) as Instruction,
+      );
+      const response = await execute({
+        dryRun: true,
+        set,
+        instructions: [...changes, ...datafiles],
+      }).catch(() => undefined);
+      const built = (response?.results || []).slice(changes.length) as DatafileResult[];
+      return built.length < environments.length
+        ? undefined
+        : new Map(environments.map((environment, index) => [environment, built[index].datafile]));
+    },
+
+    /** What is unsaved of a set that its datafiles are built from */
+    getBuilt: (set: string | undefined) =>
+      drafted.filter(
+        ({ definition, conflicts }) =>
+          definition.set === set && !conflicts && BUILT.includes(definition.kind),
+      ),
+
+    /**
      * Runs instructions that are not about a draft, such as those that create or rename. What went
      * wrong is told, unless nothing was to be written or whoever asked tells it. That nobody
      * answered is as much of an answer.
@@ -916,6 +958,7 @@ export function createDrafts(options: {
       if (sorted.problems.length + sorted.elsewhere.length === 0) continue;
       const checked: Check = {
         failures: [],
+        hints: [],
         diff: "",
         ...entries.get(idOf(definition))?.lastCheck,
         ...sorted,

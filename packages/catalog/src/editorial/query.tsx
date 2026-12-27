@@ -1,14 +1,28 @@
 import * as React from "react";
+import type { DatafileContent } from "@featurevisor/types";
 
 import { Icon } from "../components/icons";
 import { BUTTON_CLASS } from "../components/ui";
-import { useOptionalCatalog } from "../context/CatalogContext";
+import { useOptionalCatalog, useRevision } from "../context/CatalogContext";
 import type { Editorial, Places } from "../editable";
 import type { CatalogEntityType, EntityDetail } from "../types";
+import { idOf } from "./client";
 import { openCreate } from "./wanted";
 import { ActionsControl, KeyControl } from "./header";
-import { drafts, locate, ShownDefinition, useField, useShown, useWatched, valueOf } from "./state";
+import {
+  drafts,
+  getLanes,
+  locate,
+  ShownDefinition,
+  useDrafted,
+  useField,
+  useShown,
+  useWatched,
+  valueOf,
+} from "./state";
 import { TextControl } from "./texts";
+
+type Datafiles = Map<string | null, DatafileContent>;
 
 /** Saved queries have no page of their own, so what the Query page shows of one stands for it */
 const toDetail = (key: string): EntityDetail => ({
@@ -72,3 +86,58 @@ function SavedQuery() {
     </div>
   );
 }
+
+/**
+ * What the Query page evaluates with: the datafiles as saving everything would leave them. They
+ * are built again soon after a change, and what was built stays in view until then.
+ */
+export const useUnsaved: Editorial["useUnsaved"] = (environments, setKey) => {
+  const manifest = useOptionalCatalog()?.manifest;
+  const revision = useRevision();
+  const lanes = getLanes(manifest);
+  // Has this looked at again with every change
+  useDrafted();
+  // Where environments are sets of their own, each of them has a datafile without any
+  const sets = lanes ? environments.map((environment) => environment ?? undefined) : [setKey];
+  const entries = sets.flatMap((set) => drafts.getBuilt(set));
+  const key = JSON.stringify([
+    revision,
+    environments,
+    sets,
+    entries.map(({ definition, draft }) => [idOf(definition), draft!.text?.source, draft!.value]),
+  ]);
+  const [built, setBuilt] = React.useState<{ key: string; datafiles?: Datafiles }>();
+  const isAsked = environments.length > 0 && entries.length > 0;
+
+  React.useEffect(() => {
+    if (!isAsked) return setBuilt(undefined);
+    let active = true;
+    const answers = lanes
+      ? Promise.all(sets.map((set) => drafts.build(set, [null]))).then((all) => {
+          const own = all.flatMap((datafiles) => datafiles?.get(null) ?? []);
+          return own.length < all.length
+            ? undefined
+            : new Map(environments.map((environment, index) => [environment, own[index]]));
+        })
+      : drafts.build(setKey, environments);
+    void answers.then((datafiles) => {
+      if (active) setBuilt({ key, datafiles });
+    });
+    return () => {
+      active = false;
+    };
+  }, [key, isAsked]);
+
+  if (!isAsked) return undefined;
+  const definitions = new Map(
+    entries.map(({ definition: { kind, key } }) => [
+      `${kind}:${key}`,
+      { type: kind as CatalogEntityType, key },
+    ]),
+  );
+  return {
+    datafiles: built?.datafiles,
+    isReady: built?.key === key,
+    definitions: [...definitions.values()],
+  };
+};

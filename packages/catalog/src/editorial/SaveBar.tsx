@@ -6,12 +6,15 @@ import { EditIcon } from "./icons";
 import { usePresence } from "../components/presence";
 import { BUTTON_CLASS, Message, toPlainMessage } from "../components/ui";
 import { useCatalog } from "../context/CatalogContext";
+import { getBasePath } from "../entityTypes";
 import { joinWords } from "../environmentSets";
 import { isMac } from "../platform";
+import { queryHref } from "../query/link";
+import { whoGetsThisQuery } from "../query/report";
 import { definitionOf, idOf, type Definition } from "./client";
 import { useOffer } from "./commands";
 import { PRIMARY_CLASS } from "./create";
-import { Diff } from "./diff";
+import { Diff, tellPath } from "./diff";
 import type { Entry, Notice } from "./drafts";
 import type { Conflict } from "./merge";
 import { usePressElsewhere } from "./parts";
@@ -37,10 +40,6 @@ export function countChanges({ draft }: Entry) {
   const places = new Set(patch.map(({ path }) => path.replace(/^(.*?\/conditions)\/.*$/, "$1")));
   return places.size + (draft.text ? 1 : 0);
 }
-
-/** `/rules/production/@everyone/percentage` as it is said rather than written */
-const tellPath = (path: Array<string | number>) =>
-  path.map((name) => String(name).replace(/^@/, "")).join(" › ");
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
@@ -117,6 +116,7 @@ export function SaveBar() {
   const elsewhere = isWriting ? [] : entries.flatMap((entry) => entry.lastCheck?.elsewhere || []);
   const firstProblem = problems[0] || elsewhere[0];
   const failures = entries.flatMap((entry) => entry.lastCheck?.failures || []);
+  const hints = isWriting ? [] : entries.flatMap((entry) => entry.lastCheck?.hints || []);
   const conflicting = entries.find((entry) => entry.conflicts);
   const changes = entries.reduce((total, entry) => total + countChanges(entry), 0);
   const needed = drafts.getNeeded(definitions);
@@ -258,15 +258,25 @@ export function SaveBar() {
                   <Count count={problems.length + getUsers(elsewhere).length} one="problem" />
                 </button>
               ) : (
-                failures.length > 0 && (
+                failures.length + hints.length > 0 && (
                   <button
                     type="button"
-                    data-tip={open ? undefined : "They would fail once this is saved"}
+                    data-tip={
+                      open
+                        ? undefined
+                        : failures.length > 0
+                          ? "They would fail once this is saved"
+                          : hints[0]
+                    }
                     onClick={() => setOpen(true)}
                     className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-warning outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <Icon name="warning" className="h-3.5 w-3.5" />
-                    <Count count={countSpecs(failures)} one="test" rest="would fail" />
+                    {failures.length > 0 ? (
+                      <Count count={countSpecs(failures)} one="test" rest="would fail" />
+                    ) : (
+                      <Count count={hints.length} one="warning" />
+                    )}
                   </button>
                 )
               )}
@@ -510,9 +520,12 @@ function Review(props: {
         const { definition, file, lastCheck } = entry;
         return (
           <div key={`${definition.set}/${definition.key}`} className="pb-3">
-            <h2 className="sticky top-0 z-10 bg-elevated px-4 pb-2 pt-3 font-mono text-xs text-muted">
-              {file?.path || definition.key}
-            </h2>
+            <div className="sticky top-0 z-10 flex items-baseline gap-3 bg-elevated px-4 pb-2 pt-3">
+              <h2 className="min-w-0 flex-1 font-mono text-xs text-muted [overflow-wrap:anywhere]">
+                {file?.path || definition.key}
+              </h2>
+              <WhoGets definition={definition} />
+            </div>
             {(lastCheck?.problems || []).map((issue, index) => (
               <Told key={index} tone="text-danger" path={issue.path}>
                 <Message>{issue.message}</Message>
@@ -528,12 +541,33 @@ function Review(props: {
                 <Message>{issue.message}</Message>
               </Told>
             ))}
+            {(lastCheck?.hints || []).map((hint) => (
+              <Told key={hint} tone="text-warning">
+                {hint}
+              </Told>
+            ))}
             {lastCheck?.diff && <Diff diff={lastCheck.diff} />}
           </div>
         );
       })}
       {props.others.length > 0 && <Others {...props} />}
     </div>
+  );
+}
+
+/** The Query page, which shows who gets what with what is unsaved beside what they get now */
+function WhoGets({ definition }: { definition: Definition }) {
+  const { manifest } = useCatalog();
+  const { kind, key, set } = definition;
+  if (kind !== "feature" && kind !== "variable") return null;
+  const query = whoGetsThisQuery(kind, key, manifest.projectConfig.environments || []);
+  return (
+    <Link
+      to={queryHref(getBasePath(manifest.sets ? set : undefined), query)}
+      className="shrink-0 rounded-sm text-xs font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+    >
+      Who gets this?
+    </Link>
   );
 }
 
