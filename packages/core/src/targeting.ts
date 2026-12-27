@@ -25,7 +25,7 @@ export function normalizeOptionValues(value: string | string[] | undefined): str
 
 export function matchesFeaturePatterns(
   featureKey: string,
-  patterns: Target["includeFeatures"],
+  patterns: string | string[] | undefined,
 ): boolean {
   if (!patterns) return false;
   return normalizeOptionValues(patterns).some((pattern) => {

@@ -1,4 +1,4 @@
-import type { EntityType } from "@featurevisor/types";
+import type { EntityReference, EntityType } from "@featurevisor/types";
 
 /** What an issue may say beyond its code and message */
 export type IssueExtra = {
@@ -7,6 +7,10 @@ export type IssueExtra = {
   hint?: string;
   details?: Record<string, unknown>;
 } & { [K in EntityType]?: string };
+
+/** What an error says, whatever was thrown */
+export const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
 
 /** A problem with a stable code, which ends the instruction it happens in */
 export class InstructionError extends Error {
@@ -22,11 +26,15 @@ export class InstructionError extends Error {
 
 /** `{ "feature": "checkout" }`, the way instructions name a definition */
 export function reference(type: EntityType, key: string) {
-  return { [type]: key } as { [K in EntityType]?: string };
+  return { [type]: key } as EntityReference;
 }
 
 /** A kind of definition in the plural */
 export const plural = (type: string) => (type === "query" ? "queries" : `${type}s`);
+
+/** `1 error`, or `2 errors` */
+export const count = (number: number, name: string) =>
+  `${number} ${number === 1 ? name : plural(name)}`;
 
 /** `feature "checkout"`, for messages, or `Feature "checkout"` to start one */
 export function describe(type: EntityType, key: string, start = false) {

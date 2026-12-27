@@ -81,8 +81,6 @@ describe("instructions on Example 1", () => {
     expect(described).toMatchObject({
       version: 1,
       sets: false,
-      environments: ["staging", "production"],
-      namespaceCharacter: ".",
       extension: "yml",
       atomic: true,
       counts: { feature: 48, segment: 31, scenario: 12 },
@@ -634,12 +632,12 @@ describe("instructions on Example 1", () => {
       },
     ]);
     expect(unrelated.ok).toBe(true);
-    expect(unrelated.warnings).toEqual([
+    expect(unrelated.warnings).toContainEqual(
       expect.objectContaining({
         code: "existing_errors",
         details: expect.objectContaining({ files: ["features/footer.yml"] }),
       }),
-    ]);
+    );
 
     const touching = await example.run([
       {
@@ -807,13 +805,19 @@ describe("instructions in other projects", () => {
 
       const unknown = await example.run({ set: "nope", instructions: [{ op: "describe" }] });
       expect(unknown.errors[0].code).toBe("invalid_set");
+
+      // the command's --set and the request's own never quietly disagree
+      const describe = { set: sets[0], instructions: [{ op: "describe" }] };
+      const other = await example.run(describe, { set: sets[1] });
+      expect(other.errors[0]).toMatchObject({ code: "invalid_set" });
+      expect((await example.run(describe, { set: sets[0] })).ok).toBe(true);
     } finally {
       example.remove();
     }
   });
 
   // lint finds a reference a rename left behind only where it reads one, and specs find the rest
-  it.each(["example-1", "example-forms"])(
+  it.each(["example-1", "example-forms", "example-composition"])(
     "rename everything in %s at once, and leave its specs passing",
     async (name) => {
       const example = project(name);

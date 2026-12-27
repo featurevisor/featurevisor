@@ -19,17 +19,17 @@ describe("writing files", () => {
   });
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  async function failure(promise: Promise<unknown>) {
+  function failure(work: () => unknown) {
     try {
-      await promise;
+      work();
     } catch (error) {
       return error as InstructionError;
     }
     throw new Error("expected a failure");
   }
 
-  it("writes, creates and deletes, and removes directories a deletion empties", async () => {
-    await writeFiles(
+  it("writes, creates and deletes, and removes directories a deletion empties", () => {
+    writeFiles(
       root,
       [
         { file: file("segments/a.yml"), text: "changed\n", hash: hashText("a\n") },
@@ -45,8 +45,8 @@ describe("writing files", () => {
     expect(fs.readdirSync(file("segments")).filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
 
-  it("writes nothing when any file changed since it was read", async () => {
-    const error = await failure(
+  it("writes nothing when any file changed since it was read", () => {
+    const error = failure(() =>
       writeFiles(
         root,
         [
@@ -64,17 +64,29 @@ describe("writing files", () => {
     expect(read("segments/a.yml")).toBe("a\n");
   });
 
-  it("refuses to create a file that appeared since it was read", async () => {
-    const error = await failure(
+  it("refuses to create a file that appeared since it was read", () => {
+    const error = failure(() =>
       writeFiles(root, [{ file: file("segments/a.yml"), text: "new\n" }], []),
     );
     expect(error.code).toBe("conflict");
   });
 
-  it("restores every file already written when a later one fails", async () => {
+  it("changes only the case of a name, and restores it when a later write fails", () => {
+    const names = () => fs.readdirSync(file("segments")).filter((name) => /^a\.yml$/i.test(name));
+    const move = { from: file("segments/a.yml"), file: file("segments/A.yml"), text: "a\n" };
+    const rename = { ...move, hash: hashText("a\n") };
+    fs.writeFileSync(file("segments/blocked"), "");
+    const blocked = { file: file("segments/blocked/c.yml"), text: "c\n" };
+    expect(failure(() => writeFiles(root, [rename, blocked], [])).code).toBe("write_failed");
+    expect(names()).toEqual(["a.yml"]);
+    writeFiles(root, [rename], []);
+    expect(names()).toEqual(["A.yml"]);
+  });
+
+  it("restores every file already written when a later one fails", () => {
     // a file where a directory must go makes the second write fail
     fs.writeFileSync(file("segments/blocked"), "");
-    const error = await failure(
+    const error = failure(() =>
       writeFiles(
         root,
         [
@@ -90,29 +102,59 @@ describe("writing files", () => {
     expect(fs.existsSync(file("segments/new.yml"))).toBe(false);
   });
 
-  it("lets one writer at a time hold a project, keeping the lock outside it", async () => {
-    await withLock(root, async () => {
+  it("puts a link back as a link, and says what it could not undo", () => {
+    fs.symlinkSync("countries/nl.yml", file("segments/linked.yml"));
+    const linked = { file: file("segments/linked.yml"), text: null, hash: hashText("nl\n") };
+    fs.mkdirSync(file("sealed"));
+    fs.writeFileSync(file("sealed/b.yml"), "b\n");
+    const stuck = { file: file("sealed/b.yml"), text: null, hash: hashText("b\n") };
+    fs.chmodSync(file("sealed"), 0o500);
+    try {
+      const error = failure(() => writeFiles(root, [linked, stuck], []));
+      expect(error.code).toBe("write_failed");
+      expect(error.message).toContain("every file already written was restored");
+      expect(fs.readlinkSync(file("segments/linked.yml"))).toBe("countries/nl.yml");
+    } finally {
+      fs.chmodSync(file("sealed"), 0o700);
+    }
+  });
+
+  it("gives the project to one request at a time, keeping the lock outside it", async () => {
+    const order: string[] = [];
+    const work = (name: string) => async () => {
       expect(JSON.parse(fs.readFileSync(lockPath(root), "utf8")).pid).toBe(process.pid);
-      expect(path.relative(root, lockPath(root)).startsWith("..")).toBe(true);
-      expect((await failure(withLock(root, async () => undefined))).code).toBe("busy");
+      order.push(`${name} starts`);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      order.push(`${name} ends`);
+    };
+    await Promise.all([withLock(root, work("one")), withLock(root, work("two"))]);
+    expect(order).toEqual(["one starts", "one ends", "two starts", "two ends"]);
+    expect(path.relative(root, lockPath(root)).startsWith("..")).toBe(true);
+    expect(fs.existsSync(lockPath(root))).toBe(false);
+  });
+
+  it("gives up on a writer that does not finish, and gives the lock back after a failure", async () => {
+    await withLock(root, async () => {
+      await expect(withLock(root, async () => undefined, 0)).rejects.toMatchObject({
+        code: "busy",
+      });
     });
+    const failing = withLock(root, () => Promise.reject(new Error("broken")));
+    await expect(failing).rejects.toThrow("broken");
     expect(fs.existsSync(lockPath(root))).toBe(false);
   });
 
   it("takes over a lock whose writer is gone, or that is too old to be live", async () => {
+    const takes = () => withLock(root, async () => true, 0);
     fs.writeFileSync(lockPath(root), JSON.stringify({ pid: 2 ** 22 + 7, at: Date.now() }));
-    await expect(withLock(root, async () => "after a dead writer")).resolves.toBe(
-      "after a dead writer",
-    );
-    fs.writeFileSync(
-      lockPath(root),
-      JSON.stringify({ pid: process.pid, at: Date.now() - 60 * 60 * 1000 }),
-    );
-    await expect(withLock(root, async () => "after an old one")).resolves.toBe("after an old one");
+    expect(await takes()).toBe(true);
+    const old = Date.now() - 60 * 60 * 1000;
+    fs.writeFileSync(lockPath(root), JSON.stringify({ pid: process.pid, at: old }));
+    expect(await takes()).toBe(true);
     fs.writeFileSync(lockPath(root), "{ half written");
-    expect((await failure(withLock(root, async () => undefined))).code).toBe("busy");
+    await expect(takes()).rejects.toMatchObject({ code: "busy" });
     const past = new Date(Date.now() - 5000);
     fs.utimesSync(lockPath(root), past, past);
-    await expect(withLock(root, async () => "after a torn one")).resolves.toBe("after a torn one");
+    expect(await takes()).toBe(true);
   });
 });

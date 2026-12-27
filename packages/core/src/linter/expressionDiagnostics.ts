@@ -75,12 +75,15 @@ export function isInsideFailedExpression(
  * Maps positions inside expressions to the YAML files they are written in, reading each file
  * once. Projects using other parsers get no file positions, and errors keep their paths.
  */
-export function createExpressionLocator(isYaml: boolean) {
+export function createExpressionLocator(
+  isYaml: boolean,
+  readFile = (filePath: string) => fs.readFileSync(filePath, "utf8"),
+) {
   const contents = new Map<string, string | undefined>();
   const read = (filePath: string) => {
     if (!contents.has(filePath)) {
       try {
-        contents.set(filePath, fs.readFileSync(filePath, "utf8"));
+        contents.set(filePath, readFile(filePath));
       } catch {
         contents.set(filePath, undefined);
       }

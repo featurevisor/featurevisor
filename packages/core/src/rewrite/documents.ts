@@ -12,11 +12,17 @@ import { lineEndings, renderValues, rewriteFile, yamlOptions } from "./lines";
 
 /**
  * A file as a document. Aliases are written out in full, since splitting lanes apart can leave
- * an alias without its anchor. `expanded` says whether there were any.
+ * an alias without its anchor, unless `aliases` asks to keep them. `expanded` says whether there
+ * were any.
  */
-export function load(source: string, parser: CustomParser): { doc: Document; expanded: boolean } {
+export function load(
+  source: string,
+  parser: CustomParser,
+  { aliases = false } = {},
+): { doc: Document; expanded: boolean } {
   if (parser !== parsers.yml) return { doc: new Document(parser.parse(source)), expanded: false };
   const doc = parseDocument(lineEndings(source).text);
+  if (aliases) return { doc, expanded: false };
   let expanded = false;
   visit(doc, {
     Alias(_, alias) {

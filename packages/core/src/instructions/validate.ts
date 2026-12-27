@@ -1,9 +1,12 @@
 import type { EntityType, InstructionIssue } from "@featurevisor/types";
 
 import { lintProject, type LintErrorItem } from "../linter/lintProject";
-import { reference } from "./errors";
+import { count, describe, reference } from "./errors";
 import { keyedPointer } from "./pointer";
-import type { Stage } from "./stage";
+import { entityOf } from "./request";
+import type { Stage, StagedChange } from "./stage";
+import { usedBy } from "./usages";
+import { exactly } from "./values";
 
 /** A definition as the request leaves it, or undefined when it cannot be read */
 async function staged(stage: Stage, type: EntityType, key: string): Promise<unknown> {
@@ -43,16 +46,34 @@ export function lintIssues(items: LintErrorItem[], stage: Stage): Promise<Instru
 const signature = (item: LintErrorItem) =>
   JSON.stringify([item.entityType, item.key, item.code, item.path, item.message]);
 
-async function lint(stage: Stage, datasource: Stage["deps"]["datasource"]) {
-  return lintProject(
-    {
-      rootDirectoryPath: stage.deps.rootDirectoryPath,
-      projectConfig: stage.config,
-      datasource,
-      options: {},
-    },
-    { json: true },
+/** What lint finds in the project as the request has it, or in one definition */
+export function lintStaged(stage: Stage, type?: EntityType, key = "") {
+  const only = type ? { entityType: type, keyPattern: exactly(key) } : {};
+  const readFile = (file: string) => stage.text(file);
+  return stage.derive(`lint ${JSON.stringify(only)}`, () =>
+    lintProject(stage.dependencies, { ...only, json: true, readFile }),
   );
+}
+
+/**
+ * What still names a definition the request deletes where lint allows it, such as a Target that
+ * includes the feature or a saved query about it
+ */
+async function leftBehind(stage: Stage, changes: StagedChange[]): Promise<InstructionIssue[]> {
+  const issues: InstructionIssue[] = [];
+  for (const { type, key, change, instruction } of changes) {
+    if (change !== "delete") continue;
+    for (const place of await usedBy(stage, type, key)) {
+      const { type: kind, key: name } = entityOf(place)!;
+      issues.push({
+        code: "dangling_reference",
+        message: `${describe(kind, name, true)} still names ${describe(type, key)}, which this request deletes.`,
+        ...place,
+        instruction,
+      });
+    }
+  }
+  return issues;
 }
 
 /**
@@ -62,26 +83,30 @@ async function lint(stage: Stage, datasource: Stage["deps"]["datasource"]) {
  */
 export async function validate(
   stage: Stage,
+  changes: StagedChange[],
 ): Promise<{ errors: InstructionIssue[]; warnings: InstructionIssue[] }> {
-  const after = await lint(stage, stage.datasource);
-  const touched = (item: LintErrorItem) => stage.isTouched(item.entityType as EntityType, item.key);
+  const after = await lintStaged(stage);
+  const touched = (item: LintErrorItem) =>
+    stage.touchedBy(item.entityType as EntityType, item.key) !== undefined;
 
   const errors = after.errors.filter(touched);
   const untouched = after.errors.filter((item) => !touched(item));
   const warnings = await lintIssues((after.warnings || []).filter(touched), stage);
 
   if (untouched.length) {
-    const before = new Set((await lint(stage, stage.deps.datasource)).errors.map(signature));
+    const asRead = { ...stage.dependencies, datasource: stage.deps.datasource };
+    const before = new Set((await lintProject(asRead, { json: true })).errors.map(signature));
     const existing = untouched.filter((item) => before.has(signature(item)));
     errors.push(...untouched.filter((item) => !before.has(signature(item))));
     if (existing.length) {
       const files = [...new Set(existing.map((item) => stage.relative(item.filePath) || item.key))];
       warnings.push({
         code: "existing_errors",
-        message: `The project already had ${existing.length} lint error${existing.length === 1 ? "" : "s"} this request did not cause, in ${files.join(", ")}. Run featurevisor lint to see them.`,
+        message: `The project already had ${count(existing.length, "lint error")} this request did not cause, in ${files.join(", ")}. Run featurevisor lint to see them.`,
         details: { count: existing.length, files },
       });
     }
   }
+  if (!errors.length) warnings.push(...(await leftBehind(stage, changes)));
   return { errors: await lintIssues(errors, stage), warnings };
 }

@@ -1,12 +1,14 @@
 import type {
   EntityType,
+  Instruction,
   InstructionIssue,
   InstructionOp,
   InstructionsRequest,
 } from "@featurevisor/types";
 
 import { suggestKey } from "../linter/diagnostics";
-import { formatPointer, isObject, own, parsePointer, PointerError } from "./pointer";
+import { PointerError, formatPointer, parsePointer } from "./pointer";
+import { isObject, notJson, own, typeName } from "./values";
 
 /**
  * Reading a request. One table of operations says what each instruction takes, so checking a
@@ -33,47 +35,65 @@ type Field =
   | "patch"
   | "context"
   | "types"
-  | "globs"
+  | "patterns"
   | "where";
 
 interface OperationSpec {
-  /** Whether the instruction names one definition, and which kinds it may name */
-  entity?: "required" | "optional" | "feature or variable";
+  /** The kinds of definition the instruction may name, one of which it must unless `optional` */
+  entity?: readonly EntityType[];
+  optional?: boolean;
   fields?: Record<string, Field>;
   required?: string[];
+  /** Whether it changes definitions */
+  writes?: boolean;
 }
 
 export const OPERATIONS: Record<InstructionOp, OperationSpec> = {
   describe: {},
-  list: { fields: { type: "types", keys: "globs", where: "where", values: "boolean" } },
-  read: { entity: "required", fields: { path: "pointer" } },
-  references: { entity: "required" },
-  lint: { entity: "optional" },
+  list: { fields: { type: "types", keys: "patterns", where: "where", values: "boolean" } },
+  read: { entity: ENTITY_TYPES, fields: { path: "pointer" } },
+  references: { entity: ENTITY_TYPES },
+  lint: { entity: ENTITY_TYPES, optional: true },
+  test: {
+    entity: ["segment", "feature", "variable", "schema", "test", "scenario"],
+    optional: true,
+  },
   evaluate: {
-    entity: "feature or variable",
+    entity: ["feature", "variable"],
     fields: { context: "context", environment: "string", target: "string" },
   },
-  create: { entity: "required", fields: { value: "value" }, required: ["value"] },
+  create: { entity: ENTITY_TYPES, fields: { value: "value" }, required: ["value"], writes: true },
   replace: {
-    entity: "required",
+    entity: ENTITY_TYPES,
     fields: { value: "value", ifMatch: "string" },
     required: ["value"],
+    writes: true,
   },
   update: {
-    entity: "required",
+    entity: ENTITY_TYPES,
     fields: { patch: "patch", ifMatch: "string" },
     required: ["patch"],
+    writes: true,
   },
-  delete: { entity: "required", fields: { ifMatch: "string" } },
+  delete: { entity: ENTITY_TYPES, fields: { ifMatch: "string" }, writes: true },
   rename: {
-    entity: "required",
+    entity: ENTITY_TYPES,
     fields: { to: "string", updateReferences: "boolean", ifMatch: "string" },
     required: ["to"],
+    writes: true,
   },
-  copy: { entity: "required", fields: { to: "string", ifMatch: "string" }, required: ["to"] },
+  copy: {
+    entity: ENTITY_TYPES,
+    fields: { to: "string", ifMatch: "string" },
+    required: ["to"],
+    writes: true,
+  },
 };
 
 export const OPS = Object.keys(OPERATIONS) as InstructionOp[];
+
+/** Whether an instruction changes definitions */
+export const isWrite = ({ op }: Instruction) => OPERATIONS[op].writes === true;
 
 const REQUEST_FIELDS = ["version", "instructions", "dryRun", "set", "ifMatch"];
 const PATCH_FIELDS: Record<string, string[]> = {
@@ -100,12 +120,6 @@ export class RequestError extends Error {
     super(issues.map((issue) => issue.message).join("\n"));
     this.name = "RequestError";
   }
-}
-
-function typeName(value: unknown): string {
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "a list";
-  return typeof value === "object" ? "an object" : `a ${typeof value}`;
 }
 
 type Path = (string | number)[];
@@ -143,6 +157,12 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
     }
   };
 
+  /** Checks that a value is JSON, which a caller in Node may get wrong, and says where it is not */
+  const json = (value: unknown, at: Path) => {
+    const found = notJson(value);
+    if (found) problem([...at, ...found.path], `The value ${found.why}.`);
+  };
+
   const patchOperation = (operation: unknown, at: Path) => {
     if (!isObject(operation)) {
       return problem(at, `A patch operation is an object, not ${typeName(operation)}.`);
@@ -164,8 +184,9 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
       }
     }
     for (const field of fields) {
-      if (!(field in operation)) problem([...at, field], `Patch op "${op}" needs "${field}".`);
-      else if (field !== "value") pointer(operation[field], [...at, field]);
+      const given = operation[field];
+      if (given === undefined) problem([...at, field], `Patch op "${op}" needs "${field}".`);
+      else (field === "value" ? json : pointer)(given, [...at, field]);
     }
   };
 
@@ -184,14 +205,11 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
       case "pointer":
         return pointer(value, at);
       case "value":
-        if (!isObject(value))
-          problem(at, `A definition's value is an object, not ${typeName(value)}.`);
-        return;
+        if (isObject(value)) return json(value, at);
+        return problem(at, `A definition's value is an object, not ${typeName(value)}.`);
       case "context":
-        if (!isObject(value)) {
-          problem(at, `"context" is an object of attribute values, not ${typeName(value)}.`);
-        }
-        return;
+        if (isObject(value)) return json(value, at);
+        return problem(at, `"context" is an object of attribute values, not ${typeName(value)}.`);
       case "types":
         return (Array.isArray(value) ? value : [value]).forEach((kind, i) => {
           if (typeof kind !== "string" || !ENTITY_TYPES.includes(kind as EntityType)) {
@@ -201,10 +219,10 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
             );
           }
         });
-      case "globs": {
-        const globs = Array.isArray(value) ? value : [value];
-        if (globs.length === 0 || globs.some((glob) => typeof glob !== "string" || !glob)) {
-          problem(at, `"keys" is a glob, such as "checkout.*", or a list of them.`);
+      case "patterns": {
+        const patterns = Array.isArray(value) ? value : [value];
+        if (!patterns.length || patterns.some((each) => typeof each !== "string" || !each)) {
+          problem(at, `"keys" is a pattern, such as "checkout.*", or a list of them.`);
         }
         return;
       }
@@ -220,7 +238,7 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
         if (!Array.isArray(value) || value.length === 0) {
           return problem(
             at,
-            `"patch" is a list of JSON Patch operations, such as { "op": "replace", "path": "/description", "value": "…" }.`,
+            `"patch" is a list of JSON Patch operations, not ${Array.isArray(value) ? "an empty one" : typeName(value)}. Add one such as { "op": "replace", "path": "/description", "value": "…" }.`,
           );
         }
         return value.forEach((operation, i) => patchOperation(operation, [...at, i]));
@@ -240,22 +258,21 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
           : `An instruction needs an "op", one of ${OPS.join(", ")}.`,
       );
     }
-    const { entity, fields = {}, required = [] } = OPERATIONS[op as InstructionOp];
+    const {
+      entity: allowed = [],
+      optional = allowed.length === 0,
+      fields = {},
+      required = [],
+    } = OPERATIONS[op as InstructionOp];
 
-    const allowed: readonly EntityType[] =
-      entity === undefined
-        ? []
-        : entity === "feature or variable"
-          ? ["feature", "variable"]
-          : ENTITY_TYPES;
-    const named = ENTITY_TYPES.filter((type) => type in value);
+    const named = ENTITY_TYPES.filter((type) => value[type] !== undefined);
     for (const type of named) {
       if (!allowed.includes(type)) {
         problem(
           [...at, type],
-          entity === undefined
+          allowed.length === 0
             ? `"${op}" does not name a definition.`
-            : `"${op}" names a feature or a global variable, not a ${type}.`,
+            : `"${op}" does not take a ${type}. The kinds it takes are ${allowed.join(", ")}.`,
         );
       } else if (typeof value[type] !== "string" || !value[type]) {
         problem(
@@ -270,15 +287,10 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
         at,
         `An instruction names one definition, but this one names ${relevant.join(" and ")}.`,
       );
-    } else if (relevant.length === 0 && entity === "required") {
+    } else if (named.length === 0 && !optional) {
       problem(
         at,
         `"${op}" names a definition by its kind, such as { "op": "${op}", "feature": "checkout" }.`,
-      );
-    } else if (relevant.length === 0 && entity === "feature or variable") {
-      problem(
-        at,
-        `"evaluate" names a feature or a global variable, such as { "op": "evaluate", "feature": "checkout" }.`,
       );
     }
 
@@ -292,7 +304,7 @@ export function readRequest(input: unknown): InstructionsRequest & { version: 1 
       }
     }
     for (const [key, type] of Object.entries(fields)) {
-      if (key in value) field(value[key], type, [...at, key]);
+      if (value[key] !== undefined) field(value[key], type, [...at, key]);
       else if (required.includes(key)) problem([...at, key], `"${op}" needs "${key}".`);
     }
   };

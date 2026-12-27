@@ -88,11 +88,12 @@ export function mergeLines(source: string, base: string, changed: string): strin
       }
       from = inSource[i];
       to = inSource[end - 1] + 1;
-    } else if (i > 0) {
-      if (inSource[i - 1] === -1) return undefined;
-      from = to = inSource[i - 1] + 1;
-    } else {
+    } else if (i === 0) {
       from = to = 0;
+    } else {
+      // new lines go below the line above them, or if that one differs, above the line below them
+      from = to = inSource[i - 1] !== -1 ? inSource[i - 1] + 1 : (inSource[i] ?? -1);
+      if (from === -1) return undefined;
     }
     if (from < sourceAt) return undefined;
     result.push(...s.slice(sourceAt, from), ...c.slice(changedAt, until));

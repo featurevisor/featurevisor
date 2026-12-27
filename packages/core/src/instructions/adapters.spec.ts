@@ -57,55 +57,95 @@ describe("instructions with a datasource adapter that keeps no files", () => {
     }
   }
 
-  it("reads, previews and writes through the adapter, and says writes are not atomic", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-memory-"));
+  let root: string;
+  const run = (request: unknown) => {
+    const projectConfig = { ...getProjectConfig(root), adapter: MemoryAdapter };
+    const datasource = new Datasource(projectConfig, root);
+    return executeInstructions({ rootDirectoryPath: root, projectConfig, datasource }, request);
+  };
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-memory-"));
     fs.writeFileSync(
       path.join(root, "featurevisor.config.js"),
       "module.exports = { tags: ['all'] };",
     );
-    try {
-      store.set("attribute:userId", { description: "User", type: "string" });
-      store.set("segment:everyone", { description: "Everyone", conditions: "*" });
-      const projectConfig = { ...getProjectConfig(root), adapter: MemoryAdapter };
-      const deps = () => ({
-        rootDirectoryPath: root,
-        projectConfig,
-        datasource: new Datasource(projectConfig, root),
-      });
+    writes.length = 0;
+    store.clear();
+    store.set("attribute:userId", { description: "User", type: "string" });
+    store.set("segment:everyone", { description: "Everyone", conditions: "*" });
+  });
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-      const response = await executeInstructions(deps(), [
-        { op: "describe" },
-        {
-          op: "update",
-          segment: "everyone",
-          patch: [{ op: "replace", path: "/description", value: "All users" }],
-        },
-        { op: "rename", segment: "everyone", to: "all" },
-        { op: "read", segment: "all" },
-      ]);
-      expect(response.errors).toEqual([]);
-      expect(response.results[0]).toMatchObject({
-        atomic: false,
-        counts: { segment: 1, attribute: 1 },
-      });
-      expect(response.results[3]).toMatchObject({
-        segment: "all",
-        value: { description: "All users" },
-      });
-      expect(response.results[3]).not.toHaveProperty("file");
-      expect(response.changes).toEqual([
-        expect.objectContaining({ segment: "all", change: "rename", from: "everyone" }),
-      ]);
-      expect(response.changes[0].diff).toContain('+  "description": "All users",');
-      // without files, each side of a diff is named by its key
-      expect(response.changes[0].diff.split("\n").slice(0, 2)).toEqual([
-        "--- a/segment/everyone",
-        "+++ b/segment/all",
-      ]);
-      expect(writes).toEqual(["delete segment everyone", "write segment all"]);
-      expect(store.get("segment:all")).toEqual({ description: "All users", conditions: "*" });
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+  it("reads, previews and writes through the adapter, and says writes are not atomic", async () => {
+    const response = await run([
+      { op: "describe" },
+      {
+        op: "update",
+        segment: "everyone",
+        patch: [{ op: "replace", path: "/description", value: "All users" }],
+      },
+      { op: "rename", segment: "everyone", to: "all" },
+      { op: "read", segment: "all" },
+    ]);
+    expect(response.errors).toEqual([]);
+    expect(response.results[0]).toMatchObject({
+      atomic: false,
+      counts: { segment: 1, attribute: 1 },
+    });
+    expect(response.results[3]).toMatchObject({
+      segment: "all",
+      value: { description: "All users" },
+    });
+    expect(response.results[3]).not.toHaveProperty("file");
+    expect(response.changes).toEqual([
+      expect.objectContaining({ segment: "all", change: "rename", from: "everyone" }),
+    ]);
+    expect(response.changes[0].diff).toContain('+  "description": "All users",');
+    // without files, each side of a diff is named by its key
+    expect(response.changes[0].diff.split("\n").slice(0, 2)).toEqual([
+      "--- a/segment/everyone",
+      "+++ b/segment/all",
+    ]);
+    // the new one is there before the old one goes, should the adapter fail in between
+    expect(writes).toEqual(["write segment all", "delete segment everyone"]);
+    expect(store.get("segment:all")).toEqual({ description: "All users", conditions: "*" });
+  });
+
+  it("lists the specs that fail", async () => {
+    const assertions = [{ context: { userId: "user-1" }, expectedToMatch: false }];
+    store.set("test:everyone.spec", { segment: "everyone", assertions });
+    const response = await run({ op: "test" });
+    expect(response.errors).toEqual([]);
+    expect(response.results).toMatchObject([
+      {
+        passed: false,
+        failures: [
+          {
+            code: "assertion_failed",
+            test: "everyone.spec",
+            path: "/assertions/0/expectedToMatch",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("says what was written when the adapter fails part way", async () => {
+    store.set("segment:nobody", { description: "Nobody", conditions: "*" });
+    const patch = [{ op: "replace", path: "/description", value: "All users" }];
+    const remove = jest.spyOn(MemoryAdapter.prototype, "deleteEntity");
+    remove.mockRejectedValue(new Error("the store is down"));
+    const update = { op: "update", segment: "everyone", patch };
+    const response = await run([update, { op: "delete", segment: "nobody" }]);
+    expect(response).toMatchObject({ ok: false, written: true });
+    expect(response.errors).toMatchObject([
+      { code: "write_failed", message: expect.stringContaining("Only some changes were written") },
+    ]);
+    expect(await run({ op: "delete", segment: "nobody" })).toMatchObject({
+      ok: false,
+      written: false,
+    });
+    remove.mockRestore();
   });
 });

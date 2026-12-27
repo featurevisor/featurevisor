@@ -1,15 +1,17 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
-import { InstructionError } from "./errors";
+import { InstructionError, messageOf } from "./errors";
 import { hashText } from "./files";
 
 /**
- * Writing a request's files. One request writes at a time per project, every file is checked to
- * be as the request read it before any is written, each is replaced whole through a temporary
- * sibling, and a failure restores whatever was already written.
+ * Writing a request's files. One request that writes runs at a time per project, from its first
+ * read to its last write, so two that are each valid alone can never break the project together.
+ * Other programs take no lock, so every file is checked to be as the request read it before any is
+ * written. Each is replaced whole through a temporary sibling, and a failure restores whatever was
+ * already written.
  */
 
 export interface FileWrite {
@@ -18,10 +20,17 @@ export interface FileWrite {
   text: string | null;
   /** The hash the file had when the request read it, or undefined when it did not exist */
   hash?: string;
+  /** The name the file had, removed first, when only its case changes */
+  from?: string;
 }
 
 /** Writers older than this have certainly finished or died, whatever their process says */
 const STALE_LOCK_MS = 5 * 60 * 1000;
+/** How long a request waits for the one before it, and how often it looks */
+const LOCK_WAIT_MS = 10 * 1000;
+const LOCK_POLL_MS = 20;
+
+const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code;
 
 /** Where a project's write lock lives, outside the project */
 export function lockPath(rootDirectoryPath: string) {
@@ -40,7 +49,7 @@ function alive(pid: number) {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+    return codeOf(error) === "EPERM";
   }
 }
 
@@ -54,61 +63,100 @@ function stale(lock: string): boolean {
     try {
       return Date.now() - fs.statSync(lock).mtimeMs >= 1000;
     } catch {
-      return true;
+      return false; // given back meanwhile, and perhaps already another's
     }
   }
 }
 
-/** Holds the project's write lock while `work` runs. Kept outside the project, so Git never sees it. */
-export async function withLock<T>(rootDirectoryPath: string, work: () => Promise<T>): Promise<T> {
-  const lock = lockPath(rootDirectoryPath);
-  const busy = () =>
-    new InstructionError(
-      "busy",
-      "Another request is writing to this project. Try again once it finishes.",
-    );
-  const take = () =>
-    fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now() }), { flag: "wx" });
+/** Creates the lock, or says that another request has it */
+function take(lock: string, owner: string): boolean {
   try {
-    take();
+    fs.writeFileSync(lock, owner, { flag: "wx" });
+    return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST" || !stale(lock)) throw busy();
-    fs.rmSync(lock, { force: true });
-    try {
-      take();
-    } catch {
-      throw busy();
+    if (codeOf(error) === "EEXIST") return false;
+    throw new InstructionError(
+      "write_failed",
+      `Nothing was written, since the project's write lock could not be taken: ${messageOf(error)}`,
+    );
+  }
+}
+
+/**
+ * Holds the project's write lock while `work` runs, once whoever has it is done. It is kept outside
+ * the project, so Git never sees it.
+ */
+export async function withLock<T>(
+  rootDirectoryPath: string,
+  work: () => Promise<T>,
+  wait = LOCK_WAIT_MS,
+): Promise<T> {
+  const lock = lockPath(rootDirectoryPath);
+  const owner = JSON.stringify({ pid: process.pid, at: Date.now(), id: randomUUID() });
+  const until = Date.now() + wait;
+  while (!take(lock, owner)) {
+    if (stale(lock)) {
+      fs.rmSync(lock, { force: true });
+    } else if (Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+    } else {
+      throw new InstructionError(
+        "busy",
+        "Another request is still writing to this project. Try again once it finishes.",
+      );
     }
   }
   try {
     return await work();
   } finally {
-    fs.rmSync(lock, { force: true });
+    // one that ran so long it was taken for dead no longer has the lock to give back
+    if (read(lock)?.toString() === owner) fs.rmSync(lock, { force: true });
   }
 }
 
-function current(file: string): string | undefined {
+/** A file's bytes, or undefined when it does not exist */
+function read(file: string): Buffer | undefined {
   try {
-    return hashText(fs.readFileSync(file));
+    return fs.readFileSync(file);
   } catch (error) {
     // a file inside one that is missing, or inside a file, does not exist either
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    if (codeOf(error) === "ENOENT" || codeOf(error) === "ENOTDIR") return undefined;
     throw error;
   }
 }
 
-/** Replaces a file whole, so no reader ever sees half of it */
-function replaceFile(file: string, content: string | Buffer, mode?: number) {
-  const temporary = path.join(
-    path.dirname(file),
-    `.${path.basename(file)}.${randomBytes(6).toString("hex")}.tmp`,
-  );
+const hashOf = (file: string) => {
+  const bytes = read(file);
+  return bytes && hashText(bytes);
+};
+
+/** Removes a file, then its directory and those above it while they are empty, up to one in `keep` */
+function removeFile(file: string, keep: ReadonlySet<string>) {
+  fs.rmSync(file, { force: true });
+  let directory = path.dirname(file);
+  while (!keep.has(directory) && path.dirname(directory) !== directory) {
+    try {
+      fs.rmdirSync(directory);
+    } catch (error) {
+      if (codeOf(error) !== "ENOENT") return; // not empty
+    }
+    directory = path.dirname(directory);
+  }
+}
+
+/**
+ * Puts a file or link in place whole, so no reader ever sees half of it, making the directories it
+ * needs. When it fails, everything is as it was.
+ */
+function placeFile(file: string, keep: ReadonlySet<string>, create: (temporary: string) => void) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const name = `.${path.basename(file)}.${randomUUID().slice(0, 8)}.tmp`;
+  const temporary = path.join(path.dirname(file), name);
   try {
-    fs.writeFileSync(temporary, content, mode === undefined ? undefined : { mode });
+    create(temporary);
     fs.renameSync(temporary, file);
   } catch (error) {
-    fs.rmSync(temporary, { force: true });
+    removeFile(temporary, keep);
     throw error;
   }
 }
@@ -118,91 +166,67 @@ function replaceFile(file: string, content: string | Buffer, mode?: number) {
  * restores the files already written. Directories a deletion empties are removed, up to the
  * project's own definition directories, which `keep` names.
  */
-export async function writeFiles(
-  rootDirectoryPath: string,
-  writes: FileWrite[],
-  keep: string[],
-): Promise<void> {
-  await withLock(rootDirectoryPath, async () => {
-    for (const write of writes) {
-      if (current(write.file) !== write.hash) {
-        const name = path.relative(rootDirectoryPath, write.file).split(path.sep).join("/");
-        throw new InstructionError(
-          "conflict",
-          `${name} changed while the request ran. Nothing was written. Read it again and retry.`,
-          { file: name },
-        );
-      }
-    }
+export function writeFiles(rootDirectoryPath: string, writes: FileWrite[], keep: string[]): void {
+  const kept = new Set([rootDirectoryPath, ...keep].map((directory) => path.resolve(directory)));
+  const relative = (file: string) =>
+    path.relative(rootDirectoryPath, file).split(path.sep).join("/");
+  for (const { file, from = file, hash } of writes) {
+    const moved = from !== file ? hashOf(file) : undefined;
+    // where capitals count, the new name of a file must still be free
+    const changed = hashOf(from) !== hash ? from : moved && moved !== hash ? file : undefined;
+    if (!changed) continue;
+    const name = relative(changed);
+    throw new InstructionError(
+      "conflict",
+      `${name} changed while the request ran. Nothing was written. Read it again and retry.`,
+      { file: name },
+    );
+  }
 
-    const done: { file: string; previous?: Buffer; mode?: number }[] = [];
-    const created: string[] = [];
-    // writes first, so a deletion is the last thing that happens
-    const ordered = [
-      ...writes.filter((write) => write.text !== null),
-      ...writes.filter((write) => write.text === null),
-    ];
-    try {
-      for (const write of ordered) {
-        const exists = fs.existsSync(write.file);
-        const previous = exists ? fs.readFileSync(write.file) : undefined;
-        const mode = exists ? fs.statSync(write.file).mode & 0o777 : undefined;
-        if (write.text === null) {
-          fs.rmSync(write.file);
-        } else {
-          let directory = path.dirname(write.file);
-          const missing: string[] = [];
-          while (!fs.existsSync(directory)) {
-            missing.unshift(directory);
-            directory = path.dirname(directory);
-          }
-          for (const directory of missing) {
-            fs.mkdirSync(directory);
-            created.push(directory);
-          }
-          replaceFile(write.file, write.text, mode);
-        }
-        done.push({ file: write.file, previous, mode });
-      }
-    } catch (error) {
-      for (const { file, previous, mode } of done.reverse()) {
-        try {
-          if (previous === undefined) fs.rmSync(file, { force: true });
-          else replaceFile(file, previous, mode);
-        } catch {
-          // restoring is best effort once writing has failed
-        }
-      }
-      for (const directory of created.reverse()) {
-        try {
-          fs.rmdirSync(directory);
-        } catch {
-          // not empty, or already gone
-        }
-      }
-      throw new InstructionError(
-        "write_failed",
-        `Writing failed, and every file already written was restored: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-
-    // a deletion that empties a namespace directory removes it too
-    const kept = new Set([
-      path.resolve(rootDirectoryPath),
-      ...keep.map((directory) => path.resolve(directory)),
-    ]);
-    for (const write of ordered) {
-      if (write.text !== null) continue;
-      let directory = path.dirname(path.resolve(write.file));
-      while (!kept.has(directory) && directory.startsWith(path.resolve(rootDirectoryPath))) {
-        try {
-          if (fs.readdirSync(directory).length) break;
-          fs.rmdirSync(directory);
-        } catch {
-          break;
-        }
-        directory = path.dirname(directory);
+  const undo: { file: string; restore: () => void }[] = [];
+  const place = (file: string, content: string | Buffer, mode?: number) =>
+    placeFile(file, kept, (temporary) => {
+      fs.writeFileSync(temporary, content);
+      if (mode !== undefined) fs.chmodSync(temporary, mode);
+    });
+  /** Writes or deletes a file, noting how to put back what was there, and returns its mode */
+  const put = (file: string, text: string | null, mode?: number) => {
+    const previous = read(file);
+    let restore = () => removeFile(file, kept);
+    if (previous) {
+      mode = fs.statSync(file).mode & 0o777;
+      restore = () => place(file, previous, mode);
+      if (text === null && fs.lstatSync(file).isSymbolicLink()) {
+        const target = fs.readlinkSync(file);
+        restore = () => placeFile(file, kept, (temporary) => fs.symlinkSync(target, temporary));
       }
     }
-  });
+    if (text === null) removeFile(file, kept);
+    else place(file, text, mode);
+    undo.push({ file, restore });
+    return mode;
+  };
+  try {
+    for (const { file, from, text } of writes) {
+      if (text === null) continue;
+      const mode = from === undefined ? undefined : put(from, null);
+      // a linked file is written where it is
+      put(fs.existsSync(file) ? fs.realpathSync(file) : file, text, mode);
+    }
+    // deletions go last, so stopping part way leaves a definition twice rather than not at all
+    for (const { file, text } of writes) if (text === null) put(file, null);
+  } catch (error) {
+    const left: string[] = [];
+    for (const { file, restore } of undo.reverse()) {
+      try {
+        restore();
+      } catch {
+        left.push(relative(file));
+      }
+    }
+    throw new InstructionError(
+      "write_failed",
+      `Writing failed, and ${left.length ? `could not be undone in ${left.join(", ")}` : "every file already written was restored"}: ${messageOf(error)}`,
+    );
+  }
 }

@@ -2,15 +2,24 @@ import { createHash } from "node:crypto";
 
 import type { EntityType } from "@featurevisor/types";
 import { parsers, type CustomParser } from "@featurevisor/parsers";
-import { Document, isMap, isScalar, isSeq, type Node, type Pair } from "yaml";
+import {
+  Document,
+  isAlias,
+  isMap,
+  isPair,
+  isScalar,
+  isSeq,
+  visit,
+  type Node,
+  type Pair,
+} from "yaml";
 
 import type { ProjectConfig } from "../config";
 import { formatDefinition, isIgnoredFile } from "../formatter/formatDefinition";
 import { getFormatExpressionOptions } from "../formatter/expressions";
 import { load, render } from "../rewrite/documents";
-import { yamlOptions } from "../rewrite/lines";
-import { jsonEqual } from "./patch";
-import { isObject } from "./pointer";
+import { lineEndings, yamlOptions } from "../rewrite/lines";
+import { isDate, isObject, jsonEqual } from "./values";
 
 /** The version of a file's bytes: the first 16 hexadecimal characters of their SHA-256 */
 export function hashText(text: string | Buffer): string {
@@ -19,36 +28,117 @@ export function hashText(text: string | Buffer): string {
 
 export interface RenderedFile {
   text: string;
+  /** Whether it is as `fmt` writes it */
+  formatted: boolean;
   /** False when the change could not be merged into the file's lines, so the file was rewritten */
   merged: boolean;
 }
 
-type Spaced = { spaceBefore?: boolean; comment?: string | null; commentBefore?: string | null };
-
-/** Whether every item after the first has a blank line above it, as Featurevisor's lists do */
-function spacedThroughout(items: unknown[], spaceOf: (item: unknown) => boolean | undefined) {
-  return items.length > 1 && items.slice(1).every((item) => spaceOf(item));
+interface Written {
+  anchor?: string;
+  spaceBefore?: boolean;
+  comment?: string | null;
+  commentBefore?: string | null;
 }
 
-/** A node's value as JSON, or a value's own key, for matching list items */
-const valueOf = (node: unknown) =>
-  (node as { toJSON?: () => unknown })?.toJSON?.() ?? (node as { value?: unknown })?.value;
+/**
+ * How to space the items that replace these: when each after the first has a blank line above it,
+ * as in Featurevisor's lists of rules, so will each of the new ones, whichever comes first now
+ */
+function spacing(items: Written[]): (items: Written[]) => void {
+  const first = items[0]?.spaceBefore;
+  if (items.length < 2 || !items.slice(1).every((item) => item?.spaceBefore)) return () => {};
+  return (next) => next.forEach((item, i) => (item.spaceBefore = i > 0 || first));
+}
+
+/** A value's own key, for matching list items */
 const keyOf = (value: unknown) =>
   isObject(value) && typeof value.key === "string" ? value.key : undefined;
 
 /**
- * The node for a value, reusing `node` wherever the value is unchanged, so a scalar keeps how it
- * is written, such as `4.0` or its quotes, and a comment stays with what it describes.
+ * For each new item of a list, the old one it continues: the one with its key, or equal to it,
+ * then the one that differs only in its key, then, for an item edited where it is, the one in its
+ * place
  */
-function assign(doc: Document, node: unknown, value: unknown): unknown {
-  if (
-    value === null ||
-    typeof value !== "object" ||
-    Object.prototype.toString.call(value) === "[object Date]"
-  ) {
+function matchItems(before: unknown[], after: unknown[]): (number | undefined)[] {
+  const matches: (number | undefined)[] = after.map(() => undefined);
+  const free = new Set(before.keys());
+  const take = (i: number, from: number | undefined) => {
+    if (from !== undefined && free.delete(from)) matches[i] = from;
+  };
+  const matchBy = (identity: (item: unknown) => string) => {
+    const waiting = new Map<string, number[]>();
+    for (const i of free) {
+      const name = identity(before[i]);
+      const alike = waiting.get(name);
+      if (alike) alike.push(i);
+      else waiting.set(name, [i]);
+    }
+    after.forEach((item, i) => {
+      if (matches[i] === undefined) take(i, waiting.get(identity(item))?.shift());
+    });
+  };
+  const contents = (item: unknown) =>
+    JSON.stringify(keyOf(item) === undefined ? item : { ...(item as object), key: "" });
+  matchBy((item) => (keyOf(item) === undefined ? contents(item) : `@${keyOf(item)}`));
+  matchBy(contents);
+  after.forEach((item, i) => {
+    const alike = (keyOf(item) === undefined) === (keyOf(before[i]) === undefined);
+    if (matches[i] === undefined && alike) take(i, i);
+  });
+  return matches;
+}
+
+/**
+ * Gives the comment above a list's or map's first item to that item, as YAML gives every other
+ * item its own, so it goes where the item goes. What a blank line sets apart from the item, and a
+ * comment on the line that names the list, stay with the whole.
+ */
+function ownFirstComment(source: string, doc: Document) {
+  visit(doc, {
+    Pair(_, { key, value }) {
+      if (!(isSeq(value) || isMap(value)) || value.flow || !value.commentBefore) return;
+      const first = value.items[0] as Written | Pair | undefined;
+      const item = (isPair(first) ? first.key : first) as Written | undefined;
+      const [, end = 0] = (isScalar(key) && key.range) || [];
+      const lines = value.commentBefore.split("\n");
+      const named = source.slice(end, source.indexOf("\n", end)).includes("#") ? 1 : 0;
+      const from = Math.max(lines.lastIndexOf("") + 1, named);
+      if (!item || typeof item !== "object" || from >= lines.length) return;
+      item.commentBefore = lines.slice(from).join("\n");
+      value.commentBefore = lines.slice(0, from).join("\n") || undefined;
+    },
+  });
+}
+
+/** What an alias stands for, as nodes of its own to change. Comments stay with the anchor. */
+function writtenOut(doc: Document, node: unknown): unknown {
+  if (!isAlias(node)) return node;
+  const target = node.resolve(doc)?.clone() as Node | undefined;
+  if (target) {
+    visit(target, {
+      Node(_, inside: Written) {
+        delete inside.anchor;
+        inside.comment = inside.commentBefore = undefined;
+      },
+    });
+  }
+  return target;
+}
+
+/**
+ * The node for a value, reusing `node` wherever the value is unchanged, so a scalar keeps how it
+ * is written, such as `4.0` or its quotes, a comment stays with what it describes, and an alias
+ * stays one while it stands for the same.
+ */
+function assign(doc: Document, current: unknown, value: unknown): unknown {
+  if (isAlias(current) && jsonEqual(current.toJS(doc), value)) return current;
+  const node = writtenOut(doc, current);
+
+  if (value === null || typeof value !== "object" || isDate(value)) {
     if (isScalar(node) && jsonEqual(node.value, value)) return node;
-    const scalar = doc.createNode(value) as Spaced;
-    const old = node as Spaced | undefined;
+    const scalar = doc.createNode(value) as Written;
+    const old = node as Written | undefined;
     if (old && typeof old === "object") {
       if (old.comment != null) scalar.comment = old.comment;
       if (old.commentBefore != null) scalar.commentBefore = old.commentBefore;
@@ -58,62 +148,73 @@ function assign(doc: Document, node: unknown, value: unknown): unknown {
 
   if (Array.isArray(value)) {
     if (!isSeq(node)) return doc.createNode(value);
-    const spaced = spacedThroughout(node.items, (item) => (item as Spaced)?.spaceBefore);
-    const old = node.items.map((item) => {
-      const json = valueOf(item);
-      return { item, json, key: keyOf(json) };
-    });
-    const used = new Set<number>();
-    // an item keeps the node with its key, else an equal one, else an unkeyed one in its place
-    const take = (item: unknown, index: number) => {
-      const key = keyOf(item);
-      const free = (i: number) => !used.has(i);
-      let at = key === undefined ? -1 : old.findIndex((o, i) => free(i) && o.key === key);
-      if (at < 0) at = old.findIndex((o, i) => free(i) && jsonEqual(o.json, item));
-      if (
-        at < 0 &&
-        key === undefined &&
-        index < old.length &&
-        free(index) &&
-        old[index].key === undefined
-      ) {
-        at = index;
-      }
-      if (at < 0) return undefined;
-      used.add(at);
-      return old[at].item;
-    };
-    node.items = value.map((item, index) => {
-      const match = take(item, index);
-      const next = assign(doc, match, item) as Spaced;
-      if (!match && index > 0 && spaced && next && typeof next === "object")
-        next.spaceBefore = true;
-      return next;
+    const items = node.items as Written[];
+    const respace = spacing(items);
+    const taken = matchItems(
+      node.items.map((item) => (item as Node).toJS(doc)),
+      value,
+    );
+    node.items = value.map((item, i) => {
+      const from = taken[i];
+      return assign(doc, from === undefined ? undefined : items[from], item);
     }) as never[];
+    respace(node.items as Written[]);
     return node;
   }
 
   if (!isMap(node)) return doc.createNode(value);
   const pairs = node.items as Pair[];
   const keyName = (pair: Pair) => (isScalar(pair.key) ? String(pair.key.value) : String(pair.key));
-  const spaced = spacedThroughout(
-    pairs,
-    (pair) => ((pair as Pair).key as Spaced | null)?.spaceBefore,
-  );
+  const respace = spacing(pairs.map((pair) => pair.key as Written));
   const byKey = new Map(pairs.map((pair) => [keyName(pair), pair]));
-  node.items = Object.entries(value)
-    .filter(([, item]) => item !== undefined)
-    .map(([key, item], index) => {
-      const pair = byKey.get(key);
-      if (pair) {
-        pair.value = assign(doc, pair.value, item) as Node;
-        return pair;
-      }
-      const created = doc.createPair(key, item);
-      if (index > 0 && spaced) (created.key as Spaced).spaceBefore = true;
-      return created;
-    });
+  node.items = Object.entries(value).map(([key, item]) => {
+    const pair = byKey.get(key) ?? doc.createPair(key, item);
+    if (byKey.has(key)) pair.value = assign(doc, pair.value, item) as Node;
+    return pair;
+  });
+  respace(node.items.map((pair) => pair.key as Written));
   return node;
+}
+
+/**
+ * A file with its value changed, or undefined when it does not parse or the change cannot be
+ * written as an edit of it. YAML aliases stay where the edited file then reads as the value, and
+ * are otherwise all written out in full first.
+ */
+function edit(original: string, value: unknown, parser: CustomParser) {
+  for (const aliases of [true, false]) {
+    try {
+      const { doc } = load(original, parser, { aliases });
+      if (parser === parsers.yml) ownFirstComment(lineEndings(original).text, doc);
+      doc.contents = assign(doc, doc.contents, value) as Document["contents"];
+      if (jsonEqual(doc.toJS(), value)) return render(original, doc, parser);
+    } catch {
+      // an alias left without its anchor, or a file that does not parse
+    }
+  }
+  return undefined;
+}
+
+/** The text as `fmt` writes it, or undefined for a file `fmt` cannot read */
+function format(type: EntityType, text: string, filePath: string, config: ProjectConfig) {
+  try {
+    return formatDefinition(type, text, config.parser as CustomParser, filePath, {
+      expressions: getFormatExpressionOptions(config),
+      simplify: config.simplifyConditions === true,
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a file is as `fmt` writes it, so a change to it should be too */
+export function isFormatted(
+  type: EntityType,
+  text: string,
+  filePath: string,
+  config: ProjectConfig,
+): boolean {
+  return !isIgnoredFile(text) && format(type, text, filePath, config)?.changed === false;
 }
 
 /**
@@ -127,35 +228,20 @@ export function renderFile(
   type: EntityType,
   value: unknown,
   filePath: string,
-  original: string | undefined,
   config: ProjectConfig,
+  original?: { text: string; formatted: boolean },
 ): RenderedFile {
   const parser = config.parser as CustomParser;
-  // formatDefinition leaves alone what it cannot format, and fails only on what it cannot read
-  const format = (text: string) => {
-    try {
-      return formatDefinition(type, text, parser, filePath, {
-        expressions: getFormatExpressionOptions(config),
-        simplify: config.simplifyConditions === true,
-      });
-    } catch {
-      return undefined;
-    }
-  };
-  const formatted = (text: string) => format(text)?.output ?? text;
+  const formatted = (text: string) => format(type, text, filePath, config)?.output ?? text;
 
-  if (original !== undefined) {
-    let rendered: RenderedFile | undefined;
-    try {
-      const { doc } = load(original, parser);
-      doc.contents = assign(doc, doc.contents, value) as Document["contents"];
-      rendered = render(original, doc, parser);
-    } catch {
-      rendered = undefined; // the file it replaces does not parse, so it is written anew
-    }
-    if (rendered) {
-      const keep = !isIgnoredFile(original) && format(original)?.changed === false;
-      return { text: keep ? formatted(rendered.text) : rendered.text, merged: rendered.merged };
+  if (original) {
+    const edited = edit(original.text, value, parser);
+    if (edited) {
+      return {
+        ...edited,
+        text: original.formatted ? formatted(edited.text) : edited.text,
+        formatted: original.formatted,
+      };
     }
   }
 
@@ -163,9 +249,15 @@ export function renderFile(
   const written =
     parser === parsers.yml
       ? new Document(value).toString(yamlOptions(""))
-      : parser.stringify(structuredClone(value));
+      : parser.stringify(value);
+  // an edit is known to read as the value, but a format may have no way to write it, as TOML has
+  // none for null
+  if (!jsonEqual(parser.parse(written, filePath), value)) {
+    throw new Error(`written as ${parser.extension}, it reads back as another value.`);
+  }
   return {
     text: formatted(written.endsWith("\n") ? written : `${written}\n`),
+    formatted: true,
     merged: original === undefined,
   };
 }

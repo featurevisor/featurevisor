@@ -15,7 +15,8 @@ import {
   writtenSchemaNodes,
 } from "../schemaNodes";
 import { schemaOperations } from "../schemaReads";
-import { isObject } from "./pointer";
+import { matchesFeaturePatterns } from "../targeting";
+import { clone, isObject } from "./values";
 
 /**
  * Where a definition refers to others, as authored, and how to rewrite those places when one of
@@ -30,8 +31,8 @@ export interface Reference {
   path: Path;
   /**
    * How the key is written there: as the whole string, as the start of an attribute path such as
-   * `user.id`, as a property name, such as a sticky feature, or inside a condition expression or
-   * a query.
+   * `user.id`, as a property name, such as a sticky feature or an attribute in a context, or
+   * inside a condition expression or a query.
    */
   form: "value" | "prefix" | "property" | "expression" | "query";
 }
@@ -286,6 +287,30 @@ function treeOf(expression: ExpressionAt, options: ExpressionOptions): unknown {
 const queryOf = (value: unknown) =>
   isObject(value) && typeof value.query === "string" ? value.query : "";
 
+/**
+ * The attributes named as properties in the contexts of a test, scenario or Target: its own, its
+ * assertions' and their children's. Values beside them, such as the one a schema spec validates,
+ * may hold a `context` that is no context.
+ */
+function contextReferences(value: unknown, path: Path = []): Reference[] {
+  if (!isObject(value)) return [];
+  const own = Object.keys(isObject(value.context) ? value.context : {}).map(
+    (key): Reference => ({
+      type: "attribute",
+      key,
+      path: [...path, "context", key],
+      form: "property",
+    }),
+  );
+  const inside = ["assertions", "children"].flatMap((field) => {
+    const list = value[field];
+    return Array.isArray(list)
+      ? list.flatMap((item, i) => contextReferences(item, [...path, field, i]))
+      : [];
+  });
+  return [...own, ...inside];
+}
+
 /** Every reference a definition makes, with its authored path */
 export function referencesIn(
   type: EntityType,
@@ -319,6 +344,9 @@ export function referencesIn(
   }
   found.push(...schemasAndTargets(type, value));
   if (type === "test" && isObject(value)) found.push(...evaluationReferences(value));
+  if (type === "test" || type === "scenario" || type === "target") {
+    found.push(...contextReferences(value));
+  }
   return found;
 }
 
@@ -349,29 +377,6 @@ function rewrite(root: unknown, reference: Reference, to: string) {
   else if (reference.form === "prefix" && current.startsWith(`${reference.key}.`)) {
     setAt(root, reference.path, `${to}${current.slice(reference.key.length)}`);
   }
-}
-
-/**
- * The contexts of a test, scenario or Target, which name attributes as properties, where no
- * reference walker sees them: its own, its assertions' and their children's. Values beside them,
- * such as the one a schema spec validates, may hold a `context` that is no context.
- */
-function contextsOf(value: unknown): Record<string, unknown>[] {
-  if (!isObject(value)) return [];
-  const inside = [value.assertions, value.children].flatMap((list) =>
-    Array.isArray(list) ? list.flatMap(contextsOf) : [],
-  );
-  return isObject(value.context) ? [value.context, ...inside] : inside;
-}
-
-/** The value with an attribute renamed in its contexts, or undefined when none name it */
-function renameInContexts(value: unknown, from: string, to: string): unknown {
-  const result = structuredClone(value);
-  const naming = contextsOf(result).filter((context) =>
-    Object.prototype.hasOwnProperty.call(context, from),
-  );
-  naming.forEach((context) => renameKey(context, from, to));
-  return naming.length ? result : undefined;
 }
 
 /** The key a `feature('…')` or `variable('…')` read starts with */
@@ -450,8 +455,7 @@ function renamedQuery(
  * The definition with every reference to one renamed definition rewritten, or undefined when it
  * has none, or for a query, when FQL cannot write the new key. An expression keeps its own text
  * with only the key changed. Where that cannot build the renamed tree, the expression is written
- * again from its tree, as `convert --to=expressions --exact` writes it. A renamed attribute is
- * renamed in the contexts of tests, scenarios and Targets too.
+ * again from its tree, as `convert --to=expressions --exact` writes it.
  */
 export function renameReferences(
   type: EntityType,
@@ -467,42 +471,34 @@ export function renameReferences(
   const matching = referencesIn(type, value, options).filter(
     (reference) => reference.type === renamed.type && reference.key === from,
   );
-  let result: unknown;
-  if (matching.length) {
-    result = structuredClone(value);
-    for (const expression of expressionsIn(type, result, options)) {
-      if (
-        !matching.some((found) => found.form === "expression" && same(found.path, expression.path))
-      ) {
-        continue;
-      }
-      const tree = { conditions: treeOf(expression, options) };
-      for (const reference of fromCollected("segment", tree)) {
-        if (reference.type === renamed.type && reference.key === from) rewrite(tree, reference, to);
-      }
-      setAt(
-        result,
-        expression.path,
-        renamedSource(expression, renamed, tree.conditions, options) ??
-          conditionsAsExpressions(tree.conditions, options, expression.root),
-      );
+  if (!matching.length) return undefined;
+  const result = clone(value);
+  for (const expression of expressionsIn(type, result, options)) {
+    if (
+      !matching.some((found) => found.form === "expression" && same(found.path, expression.path))
+    ) {
+      continue;
     }
-    // property renames last, since they move the keys other paths go through
-    matching
-      .filter((reference) => reference.form !== "expression")
-      .sort(
-        (a, b) =>
-          Number(a.form === "property") - Number(b.form === "property") ||
-          b.path.length - a.path.length,
-      )
-      .forEach((reference) => rewrite(result, reference, to));
+    const tree = { conditions: treeOf(expression, options) };
+    for (const reference of fromCollected("segment", tree)) {
+      if (reference.type === renamed.type && reference.key === from) rewrite(tree, reference, to);
+    }
+    setAt(
+      result,
+      expression.path,
+      renamedSource(expression, renamed, tree.conditions, options) ??
+        conditionsAsExpressions(tree.conditions, options, expression.root),
+    );
   }
-  if (
-    renamed.type === "attribute" &&
-    (type === "test" || type === "scenario" || type === "target")
-  ) {
-    result = renameInContexts(result ?? value, from, to) ?? result;
-  }
+  // property renames last, since they move the keys other paths go through
+  matching
+    .filter((reference) => reference.form !== "expression")
+    .sort(
+      (a, b) =>
+        Number(a.form === "property") - Number(b.form === "property") ||
+        b.path.length - a.path.length,
+    )
+    .forEach((reference) => rewrite(result, reference, to));
   return result;
 }
 
@@ -515,21 +511,16 @@ export function patternsMatching(value: unknown, type: EntityType, key: string):
     const patterns = value[field];
     if (!Array.isArray(patterns)) continue;
     patterns.forEach((pattern, i) => {
-      if (typeof pattern === "string" && pattern.includes("*") && glob(pattern).test(key)) {
+      if (
+        typeof pattern === "string" &&
+        pattern.includes("*") &&
+        matchesFeaturePatterns(key, [pattern])
+      ) {
         found.push([field, i]);
       }
     });
   }
   return found;
-}
-
-/** A glob, where `*` matches any characters and `?` one, as an expression matching whole keys */
-export function glob(pattern: string): RegExp {
-  const source = pattern
-    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-    .replace(/\*/g, ".*")
-    .replace(/\?/g, ".");
-  return new RegExp(`^${source}$`);
 }
 
 /** Whether a test's matrices hold a key, which a rename cannot safely rewrite */

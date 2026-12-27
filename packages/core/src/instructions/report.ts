@@ -1,13 +1,22 @@
 import type {
-  EntityType,
   EvaluationDetails,
   Instruction,
   InstructionIssue,
+  InstructionOp,
   InstructionResult,
   InstructionsResponse,
+  ReferenceLocation,
 } from "@featurevisor/types";
 
-import { plural } from "./errors";
+import {
+  CLI_COLOR_CYAN,
+  CLI_COLOR_DIM,
+  CLI_COLOR_GREEN,
+  CLI_COLOR_RED,
+  CLI_COLOR_YELLOW,
+  colorize,
+} from "../tester/cliFormat";
+import { count } from "./errors";
 import { entityOf } from "./request";
 
 /**
@@ -16,13 +25,13 @@ import { entityOf } from "./request";
  */
 
 const color = (code: number) => (text: string) =>
-  process.env.NO_COLOR ? text : `\x1b[${code}m${text}\x1b[0m`;
+  process.env.NO_COLOR ? text : colorize(text, code);
 const bold = color(1);
-const dim = color(2);
-const red = color(31);
-const green = color(32);
-const yellow = color(33);
-const cyan = color(36);
+const dim = color(CLI_COLOR_DIM);
+const red = color(CLI_COLOR_RED);
+const green = color(CLI_COLOR_GREEN);
+const yellow = color(CLI_COLOR_YELLOW);
+const cyan = color(CLI_COLOR_CYAN);
 
 function named(value: object): string {
   const entity = entityOf(value);
@@ -40,85 +49,79 @@ function json(value: unknown) {
   return JSON.stringify(value, null, 2);
 }
 
-function details(instruction: Instruction, result: InstructionResult): string[] {
-  const data = result as unknown as Record<string, unknown>;
-  switch (instruction.op) {
-    case "describe": {
-      const counts = Object.entries((data.counts as Record<EntityType, number>) || {})
-        .filter(([, count]) => count > 0)
-        .map(([type, count]) => `${count} ${count === 1 ? type : plural(type)}`);
-      return [
-        `${dim("hash")} ${data.hash ?? "none"}${data.set ? `  ${dim("set")} ${data.set}` : ""}`,
-        ...(Array.isArray(data.environments)
-          ? [`${dim("environments")} ${(data.environments as string[]).join(", ")}`]
-          : []),
-        ...(Array.isArray(data.sets)
-          ? [`${dim("sets")} ${(data.sets as string[]).join(", ")}`]
-          : []),
-        ...(counts.length ? [counts.join(dim(" · "))] : []),
-      ];
-    }
-    case "list": {
-      const items = data.items as Record<string, unknown>[];
-      if (!items.length) return [dim("nothing matched")];
-      return items.map((item) =>
-        "value" in item
-          ? `${named(item)}  ${dim(String(item.hash))}\n${indent(json(item.value), "  ")}`
-          : `${named(item)}  ${dim(String(item.hash))}`,
-      );
-    }
-    case "read":
-      return [
-        `${dim("hash")} ${data.hash}${data.file ? `  ${dim(String(data.file))}` : ""}`,
-        json(data.value),
-      ];
-    case "references": {
-      const lines = (label: string, items: Record<string, unknown>[]) =>
-        items.length
-          ? [label, ...items.map((item) => `  ${named(item)}  ${dim(String(item.path))}`)]
-          : [`${label} ${dim("nothing")}`];
-      return [
-        ...lines("uses", data.uses as Record<string, unknown>[]),
-        ...lines("used by", data.usedBy as Record<string, unknown>[]),
-      ];
-    }
-    case "lint": {
-      const errors = data.errors as InstructionIssue[];
-      const warnings = data.warnings as InstructionIssue[];
-      return [
-        data.valid
-          ? green("valid")
-          : red(`${errors.length} error${errors.length === 1 ? "" : "s"}`),
-        ...errors.map((issue) => issueLine(issue, red)),
-        ...warnings.map((issue) => issueLine(issue, yellow)),
-      ];
-    }
-    case "evaluate": {
-      if ("value" in data) return [json(data.value), because(data.evaluation as EvaluationDetails)];
-      const why = data.evaluations as {
-        flag: EvaluationDetails;
-        variation: EvaluationDetails;
-        variables: Record<string, EvaluationDetails>;
-      };
-      const variables = Object.entries(data.variables as Record<string, unknown>);
-      return [
-        `${dim("enabled")} ${data.enabled ? green("true") : red("false")}  ${because(why.flag)}`,
-        `${dim("variation")} ${data.variation ?? dim("none")}  ${because(why.variation)}`,
-        ...(variables.length ? [dim("variables")] : []),
-        ...variables.map(
-          ([name, value]) => `  ${name} ${JSON.stringify(value)}  ${because(why.variables[name])}`,
-        ),
-      ];
-    }
-    case "rename": {
-      const updated = data.updated as Record<string, unknown>[];
-      return updated.length
-        ? [`${dim("updated")} ${updated.map((item) => named(item)).join(dim(", "))}`]
-        : [];
-    }
-    default:
-      return [];
-  }
+/** `label value` for each value there is, on one line */
+function facts(values: Record<string, string | undefined>): string {
+  return Object.entries(values)
+    .filter(([, value]) => value)
+    .map(([label, value]) => `${dim(label)} ${value}`)
+    .join("  ");
+}
+
+/** What each operation found, for those whose result says more than that they succeeded */
+const DETAILS: { [Op in InstructionOp]?: (result: InstructionResult<Op>) => string[] } = {
+  describe({ hash, set, sets, config, counts }) {
+    const present = Object.entries(counts ?? {}).filter(([, number]) => number > 0);
+    return [
+      facts({ hash: hash ?? "none", set }),
+      facts({ environments: (config.environments || []).join(", ") }),
+      facts({ sets: (sets || []).join(", ") }),
+      present.map(([type, number]) => count(number, type)).join(dim(" · ")),
+    ].filter(Boolean);
+  },
+
+  list({ items }) {
+    if (!items.length) return [dim("nothing matched")];
+    return items.map((item) => {
+      const line = `${named(item)}  ${dim(item.hash)}`;
+      return "value" in item ? `${line}\n${indent(json(item.value), "  ")}` : line;
+    });
+  },
+
+  read: ({ hash, file, value }) => [
+    `${facts({ hash })}${file ? `  ${dim(file)}` : ""}`,
+    json(value),
+  ],
+
+  references({ uses, usedBy }) {
+    const lines = (label: string, places: ReferenceLocation[]) =>
+      places.length
+        ? [label, ...places.map((place) => `  ${named(place)}  ${dim(place.path)}`)]
+        : [`${label} ${dim("nothing")}`];
+    return [...lines("uses", uses), ...lines("used by", usedBy)];
+  },
+
+  lint: ({ valid, errors, warnings }) => [
+    valid ? green("valid") : red(count(errors.length, "error")),
+    ...errors.map((issue) => issueLine(issue, red)),
+    ...warnings.map((issue) => issueLine(issue, yellow)),
+  ],
+
+  test: ({ passed, assertions, failures }) => [
+    `${green(`${assertions.passed} passed`)}${passed ? "" : `  ${red(`${assertions.failed} failed`)}`}`,
+    ...failures.map((issue) => issueLine(issue, red)),
+  ],
+
+  evaluate(result) {
+    if ("variable" in result) return [json(result.value), because(result.evaluation)];
+    const { enabled, variation, variables, evaluations: why } = result;
+    const names = Object.keys(variables);
+    return [
+      `${dim("enabled")} ${enabled ? green("true") : red("false")}  ${because(why.flag)}`,
+      `${dim("variation")} ${variation ?? dim("none")}  ${because(why.variation)}`,
+      ...(names.length ? [dim("variables")] : []),
+      ...names.map(
+        (name) => `  ${name} ${JSON.stringify(variables[name])}  ${because(why.variables[name])}`,
+      ),
+    ];
+  },
+
+  rename: ({ updated }) =>
+    updated.length ? [`${dim("updated")} ${updated.map(named).join(dim(", "))}`] : [],
+};
+
+function details(op: InstructionOp, result: InstructionResult): string[] {
+  const lines = DETAILS[op] as ((result: InstructionResult) => string[]) | undefined;
+  return lines?.(result) ?? [];
 }
 
 /** Why an evaluation gave its value, such as "rule 2 · bucket 41234" or "allocated · rule 2" */
@@ -176,7 +179,8 @@ export function formatReport(instructions: Instruction[], response: Instructions
     out.push(
       `  ${mark} ${result || index === failedAt ? bold(op) : dim(op)} ${subject}${target}`.trimEnd(),
     );
-    if (result) for (const line of details(instruction, result)) out.push(indent(line, "      "));
+    if (result)
+      for (const line of details(instruction.op, result)) out.push(indent(line, "      "));
     if (index === failedAt) {
       for (const issue of response.errors.filter((item) => item.instruction === index)) {
         out.push(indent(issueLine(issue, red), "      "));
@@ -228,13 +232,13 @@ export function formatReport(instructions: Instruction[], response: Instructions
 }
 
 function summary(response: InstructionsResponse): string {
-  const count = response.changes.length;
-  const files = `${count} file${count === 1 ? "" : "s"}`;
+  const changed = response.changes.length;
+  const files = count(changed, "file");
   if (!response.ok) return red("Nothing was written. Fix the errors above, then run it again.");
   if (response.written) return green(`Written: ${files}.`);
-  if (response.dryRun && count)
+  if (response.dryRun && changed)
     return green(
-      `Dry run: ${files} would be written. Run it without --dry-run to write ${count === 1 ? "it" : "them"}.`,
+      `Dry run: ${files} would be written. Run it without --dry-run to write ${changed === 1 ? "it" : "them"}.`,
     );
   if (response.dryRun) return green("Dry run: nothing would change.");
   return green("Done. Nothing changed.");

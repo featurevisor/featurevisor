@@ -860,6 +860,7 @@ function testInstructions() {
     assert.equal(response.ok, true);
     assert.equal(response.results[0].counts.feature, 48);
     assert.match(response.results[0].hash, /^[0-9a-f]{16}$/);
+    assert.deepEqual(response.results[0].config.environments, ["staging", "production"]);
   });
 
   const read = execute(project, ["execute", "-"], {
@@ -913,6 +914,20 @@ function testInstructions() {
   run(project, ["lint"]);
 
   fail(project, ["execute", "rollout.json"], /"code": ?"conflict"/);
+
+  // specs run against the change, and stop it when they fail
+  const enable = [{ op: "replace", path: "/rules/production/@1/percentage", value: 100 }];
+  const guarded = [
+    { op: "update", feature: "discount", patch: enable },
+    { op: "test", feature: "discount" },
+  ];
+  const before = readFileSync(discount, "utf8");
+  const refused = parseJson(execute(project, ["execute", JSON.stringify(guarded)]), "execute");
+  assert.equal(refused.errors[0].code, "tests_failed");
+  assert.equal(refused.results[1].failures[0].code, "assertion_failed");
+  assert.equal(readFileSync(discount, "utf8"), before, "a change was written past a failing spec");
+  pass("featurevisor execute writes nothing when the specs in its request fail");
+
   fail(
     project,
     ["execute", '[{"op":"delete","segment":"blackFridayWeekend"}]'],

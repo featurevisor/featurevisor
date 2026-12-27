@@ -1,4 +1,4 @@
-import { align } from "./lines";
+import { align, mergeLines } from "./lines";
 
 describe("align", () => {
   const lines = (text: string) => text.split("");
@@ -22,5 +22,20 @@ describe("align", () => {
     expect(matched[9999]).toBe(9999);
     expect(matched[10000]).toBe(10001);
     expect(matched[19999]).toBe(20000);
+  });
+});
+
+describe("mergeLines", () => {
+  it("puts new lines beside a line both renderings share, above it or below it", () => {
+    // the writer moves the comment to a line of its own, so only "- a" is shared
+    const source = "list: # why\n  - a\n";
+    const base = "list:\n  # why\n  - a\n";
+    expect(mergeLines(source, base, "list:\n  # why\n  - new\n  - a\n")).toBe(
+      "list: # why\n  - new\n  - a\n",
+    );
+    expect(mergeLines(source, base, "list:\n  # why\n  - a\n  - new\n")).toBe(
+      "list: # why\n  - a\n  - new\n",
+    );
+    expect(mergeLines(source, base, "list:\n  # changed\n  - a\n")).toBeUndefined();
   });
 });

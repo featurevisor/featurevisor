@@ -1,3 +1,5 @@
+import { describeValue, isObject, own } from "./values";
+
 /**
  * JSON Pointers, RFC 6901, with one extension for lists: a token starting with "@" names an item
  * by its identity. An object by its `key`, a variation by its `value`, and a string by itself, so
@@ -48,14 +50,6 @@ export function formatPointer(tokens: (string | number)[]): string {
   return tokens
     .map((token) => `/${String(token).replace(/~/g, "~0").replace(/\//g, "~1")}`)
     .join("");
-}
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-export function own(value: object, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(value, key);
 }
 
 /** How an item in a list is named, for messages */
@@ -164,25 +158,30 @@ export function readPointer(
 
 /**
  * A path in a value as a pointer that names list items by identity where it can, so it keeps
- * naming the same item when others are added, removed or moved. An item without an identity, or
- * with one it shares, keeps its index. The pointer resolves to what the path does.
+ * naming the same item when others are added, removed or moved. An item without an identity, with
+ * one it shares, or that is a text rather than a name, as an expression is, keeps its index. A
+ * path that goes on into a string, as lint's do inside an expression, ends at the string.
  */
 export function keyedPointer(root: unknown, path: readonly (string | number)[]): string {
+  const tokens: (string | number)[] = [];
   let current = root;
-  const tokens = path.map((part, i) => {
+  for (const [i, part] of path.entries()) {
     const node = current;
+    if (typeof node === "string") break;
     if (Array.isArray(node) && INDEX.test(String(part))) {
       current = node[Number(part)];
       const inVariations = path[i - 1] === "variations";
       const identity = identityOf(current, inVariations);
-      const unique =
+      const named =
         identity !== undefined &&
+        !/\s/.test(identity) &&
         node.filter((item) => identityOf(item, inVariations) === identity).length === 1;
-      return unique ? `@${identity}` : part;
+      tokens.push(named ? `@${identity}` : part);
+    } else {
+      current = isObject(node) && own(node, String(part)) ? node[String(part)] : undefined;
+      tokens.push(part);
     }
-    current = isObject(node) && own(node, String(part)) ? node[String(part)] : undefined;
-    return part;
-  });
+  }
   return formatPointer(tokens);
 }
 
@@ -190,12 +189,4 @@ function describeKeys(keys: string[], at: string): string {
   const shown = keys.slice(0, 12).map((key) => `"${key}"`);
   if (keys.length > 12) shown.push(`and ${keys.length - 12} more`);
   return `${at ? `"${at}"` : "The root"} has ${shown.join(", ")}.`;
-}
-
-export function describeValue(value: unknown): string {
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "a list";
-  if (typeof value === "object") return "an object";
-  if (typeof value === "string") return `the string ${JSON.stringify(value)}`;
-  return `${typeof value === "number" ? "the number" : "the boolean"} ${String(value)}`;
 }

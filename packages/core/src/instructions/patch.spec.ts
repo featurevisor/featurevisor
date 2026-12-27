@@ -1,5 +1,6 @@
-import { PatchError, applyPatch, jsonEqual } from "./patch";
+import { PatchError, applyPatch } from "./patch";
 import { formatPointer, getPointer, keyedPointer, parsePointer, readPointer } from "./pointer";
+import { jsonEqual } from "./values";
 
 describe("JSON Pointer", () => {
   it("parses and formats tokens with RFC 6901 escapes", () => {

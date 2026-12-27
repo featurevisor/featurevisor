@@ -1,15 +1,8 @@
 import type { PatchOperation } from "@featurevisor/types";
 
-import {
-  PointerError,
-  describeValue,
-  formatPointer,
-  getPointer,
-  isObject,
-  own,
-  parsePointer,
-  resolveIndex,
-} from "./pointer";
+import { messageOf } from "./errors";
+import { PointerError, formatPointer, getPointer, parsePointer, resolveIndex } from "./pointer";
+import { clone, describeValue, isObject, jsonEqual, own } from "./values";
 
 /**
  * JSON Patch, RFC 6902, over pointers that may name list items by identity. Every valid JSON Patch
@@ -27,33 +20,6 @@ export class PatchError extends Error {
     super(message);
     this.name = "PatchError";
   }
-}
-
-/** Equal as JSON values, where objects are equal whatever the order of their keys, as RFC 6902 says */
-export function jsonEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  // dates, as some parsers make them, in any realm
-  const isDate = (value: unknown): value is Date =>
-    Object.prototype.toString.call(value) === "[object Date]";
-  if (isDate(a) || isDate(b)) {
-    return isDate(a) && isDate(b) && a.getTime() === b.getTime();
-  }
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return (
-      Array.isArray(a) &&
-      Array.isArray(b) &&
-      a.length === b.length &&
-      a.every((item, index) => jsonEqual(item, b[index]))
-    );
-  }
-  if (isObject(a) && isObject(b)) {
-    const keys = Object.keys(a);
-    return (
-      keys.length === Object.keys(b).length &&
-      keys.every((key) => own(b, key) && jsonEqual(a[key], b[key]))
-    );
-  }
-  return false;
 }
 
 /**
@@ -105,13 +71,13 @@ function edit(
 
 /** The value with every operation applied in order. Throws PatchError at the first that fails. */
 export function applyPatch(value: unknown, operations: PatchOperation[]): unknown {
-  let root = structuredClone(value);
+  let root = clone(value);
   operations.forEach((operation, index) => {
     try {
       switch (operation.op) {
         case "add":
         case "replace":
-          root = edit(root, operation.path, operation.op, structuredClone(operation.value)).root;
+          root = edit(root, operation.path, operation.op, clone(operation.value)).root;
           break;
         case "remove":
           root = edit(root, operation.path, "remove").root;
@@ -129,12 +95,7 @@ export function applyPatch(value: unknown, operations: PatchOperation[]): unknow
           break;
         }
         case "copy":
-          root = edit(
-            root,
-            operation.path,
-            "add",
-            structuredClone(getPointer(root, operation.from)),
-          ).root;
+          root = edit(root, operation.path, "add", clone(getPointer(root, operation.from))).root;
           break;
         case "test": {
           const actual = getPointer(root, operation.path);
@@ -151,11 +112,7 @@ export function applyPatch(value: unknown, operations: PatchOperation[]): unknow
       }
     } catch (error) {
       if (error instanceof PatchError) throw error;
-      throw new PatchError(
-        error instanceof Error ? error.message : String(error),
-        index,
-        operation.path,
-      );
+      throw new PatchError(messageOf(error), index, operation.path);
     }
   });
   return root;

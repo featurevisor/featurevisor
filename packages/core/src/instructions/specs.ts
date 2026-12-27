@@ -1,0 +1,96 @@
+import type { InstructionIssue, InstructionResult } from "@featurevisor/types";
+
+import { createTestReport, type ReportCase } from "../tester/report";
+import { testProject, type TestProjectOptions } from "../tester/testProject";
+import { InstructionError, messageOf, reference } from "./errors";
+import type { Named, OperationContext } from "./operations";
+import { keyedPointer } from "./pointer";
+import { entityOf } from "./request";
+import type { Stage } from "./stage";
+import { exactly } from "./values";
+
+/**
+ * Running specs against the staged project, as `featurevisor test` runs them against the one on
+ * disk, so a change and the specs that go with it can be tried before anything is written.
+ */
+
+/** The spec a case belongs to, which its id names as `[set, kind, key, assertion, combination]` */
+function specOf({ id }: ReportCase): { type: "test" | "scenario"; key: string } {
+  const [, kind, key] = JSON.parse(id);
+  return { type: kind === "scenario" ? "scenario" : "test", key };
+}
+
+/** The expectations of a case that did not hold, each pointing at where the spec states it */
+async function failures(stage: Stage, test: ReportCase): Promise<InstructionIssue[]> {
+  const { description, environment, target, context, errors } = test;
+  const { type, key } = specOf(test);
+  const value = await stage.read(type, key);
+  const file = await stage.file(type, key);
+  return errors.map(
+    (error) =>
+      ({
+        code: error.type === "spec" ? "invalid_test_spec" : "assertion_failed",
+        message: `${description}: ${error.message}`,
+        ...reference(type, key),
+        ...(error.path?.length ? { path: keyedPointer(value, error.path) } : {}),
+        ...(file ? { file } : {}),
+        details: {
+          ...(environment ? { environment } : {}),
+          ...(target ? { target } : {}),
+          context,
+          expected: error.expected,
+          actual: error.actual,
+        },
+      }) as InstructionIssue,
+  );
+}
+
+/** The kind and key `featurevisor test` selects a spec by, which is what the spec is about */
+async function selection(
+  stage: Stage,
+  { type, key }: Named<"test">,
+): Promise<Pick<TestProjectOptions, "entityType" | "keyPattern">> {
+  if (type === undefined) return {};
+  const about = type === "test" ? entityOf((await stage.read(type, key)) as object) : { type, key };
+  return {
+    entityType: about?.type as TestProjectOptions["entityType"],
+    keyPattern: exactly(about?.key ?? ""),
+  };
+}
+
+export async function test(
+  instruction: Named<"test">,
+  { stage }: OperationContext,
+): Promise<InstructionResult<"test">> {
+  const { type, key } = instruction;
+  if (type) await stage.expect(type, key);
+
+  const report = createTestReport();
+  try {
+    await testProject(stage.dependencies, {
+      ...(await selection(stage, instruction)),
+      json: true,
+      quiet: true,
+      report,
+    });
+  } catch (error) {
+    throw new InstructionError(
+      "test_failed",
+      `The specs could not run: ${messageOf(error)} Lint the project to see why.`,
+    );
+  }
+
+  // specs are selected by what they are about, so one spec's own key may bring others along
+  const cases = report.results
+    .flatMap((spec) => spec.cases)
+    .filter((each) => type !== "test" || specOf(each).key === key);
+  const failed = cases.filter((each) => !each.passed);
+  return {
+    passed: failed.length === 0 && report.errors.length === 0,
+    assertions: { passed: cases.length - failed.length, failed: failed.length },
+    failures: [
+      ...report.errors.map(({ message }) => ({ code: "test_failed", message })),
+      ...(await Promise.all(failed.map((each) => failures(stage, each)))).flat(),
+    ],
+  };
+}

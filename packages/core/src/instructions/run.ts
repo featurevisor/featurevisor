@@ -4,6 +4,7 @@ import * as path from "node:path";
 import type { Instruction, InstructionsResponse } from "@featurevisor/types";
 
 import type { PluginHandlerOptions } from "../cli";
+import { messageOf } from "./errors";
 import { executeInstructions } from "./execute";
 import { formatReport } from "./report";
 import { asRequest } from "./request";
@@ -35,14 +36,15 @@ async function readInput(
           : fs.readFileSync(path.resolve(source), "utf8");
   } catch (error) {
     return {
-      problem: `Could not read the request: ${error instanceof Error ? error.message : String(error)}`,
+      problem: `Could not read the request: ${messageOf(error)}`,
     };
   }
   try {
-    return { input: JSON.parse(text) };
+    // PowerShell starts a file it writes with a byte order mark
+    return { input: JSON.parse(text.replace(/^\uFEFF/, "")) };
   } catch (error) {
     return {
-      problem: `The request is not JSON: ${error instanceof Error ? error.message : String(error)}`,
+      problem: `The request is not JSON: ${messageOf(error)}`,
     };
   }
 }

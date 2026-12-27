@@ -1,4 +1,6 @@
+import type { BucketBy } from "./bucket";
 import type { EntityType } from "./history";
+import type { MetadataKind } from "./metadata";
 
 /**
  * Instructions: JSON that reads and changes a Featurevisor project, the same through the CLI's
@@ -30,19 +32,27 @@ export type PatchOperation =
   | { op: "copy"; from: JsonPointer; path: JsonPointer }
   | { op: "test"; path: JsonPointer; value: unknown };
 
-export type InstructionOp =
-  | "describe"
-  | "list"
-  | "read"
-  | "references"
-  | "lint"
-  | "evaluate"
-  | "create"
-  | "replace"
-  | "update"
-  | "delete"
-  | "rename"
-  | "copy";
+/** What each operation gives back, by its `op` */
+export interface InstructionResults {
+  describe: DescribeResult;
+  list: ListResult;
+  read: ReadResult;
+  references: ReferencesResult;
+  lint: LintInstructionResult;
+  test: TestInstructionResult;
+  evaluate: EvaluateResult;
+  create: WriteResult;
+  replace: WriteResult;
+  update: WriteResult;
+  delete: DeleteResult;
+  rename: RenameResult;
+  copy: CopyResult;
+}
+
+export type InstructionOp = keyof InstructionResults;
+
+/** The result of an instruction, or of one with a given `op` */
+export type InstructionResult<Op extends InstructionOp = InstructionOp> = InstructionResults[Op];
 
 export interface DescribeInstruction {
   op: "describe";
@@ -52,7 +62,7 @@ export interface ListInstruction {
   op: "list";
   /** One kind or several, every kind when left out */
   type?: EntityType | EntityType[];
-  /** Globs over keys, where `*` matches any characters and `?` one */
+  /** Patterns over keys, where `*` matches any characters, as in Targets */
   keys?: string | string[];
   /** Pointers and the values found there, or contained there when the value is a list */
   where?: Record<JsonPointer, unknown>;
@@ -63,6 +73,19 @@ export interface ListInstruction {
 export type ReadInstruction = { op: "read"; path?: JsonPointer } & EntityReference;
 export type ReferencesInstruction = { op: "references" } & EntityReference;
 export type LintInstruction = { op: "lint" } & (EntityReference | {});
+/**
+ * Runs every spec, the specs of one definition, or one spec by its own key. A request whose specs
+ * fail writes nothing.
+ */
+export type TestInstruction = { op: "test" } & (
+  | { feature: string }
+  | { segment: string }
+  | { variable: string }
+  | { schema: string }
+  | { test: string }
+  | { scenario: string }
+  | {}
+);
 export type EvaluateInstruction = {
   op: "evaluate";
   context?: Record<string, unknown>;
@@ -101,6 +124,7 @@ export type Instruction =
   | ReadInstruction
   | ReferencesInstruction
   | LintInstruction
+  | TestInstruction
   | EvaluateInstruction
   | CreateInstruction
   | ReplaceInstruction
@@ -132,7 +156,7 @@ export type InstructionIssue = {
   /** The definition's file, relative to the project */
   file?: string;
   hint?: string;
-  /** Where inside a condition expression, one based */
+  /** Where in the file as the request leaves it, one based, for problems inside expressions */
   line?: number;
   column?: number;
   details?: Record<string, unknown>;
@@ -160,14 +184,46 @@ export interface DescribeResult {
   set?: string;
   /** The project's Sets, or false without them */
   sets: string[] | false;
-  environments: string[] | false;
-  tags: string[];
-  namespaceCharacter: string;
+  /** The extension of the project's definition files */
   extension: string;
-  conditionExpressions: boolean;
   /** Whether every request is written all or nothing */
   atomic: boolean;
+  config: DescribedConfig;
   counts?: Partial<Record<EntityType, number>>;
+}
+
+/**
+ * The settings in `featurevisor.config.js` that decide what a valid definition is and how it is
+ * written, each as the project has it. Those it leaves out, and has no default for, are absent.
+ */
+export interface DescribedConfig {
+  environments?: string[] | false;
+  inheritEnvironments?: Record<string, { from: string }>;
+  requireRulesIn?: string[];
+  requireOverridesIn?: string[];
+  tags: string[];
+  namespaceCharacter: string;
+  reservedKeys?: string[];
+  defaultBucketBy: BucketBy;
+  /** A schema for the `metadata` of every definition, with the keywords of reusable schemas */
+  metadataSchema?: Record<string, unknown>;
+  requireMetadataIn?: MetadataKind[];
+  conditionExpressions?: boolean;
+  simplifyConditions?: boolean;
+  /** The kinds of condition each location accepts */
+  allowedConditions?: Record<string, string[]>;
+  disallowOperators?: string[];
+  schemaMessagePattern?: string;
+  schemaInput?: { blank?: "absent" | "value"; trim?: boolean };
+  allowFeatureAndVariableKeyCollisions?: boolean;
+  requireOverrideKeysInFeatures?: boolean;
+  enforceCatchAllRule?: boolean;
+  maxVariableStringLength?: number;
+  maxVariableArrayStringifiedLength?: number;
+  maxVariableObjectStringifiedLength?: number;
+  maxVariableJSONStringifiedLength?: number;
+  /** The Sets definitions are promoted between */
+  promotionFlows?: { from: string; to: string }[];
 }
 
 export interface ListResult {
@@ -192,6 +248,15 @@ export interface LintInstructionResult {
   valid: boolean;
   errors: InstructionIssue[];
   warnings: InstructionIssue[];
+}
+
+export interface TestInstructionResult {
+  /** Whether every assertion passed, as it is when there are none */
+  passed: boolean;
+  /** How many assertions ran, each combination of a matrix counting as one */
+  assertions: { passed: number; failed: number };
+  /** Each expectation that did not hold, with its spec, and what was expected and received */
+  failures: InstructionIssue[];
 }
 
 /** Why the SDK gave a value, in the words of its evaluation */
@@ -230,24 +295,15 @@ export type RenameResult = EntityReference & {
 };
 export type CopyResult = EntityReference & { from: string; hash: InstructionHash };
 
-export type InstructionResult =
-  | DescribeResult
-  | ListResult
-  | ReadResult
-  | ReferencesResult
-  | LintInstructionResult
-  | EvaluateResult
-  | WriteResult
-  | DeleteResult
-  | RenameResult
-  | CopyResult;
-
 export interface InstructionsResponse {
   version: 1;
-  /** Every instruction succeeded and validation passed */
+  /** Every instruction succeeded, and the changes, if any, are valid and passed their tests */
   ok: boolean;
   dryRun: boolean;
-  /** Files changed on disk */
+  /**
+   * Definitions changed. Also true with `ok` false when a project's own adapter failed part way,
+   * since only a project kept in files is written all or nothing.
+   */
   written: boolean;
   /** One per instruction, in order, up to the first that failed */
   results: InstructionResult[];

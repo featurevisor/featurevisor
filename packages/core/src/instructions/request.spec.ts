@@ -96,23 +96,53 @@ describe("readRequest", () => {
       '/instructions/1: "read" names a definition by its kind, such as { "op": "read", "feature": "checkout" }.',
       "/instructions/2: An instruction names one definition, but this one names segment and feature.",
       '/instructions/3/feature: "describe" does not name a definition.',
-      '/instructions/4/segment: "evaluate" names a feature or a global variable, not a segment.',
-      '/instructions/4: "evaluate" names a feature or a global variable, such as { "op": "evaluate", "feature": "checkout" }.',
+      '/instructions/4/segment: "evaluate" does not take a segment. The kinds it takes are feature, variable.',
       "/instructions/5/value: A definition's value is an object, not a list.",
       '/instructions/6/patch/0/op: Unknown patch op "set". JSON Patch has add, remove, replace, move, copy, test.',
       '/instructions/6/patch/1/from: Patch op "move" needs "from".',
       '/instructions/6/patch/2/path: "a" is not a JSON Pointer. Pointers start with "/".',
       '/instructions/7/pathh: "read" has no field "pathh". Did you mean "path"?',
       '/instructions/8/type: Unknown kind "featuer". Did you mean "feature"? The kinds are attribute, segment, feature, variable, schema, target, test, scenario, query.',
-      '/instructions/8/keys: "keys" is a glob, such as "checkout.*", or a list of them.',
+      '/instructions/8/keys: "keys" is a pattern, such as "checkout.*", or a list of them.',
     ]);
+  });
+
+  it("says where a value from Node is not JSON, and takes undefined as absent", () => {
+    const loop: Record<string, unknown> = {};
+    loop.parent = [loop];
+    expect(
+      problems([
+        { op: "create", feature: "x", value: { rules: [{ percentage: NaN }] } },
+        { op: "create", feature: "x", value: { metadata: loop } },
+        { op: "evaluate", feature: "x", context: { age: BigInt(1), seen: new Map() } },
+        {
+          op: "update",
+          feature: "x",
+          patch: [
+            { op: "add", path: "/tags", value: ["a", undefined] },
+            { op: "add", path: "/tags", value: undefined },
+          ],
+        },
+        { op: "update", feature: "x", patch: [] },
+      ]),
+    ).toEqual([
+      "/instructions/0/value/rules/0/percentage: The value is NaN, which JSON has no value for.",
+      "/instructions/1/value: The value goes over 100 levels deep.",
+      "/instructions/2/context/age: The value is 1, which JSON has no value for.",
+      "/instructions/3/patch/0/value/1: The value is undefined, which JSON has no value for.",
+      '/instructions/3/patch/1/value: Patch op "add" needs "value".',
+      '/instructions/4/patch: "patch" is a list of JSON Patch operations, not an empty one. Add one such as { "op": "replace", "path": "/description", "value": "…" }.',
+    ]);
+    const deletion = { op: "delete", feature: "x", segment: undefined, ifMatch: undefined };
+    expect(problems({ set: undefined, ifMatch: undefined, instructions: [deletion] })).toEqual([]);
+    expect(problems(undefined)[0]).toMatch(/not undefined\.$/);
   });
 
   it("knows ops and fields by their own names, never inherited ones", () => {
     expect(
       problems([{ op: "toString" }, { op: "read", feature: "checkout", constructor: 1 }]),
     ).toEqual([
-      '/instructions/0/op: Unknown op "toString". The ops are describe, list, read, references, lint, evaluate, create, replace, update, delete, rename, copy.',
+      '/instructions/0/op: Unknown op "toString". The ops are describe, list, read, references, lint, test, evaluate, create, replace, update, delete, rename, copy.',
       '/instructions/1/constructor: "read" has no field "constructor". It takes "path".',
     ]);
   });
@@ -129,13 +159,14 @@ describe("readRequest", () => {
     ]);
   });
 
-  it("knows twelve ops, in the order describe lists them", () => {
+  it("knows thirteen ops, in the order describe lists them", () => {
     expect(OPS).toEqual([
       "describe",
       "list",
       "read",
       "references",
       "lint",
+      "test",
       "evaluate",
       "create",
       "replace",
