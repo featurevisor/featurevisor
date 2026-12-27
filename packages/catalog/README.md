@@ -26,7 +26,7 @@ npx featurevisor editor
 Where the project is in a Git repository, what was changed can be looked at and
 committed there as well, on the branch that is checked out or on a new one.
 Commits stay on your machine until you push them, which can be done there too,
-as can taking what others pushed and going on on another branch.
+as can pulling what others pushed and switching to another branch.
 
 This package contains the UI assets used by the CLI. See the documentation of
 the [Catalog](https://featurevisor.com/docs/catalog/), with static exports and

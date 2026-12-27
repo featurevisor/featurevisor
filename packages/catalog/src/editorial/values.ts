@@ -29,6 +29,8 @@ export const getOwn = <Each>(value: Record<string, Each>, key: string): Each | u
 export const isOrdered = (name: string | undefined, keys: string[]) =>
   name === "properties" || ((name === "mutate" || name === "variables") && areOrdered(keys));
 
+export const getText = (value: unknown) => (typeof value === "string" ? value : undefined);
+
 /** Whether two values say the same. The order of an object's keys says nothing, mostly. */
 export function equal(left: unknown, right: unknown, name?: string): boolean {
   if (left === right) return true;

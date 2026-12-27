@@ -470,6 +470,46 @@ export function useWhose(at: Path): string {
     .join("");
 }
 
+/** What somebody is typing over, and what was there before they began to */
+let typedOver: { id: string; before: unknown } | undefined;
+const typists = new Set<() => void>();
+
+function putTypedOver(next: typeof typedOver) {
+  typedOver = next;
+  typists.forEach((listener) => listener());
+}
+
+const useTextId = () => {
+  const locateAt = useLocate();
+  return (at: Path) => {
+    const { definition, path } = locateAt(at);
+    return `${idOf(definition)} ${toId(path)}`;
+  };
+};
+
+/** Has the page keep in place what somebody is typing over */
+export function useTypingOver(at: Path, isOpen: boolean) {
+  const [id, read] = [useTextId()(at), useRead()];
+  React.useLayoutEffect(() => {
+    if (!isOpen) return;
+    putTypedOver({ id, before: read(at) });
+    return () => putTypedOver(undefined);
+  }, [isOpen, id]);
+}
+
+export const useSettled: Editorial["useSettled"] = () => {
+  const getId = useTextId();
+  const now = React.useSyncExternalStore(
+    (listener) => {
+      typists.add(listener);
+      return () => typists.delete(listener);
+    },
+    () => typedOver,
+  );
+  return <Value,>(at: Path, value: Value) =>
+    now && now.id === getId(at) ? (now.before as Value) : value;
+};
+
 /** How many places are being written in with something half said there */
 let writing = 0;
 const writers = new Set<() => void>();

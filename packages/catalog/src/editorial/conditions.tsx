@@ -12,7 +12,7 @@ import { useComparedValues } from "../query/useComparedValues";
 import type { CatalogIndex } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { moveItem } from "./arrange";
-import { checkExpression, type Finding } from "./checkExpression";
+import { checkExpression, tellFinding, type Finding } from "./checkExpression";
 import {
   addTo,
   changeNode,
@@ -87,6 +87,8 @@ interface Project {
   inputs?: Inputs;
   /** What the project's conditions compare each attribute with already */
   values?: Record<string, unknown[]>;
+  /** The definition that they are of */
+  self?: { type: string; key: string };
 }
 
 /** What a schema's own conditions can read besides: the fields of the value it is about */
@@ -140,7 +142,7 @@ export function ConditionsControl(props: ConditionsPlace) {
   // Said in the words of whoever wrote it, and not at all while they are still at it
   const unfinished =
     typeof field.value === "string"
-      ? checkExpression(field.value, { index, inputs }, settings)[0]?.message
+      ? tellFinding(checkExpression(field.value, { index, inputs }, settings)[0])
       : isFinished(readConditions(field.value, {}))
         ? undefined
         : "What to compare it with is not said yet.";
@@ -218,13 +220,13 @@ export function ConditionsEditor(props: {
   setAhead?: (isAhead: boolean) => void;
 }) {
   const { field, everyone, subject } = props;
-  const { setKey } = useShown();
+  const { setKey, detail: self } = useShown();
   const { index } = useCatalogIndex(setKey);
   const read = useReader(field.definition.set);
   const { config, inputs, settings } = useConditionSettings(props.at);
   const [view] = useConditionView();
   const values = useComparedValues(true, config?.environments || [], setKey);
-  const project = { index, read, inputs, values, disallowed: config?.disallowOperators };
+  const project = { index, read, inputs, values, self, disallowed: config?.disallowOperators };
   const write = (value: unknown, step?: string) =>
     field.set(value ?? (everyone ? "*" : undefined), step);
   // How it was written to begin with, whatever it has become since
@@ -241,7 +243,7 @@ export function ConditionsEditor(props: {
           data-problem=""
           className="min-w-0 py-1.5 text-danger [overflow-wrap:anywhere]"
         >
-          <Message>{finding.message}</Message>
+          <Message>{tellFinding(finding)!}</Message>
           {finding.fix && (
             <>
               {" Did you mean "}
@@ -523,7 +525,7 @@ function AddCondition(props: {
     <div className={props.className}>
       <Picker
         label="Find an attribute, segment or feature"
-        options={getSubjects(props.project.index, props.project.inputs)}
+        options={listSubjects(props.project)}
         onChoose={props.onAdd}
         initiallyOpen={props.initiallyOpen}
         className="-ml-1.5 inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-faint outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent aria-expanded:bg-raised aria-expanded:text-text pointer-coarse:h-10"
@@ -551,6 +553,15 @@ export function getAudiences(index: CatalogIndex | null): Option[] {
     segmentsFirst.set(subjects, audiences);
   }
   return audiences;
+}
+
+/** Everything that conditions of a definition can be about, which is not itself */
+function listSubjects({ index, inputs, self }: Project): Option[] {
+  const subjects = getSubjects(index, inputs);
+  const own = `${self?.type}:${self?.key}`;
+  return subjects.some(({ value }) => value === own)
+    ? subjects.filter(({ value }) => value !== own)
+    : subjects;
 }
 
 /** Everything a condition can be about, named by its kind and key */
@@ -737,7 +748,7 @@ function Row(props: { node: LeafNode; parts: Parts; isNested?: boolean }) {
       >
         <Picker
           label="Find an attribute, segment or feature"
-          options={getSubjects(project.index, project.inputs)}
+          options={listSubjects(project)}
           chosen={[`${subject.kind}:${subject.key}`]}
           onChoose={(next) => {
             if (next !== `${subject.kind}:${subject.key}`) put(getFirstCondition(next, project));
@@ -1028,9 +1039,7 @@ function OtherSide(props: { value: Value; project: Project; onChange: (value: Va
   return (
     <Picker
       label="Find what to compare it with"
-      options={getSubjects(project.index, project.inputs).filter(
-        ({ kind }) => kind !== "segment" && kind !== "feature",
-      )}
+      options={listSubjects(project).filter(({ kind }) => kind !== "segment" && kind !== "feature")}
       chosen={[`${kind}:${key}`]}
       initiallyOpen={!key}
       onChoose={(next) => {

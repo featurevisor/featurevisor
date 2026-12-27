@@ -1,5 +1,5 @@
 import type { CatalogIndex } from "../types";
-import { checkExpression } from "./checkExpression";
+import { checkExpression, tellFinding } from "./checkExpression";
 
 const index = {
   entities: {
@@ -29,6 +29,13 @@ test("what cannot be read is said first, at its place", () => {
   expect(others).toEqual([]);
   expect(finding.message).toBeTruthy();
   expect(finding.start).toBeGreaterThan(0);
+});
+
+test("what cannot be read is said with what to write instead", () => {
+  expect(tellFinding(check("account.plan is 'pro'")[0])).toMatch(
+    /^`is` is not an operator\. Write account\.plan == \.\.\./,
+  );
+  expect(tellFinding(undefined)).toBeUndefined();
 });
 
 test("a name that nothing has is said with the one that was likely meant", () => {

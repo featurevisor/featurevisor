@@ -5,7 +5,11 @@ import { askRepository, onWritten, readBranches } from "./client";
 import { createCommitting } from "./committing";
 import { drafts } from "./state";
 
-export const committing = createCommitting(askRepository, drafts.setNotice);
+export const committing = createCommitting(
+  askRepository,
+  drafts.setNotice,
+  () => drafts.getDrafted().length > 0,
+);
 
 export const useCommitting = () => React.useSyncExternalStore(committing.subscribe, committing.get);
 

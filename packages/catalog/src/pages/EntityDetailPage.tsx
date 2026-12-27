@@ -22,6 +22,7 @@ import {
   PageSkeleton,
   Tabs,
   getLead,
+  useLead,
 } from "../components/ui";
 import { DependencyMapFullView } from "../components/dependencyMap";
 import { DeprecatedDependencies, LifecycleBanner } from "../components/insights";
@@ -340,6 +341,16 @@ function WhoGetsThis(props: { type: "feature" | "variable"; entityKey: string; s
   );
 }
 
+/** What it is for, which is typed over where it stands */
+function Lead(props: { description: unknown }) {
+  const getLead = useLead();
+  return (
+    <Editable kind="text" at={["description"]} label="description" offer>
+      {getLead(["description"], props.description)}
+    </Editable>
+  );
+}
+
 function EntityDetailView() {
   const { entityPath, entityKey, setKey: encodedSetKey } = useParams();
   const setKey = encodedSetKey ? decodeRouteSegment(encodedSetKey) : undefined;
@@ -508,11 +519,7 @@ function EntityDetailView() {
           // Of a test, each of its assertions says what it is about instead
           detail.type === "test"
             ? lead
-            : (lead || isEditorial) && (
-                <Editable kind="text" at={["description"]} label="description" offer>
-                  {lead}
-                </Editable>
-              )
+            : (lead || isEditorial) && <Lead description={entity.description} />
         }
         description={<EntityByline detail={detail} setKey={setKey} />}
         actions={

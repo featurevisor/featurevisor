@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import type { Places } from "../editable";
+import { isMac } from "../platform";
 import { readVersion } from "./client";
 import { EditIcon } from "./icons";
 import { WITH_ROW_CLASS } from "./parts";
@@ -19,6 +20,7 @@ export function VersionControl({ commit }: Places["version"]) {
   if (!state || !file?.path) return null;
 
   async function goBack() {
+    const isUnsaved = Boolean(entry?.draft);
     setAsked(true);
     const { version, error } = await readVersion(commit, file!.path!).catch((reason) => ({
       version: undefined,
@@ -29,14 +31,20 @@ export function VersionControl({ commit }: Places["version"]) {
       drafts.setNotice({ text: error?.message || "It could not be read", tone: "danger" });
     } else if (!drafts.type(definition, version)) {
       drafts.setNotice({ text: "It says the same already" });
-    } else openAt(REVIEW);
+    } else {
+      openAt(REVIEW);
+      if (!isUnsaved) return;
+      drafts.setNotice({
+        text: `This took the place of what was not saved. ${isMac() ? "⌘Z" : "Ctrl Z"} brings that back.`,
+      });
+    }
   }
 
   return (
     <button
       type="button"
       aria-busy={isAsked}
-      data-tip="Shows what would change, before it is saved"
+      data-tip="As it was right after this. What came later goes, whoever did it."
       onClick={() => void goBack()}
       // Beside the time where there is little room, and before who did it where these line up
       className={`relative -order-1 -mx-1.5 inline-flex h-6 shrink-0 cursor-pointer items-baseline gap-1.5 rounded px-1.5 leading-6 text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent @max-xl:order-none pointer-coarse:before:absolute pointer-coarse:before:-inset-y-2 pointer-coarse:before:inset-x-0 ${WITH_ROW_CLASS}`}

@@ -187,6 +187,11 @@ export interface Editorial {
     key: string | null,
     setKey?: string,
   ) => { text?: string; change: (text: string) => void } | undefined;
+  /**
+   * Tells what was at a place before somebody began to type over it, for as long as they do, and
+   * otherwise what is there
+   */
+  useSettled: () => <Value>(at: Path, value: Value) => Value;
   /** What a query evaluates with once what is unsaved is saved, where anything is */
   useUnsaved: (environments: Array<string | null>, setKey?: string) => Unsaved | undefined;
 }
@@ -284,6 +289,13 @@ const onlyRuns: Editorial["useQueryDraft"] = () => undefined;
 /** The saved query that is open on the Query page, where what is typed there can be kept */
 export const useQueryDraft: Editorial["useQueryDraft"] = (key, setKey) =>
   (React.useContext(EditorialContext)?.useQueryDraft ?? onlyRuns)(key, setKey);
+
+const settled = <Value,>(_at: Path, value: Value) => value;
+const alwaysSettled: Editorial["useSettled"] = () => settled;
+
+/** For what goes by a text and has its field in it, which would be gone with what was typed */
+export const useSettled: Editorial["useSettled"] = () =>
+  (React.useContext(EditorialContext)?.useSettled ?? alwaysSettled)();
 
 const nothingUnsaved: Editorial["useUnsaved"] = () => undefined;
 

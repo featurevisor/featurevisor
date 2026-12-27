@@ -930,6 +930,32 @@ describe("something that is done at once", () => {
     }
   });
 
+  test("says how many comments a file loses that is written whole", async () => {
+    const project = createProject({ "feature:checkout": { rules: [everyone(10)] } });
+    const about = { feature: "checkout", file: "features/checkout.toml" };
+    const drafts = createDrafts({
+      storage: createStorage().storage,
+      async execute(request) {
+        const response = await project.execute(request);
+        const [last] = response.results.slice(-1) as Array<{ source?: string }>;
+        if (request.dryRun) {
+          const message = `${about.file} was written whole.`;
+          return { ...response, warnings: [{ code: "file_rewritten", message, ...about }] };
+        }
+        last.source = `# Asked for\n# by Sam\n${last.source} # Until May`;
+        return response;
+      },
+    });
+    drafts.watch(checkout);
+    await settle();
+    drafts.change(checkout, setPercentage(20));
+    await settle();
+    expect(drafts.get(checkout)!.check).toMatchObject({
+      lost: 3,
+      hints: [expect.stringMatching(/^This file is written anew, which removes 3 comments/)],
+    });
+  });
+
   test("can be taken back for as long as nothing else is done at once", async () => {
     const { drafts } = await open();
     const undo = jest.fn();
@@ -942,6 +968,15 @@ describe("something that is done at once", () => {
     drafts.setNotice({ text: "Saved", undo: jest.fn() });
     void drafts.getDone()!.undo!();
     expect(undo).toHaveBeenCalledTimes(1);
+    expect(drafts.getDone()).toBeUndefined();
+  });
+
+  test("takes back what was made only as it was made", async () => {
+    const { drafts } = await open();
+    drafts.setNotice({ text: "Created checkout", isApart: true, isNew: true, undo: jest.fn() });
+    drafts.setNotice(undefined);
+    expect(drafts.getDone()).toMatchObject({ text: "Created checkout", isLast: true });
+    drafts.change(checkout, setPercentage(20));
     expect(drafts.getDone()).toBeUndefined();
   });
 });

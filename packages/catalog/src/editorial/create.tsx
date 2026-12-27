@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Icon, KindIcon } from "../components/icons";
 import type { Command } from "../components/search";
 import { keepTabWithin } from "../components/tabOrder";
-import { BUTTON_CLASS, DIALOG_CLASS, OVERLAY_CLASS } from "../components/ui";
+import { BUTTON_CLASS, DIALOG_CLASS, Message, OVERLAY_CLASS } from "../components/ui";
 import { useCatalog } from "../context/CatalogContext";
 import type { Places } from "../editable";
 import { entityTypeToPath } from "../entityTypes";
@@ -18,6 +18,7 @@ import { CompositionInput, type Composition } from "./composition";
 import { useConditionView } from "../conditionView";
 import { ConditionTree } from "../components/trees";
 import { useSameSegment } from "./sameSegment";
+import { checkExpression, tellFinding } from "./checkExpression";
 import { getSubjects, startConditions, startTyped } from "./conditions";
 import { isExpression } from "./names";
 import { getRequiredMetadata } from "./metadataFields";
@@ -28,7 +29,7 @@ import {
   expectOtherwise,
   getFirstAssertion,
   getMissingAttributes,
-  oneOf,
+  oneOfTags,
   type Project,
 } from "./shapes";
 import { drafts, openAt, useConfig, useReader, useTargets } from "./state";
@@ -252,6 +253,11 @@ function Dialog(props: Wanted & { onClose: () => void }) {
           : subject
             ? startConditions(subject, index, { ...config, view })
             : undefined;
+  // What cannot be read would be left out of it, and that is everyone
+  const unread =
+    subject && isExpression(subject) && start && !start.isWhole
+      ? tellFinding(checkExpression(subject, { index }, { ...config })[0])
+      : undefined;
   const same = useSameSegment(start?.isWhole ? start.conditions : undefined, set);
   // A test goes by what it tests, where nobody says otherwise
   const name =
@@ -264,7 +270,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
   const isTarget = type === "target";
   const tagSchema =
     !from && (isTarget || (isSelectable(type) && targets && goesByTags(targets)))
-      ? oneOf(config?.tags)
+      ? oneOfTags(config?.tags)
       : undefined;
   // Where there is one tag to have, everything has it
   const tags = !tagSchema
@@ -318,7 +324,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     setTried(true);
     if (isSaving) return;
     if (!name) return focus("Key");
-    if (unsaid.length > 0) return goTo(getUnsaid().find(isNeeded));
+    if (unread || unsaid.length > 0) return goTo(getUnsaid().find(isNeeded));
     setSaving(true);
     // One that is only begun expects what is so, rather than fail before anything is said in it
     const isBegun = type === "test" && !from && !props.value;
@@ -347,6 +353,9 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     const files = response.changes.flatMap(({ file }) => file ?? []);
     drafts.setNotice({
       text: `Created ${joinWords(files) || name}`,
+      isWritten: true,
+      isApart: true,
+      isNew: true,
       undo: async () => {
         const made = [refer(definition), ...missing.map((attribute) => ({ attribute }))];
         const gone = made.map((each) => ({ op: "delete", ...each })) as Instruction[];
@@ -371,7 +380,8 @@ function Dialog(props: Wanted & { onClose: () => void }) {
   const focus = (label: string) =>
     formRef.current?.querySelector<HTMLElement>(`[aria-label=${label}]`)?.focus();
 
-  const isNeeded = (row: HTMLElement) => row.dataset.unsaid === "needed";
+  const isUnread = (row: HTMLElement) => row.dataset.unsaid === "unread";
+  const isNeeded = (row: HTMLElement) => row.dataset.unsaid === "needed" || isUnread(row);
   const getUnsaid = () => [
     ...(formRef.current?.querySelectorAll<HTMLElement>("[data-unsaid]") || []),
   ];
@@ -383,13 +393,16 @@ function Dialog(props: Wanted & { onClose: () => void }) {
   }
 
   /**
-   * Enter goes on to what is not said yet, once to each, and creates it from there. Once that was
-   * tried, what it needs comes first. After a choice it ends on the button instead, as nobody meant
-   * to be done by choosing.
+   * Enter goes on to what is not said yet, once to each, and creates it from there. What cannot be
+   * read comes first, and once that was tried what it needs. After a choice it ends on the button
+   * instead, as nobody meant to be done by choosing.
    */
   function goOn(isChoice = false) {
     const rows = getUnsaid();
-    const next = (isTried && rows.find(isNeeded)) || rows.find((row) => !passed.current.has(row));
+    const next =
+      rows.find(isUnread) ||
+      (isTried && rows.find(isNeeded)) ||
+      rows.find((row) => !passed.current.has(row));
     if (!next) {
       if (isChoice) formRef.current?.querySelector<HTMLElement>("[type=submit]")?.focus();
       else void create();
@@ -428,15 +441,17 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     return "";
   }
 
-  const shown = isTried
-    ? !name
-      ? "It needs a key."
-      : unsaid.length > 0
-        ? `It needs ${unsaid.join(" and ")}, which this project requires.`
-        : isScenario && !from && !firstCheck
-          ? "It needs something to check."
-          : problems[0]?.message
-    : problems.find((problem) => !isAboutMissing(problem))?.message;
+  const shown = unread
+    ? unread
+    : isTried
+      ? !name
+        ? "It needs a key."
+        : unsaid.length > 0
+          ? `It needs ${unsaid.join(" and ")}, which this project requires.`
+          : isScenario && !from && !firstCheck
+            ? "It needs something to check."
+            : problems[0]?.message
+      : problems.find((problem) => !isAboutMissing(problem))?.message;
 
   return (
     <div role="dialog" aria-modal="true" aria-label={`New ${noun}`} className={OVERLAY_CLASS}>
@@ -603,10 +618,12 @@ function Dialog(props: Wanted & { onClose: () => void }) {
             </Ask>
           )}
           {!from && type === "segment" && props.conditions === undefined && (
-            <Ask label="Who" isUnsaid={!asked.subject}>
+            <Ask label="Who" isUnsaid={!asked.subject} isUnread={unread !== undefined}>
               <Picker
                 label="Who is in it?"
                 options={getSubjects(index)}
+                // One that cannot be read is gone on with as it was typed
+                typed={unread && asked.subject}
                 create={(typed) => (isExpression(typed) ? `Where ${typed}` : undefined)}
                 chosen={asked.subject ? [asked.subject] : []}
                 onChoose={(subject) => {
@@ -670,7 +687,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
               shown ? "text-danger" : "text-faint"
             }`}
           >
-            {shown ??
+            {(shown && <Message>{shown}</Message>) ||
               (same ? (
                 <>
                   <span className="font-mono text-muted">{same}</span> has the same conditions
@@ -718,7 +735,8 @@ const PLACEHOLDERS: Record<string, string> = {
 };
 
 const CHOICE_CLASS = `${INLINE_BUTTON_CLASS} font-mono text-xs leading-6`;
-const QUIET_CLASS =
+/** What there is to do beside the one thing that is mostly done */
+export const QUIET_CLASS =
   "h-8 cursor-pointer rounded-md px-3 text-ui font-medium text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent";
 export const PRIMARY_CLASS =
   "pressable inline-flex h-8 cursor-pointer items-center gap-2 rounded-md bg-primary px-3 text-ui font-medium text-white outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-elevated disabled:opacity-60 dark:text-slate-950";
@@ -729,13 +747,16 @@ function Ask(props: {
   isUnsaid?: boolean;
   /** It cannot be created without */
   isNeeded?: boolean;
+  /** Something was said, and it cannot be read */
+  isUnread?: boolean;
   /** Enter where it was typed in, or in a list once enough was chosen from it */
   onDone?: (isChoice: boolean) => void;
   children: React.ReactNode;
 }) {
+  const unsaid = !props.isUnsaid ? undefined : props.isNeeded ? "needed" : "";
   return (
     <div
-      data-unsaid={props.isUnsaid ? (props.isNeeded ? "needed" : "") : undefined}
+      data-unsaid={props.isUnread ? "unread" : unsaid}
       onKeyDown={(event) => {
         if (event.key !== "Enter" || event.metaKey || event.ctrlKey) return;
         const { target } = event;

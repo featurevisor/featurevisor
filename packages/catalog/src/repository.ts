@@ -34,6 +34,8 @@ export interface RepositoryState {
   branch?: string;
   /** The last commit. A new repository has none. */
   head?: string;
+  /** What that says in its first line, for as long as it can be taken back */
+  last?: string;
   /** Where the branch is pushed to, in a repository that has such a place */
   remote?: {
     name: string;
@@ -44,6 +46,8 @@ export interface RepositoryState {
      * Nothing where none has the branch.
      */
     from?: string;
+    /** It was there and is not any more, which is what becomes of most once they are merged */
+    isGone?: boolean;
     /** How many commits it has that are not there */
     unpushed: number;
     /** What the latest of them say in their first line, as a push takes all of them along */
@@ -121,7 +125,10 @@ export interface RepositoryRequest {
    * one that is done `quietly`, so it asks nobody for a password either, and gives up soon.
    */
   fetch?: { quietly?: boolean };
-  /** Takes back what was done here, by the `undo` that was answered for it */
+  /**
+   * Takes back what was done here, by the `undo` that was answered for it, or the last commit by its
+   * hash, for as long as no remote has it
+   */
   undo?: string;
   /** Ends what was asked for by this id, such as where a hook waits for something */
   stop?: string;
@@ -142,6 +149,8 @@ export interface RepositoryResponse {
   pulled?: number;
   /** What to ask for to take back what was done */
   undo?: string;
+  /** What the commit said that was taken back, for the one that comes in its place */
+  message?: string;
   /** What there is to know of how it was done, such as that a hook changed a file on the way */
   note?: string;
   error?: {

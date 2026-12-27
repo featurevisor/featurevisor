@@ -11,7 +11,7 @@ import type {
 
 import { Editable, useDraft, useEditorial, type Path } from "../editable";
 import { AssertionContent, getAssertionElementId, TestPermalink } from "./assertions";
-import { Badge, EmptyState, EntityKey, LabelValueBadge, MarkdownContent, getLead } from "./ui";
+import { Badge, EmptyState, EntityKey, LabelValueBadge, MarkdownContent, useLead } from "./ui";
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import { TestReferences, hasReferences } from "./testNavigation";
 import type { CatalogEntityType, EntityDetail, TestReportResult } from "../types";
@@ -306,6 +306,7 @@ function withUnfilled(test: Test, cases: ExpandedTestAssertion[]): ExpandedTestA
 function TestSpec(props: TestSpecProps) {
   const testKey = props.test.key || `test-${props.index + 1}`;
   const isEditorial = useEditorial();
+  const getLead = useLead();
   const assertions = isEditorial
     ? withUnfilled(props.test, expandTestAssertions(props.test))
     : expandTestAssertions(props.test);
@@ -426,7 +427,7 @@ function TestSpec(props: TestSpecProps) {
     const isToldAbove = Boolean(authored?.matrix) && inName.length === 0;
     const description = isToldAbove ? undefined : assertion.description;
     // A one line description is what the case is called, a longer one follows the name
-    const lead = getLead(description);
+    const lead = getLead([...at, "description"], description);
     const summary = getAssertionSummary(props.test, assertion, authored as Record<string, unknown>);
     // What it is called is changed where it stands, once there is more of it than its name
     const isNamed =
@@ -581,8 +582,8 @@ function TestSpec(props: TestSpecProps) {
     if (!matrix) return null;
     // One that is filled in is read in each case
     const isTold = isEditorial || !isFilledIn(description);
-    const lead = getLead(description);
     const text = { kind: "text", at: [...at, "description"], label: "description" } as const;
+    const lead = getLead(text.at, description);
     return (
       <>
         {isTold && (

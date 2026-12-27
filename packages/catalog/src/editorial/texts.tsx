@@ -26,6 +26,7 @@ import {
   useLocate,
   useOpened,
   useShown,
+  useTypingOver,
   useWhose,
 } from "./state";
 import { useExpecting } from "./testsOf";
@@ -109,6 +110,7 @@ function WordsControl(props: Places["text"] & { children?: React.ReactNode }) {
   useOpened(at, (hint) => setOpen(hint === "all" ? "all" : true));
   const isInNew = React.useContext(NewContext);
   const back = useKeyboardBack(open !== false);
+  useTypingOver(at, open !== false);
 
   if (open !== false) {
     // Its place says what it waits for, which is only wrong once it is left with nothing in it

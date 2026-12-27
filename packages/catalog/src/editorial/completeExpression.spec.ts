@@ -51,6 +51,16 @@ describe("completing an expression", () => {
     expect(accept("ntry|")).toBe("country ");
   });
 
+  test("leaves out the definition that it is a part of, which cannot depend on itself", () => {
+    const of = (type: string, key: string) =>
+      completeExpression("", 0, { index, read, self: { type, key } })!.items.map(
+        ({ label }) => label,
+      );
+    expect(of("segment", "netherlands")).not.toContain("netherlands");
+    expect(of("feature", "netherlands")).toContain("netherlands");
+    expect(of("feature", "checkout")).not.toContain("feature('");
+  });
+
   test("offers another condition after `and`, whatever stands before it", () => {
     expect(offer("country == 'nl' and ntry|")).toEqual(["country"]);
     expect(offer("netherlands and |")).toContain("age");

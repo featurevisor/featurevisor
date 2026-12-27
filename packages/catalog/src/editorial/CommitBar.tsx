@@ -7,7 +7,7 @@ import { BranchMenu, Failed, NextStep, StopButton, useFailure } from "./branch";
 import { PRIMARY_CLASS } from "./create";
 import { keepSelected } from "./parts";
 import { committing, useCommitting } from "./repository";
-import { Aloud, LEAVE, Said, tellNotice, useIsSlow, useNoticeTime } from "./SaveBar";
+import { Aloud, LEAVE, Said, tellNotice, useBarHeight, useIsSlow, useNoticeTime } from "./SaveBar";
 import { drafts, useNotice } from "./state";
 import { MOST_LETTERS } from "./suggest";
 import { plural } from "./values";
@@ -53,6 +53,7 @@ export function CommitBar() {
   const barRef = React.useRef<HTMLElement | null>(null);
   const bodyRef = React.useRef<HTMLTextAreaElement | null>(null);
   useNoticeTime(barRef);
+  useBarHeight(barRef, present);
 
   React.useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -156,6 +157,7 @@ export function CommitBar() {
                     type="button"
                     aria-busy={isCommitting}
                     disabled={chosen.length === 0 || !subject.trim()}
+                    data-tip={chosen.length === 0 ? "Choose what goes in first" : undefined}
                     onClick={() => void committing.commit()}
                     className={`${PRIMARY_CLASS} shrink-0 pointer-coarse:h-10`}
                   >

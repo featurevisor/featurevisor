@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { InstructionIssue } from "@featurevisor/types";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Icon } from "../components/icons";
 import { EditIcon } from "./icons";
 import { usePresence } from "../components/presence";
@@ -14,7 +14,7 @@ import { queryHref } from "../query/link";
 import { whoGetsThisQuery } from "../query/report";
 import { definitionOf, idOf, type Definition } from "./client";
 import { useOffer } from "./commands";
-import { PRIMARY_CLASS } from "./create";
+import { PRIMARY_CLASS, QUIET_CLASS } from "./create";
 import { Diff, tellPath } from "./diff";
 import type { Entry, Notice, Problem } from "./drafts";
 import type { Conflict } from "./merge";
@@ -22,7 +22,8 @@ import { settle, usePressElsewhere } from "./parts";
 import { createPatch, fromPointer } from "./patch";
 import { findMark, getTabOf, goToMark, waitForMark } from "./problems";
 import { getRoot } from "./references";
-import { getRoute } from "./routes";
+import { useCommitting } from "./repository";
+import { CHANGES_ROUTE, getRoute } from "./routes";
 import { Elsewhere, Failures, getUsers, MOST_USERS, Reach, Told, Way, WAY_CLASS } from "./told";
 import {
   drafts,
@@ -34,7 +35,7 @@ import {
   useNotice,
   useOpened,
 } from "./state";
-import { equal, identityOf, isObject, plural, withoutName } from "./values";
+import { equal, identityOf, isObject, plural, withoutName, type Value } from "./values";
 
 /** How long it says what was done, which is how long it can be taken back from there */
 const NOTICE_TIME = 7000;
@@ -53,12 +54,18 @@ const SAY_AFTER = 700;
  */
 export function countChanges({ draft }: Entry) {
   if (!draft) return 0;
-  const base = draft.text?.value ?? draft.base.value;
-  const all = createPatch(base, draft.value);
+  const { base, text, value } = draft;
+  if (!text) return count(base.value, value);
+  // Of one that was typed, or went back to a version, a comment may be all that is another one
+  return Math.max(1, count(base.value, text.value)) + count(text.value, value);
+}
+
+function count(base: Value, value: Value) {
+  const all = createPatch(base, value);
   const varied = all.flatMap(({ path }) => path.match(/^(.*)\/matrix(?=\/|$)/)?.[1] ?? []);
   const isFilledIn = ({ path }: (typeof all)[number]) =>
     varied.some((owner) => path.startsWith(`${owner}/`)) &&
-    [draft.value, base].some((each) => String(find(each, path)).includes("${{"));
+    [value, base].some((each) => String(find(each, path)).includes("${{"));
   const patch = all.filter((each) => !isFilledIn(each));
   const isTold = (one: string, op: string) =>
     patch.some((each) => each.op === op && getTold(each.path) === one);
@@ -88,7 +95,7 @@ export function countChanges({ draft }: Entry) {
     from.forEach((index) => delete left[index]);
     return true;
   });
-  return places.size - arrived.length + (draft.text ? 1 : 0);
+  return places.size - arrived.length;
 }
 
 const toItems = (value: unknown) => (Array.isArray(value) ? value : [value]).filter(isObject);
@@ -175,9 +182,20 @@ export function useNoticeTime(barRef: React.RefObject<HTMLElement | null>) {
   }, [notice]);
 }
 
-function takeBack({ undo }: Notice) {
-  drafts.setNotice(undefined);
-  void undo?.();
+/** Says how high a bar is, for what stands above it to do so whatever is in it */
+export function useBarHeight(barRef: React.RefObject<HTMLElement | null>, isPresent: boolean) {
+  React.useEffect(() => {
+    if (!isPresent || !barRef.current) return;
+    const { style } = document.documentElement;
+    const observer = new ResizeObserver(([{ target }]) =>
+      style.setProperty("--bar-height", `${(target as HTMLElement).offsetHeight}px`),
+    );
+    observer.observe(barRef.current);
+    return () => {
+      observer.disconnect();
+      style.removeProperty("--bar-height");
+    };
+  }, [isPresent]);
 }
 
 /**
@@ -206,6 +224,7 @@ export function SaveBar() {
   const firstProblem = problems[0] || elsewhere[0];
   const failures = entries.flatMap((entry) => entry.lastCheck?.failures || []);
   const hints = isWriting ? [] : entries.flatMap((entry) => entry.lastCheck?.hints || []);
+  const lost = entries.reduce((total, entry) => total + (entry.lastCheck?.lost ?? 0), 0);
   const conflicting = entries.find((entry) => entry.conflicts);
   const changes = entries.reduce((total, entry) => total + countChanges(entry), 0);
   const isFragile = useIsFragile();
@@ -217,6 +236,7 @@ export function SaveBar() {
   }, [entries.length]);
 
   useNoticeTime(barRef);
+  useBarHeight(barRef, present);
   // Something else changed since, so what was done is not what the bar is about any more
   React.useEffect(() => {
     if (changes > 0 && notice && !isPressing(notice)) drafts.setNotice(undefined);
@@ -253,7 +273,7 @@ export function SaveBar() {
         // Also with nothing unsaved, as what was saved or discarded can be gone back from
         if (event.shiftKey) return drafts.redo(getOpened());
         const done = drafts.getDone();
-        if (done?.isLast) takeBack(done);
+        if (done?.isLast) drafts.takeBack(done);
         else drafts.undo(getOpened());
       }
     }
@@ -314,7 +334,7 @@ export function SaveBar() {
       ...about,
       label: `Undo “${done.text}”`,
       icon: { kind: "history" },
-      run: () => takeBack(done),
+      run: () => drafts.takeBack(done),
     },
     steps.forth && {
       ...about,
@@ -335,9 +355,11 @@ export function SaveBar() {
       ? plural(problems.length + getUsers(elsewhere).length, "problem")
       : failures.length > 0
         ? `${plural(countSpecs(failures), "test")} would fail`
-        : hints.length > 0
-          ? plural(hints.length, "warning")
-          : "",
+        : lost > 0
+          ? `Removes ${plural(lost, "comment")}`
+          : hints.length > 0
+            ? plural(hints.length, "warning")
+            : "",
   };
   const isSaying = entries.length === 0 || Boolean(notice && isPressing(notice));
   const aloud = isSaying
@@ -447,7 +469,7 @@ export function SaveBar() {
                       type="button"
                       disabled={saving}
                       onClick={() => drafts.cancel(definitions)}
-                      className="h-8 cursor-pointer rounded-md px-3 text-ui font-medium text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+                      className={QUIET_CLASS}
                     >
                       Cancel
                     </button>
@@ -519,9 +541,17 @@ export function tellNotice(notice: Notice | undefined) {
   return failing > 0 ? `${notice.text}, ${plural(failing, "test")} would fail` : notice.text;
 }
 
-/** What was just done, with a way back */
+/** The other half of a press on Save, which was there a moment ago and which some press twice */
+const isSecond = (event: React.MouseEvent) => event.detail > 1;
+
+/** What was just done, with a way back, and with the one to where it is committed */
 export function Said(props: { onDismiss: () => void }) {
   const notice = useNotice();
+  const { state } = useCommitting();
+  const isThere = useLocation().pathname === CHANGES_ROUTE;
+  // What was changed on another page is easily taken for saved along with this
+  const current = useCurrent();
+  const others = useDrafted().filter((entry) => !current.includes(entry));
   // What it said stays while it leaves
   const last = React.useRef(notice);
   if (notice) last.current = notice;
@@ -530,6 +560,9 @@ export function Said(props: { onDismiss: () => void }) {
   const { failures = [] } = said;
   const failing = countSpecs(failures.map(({ issue }) => issue));
   const isWarning = said.tone === "danger" || failing > 0;
+  // With a test that fails that comes first, and where it is committed there is no way to go
+  const canCommit =
+    said.isWritten && !isWarning && !isThere && state !== undefined && state.files.length > 0;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2.5 pl-1 text-ui text-text">
       <Icon
@@ -539,6 +572,15 @@ export function Said(props: { onDismiss: () => void }) {
         }`}
       />
       <span className="min-w-0 [overflow-wrap:anywhere]">{said.text}</span>
+      {said.isWritten && !isWarning && !isThere && others.length > 0 && (
+        <span className="shrink-0 text-xs max-sm:hidden">
+          <Way to={others[0].definition} isPlain>
+            {others.length === 1
+              ? `${others[0].definition.key} is not saved yet`
+              : `${others.length} others are not saved yet`}
+          </Way>
+        </span>
+      )}
       {failures.length > 0 && (
         <Way
           to={{ ...definitionOf(failures[0].issue)!, set: failures[0].set }}
@@ -550,17 +592,29 @@ export function Said(props: { onDismiss: () => void }) {
         </Way>
       )}
       {said.undo ? (
-        <button
-          type="button"
-          onClick={(event) => {
-            // Where Save was a moment ago, which some press twice
-            if (event.detail > 1) return;
-            takeBack(said);
-          }}
-          className={`${BUTTON_CLASS} ml-auto`}
-        >
-          Undo
-        </button>
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={(event) => {
+              if (!isSecond(event)) drafts.takeBack(said);
+            }}
+            className={canCommit ? QUIET_CLASS : BUTTON_CLASS}
+          >
+            Undo
+          </button>
+          {canCommit && (
+            <Link
+              to={CHANGES_ROUTE}
+              onClick={(event) => {
+                if (isSecond(event)) event.preventDefault();
+                else props.onDismiss();
+              }}
+              className={BUTTON_CLASS}
+            >
+              Commit
+            </Link>
+          )}
+        </span>
       ) : (
         <button
           type="button"

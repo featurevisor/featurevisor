@@ -20,8 +20,17 @@ import { joinWords } from "../environmentSets";
 import { getLastKey, isMac } from "../platform";
 import type { RepositoryState, UncommittedFile } from "../repository";
 import { useDocumentTitle } from "../useDocumentTitle";
-import { BRANCHES, BranchMenu, NextStep, StopButton, SyncButton } from "./branch";
-import { isBehindMain, nameMain } from "./committing";
+import {
+  BRANCHES,
+  BranchMenu,
+  nameRequest,
+  NextStep,
+  StopButton,
+  SyncButton,
+  UndoCommit,
+  useRequestUrl,
+} from "./branch";
+import { isBehindMain, isPushable, nameMain, nameRemote } from "./committing";
 import { definitionOf, execute, idOf, refer, type Definition } from "./client";
 import { useOffer } from "./commands";
 import { Diff, readDiff } from "./diff";
@@ -68,9 +77,11 @@ export function Uncommitted() {
   const { state } = useCommitting();
   const navigate = useNavigate();
   useRepository(useRevision());
-  const { files = [], branch, remote, main } = state ?? {};
+  const { files = [], branch, remote } = state ?? {};
   const { unpushed = 0, unpulled = 0 } = remote ?? {};
-  const from = remote?.from ?? remote?.name ?? main?.remote;
+  const from = state && nameRemote(state);
+  const requestUrl = useRequestUrl();
+  const { links } = useCatalog().manifest;
   const offer = (isOffered: boolean, label: string, icon: EditIconName, run: () => void) =>
     isOffered ? [{ label, icon: (props: object) => <EditIcon name={icon} {...props} />, run }] : [];
   // What is done to a branch is told where the branches are, so that is opened along with it
@@ -86,7 +97,7 @@ export function Uncommitted() {
       open("sync"),
     ),
     ...offer(
-      unpushed > 0 && unpulled === 0,
+      remote !== undefined && isPushable(remote),
       `Push ${plural(unpushed, "commit")} to ${remote?.name}`,
       "push",
       open("push"),
@@ -96,6 +107,12 @@ export function Uncommitted() {
       `Update ${branch} from ${state && nameMain(state)}`,
       "pull",
       open("update"),
+    ),
+    ...offer(requestUrl !== undefined, nameRequest(links), "branch", () =>
+      window.open(requestUrl, "_blank", "noreferrer"),
+    ),
+    ...offer(state?.last !== undefined, `Take back “${state?.last}”`, "undo", () =>
+      committing.undoLast(),
     ),
     ...offer(state !== undefined, "Switch branch, or make a new one", "branch", open()),
   ]);
@@ -451,21 +468,26 @@ function describeCommitted({ branch, remote }: RepositoryState) {
   if (branch === undefined) return "No branch is checked out. Choose one before you go on.";
   const tell = (count: number) => `${plural(count, "commit")} ${count === 1 ? "is" : "are"}`;
   if (remote && remote.unpulled > 0) {
-    return `${tell(remote.unpulled)} on ${remote.from} and not here yet.`;
+    const own = remote.unpushed > 0 ? `, and ${tell(remote.unpushed)} only here` : "";
+    return `${tell(remote.unpulled)} on ${remote.from} and not here yet${own}.`;
+  }
+  if (remote?.isGone) {
+    return `${remote.name} does not have ${branch} any more, as when it was merged there.`;
   }
   if (remote && remote.unpushed > 0) return `${tell(remote.unpushed)} not on ${remote.name} yet.`;
   return "What you save from here on goes on this branch.";
 }
 
 /** What a push takes along, which may be more than what was only just committed */
-function Unpushed({ state: { remote } }: { state: RepositoryState }) {
-  const { messages = [], unpushed = 0 } = remote ?? {};
-  if (messages.length === 0 || remote!.unpulled > 0) return null;
+function Unpushed({ state: { remote, last } }: { state: RepositoryState }) {
+  const { messages = last === undefined ? [] : [last], unpushed = 0 } = remote ?? {};
+  if (messages.length === 0 || remote?.unpulled || remote?.isGone) return null;
   return (
     <ul className="card mt-5 w-full max-w-md divide-y divide-border text-left text-ui leading-5 text-text">
       {messages.map((message, index) => (
-        <li key={index} className="px-4 py-2 [overflow-wrap:anywhere]">
-          {message}
+        <li key={index} className="flex gap-4 px-4 py-2">
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{message}</span>
+          {index === 0 && <UndoCommit className="self-start text-muted hover:text-text" />}
         </li>
       ))}
       {unpushed > messages.length && (
@@ -615,10 +637,9 @@ export function ChangesPage() {
       {state.others.length > 0 && (
         <p className="page-x pb-10 text-ui leading-5 text-muted [overflow-wrap:anywhere]">
           {state.others.length > 4 ? `${state.others.length} other files` : joinWords(state.others)}{" "}
-          changed too.{" "}
           {state.others.length === 1
-            ? "It is not a definition, so it is not committed from here."
-            : "They are not definitions, so they are not committed from here."}
+            ? "is not committed either. It is not a definition, so commit it with Git."
+            : "are not committed either. They are not definitions, so commit them with Git."}
         </p>
       )}
     </>

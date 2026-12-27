@@ -18,7 +18,7 @@ import {
   OverviewMetaPanel,
   OverviewMetaRow,
   OverviewSection,
-  getLead,
+  useLead,
 } from "../../components/ui";
 import { ConditionTree } from "../../components/trees";
 import { SchemaEmbedOverview, SchemaOverview } from "../../components/schemaFields";
@@ -61,6 +61,7 @@ import { DefaultValue, ValuesOverview } from "./values";
 
 export function OverviewTab() {
   const { detail, setKey } = useEntityDetail();
+  const getLead = useLead();
   const { manifest } = useCatalog();
   const isEditorial = useEditorial();
 
@@ -105,11 +106,12 @@ export function OverviewTab() {
         )}
 
       {/* Where there is none, the page's title has a way to write one */}
-      {!getLead(entity.description) && (Boolean(entity.description) || !isEditorial) && (
-        <Editable kind="text" at={["description"]} label="description" block>
-          <DescriptionField value={entity.description} showTopDivider={false} />
-        </Editable>
-      )}
+      {!getLead(["description"], entity.description) &&
+        (Boolean(entity.description) || !isEditorial) && (
+          <Editable kind="text" at={["description"]} label="description" block>
+            <DescriptionField value={entity.description} showTopDivider={false} />
+          </Editable>
+        )}
 
       {detail.type === "feature" && (
         <>

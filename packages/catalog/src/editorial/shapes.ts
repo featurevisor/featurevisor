@@ -22,6 +22,18 @@ export const STRING: Schema = { type: "string" };
 export const oneOf = (values: string[] | undefined): Schema | undefined =>
   values?.length ? { type: "string", enum: values } : undefined;
 
+/** What to say of one that is not there, as another cannot be made where it is asked for */
+export const NO_SUCH = {
+  tags: "None of the tags that the project’s config names",
+  owners: "None of the owners that the project’s config names",
+};
+
+/** One of the project's tags, which its config names all of */
+export const oneOfTags = (tags: string[] | undefined): Schema | undefined => {
+  const schema = oneOf(tags);
+  return schema && { ...schema, missing: NO_SUCH.tags };
+};
+
 export const keysOf = (index: CatalogIndex | null, type: keyof CatalogIndex["entities"]) =>
   (index?.entities[type] || []).filter(({ archived }) => !archived).map(({ key }) => key);
 
@@ -108,18 +120,22 @@ export function getEmbedSchema({ index, config }: Project, own: string): Schema 
 }
 
 /** A target has one tag or several, so the one goes along once there are more */
-export const joinTags = ({ tag, ...target }: Value): Value =>
-  tag === undefined || target.tags === undefined
-    ? { ...target, ...(tag !== undefined && { tag }) }
-    : {
-        ...target,
-        tags: Array.isArray(target.tags) ? [...new Set([tag, ...target.tags])] : target.tags,
-      };
+export function joinTags(target: Value): Value {
+  const { tag, tags } = target;
+  if (tag === undefined || tags === undefined) return target;
+  const joined = Array.isArray(tags) ? [...new Set([tag, ...tags])] : tags;
+  // Where the one stood, so that nothing beside it moves
+  return Object.fromEntries(
+    Object.entries(target)
+      .filter(([name]) => name !== "tags")
+      .map(([name, value]) => (name === "tag" ? ["tags", joined] : [name, value])),
+  );
+}
 
 /** What a target selects by, and what its datafiles are made for */
 export function getTargetSchema(project: Project, target: Value): Schema {
   const { index, config } = project;
-  const tags: Schema = { type: "array", items: oneOf(config?.tags) || STRING };
+  const tags: Schema = { type: "array", items: oneOfTags(config?.tags) || STRING };
   const list = (type: "feature" | "variable" | "schema"): Schema | undefined =>
     keysOf(index, type).length === 0
       ? undefined
@@ -136,7 +152,7 @@ export function getTargetSchema(project: Project, target: Value): Schema {
   return {
     type: "object",
     properties: compact({
-      tag: target.tag === undefined ? undefined : oneOf(config?.tags),
+      tag: target.tag === undefined ? undefined : oneOfTags(config?.tags),
       tags: isObject(target.tags)
         ? { type: "object", properties: { or: tags, and: tags } }
         : describe(tags, "what has any of these"),

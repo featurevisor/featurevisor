@@ -5,7 +5,7 @@ import * as path from "node:path";
 import type { UncommittedFile } from "@featurevisor/catalog";
 
 import type { Git } from "./git";
-import { NO_BRANCH, readCommit, refuse, type Outcome } from "./outcome";
+import { NO_BRANCH, readCommit, readLog, refuse, type Outcome } from "./outcome";
 import { readBlobs, unixLines, unreadable, type Repository } from "./read";
 import {
   findOther,
@@ -15,13 +15,11 @@ import {
   pickSame,
   putStaged,
   readStaged,
+  STILL_STAGED,
   toInput,
   unstage,
   type Staged,
 } from "./staged";
-
-/** Said where Git could not be told what is staged by now, as when somebody else is at work in it */
-const STILL_STAGED = "Git may still show it as staged the way it was before.";
 
 /** Every path that a commit is about, or that two trees have something else of */
 async function listPaths(git: Git, ...trees: string[]) {
@@ -78,7 +76,7 @@ async function isAsSeen(
 /** The commits of the branch since one of them, the oldest first */
 async function listSince(git: Git, base: string | undefined) {
   const range = base === undefined ? "HEAD" : `${base}..HEAD`;
-  const { output } = await git(["log", "--first-parent", "-z", "--format=%H %T %P", range]);
+  const { output } = await readLog(git, "--first-parent", "-z", "--format=%H %T %P", range);
   return listOf(output)
     .reverse()
     .map((record) => {
@@ -208,42 +206,51 @@ export async function commitFiles(
     return {
       committed,
       ...(notes.length > 0 && { note: notes.join(" ") }),
-      takeBack: { commit: committed, branch, staged: new Map([...before, ...byOthers]) },
+      takeBack: { commit: committed, staged: new Map([...before, ...byOthers]) },
     };
   } finally {
     for (const file of [index, `${index}.lock`]) fs.rmSync(file, { force: true });
   }
 }
 
-/** A commit that was made here, on which branch that was, and what was staged of all in it before */
+/** A commit that was made here, and what was staged of all in it before */
 export interface Committed {
   commit: string;
-  branch: string;
   staged: Staged;
 }
 
-/** Takes back the last commit, while it is only here. Its files stay as they are. */
+/**
+ * Takes back the last commit of the branch that is checked out, while it is only here. Its files stay
+ * as they are. Of one that was made elsewhere it is not known what was staged before it, so nothing
+ * of it is.
+ */
 export async function undoCommit(
   git: Git,
   { state, gitDirectory }: Repository,
-  { commit, branch, staged }: Committed,
+  { commit, staged }: Pick<Committed, "commit"> & Partial<Committed>,
 ): Promise<Outcome> {
-  if (state.blocked !== undefined) return refuse(state.blocked);
+  const { blocked, branch, head } = state;
+  if (blocked !== undefined) return refuse(blocked);
+  if (branch === undefined) return refuse(NO_BRANCH);
   const held = findOther(gitDirectory);
   if (held !== undefined) return refuse(`The commit stays, as ${held}.`);
-  if (state.branch !== branch) {
-    return refuse(`It was committed on ${branch}, which is not checked out any more, so it stays.`);
-  }
-  if (state.head !== commit) {
-    return refuse("There is a newer commit by now, so this one stays.");
-  }
+  if (head !== commit) return refuse("Another commit is the last one by now, so this one stays.");
   const pushed = await git(["for-each-ref", `--contains=${commit}`, "--count=1", "refs/remotes"]);
   if (!pushed.ok) throw unreadable("what is pushed", pushed);
   if (pushed.output.length > 0) {
     return refuse("It is pushed already, so it stays. Commit what puts it right.");
   }
-  const since = await listStagedApart(git, commit);
-  const parent = await readCommit(git, `${commit}^`);
+  if ((await readCommit(git, `${commit}^2`)) !== undefined) {
+    return refuse(
+      "It merges another branch, so it stays. Take it back with Git where that is meant.",
+    );
+  }
+  const [since, parent, files, { output: message }] = await Promise.all([
+    listStagedApart(git, commit),
+    readCommit(git, `${commit}^`),
+    listPaths(git, commit),
+    readLog(git, "-1", "--format=%B", commit),
+  ]);
   const name = `refs/heads/${branch}`;
   // Only while the branch still is at that commit, which Git sees to itself
   const back = await git(
@@ -252,6 +259,11 @@ export async function undoCommit(
   );
   if (!back.ok) return refuse("The commit could not be taken back.", back);
   // Its files would be staged now. What was staged of them since stays.
-  const { ok } = await putStaged(git, new Map([...staged].filter(([file]) => !since.has(file))));
-  return ok ? {} : { note: STILL_STAGED };
+  const isDone = staged
+    ? (await putStaged(git, new Map([...staged].filter(([file]) => !since.has(file))))).ok
+    : await unstage(
+        git,
+        files.filter((file) => !since.has(file)),
+      );
+  return { message: message.toString("utf8").trim(), ...(!isDone && { note: STILL_STAGED }) };
 }

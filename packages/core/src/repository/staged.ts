@@ -18,6 +18,9 @@ export type Staged = Map<string, string | undefined>;
 /** The paths that Git answers with where it is asked to end each with a zero */
 export const listOf = (output: Buffer) => output.toString("utf8").split("\0").filter(Boolean);
 
+/** Said where Git could not be told what is staged by now, as when somebody else is at work in it */
+export const STILL_STAGED = "Git may still show it as staged the way it was before.";
+
 /** A command line can only be so long, on Windows above all */
 const PATHS_AT_ONCE = 100;
 

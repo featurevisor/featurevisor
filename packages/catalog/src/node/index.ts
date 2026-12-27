@@ -1243,7 +1243,15 @@ function readCommitSubjects(rootDirectoryPath: string | undefined, commits: stri
   try {
     const output = childProcess.execFileSync(
       "git",
-      ["-C", rootDirectoryPath, "log", "--no-walk", "--stdin", "--format=%H%x1f%s"],
+      [
+        "-C",
+        rootDirectoryPath,
+        "log",
+        "--no-show-signature",
+        "--no-walk",
+        "--stdin",
+        "--format=%H%x1f%s",
+      ],
       { encoding: "utf8", input: commits.join("\n"), stdio: ["pipe", "pipe", "ignore"] },
     );
     const wanted = new Set(commits);

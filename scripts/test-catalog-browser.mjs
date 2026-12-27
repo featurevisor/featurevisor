@@ -2651,6 +2651,18 @@ async function runEditorial() {
     );
     await press("Escape");
 
+    // One with Markdown in it is a section of the page, though not while it is being typed
+    const isSection =
+      "[...document.querySelectorAll('h2')].some((each) => each.innerText === 'Description')";
+    await click(named("Edit description"));
+    await waitFor("document.activeElement.tagName === 'TEXTAREA'");
+    await evaluate("document.activeElement.select()");
+    for (const part of ["One ", "`page` ", "to pay"]) await type(part);
+    await waitFor("document.activeElement.value === 'One `page` to pay'", "Nothing is lost");
+    assert.equal(await evaluate(isSection), false, "It stays where it is typed");
+    await press("Enter");
+    await waitFor(isSection);
+
     // What was not saved is still there after loading again, on top of what others wrote
     await click(named("Edit description"));
     await waitFor("document.activeElement.tagName === 'TEXTAREA'");
@@ -2834,6 +2846,11 @@ async function runEditorial() {
     await waitFor("Boolean(document.querySelector('[role=alert]'))", "It says what is missing");
     await waitFor("document.activeElement === " + expression, "The caret stays where it was");
     assert.equal(read("features", "checkout.yml"), byCountry);
+    // On a page that is only just opened, where it is still to be opened to be put right
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+    await waitFor(save + " && Boolean(document.querySelector('main [data-problem]'))");
+    await evaluate(saveButton + ".click()");
+    await waitFor("document.activeElement === " + expression, "It opens where the problem is");
     await evaluate("document.activeElement.blur()");
     await clickText("button", "Cancel");
     await waitFor("!" + save);
@@ -2907,6 +2924,15 @@ async function runEditorial() {
     await type("Those of the club");
     await press("Enter");
     await waitFor("document.activeElement.ariaLabel === 'Who is in it?'");
+    // What cannot be read would have everybody be in it, so it is gone on with where it was typed
+    await type("member = true");
+    await press("Enter");
+    await waitFor(
+      has("does not compare. Use == to compare") +
+        " && document.activeElement.value === 'member = true'",
+    );
+    assert.equal(existsSync(file("segments", "members.yml")), false);
+    await evaluate("document.activeElement.select()");
     await type("member");
     await waitFor("document.querySelector('[role=option]')?.innerText.startsWith('member')");
     await press("Enter");
@@ -3525,6 +3551,8 @@ async function runEditorial() {
     await type("All there is");
     await press("Enter");
     await waitFor("location.hash === '#key=everything'", "It opens by its key");
+    // The button is gone, and one more Enter would follow whichever link was before the dialog
+    await waitFor("document.activeElement.id === 'main-content'", "The page has the keyboard");
     const saved = read("queries", "everything.yml");
     assert.match(saved, /query: \|\n {2}FROM features/);
     const editor = "document.querySelector('[aria-label=\"FQL query\"]')";
@@ -3637,6 +3665,17 @@ async function runEditorial() {
     await waitFor(has("Everything is committed"));
     assert.equal(git("status", "--porcelain"), "");
 
+    // As long as it is only here it is taken back later as well, with what it said
+    await cdp.send("Page.navigate", { url: origin + "/changes" });
+    await click(named("Take back “ABC-1: Reach more of them”"));
+    await waitFor(has("Took back “ABC-1: Reach more of them”") + " && " + has("2 uncommitted"));
+    assert.equal(git("rev-list", "--count", "HEAD"), "1");
+    assert.equal(await evaluate(message + ".value"), "ABC-1: Reach more of them");
+    await commit("Commit 2 files");
+    await waitFor(has("Everything is committed"));
+    assert.equal(git("log", "-1", "--pretty=%B"), "ABC-1: Reach more of them\n\nIt went well");
+    assert.equal(git("status", "--porcelain"), "");
+
     // Only then it goes anywhere else, and to a branch of the same name
     const there = (name) => git("--git-dir", remote, "rev-parse", name);
     assert.equal(there("main"), git("rev-parse", "main"));
@@ -3697,9 +3736,17 @@ async function runEditorial() {
     await click("[role=dialog] " + named("Update"));
     await waitFor(has("Pulled 1 commit from main"));
     assert.equal(git("rev-parse", "HEAD"), there("main"));
-    await type("main");
-    await press("Enter");
-    await waitFor(has("Switched to main"));
+
+    // Once it is merged and nobody has it any more, there is only the main one to go on from, which
+    // is brought up to what was merged there
+    git("branch", "--quiet", "--force", "main", "main~1");
+    git("--git-dir", remote, "branch", "--quiet", "--delete", "--force", "samwise/look-again");
+    await click("[role=dialog] " + named("Sync"));
+    await waitFor(has("Gone from origin") + " && " + has("All of it is on main"));
+    await clickText("button", "Switch to main");
+    await waitFor(has("Switched to main, and pulled 1 commit from origin"));
+    assert.equal(git("rev-parse", "main"), there("main"));
+    await waitFor("!document.querySelector('[role=dialog]')");
 
     // What keeps it from being done is told right there, on whichever page
     writeFileSync(file("features", "checkout.yml"), written);
@@ -3725,8 +3772,10 @@ async function runEditorial() {
     assert.equal(read("features", "checkout.yml"), committed);
     await evaluate(saveButton + ".click()");
     await until(async () => read("features", "checkout.yml") === written, "As it was at first");
+    // From there it is one press to where it is committed
+    await clickText("a", "Commit");
+    await waitFor("location.pathname === '/changes' && " + has("percentage: 10"));
     writeFileSync(file("features", "checkout.yml"), committed);
-    await cdp.send("Page.navigate", { url: origin + "/changes" });
 
     // What nobody wants to commit is put back, unless they do after all
     const edited = committed.replace("percentage: 20", "percentage: 30");

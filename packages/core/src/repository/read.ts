@@ -14,7 +14,9 @@ import { hashText } from "../instructions/hash";
 import { placeOf } from "../instructions/place";
 import { unifiedDiff } from "../rewrite/diff";
 import type { Git, GitAnswer } from "./git";
+import { readLog } from "./outcome";
 import { readRemotes } from "./remote";
+import { listOf } from "./staged";
 
 /** What the repository has, along with what it takes to commit it */
 export interface Repository {
@@ -274,6 +276,23 @@ export const getDefinitionDirectories = (config: ProjectConfig): string[] =>
     ? [config.setsDirectoryPath]
     : KINDS.map((kind) => config[`${plural(kind)}DirectoryPath` as keyof ProjectConfig] as string);
 
+/**
+ * What the last commit says, where it can be taken back: no remote has it, and it goes on from one
+ * other. More than one are merged by it, and without any there would be nothing to go back to. One
+ * that changed more than the project is left alone, as nobody would see here what comes back of it.
+ */
+async function readLast(git: Git, prefix: string): Promise<string | undefined> {
+  const { output } = await readLog(
+    git,
+    ...["-1", "-z", "--name-only", "--no-renames", "--format=%P%n%s"],
+    ...["HEAD", "--not", "--remotes"],
+  );
+  const [about, ...files] = listOf(output);
+  const [parents, message] = (about ?? "").split("\n");
+  const isOwn = files.every((file) => file.trimStart().startsWith(prefix));
+  return /^\S+$/.test(parents) && isOwn ? message : undefined;
+}
+
 /** Other requests have their turn after each few files */
 const FILES_AT_ONCE = 20;
 
@@ -349,9 +368,10 @@ export async function readRepository(
     )
     .map(toProject);
 
-  const [blobs, remotes] = await Promise.all([
+  const [blobs, remotes, last] = await Promise.all([
     readBlobs(git, [...new Set([...changed.values()].flatMap(({ blob }) => blob ?? []))]),
     readRemotes(git, branch, head),
+    branch === undefined || head === undefined ? undefined : readLast(git, prefix),
   ]);
   const askedAt = readAskedAt(gitDirectory);
   const found: Found[] = [];
@@ -456,6 +476,7 @@ export async function readRepository(
     state: {
       ...(branch !== undefined && { branch }),
       ...(head !== undefined && { head }),
+      ...(last !== undefined && blocked === undefined && { last }),
       ...remotes,
       ...(askedAt !== undefined && { askedAt }),
       ...(blocked !== undefined && { blocked }),

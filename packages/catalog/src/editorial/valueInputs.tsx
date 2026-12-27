@@ -29,7 +29,7 @@ import {
   type Schema,
 } from "./schemas";
 import { SortableWord } from "./sortable";
-import { changeAt, equal, getOwn, readLoose, writeLoose } from "./values";
+import { changeAt, equal, getOwn, getText, readLoose, writeLoose } from "./values";
 
 type Focus = boolean | number | "all";
 
@@ -162,6 +162,7 @@ export function ChoiceInput(props: {
       onChoose={(text) =>
         props.onChange(texts.includes(text) ? choices[texts.indexOf(text)] : text)
       }
+      missing={getText(props.schema?.missing)}
       create={props.schema?.isOpen ? (typed) => `Use ${typed}` : undefined}
       initiallyOpen={Boolean(props.autoFocus) && value === undefined}
       className={`${INLINE_BUTTON_CLASS} ${
@@ -538,7 +539,8 @@ export function PlainList(props: {
         <Picker
           several
           label={adder}
-          tip={adder}
+          // With nothing in it yet, it says in words what an icon does beside what is there
+          tip={items.length > 0 ? adder : undefined}
           options={offered.map((choice) => ({ value: String(choice) }))}
           chosen={texts}
           onChoose={(text) => {
@@ -550,11 +552,16 @@ export function PlainList(props: {
                 : [...items, value],
             );
           }}
+          missing={getText((schema as Schema | undefined)?.missing)}
           create={choices ? undefined : (typed) => `Add ${typed}`}
           initiallyOpen={Boolean(props.autoFocus) && items.length === 0}
-          className={`${ICON_BUTTON_CLASS} ${adderClass}`}
+          className={
+            items.length > 0
+              ? `${ICON_BUTTON_CLASS} ${adderClass}`
+              : `${INLINE_BUTTON_CLASS} text-xs leading-[inherit] text-faint`
+          }
         >
-          <Icon name="plus" className="h-3.5 w-3.5" />
+          {items.length > 0 ? <Icon name="plus" className="h-3.5 w-3.5" /> : "choose"}
         </Picker>
       ) : (
         <span

@@ -1,5 +1,6 @@
 import { prefersStill } from "../platform";
 import type { Definition } from "./client";
+import { findFirst } from "./parts";
 import { fromPointer } from "./patch";
 import { identityOf, type Path } from "./values";
 
@@ -67,14 +68,16 @@ export async function waitForMark(find: () => HTMLElement | undefined) {
   return undefined;
 }
 
-/** Brings what is marked into view, and to whoever cannot see it */
+/** Brings what is marked into view, with the keyboard where it can be put right */
 export function goToMark(mark: HTMLElement | undefined) {
   mark?.scrollIntoView({ block: "center", behavior: prefersStill() ? "instant" : "smooth" });
+  const place = mark?.parentElement;
+  // Where it is read, it is changed only once that is open
+  const opener =
+    place?.matches("[data-area]") && place.querySelector<HTMLElement>(":scope > button");
   // In a file's source, a press brings the caret to it
   if (mark instanceof HTMLButtonElement) mark.click();
-  else
-    mark?.parentElement?.querySelector<HTMLElement>("button, input, textarea, [tabindex]")?.focus({
-      preventScroll: true,
-    });
+  else if (opener) opener.click();
+  else if (place) findFirst(place)?.focus({ preventScroll: true });
   return Boolean(mark);
 }

@@ -78,12 +78,7 @@
 
 /* Why the project cannot be read is told in a corner that the bar reaches into, so it goes above */
 body:has(.save-bar) .project-error {
-  bottom: 5rem;
-}
-
-/* The one that commits has a message in it as well */
-body:has([data-commits]) .project-error {
-  bottom: 10.5rem;
+  bottom: calc(var(--bar-height, 3rem) + 2rem);
 }
 
 /* Whatever gets the keyboard is scrolled clear of it */

@@ -21,6 +21,7 @@ import {
   drafts,
   openAt,
   useChange,
+  useNotice,
   useCurrentFile,
   useField,
   useFiles,
@@ -87,6 +88,7 @@ export function KeyControl(props: { children?: React.ReactNode }) {
     drafts.setNotice({
       text: `Renamed to ${typed}${others(count - 1)}`,
       isApart: true,
+      isWritten: true,
       undo: async () => {
         if (!(await undo())) return;
         renamed.forEach((file, index) => drafts.forget(file)(files[index]));
@@ -165,6 +167,7 @@ function DefinitionActions({ entity }: { entity: Value }) {
     drafts.setNotice({
       text: `Archived ${detail.key}, and deleted ${plural(specs.length, "test")}`,
       isApart: true,
+      isWritten: true,
       undo,
     });
   }
@@ -176,6 +179,7 @@ function DefinitionActions({ entity }: { entity: Value }) {
     drafts.setNotice({
       text: `Deleted ${detail.key}${others(count - 1)}`,
       isApart: true,
+      isWritten: true,
       undo:
         undo &&
         (async () => {
@@ -278,6 +282,10 @@ function DefinitionActions({ entity }: { entity: Value }) {
     ].flatMap((action) => (action ? toCommands(action, detail) : [])),
   ]);
 
+  // What was renamed or made is told for a moment only, which this has it drawn after
+  useNotice();
+  const done = drafts.getDone();
+
   return (
     <span ref={anchor} className="inline-flex">
       <ActionMenu
@@ -286,11 +294,11 @@ function DefinitionActions({ entity }: { entity: Value }) {
         actions={[
           // What was saved can be gone back from as well, when no bar has it any more
           !entry?.draft &&
-            drafts.getSteps(files).back && {
+            (done?.isLast || drafts.getSteps(files).back) && {
               label: "Undo the last change",
-              detail: "Shows it before anything is saved",
+              detail: done?.isLast ? done.text : "Shows it before anything is saved",
               keys: isMac() ? "⌘Z" : "Ctrl Z",
-              run: () => drafts.undo(files),
+              run: () => (done?.isLast ? drafts.takeBack(done) : drafts.undo(files)),
             },
           ...actions,
         ]}

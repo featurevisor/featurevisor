@@ -5,12 +5,14 @@ import type {
   InstructionIssue,
   InstructionsRequest,
   InstructionsResponse,
+  LintInstructionResult,
 } from "@featurevisor/types";
 
 import { getCatalogBasePath } from "../basePath";
 import type { RepositoryBranch, RepositoryRequest, RepositoryResponse } from "../repository";
 import { EDITORIAL_MARK, PROJECT_HEADER } from "../served";
 import { inPlainWords } from "./plainWords";
+import { isObject } from "./values";
 
 /** A definition, in the set it is in where the project has sets */
 export interface Definition {
@@ -51,6 +53,9 @@ export function onWritten(listener: Listener) {
   return () => void listeners.delete(listener);
 }
 
+const isOfLint = (result: unknown): result is LintInstructionResult =>
+  isObject(result) && Array.isArray(result.errors);
+
 /** Runs instructions on the server this page came from */
 export const execute: Execute = async (request) => {
   const response = await ask<InstructionsResponse>(
@@ -66,8 +71,14 @@ export const execute: Execute = async (request) => {
     const files = response.changes.flatMap(({ file }) => file ?? []);
     listeners.forEach((listener) => listener(files));
   }
-  const { errors, ...rest } = response;
-  return { ...rest, errors: pickFirsts(errors).map(inPlainWords) };
+  return {
+    ...response,
+    errors: pickFirsts(response.errors).map(inPlainWords),
+    // In the same words, as what is wrong is told from what was before by what is said of it
+    results: response.results.map((result) =>
+      isOfLint(result) ? { ...result, errors: result.errors.map(inPlainWords) } : result,
+    ),
+  };
 };
 
 /**

@@ -55,7 +55,15 @@ export interface Names {
   inputs?: Record<string, Schema>;
   /** What the project's conditions compare each attribute with already */
   values?: Record<string, unknown[]>;
+  /** The definition that the conditions are of, which cannot depend on itself */
+  self?: { type: string; key: string };
 }
+
+/** Whether something is there to go by, for conditions of its own or of others */
+export const isOffered =
+  (type: string, self: Names["self"]) =>
+  ({ key, archived }: { key: string; archived?: boolean }) =>
+    !archived && !(self?.type === type && self.key === key);
 
 /** What an expression reads at a place, by its attribute or variable, or one of a feature's */
 function getSubject(text: string, { read, inputs }: Names): Schema | undefined {
@@ -203,7 +211,7 @@ export function completeExpression(
   const properties = path.length > 0 ? listProperties(read("attribute", parent), read) : [];
   // Each by its own name only when there is one to go by, or there is no end to them
   const calls = (["feature", "variable"] as const).flatMap((kind): CompletionItem[] => {
-    const all = entities[kind].filter(({ archived }) => !archived);
+    const all = entities[kind].filter(isOffered(kind, project.self));
     if (all.length === 0) return [];
     const detail = kind === "feature" ? "whether a feature is on" : "a global variable";
     const start = `${kind}('`;
@@ -262,17 +270,15 @@ export function completeExpression(
             isPart: !COMPARES.test(after),
           }),
         ),
-      ...entities.segment
-        .filter(({ archived }) => !archived)
-        .map(
-          ({ key, description }): CompletionItem => ({
-            label: key,
-            insert: key,
-            detail: description,
-            kind: "feature",
-            icon: "segment",
-          }),
-        ),
+      ...entities.segment.filter(isOffered("segment", project.self)).map(
+        ({ key, description }): CompletionItem => ({
+          label: key,
+          insert: key,
+          detail: description,
+          kind: "feature",
+          icon: "segment",
+        }),
+      ),
       ...calls,
       {
         label: "not",

@@ -22,7 +22,7 @@ import {
 import { merge, type Conflict, type Side } from "./merge";
 import { mergeLines } from "./mergeLines";
 import { createPatch } from "./patch";
-import { equal, isObject, type Value } from "./values";
+import { equal, isObject, plural, type Value } from "./values";
 
 /** A definition's file, as it was read */
 export interface DefinitionFile {
@@ -66,6 +66,8 @@ export interface Check {
   failures: InstructionIssue[];
   /** What it means for users that is easily missed, such as that all of them are bucketed again */
   hints: string[];
+  /** How many comments of the file would go, as with a parser that knows nothing of them */
+  lost?: number;
   /** The file's change, as Git would show it */
   diff: string;
   /** The file it would leave */
@@ -161,10 +163,14 @@ function withBreaksOf(source: string, typed: string) {
 export interface Notice {
   text: string;
   tone?: "danger";
+  /** Files were written, which are to be committed next */
+  isWritten?: boolean;
   /** The tests that fail now that it is saved */
   failures?: Array<{ issue: InstructionIssue; set?: string }>;
   /** Of what was done at once, which is said before drafts until one of them is changed again */
   isApart?: boolean;
+  /** It is gone once undone, so only for as long as nothing more was said of it */
+  isNew?: boolean;
   undo?: () => Promise<unknown> | void;
 }
 
@@ -222,6 +228,8 @@ export const PLAIN_HINTS = ["rule_added_above"];
 
 /** What becomes of a file as it is changed that nobody asked for, such as of its comments */
 const FILE_WARNINGS = ["file_rewritten", "alias_written_out"];
+
+const countComments = (source = "") => source.match(/(^|\s)(#|\/\/)/gm)?.length ?? 0;
 
 /** How long after the last change it is looked at */
 const CHECK_DELAY = 250;
@@ -368,6 +376,7 @@ export function createDrafts(options: {
   /** What is remembered of a definition when it changes, after which there is nothing to redo */
   function remember(entry: Entry, step?: string, order = ++steps): Partial<Entry> {
     if (notice?.isApart) notice = undefined;
+    if (done?.notice.isNew) done = undefined;
     const id = idOf(entry.definition);
     const now = Date.now();
     const isSame =
@@ -668,6 +677,13 @@ export function createDrafts(options: {
       const draft = entry.draft!;
       const result = response.results[changes.length + index] as ReadResult | undefined;
       const change = response.changes.find((each) => isAbout(each, definition));
+      const warnings = response.warnings.filter(
+        (issue) => FILE_WARNINGS.includes(issue.code) && isAbout(issue, definition),
+      );
+      const isRewritten = warnings.some(({ code }) => code === "file_rewritten");
+      const lost = isRewritten
+        ? countComments(entry.file?.source) - countComments(result?.source)
+        : 0;
       const checked: Check = {
         ...sortIssues(errors, definition, group),
         // Told once, with the first of them
@@ -675,13 +691,16 @@ export function createDrafts(options: {
         ...(index === 0 && needs.length > 0 && { needs }),
         hints: [
           ...(change?.hints || []).filter(({ code }) => !PLAIN_HINTS.includes(code)),
-          ...response.warnings.filter(
-            (issue) => FILE_WARNINGS.includes(issue.code) && isAbout(issue, definition),
-          ),
+          ...warnings,
           // Its path is right above, wherever this is read
-        ].map(({ message, file }: Pick<InstructionIssue, "message" | "file">) =>
-          file && message.startsWith(file) ? `This file${message.slice(file.length)}` : message,
+        ].map(({ code, message, file }: Pick<InstructionIssue, "code" | "message" | "file">) =>
+          code === "file_rewritten" && lost > 0
+            ? `This file is written anew, which removes ${plural(lost, "comment")}. Change it in Source to keep them.`
+            : file && message.startsWith(file)
+              ? `This file${message.slice(file.length)}`
+              : message,
         ),
+        ...(lost > 0 && { lost }),
         diff: change?.diff || "",
         ...(result?.source !== undefined && {
           text: { source: result.source, value: result.value as Value },
@@ -845,6 +864,10 @@ export function createDrafts(options: {
      * It is the last thing that was done at all while nothing was changed since.
      */
     getDone: () => done && { ...done.notice, isLast: done.at === steps },
+    takeBack({ undo }: Notice) {
+      setNotice(undefined);
+      void undo?.();
+    },
 
     /** Keeps a definition up to date for as long as a page shows it */
     watch(definition: Definition) {
@@ -1275,6 +1298,7 @@ export function createDrafts(options: {
     const why = problem ?? (left.length > 0 ? `Not ${tellKeys(left)}` : undefined);
     const said: Notice = {
       ...(why ? { text: `${text}. ${why}`, tone: "danger" } : { text }),
+      isWritten: true,
       failures,
       undo: async () => {
         // What was changed after the click stays

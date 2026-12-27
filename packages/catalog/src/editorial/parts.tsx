@@ -605,14 +605,17 @@ export function OptionList(props: {
             <div key={option.value} aria-selected={isChosen} {...optionProps(index + first)}>
               {option.kind && <KindIcon kind={option.kind} className="h-3.5 w-3.5 text-faint" />}
               {option.icon && <EditIcon name={option.icon} className="h-3.5 w-3.5 text-faint" />}
-              {/* What it says of itself gives way to its name, down to nothing */}
+              {/* What it says of itself gives way to its name, down to nothing, and a name is told
+                  from the others by any part of it */}
               <span
-                className={`max-w-full shrink-0 truncate leading-5 ${option.icon || option.inWords ? "" : "font-mono text-xs"}`}
+                className={`min-w-0 leading-5 [overflow-wrap:anywhere] ${option.icon || option.inWords ? "" : "font-mono text-xs !leading-5"}`}
               >
                 {option.label ?? option.value}
               </span>
               {option.detail && (
-                <span className="min-w-0 truncate text-xs text-faint">{option.detail}</span>
+                <span className="min-w-0 shrink-[999] truncate text-xs text-faint">
+                  {option.detail}
+                </span>
               )}
               {option.kind && <span className="sr-only">{option.kind}</span>}
               {option.aside && (
@@ -1020,7 +1023,7 @@ export function bringIntoView(element: Element, last = element) {
 }
 
 /** The first value there is in it, before its names and what arranges it */
-const findFirst = (element: Element) =>
+export const findFirst = (element: Element) =>
   element.querySelector<HTMLElement>(SAYS_VALUE) ??
   element.querySelector<HTMLElement>(
     "button:not([data-put-back]):not([data-grip]), input, textarea, [tabindex='0']",

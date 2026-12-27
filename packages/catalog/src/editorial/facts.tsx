@@ -25,6 +25,7 @@ import {
 import { getMetadataFields, getOwnerSchema } from "./metadataFields";
 import { getChoices, getFirstValue, type Schema } from "./schemas";
 import { getDisabledActions } from "./settings";
+import { NO_SUCH } from "./shapes";
 import { getLimitActions } from "./structureParts";
 import {
   openAt,
@@ -135,8 +136,8 @@ export function FactsControl(props: { children?: React.ReactNode }) {
         label: "Root conditions",
         detail:
           detail.type === "feature"
-            ? "Without which nobody gets it, whatever its rules say"
-            : "Without which none of its overrides are looked at",
+            ? "What it needs before any rule counts, such as another feature"
+            : "What it needs before any override counts, such as a feature",
         run: () => {
           change(["conditions"], () => "*");
           openAt(["conditions"]);
@@ -361,9 +362,11 @@ export function FactControl({ name, label, children }: Places["fact"] & React.Pr
         options={options}
         chosen={wantsSeveral ? [...names, SEVERAL] : names}
         missing={
-          name === "tags" || (name === "owner" && namedOwners)
-            ? `None of the ${name === "tags" ? "tags" : "owners"} that the project’s config names`
-            : undefined
+          name === "tags"
+            ? NO_SUCH.tags
+            : name === "owner" && namedOwners
+              ? NO_SUCH.owners
+              : undefined
         }
         onChoose={toggle}
         create={

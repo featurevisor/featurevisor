@@ -30,7 +30,7 @@ export interface Committing {
   subject?: string;
   body: string;
   /** What is being done, one thing at a time. An update is a pull of the main branch. */
-  busy?: "commit" | "discard" | "branch" | "push" | "pull" | "update";
+  busy?: "commit" | "discard" | "undo" | "branch" | "push" | "pull" | "update";
   error?: Failure;
   /** Whether the remotes are asked what there is, which is in the way of nothing */
   isLooking: boolean;
@@ -53,6 +53,10 @@ type Source = Pick<NonNullable<RepositoryState["main"]>, "remote" | "branch">;
 export const nameMain = ({ branch, main }: RepositoryState) =>
   main && (main.branch === branch ? `${main.remote}/${main.branch}` : main.branch);
 
+/** The remote that what others do comes from, or that they would push to */
+export const nameRemote = ({ remote, main }: RepositoryState) =>
+  remote?.from ?? remote?.name ?? main?.remote;
+
 /** Whether what is new on the main branch is missing here. The own one of its remote is pulled. */
 export const isBehindMain = ({ branch, main, remote }: RepositoryState) =>
   main !== undefined &&
@@ -60,13 +64,20 @@ export const isBehindMain = ({ branch, main, remote }: RepositoryState) =>
   branch !== undefined &&
   !(main.branch === branch && main.remote === remote?.from);
 
+/** Whether the remote would take what is only here, and does not have the branch gone from it */
+export const isPushable = ({
+  unpushed,
+  unpulled,
+  isGone,
+}: NonNullable<RepositoryState["remote"]>) => unpushed > 0 && unpulled === 0 && !isGone;
+
 type Ask = (request?: RepositoryRequest) => Promise<RepositoryResponse>;
 type Say = (notice: Notice | undefined) => void;
 
 const NOBODY = "The editor’s server does not answer. Is it still running?";
 
 /** How long after the remotes were asked they are not asked again by itself */
-const LOOKED_LATELY = 60_000;
+const LOOKED_LATELY = 15_000;
 
 /** What tells one state of the repository from another, whatever others did on a remote */
 const identify = (state: RepositoryState | undefined) =>
@@ -82,6 +93,8 @@ const identify = (state: RepositoryState | undefined) =>
 export function createCommitting(
   ask: Ask,
   say: Say,
+  /** Whether something was changed here that is in no file yet */
+  hasUnsaved: () => boolean = () => false,
   /** Tells what this page asks for from what others do */
   visit = Math.random().toString(36).slice(2),
 ) {
@@ -97,6 +110,8 @@ export function createCommitting(
    * whatever there is goes in, and from then on nothing does by itself that is not like that.
    */
   let seen: Map<string, string> | undefined;
+  /** The files of a commit that was taken back, as long as its message is what is there of one */
+  let returned: string[] | undefined;
   /** Files that were written from here, or by a hook of this commit, which is known of them */
   const own = new Set<string>();
   /** What is asked for right now, as the server is told to stop it */
@@ -126,6 +141,8 @@ export function createCommitting(
     const files = state?.files.map(({ file }) => file) ?? [];
     // With nothing left of what was looked at, whatever comes is for another commit
     if (files.length === 0) seen = undefined;
+    const isOver = returned && !returned.some((file) => files.includes(file));
+    if (isOver) returned = undefined;
     const isNew = new Set<string>();
     for (const { file, hash } of state?.files ?? []) {
       if (!seen || seen.get(file) === hash) continue;
@@ -156,6 +173,8 @@ export function createCommitting(
         ),
       ),
       arrived: isNew,
+      // It said what is gone by now
+      ...(isOver && { subject: undefined, body: "" }),
     });
   }
 
@@ -215,7 +234,7 @@ export function createCommitting(
   /** It waits for whatever is being done, as its button is gone by the time that is over */
   async function takeBack(request: RepositoryRequest, then?: () => void) {
     while (now.busy) await nextChange();
-    const { error } = await act(request.branch ? "branch" : "commit", request);
+    const { error } = await act(request.branch ? "branch" : "undo", request);
     if (error) sayError(error.message);
     else then?.();
   }
@@ -224,13 +243,20 @@ export function createCommitting(
   async function pull(busy: "pull" | "update", { remote, branch }: Source, from: string) {
     const { error, pulled = 0, undo } = await actAndTell(busy, { pull: { remote, branch } });
     if (error) return false;
+    const { state } = now;
+    // Which is one press further, and not what was asked for
+    const isBehind = busy === "pull" && state && isBehindMain(state);
     say(
       pulled > 0
         ? {
             text: `Pulled ${plural(pulled, "commit")} from ${from}`,
             undo: () => takeBack({ undo }),
           }
-        : { text: `Nothing new on ${from}` },
+        : {
+            text: isBehind
+              ? `Nothing new on ${from}/${branch}, but ${plural(state.main!.missing, "commit")} on ${nameMain(state)}`
+              : `Nothing new on ${from}`,
+          },
     );
     return true;
   }
@@ -278,6 +304,7 @@ export function createCommitting(
 
     type(text: Partial<Pick<Committing, "subject" | "body">>) {
       begin();
+      returned = undefined;
       put(text);
     },
     /** Somebody is looking at what there is */
@@ -309,7 +336,7 @@ export function createCommitting(
         },
       });
       if (!committed) return false;
-      seen = undefined;
+      seen = returned = undefined;
       put({ subject: undefined, body: "", arrived: new Set() });
       say({
         text: withNote(
@@ -324,6 +351,33 @@ export function createCommitting(
             put({ subject: typed, body, left, arrived: new Set() });
           }),
       });
+      return true;
+    },
+
+    /**
+     * Takes back the last commit, whoever made it and however long ago, as long as it is only here.
+     * What it said is there again, unless something else was typed by now.
+     */
+    async undoLast() {
+      const { state, subject: typed, body } = now;
+      if (now.busy || !state?.head || state.last === undefined) return false;
+      // Its files are no news to whoever has them back
+      const [before, had] = [seen, state.files.map(({ file }) => file)];
+      seen = undefined;
+      const { error, message = state.last, note } = await actAndTell("undo", { undo: state.head });
+      if (error) {
+        seen = before;
+        return false;
+      }
+      begin();
+      const [subject, ...why] = message.split("\n");
+      if (returned || (typed === undefined && !body.trim())) {
+        const files = now.state?.files.map(({ file }) => file) ?? [];
+        const back = files.filter((file) => !had.includes(file));
+        returned = back.length > 0 ? back : files;
+        put({ subject, body: why.join("\n").trim() });
+      }
+      say({ text: withNote(`Took back “${subject}”`, note), isWritten: true });
       return true;
     },
 
@@ -347,17 +401,49 @@ export function createCommitting(
 
     /** Goes on on another branch with whatever is not committed */
     async switchTo(name: string, how: { isNew?: boolean; from?: Source; remote?: string } = {}) {
-      const before = now.state?.branch;
+      const { branch: before, remote } = now.state ?? {};
       if (now.busy || name === before) return false;
       const { error } = await actAndTell("branch", { branch: { name, ...how } });
       if (error) return false;
       const isNew = how.isNew || how.from;
       const isMade = isNew || how.remote !== undefined;
+      const notes = [
+        // They would be found on none of the pages from now on
+        !how.isNew &&
+          remote &&
+          !remote.isGone &&
+          remote.unpushed > 0 &&
+          `${plural(remote.unpushed, "commit")} on ${before} ${remote.unpushed === 1 ? "is" : "are"} not pushed yet`,
+        !how.isNew && hasUnsaved() && "What is not saved came along",
+      ].filter(Boolean);
       say({
-        text: `Switched to ${isNew ? "the new branch " : ""}${name}`,
+        text: withNote(
+          `Switched to ${isNew ? "the new branch " : ""}${name}`,
+          notes.length > 0 ? notes.join(". ") : undefined,
+        ),
         ...(before !== undefined && {
           undo: () => takeBack({ branch: { name: before, ...(isMade && { remove: name }) } }),
         }),
+      });
+      return true;
+    },
+
+    /** Leaves a branch that is done with for the main one, as that is by now */
+    async goToMain(remote?: string) {
+      const { branch: before, main } = now.state ?? {};
+      if (!main || !(await store.switchTo(main.branch, { remote }))) return false;
+      const { from, unpulled = 0 } = now.state?.remote ?? {};
+      if (from === undefined || unpulled === 0) return true;
+      const pulling = { pull: { remote: from, branch: main.branch } };
+      const { error, pulled = 0, undo } = await actAndTell("pull", pulling);
+      if (error) return false;
+      say({
+        text: `Switched to ${main.branch}, and pulled ${plural(pulled, "commit")} from ${from}`,
+        undo: () =>
+          takeBack(
+            { undo },
+            before === undefined ? undefined : () => takeBack({ branch: { name: before } }),
+          ),
       });
       return true;
     },
@@ -377,10 +463,13 @@ export function createCommitting(
      */
     async sync() {
       const { branch, remote, main } = now.state ?? {};
-      const name = remote?.from ?? remote?.name ?? main?.remote;
+      const name = now.state && nameRemote(now.state);
       if (now.busy || name === undefined) return false;
       if (branch !== undefined && remote?.from !== undefined) {
-        return pull("pull", { remote: name, branch }, name);
+        const isDone = await pull("pull", { remote: name, branch }, name);
+        // Which only asked that one, and in a fork the main branch is somewhere else
+        if (isDone && main && main.remote !== name) void store.look(true);
+        return isDone;
       }
       const { error } = await actAndTell("pull", { fetch: {} });
       if (error) return false;
@@ -399,17 +488,18 @@ export function createCommitting(
      * Asks the remotes what there is by now, for whoever looks at where the branch stands. It
      * changes nothing here, and nobody waits for it.
      */
-    async look() {
+    async look(isWanted = false) {
       const { state, isLooking, busy } = now;
       if (isLooking || busy || !(state?.remote ?? state?.main)) return;
       const last = Math.max(Date.parse(state?.askedAt ?? "") || 0, lookedAt);
-      if (Date.now() - last < LOOKED_LATELY) return;
+      if (!isWanted && Date.now() - last < LOOKED_LATELY) return;
       lookedAt = Date.now();
       put({ isLooking: true });
       const { error } = await ask({ fetch: { quietly: true } }).catch(
         (): RepositoryResponse => ({}),
       );
-      if (!error) await store.refresh();
+      // Where one of them does not answer, another may have
+      await store.refresh();
       put({ isLooking: false, ...(error && { unreachable: error }) });
     },
 

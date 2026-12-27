@@ -621,6 +621,7 @@ export class FilesystemAdapter extends Adapter {
           "-c",
           "core.quotepath=false",
           "log",
+          "--no-show-signature",
           "--name-only",
           "--no-renames",
           "--pretty=format:%h|%an|%aI",
@@ -852,6 +853,8 @@ export class FilesystemAdapter extends Adapter {
         "git",
         [
           "log",
+          // Which some have Git do by itself, and would be read as commits
+          "--no-show-signature",
           // With the ids of files, which take Git no longer than their names alone
           "--raw",
           "--no-renames",
@@ -1136,6 +1139,7 @@ export class FilesystemAdapter extends Adapter {
         "-c",
         "core.quotepath=false",
         "show",
+        "--no-show-signature",
         "--no-renames",
         "--relative",
         commitHash,

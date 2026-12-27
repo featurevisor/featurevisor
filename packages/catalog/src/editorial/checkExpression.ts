@@ -9,11 +9,17 @@ export interface Finding {
   start: number;
   end: number;
   message: string;
+  /** What to write instead, where it cannot be read */
+  hint?: string;
   /** What was likely meant, to stand there instead */
   fix?: { name: string; text: string };
   /** What could be made for it to mean something, where nothing is called anything like it */
   missing?: { type: CatalogEntityType; key: string };
 }
+
+/** What is wrong, and what to write instead where that is known */
+export const tellFinding = (finding?: Pick<Finding, "message" | "hint">) =>
+  finding && [finding.message, finding.hint].filter(Boolean).join(" ");
 
 /** The first thing wrong with how an expression is written, or else each name that nothing has */
 export function checkExpression(
@@ -24,10 +30,11 @@ export function checkExpression(
   if (!source.trim() || source === "*") return [];
   const { errors } = compile(source, options);
   if (errors.length > 0) {
-    return errors.map(({ start, end, message }) => ({
+    return errors.map(({ start, end, message, hint }) => ({
       start: start.offset,
       end: end.offset,
       message,
+      ...(hint ? { hint } : {}),
     }));
   }
   return findUnknown(source, names);

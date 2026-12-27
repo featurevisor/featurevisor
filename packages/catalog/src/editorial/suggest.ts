@@ -210,8 +210,8 @@ export function suggestMessage(files: UncommittedFile[]): string {
 /** A name for a branch as Git takes it, of whatever is typed for one. Nothing where none is left. */
 export function toBranchName(typed: string): string | undefined {
   const name = typed
-    // What Git has a meaning for, and what cannot be seen
-    .replace(/[\s~^:?*[\]\\\p{Cc}]+|@\{|\.{2,}/gu, "-")
+    // What Git or a shell has a meaning for, and what cannot be seen
+    .replace(/(?:@\{|[\s~^:?*[\]\\\p{Cc}(){}<>|&;$!`'"])+|\.{2,}/gu, "-")
     .split("/")
     .map((part) => part.replace(/^[-.]+|(\.lock|[-.])+$/g, ""))
     .filter(Boolean)

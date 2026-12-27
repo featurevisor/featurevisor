@@ -27,7 +27,7 @@ import { CHANGES_ROUTE } from "./routes";
 import { AddControl, EnvironmentControl, RowControl } from "./rows";
 import { SaveBar, useAskBefore } from "./SaveBar";
 import { SourceControl } from "./source";
-import { ConfigProvider, drafts, ShownDefinition, useDraft } from "./state";
+import { ConfigProvider, drafts, ShownDefinition, useDraft, useSettled } from "./state";
 import { StructureControl } from "./structure";
 import { NameControl, TextControl } from "./texts";
 import { Recent, UnsavedIn } from "./Unsaved";
@@ -79,6 +79,7 @@ export const editorial: Editorial = {
   useDraft,
   useQueryDraft,
   useUnsaved,
+  useSettled,
   getCommands,
   getShortcuts,
   controls: {

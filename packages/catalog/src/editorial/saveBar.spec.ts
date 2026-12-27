@@ -2,7 +2,7 @@ import { countChanges } from "./SaveBar";
 import type { Entry } from "./drafts";
 import type { Value } from "./values";
 
-jest.mock("./state", () => ({}));
+jest.mock("./state", () => ({ drafts: {} }));
 
 const toEntry = (before: Value, after: Value) =>
   ({ draft: { base: { value: before }, value: after } }) as unknown as Entry;
@@ -34,6 +34,17 @@ describe("what the bar counts", () => {
     const maximum = { limits: { minimum: 1, maximum: 5 }, note: "", steps: ["address", "review"] };
     const differs = override({ mutate: { "limits.maximum": 5, steps: ["address"] } });
     expect(countChanges(toEntry(override({ value: maximum }), differs))).toBe(1);
+  });
+
+  it("counts what a text that was typed changed, or a version that it went back to", () => {
+    const rule = (percentage: number, title = "Hi") => ({ title, rules: [{ percentage }] });
+    const typed = (before: Value, text: Value, after = text) =>
+      ({ draft: { base: { value: before }, text: { value: text }, value: after } }) as never;
+    expect(countChanges(typed(rule(5), rule(10)))).toBe(1);
+    expect(countChanges(typed(rule(5), rule(10, "Yo")))).toBe(2);
+    expect(countChanges(typed(rule(5), rule(10), rule(10, "Yo")))).toBe(2);
+    // Only a comment, or nothing that is known of it yet
+    expect(countChanges(typed(rule(5), rule(5)))).toBe(1);
   });
 
   it("counts each that was moved, added or taken out where they have no names", () => {

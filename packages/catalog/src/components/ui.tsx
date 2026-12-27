@@ -2,6 +2,7 @@ import * as React from "react";
 import { NavLink, Link, useLocation, useMatch, useResolvedPath } from "react-router-dom";
 
 import { useOptionalCatalog } from "../context/CatalogContext";
+import { useSettled, type Path } from "../editable";
 import { onDemand, useOnDemand } from "../onDemand";
 import { Breakable } from "./breaks";
 import { JsonText } from "./json";
@@ -281,6 +282,17 @@ export function getLead(description: unknown): string | undefined {
   if (typeof description !== "string") return undefined;
   const text = description.trim();
   return text && text.length <= 200 && !/[\n`*_[\]<>#|]|https?:/.test(text) ? text : undefined;
+}
+
+/** The same by where it is written, as one that is typed over stays where it is until that is done */
+export function useLead() {
+  const settle = useSettled();
+  return (at: Path, description: unknown): string | undefined => {
+    const before = settle(at, description);
+    if (before === description) return getLead(description);
+    const isLead = !before || getLead(before) !== undefined;
+    return isLead && typeof description === "string" ? description : undefined;
+  };
 }
 
 /** A description's first line without its Markdown, for a row or a table with one line to give it */

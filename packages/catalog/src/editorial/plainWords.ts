@@ -12,7 +12,19 @@ const TYPES: Record<string, string> = {
 };
 const typeOf = (type: string) => TYPES[type] ?? type;
 
+/** What depends on what until it is back where it began, as in `segment "a" -> segment "a"` */
+function tellCircle(chain: string) {
+  const [first, ...rest] = chain.split(" -> ").map((each) => {
+    const [, name, variable] = /^\w+ "([^"]+)"(?: variable "([^"]+)")?/.exec(each) || [, each];
+    return variable ? `${name}.${variable}` : name;
+  });
+  return rest.length < 2
+    ? `${first} cannot depend on itself.`
+    : `This goes in a circle: ${first} depends on ${rest.join(", which depends on ")}.`;
+}
+
 const WORDS: Array<[RegExp, (...found: string[]) => string]> = [
+  [/^circular dependency found: (.+)$/, tellCircle],
   [/^Too small: expected \w+ to have >=1 \w+$/, () => "It cannot be empty."],
   [/^Too small: .* >=(\S+) (\w+)$/, (least, unit) => `It needs at least ${least} ${unit}.`],
   [/^Too big: .* <=(\S+) (\w+)$/, (most, unit) => `It takes at most ${most} ${unit}.`],
@@ -50,5 +62,7 @@ export function inPlainWords(issue: InstructionIssue): InstructionIssue {
     const found = said.exec(issue.message);
     if (found) return { ...issue, message: tell(...found.slice(1)) };
   }
-  return issue;
+  // What to do about it belongs to it, which a terminal has on a line of its own
+  const { hint, ...rest } = issue;
+  return hint ? { ...rest, message: `${issue.message} ${hint}` } : issue;
 }

@@ -569,16 +569,16 @@ describe("the repository of a project", () => {
     git("clone", "--quiet", "--bare", root, remote);
     git("remote", "add", "origin", remote);
     git("fetch", "--quiet");
-    return (file: string, text: string) => {
+    return (file: string, text: string, branch = "main") => {
       const env = { ...process.env, GIT_INDEX_FILE: path.join(directory, "index") };
       const other = (args: string[], input = "") =>
         execFileSync("git", args, { cwd: root, env, input, encoding: "utf8" }).trim();
-      const parent = other(["--git-dir", remote, "rev-parse", "main"]);
+      const parent = other(["--git-dir", remote, "rev-parse", branch]);
       const blob = other(["hash-object", "-w", "--stdin"], text);
       other(["read-tree", parent]);
       other(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`]);
       const made = other(["commit-tree", other(["write-tree"]), "-p", parent, "-m", file]);
-      other(["push", "--quiet", remote, `${made}:refs/heads/main`]);
+      other(["push", "--quiet", remote, `${made}:refs/heads/${branch}`]);
     };
   };
 
@@ -611,7 +611,11 @@ describe("the repository of a project", () => {
     );
     await commit("Call it ours");
     const refused = await ask({ pull: MAIN });
-    expect(refused.error?.message).toMatch(/both sides changed the same lines/);
+    expect(refused.error?.message).toMatch(
+      /same lines of features\/checkout\.yml\. Run `git pull --no-rebase origin main` in/,
+    );
+    // What Git says of it is no use by now
+    expect(refused.error).not.toHaveProperty("output");
     expect(refused.repository).toMatchObject({ files: [], remote: { unpulled: 1, unpushed: 1 } });
     expect(refused.repository).not.toHaveProperty("blocked");
     expect(git("rev-parse", "HEAD~1")).toBe(head);
@@ -792,6 +796,129 @@ describe("the repository of a project", () => {
     );
   });
 
+  it("knows what is on a remote in a clone of one branch only", async () => {
+    await startWithCommit();
+    const push = shareWithOthers();
+    git("config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main");
+    await ask({ branch: { name: "city", isNew: true } });
+    write("attributes/city.yml", ATTRIBUTE);
+    const { undo } = await commit("Add city");
+    const pushed = await ask({ push: "origin" });
+    expect(pushed.repository!.remote).toMatchObject({ isPushed: true, unpushed: 0 });
+    expect((await ask({ undo })).error?.message).toMatch(/pushed already/);
+
+    push("attributes/town.yml", ATTRIBUTE, "city");
+    expect(await send({ fetch: { quietly: true } })).toEqual({});
+    expect((await read()).remote).toMatchObject({ from: "origin", unpulled: 1 });
+    push("attributes/village.yml", ATTRIBUTE, "city");
+    expect(await ask({ pull: { remote: "origin", branch: "city" } })).toMatchObject({ pulled: 2 });
+  });
+
+  it("forgets what a remote does not have any more, and says so of the branch", async () => {
+    await startWithCommit();
+    shareWithOthers();
+    const remote = path.join(directory, "remote.git");
+    git("--git-dir", remote, "branch", "theirs");
+    await ask({ branch: { name: "city", isNew: true } });
+    write("attributes/city.yml", ATTRIBUTE);
+    await commit("Add city");
+    await ask({ push: "origin" });
+    expect((await read()).remote).not.toHaveProperty("isGone");
+    await send({ fetch: { quietly: true } });
+    expect((await askBranches()).map(({ name }) => name)).toEqual(["city", "main", "theirs"]);
+
+    // As a pull request that was merged leaves it
+    git("--git-dir", remote, "update-ref", "refs/heads/main", "refs/heads/city");
+    git("--git-dir", remote, "branch", "--delete", "--force", "city", "theirs");
+    const { repository } = await ask({ fetch: {} });
+    expect(repository).toMatchObject({ remote: { isGone: true, unpushed: 0 }, main: { own: 0 } });
+    expect((await askBranches()).map(({ name }) => name)).toEqual(["city", "main"]);
+
+    // Unless whoever set this up wants to keep them
+    git("--git-dir", remote, "branch", "theirs");
+    await ask({ fetch: {} });
+    git("config", "fetch.prune", "false");
+    git("--git-dir", remote, "branch", "--delete", "--force", "theirs");
+    await ask({ fetch: {} });
+    expect((await askBranches()).map(({ name }) => name)).toEqual(["city", "main", "theirs"]);
+  });
+
+  it("merges where Git is told to do less, and says what it wants first", async () => {
+    await startWithCommit();
+    const push = shareWithOthers();
+    git("config", "merge.ff", "only");
+    await ask({ branch: { name: "city", isNew: true } });
+    write("attributes/city.yml", ATTRIBUTE);
+    await commit("Add city");
+    push("attributes/town.yml", ATTRIBUTE);
+    write("notes.txt", "Notes\n");
+    git("add", "notes.txt");
+    expect((await ask({ pull: MAIN })).error?.message).toMatch(/only once nothing is staged/);
+    git("reset", "--quiet", "notes.txt");
+    const { pulled, undo } = await ask({ pull: MAIN });
+    expect(pulled).toBe(1);
+
+    // What is staged is somebody's work as well
+    git("add", "notes.txt");
+    write("notes.txt", "More\n");
+    expect((await ask({ undo })).error).toBeUndefined();
+    expect([log()[0], git("show", ":notes.txt")]).toEqual(["Add city", "Notes\n"]);
+  });
+
+  it("keeps the merges of a branch where that is how it is rebased", async () => {
+    await startWithCommit();
+    const push = shareWithOthers();
+    git("checkout", "--quiet", "-b", "side");
+    git("commit", "--quiet", "--allow-empty", "--message=Side");
+    git("checkout", "--quiet", "-b", "city", "main");
+    git("merge", "--quiet", "--no-ff", "--message=Merge side", "side");
+    push("attributes/town.yml", ATTRIBUTE);
+    git("config", "pull.rebase", "merges");
+    expect((await ask({ pull: MAIN })).pulled).toBe(1);
+    expect(log()[0]).toBe("Merge side");
+    expect(git("log", "-1", "--format=%s", "HEAD^2").trim()).toBe("Side");
+    expect(git("merge-base", "HEAD^2", "origin/main")).toBe(git("rev-parse", "origin/main"));
+  });
+
+  it("does not say that nothing was pushed where nobody knows", async () => {
+    await startWithCommit();
+    shareWithOthers();
+    write("attributes/city.yml", ATTRIBUTE);
+    await commit("Add city");
+    const received = path.join(directory, "remote.git/hooks/post-receive");
+    fs.mkdirSync(path.dirname(received), { recursive: true });
+    fs.writeFileSync(received, `#!/bin/sh\ntouch "${root}/started"\nsleep 30\n`, { mode: 0o755 });
+    const { error } = await stopOnce(ask({ id: "slow", push: "origin" }));
+    expect(error?.message).toBe(
+      "The push was not waited for, as it was stopped. origin may have it by now. Sync to see.",
+    );
+    expect((await ask({ fetch: {} })).repository!.remote).toMatchObject({ unpushed: 0 });
+  });
+
+  it("asks every remote, also where one of them does not answer", async () => {
+    await startWithCommit();
+    const push = shareWithOthers();
+    git("remote", "rename", "origin", "upstream");
+    git("remote", "add", "origin", path.join(directory, "gone.git"));
+    git("config", "branch.main.remote", "origin");
+    push("attributes/town.yml", ATTRIBUTE);
+    const { error, repository } = await ask({ fetch: {} });
+    expect(error?.message).toBe("origin could not be reached.");
+    expect(repository!.main).toMatchObject({ remote: "upstream", missing: 1 });
+  });
+
+  it("makes a branch from the main one as that is by now, where it is asked for", async () => {
+    await startWithCommit();
+    const push = shareWithOthers();
+    push("attributes/town.yml", ATTRIBUTE);
+    git("config", "remote.origin.uploadpack", "touch started; sleep 1; git-upload-pack");
+    const looking = send({ fetch: { quietly: true } });
+    await waitForHook();
+    await ask({ branch: { name: "next", from: MAIN } });
+    expect(log()).toEqual(["attributes/town.yml", "First"]);
+    await looking;
+  });
+
   it("does what it is asked, also where it cannot read the project any more after it", async () => {
     await startWithCommit();
     hook("post-commit", [`echo "module.exports = {" > featurevisor.config.js`, "touch started"]);
@@ -904,15 +1031,99 @@ describe("the repository of a project", () => {
     expect(repository).toMatchObject({ remote: { unpushed: 1 }, files: [] });
     expect((await ask({ undo })).repository!.files).toHaveLength(2);
     expect(status()).toEqual(before);
-    expect((await ask({ undo: git("rev-parse", "HEAD").trim() })).error?.message).toMatch(
-      /done here/,
-    );
+    expect((await ask({ undo: git("rev-parse", "HEAD").trim() })).error?.message).toMatch(/pushed/);
+    expect((await ask({ undo: "somewhere" })).error?.message).toMatch(/done here/);
 
     const { undo: second } = await commit("Roll out", ["attributes/city.yml"]);
     const { undo: third } = await commit("Roll out more");
-    expect((await ask({ undo: second })).error?.message).toMatch(/newer commit/);
+    expect((await ask({ undo: second })).error?.message).toMatch(/Another commit/);
     git("push", "--quiet");
     expect((await ask({ undo: third })).error?.message).toMatch(/pushed/);
+  });
+
+  it("takes back the last commit of anybody, for as long as no remote has it", async () => {
+    await startWithCommit();
+    // What everything began with has nothing before it to go back to
+    expect(await read()).not.toHaveProperty("last");
+    const push = shareWithOthers();
+    expect(await read()).not.toHaveProperty("last");
+
+    write("features/checkout.yml", FEATURE.replace("percentage: 5", "percentage: 10"));
+    write("notes.txt", "Mine");
+    git("add", "--all");
+    git("commit", "--quiet", "--message", "Reach more\n\nThey asked for it");
+    write("attributes/city.yml", ATTRIBUTE);
+    git("add", "attributes/city.yml");
+    const { last, head } = await read();
+    expect(last).toBe("Reach more");
+    const { error, message, repository } = await ask({ undo: head });
+    expect([error, message]).toEqual([undefined, "Reach more\n\nThey asked for it"]);
+    expect(repository).not.toHaveProperty("last");
+    expect(repository!.others).toContain("notes.txt");
+    // Only what was staged since is
+    expect(status()).toEqual(
+      expect.arrayContaining([
+        " M features/checkout.yml",
+        "A  attributes/city.yml",
+        "?? notes.txt",
+      ]),
+    );
+
+    // One that merges is made of more than what was done here
+    await commit("Reach more");
+    push("attributes/town.yml", ATTRIBUTE);
+    await ask({ pull: MAIN });
+    const merged = await read();
+    expect(log()[0]).toBe("Merge branch 'main' of origin");
+    expect(merged).not.toHaveProperty("last");
+    expect((await ask({ undo: merged.head })).error?.message).toMatch(/merges another branch/);
+  });
+
+  it("takes back a commit on the branch that was made to have it", async () => {
+    await startWithCommit();
+    write("attributes/city.yml", ATTRIBUTE);
+    const { committed } = await commit("Add city");
+    await ask({ branch: { name: "city", isNew: true } });
+    const { error, repository } = await ask({ undo: committed });
+    expect(error).toBeUndefined();
+    expect(repository).toMatchObject({ branch: "city", files: [{ file: "attributes/city.yml" }] });
+    // The other one keeps it
+    expect(git("rev-parse", "main").trim()).toBe(committed);
+  });
+
+  it("leaves alone a last commit that changed more than the project", async () => {
+    await startWithCommit("apps/flags");
+    write("attributes/city.yml", ATTRIBUTE);
+    expect((await commit("Add city")).repository!.last).toBe("Add city");
+    write("attributes/town.yml", ATTRIBUTE);
+    fs.writeFileSync(path.join(directory, "index.js"), "");
+    execFileSync("git", ["add", "--all"], { cwd: directory });
+    git("commit", "--quiet", "--message=Add the web app");
+    expect(await read()).not.toHaveProperty("last");
+  });
+
+  it("commits where Git shows signatures of commits by itself", async () => {
+    await startWithCommit();
+    const signer = path.join(directory, "sign");
+    const lines = [
+      "#!/bin/sh",
+      'case "$*" in',
+      '*--verify*) echo "Good signature" >&2; echo "[GNUPG:] GOODSIG 1 Frodo" ;;',
+      '*) cat > /dev/null; echo "[GNUPG:] SIG_CREATED " >&2',
+      'echo "-----BEGIN PGP SIGNATURE-----"; echo; echo "-----END PGP SIGNATURE-----" ;;',
+      "esac",
+    ];
+    fs.writeFileSync(signer, lines.join("\n"), { mode: 0o755 });
+    git("config", "gpg.program", signer);
+    git("config", "commit.gpgSign", "true");
+    git("config", "log.showSignature", "true");
+    write("attributes/city.yml", ATTRIBUTE);
+    const { error, committed, repository } = await commit("Add city");
+    expect(git("log", "-1")).toContain("Good signature");
+    expect([error, committed]).toEqual([undefined, repository!.head]);
+    expect(repository).toMatchObject({ files: [], last: "Add city" });
+    expect(status()).not.toContain("MM attributes/city.yml");
+    expect((await ask({ undo: committed })).message).toBe("Add city");
   });
 
   it("knows a project within a repository, reached by a link", async () => {
@@ -982,7 +1193,7 @@ describe("the repository of a project", () => {
     git("switch", "--quiet", "-c", "third");
     for (const undo of [commits, discards, pulls]) {
       expect((await send({ undo })).error?.message).toMatch(
-        /not checked out any more|another branch/,
+        /not checked out any more|another branch|Another commit/,
       );
     }
     git("switch", "--quiet", "main");
@@ -1119,6 +1330,63 @@ describe("the repository of a project", () => {
     expect((await second).error?.message).toMatch(/stopped before its turn/);
     remove("started");
     expect(status()).toEqual(["?? attributes/town.yml"]);
+  });
+
+  it("checks out nothing that leaves no way back", async () => {
+    await start("packages/flags");
+    const config = fs.readFileSync(path.join(root, "featurevisor.config.js"), "utf8");
+    remove("featurevisor.config.js");
+    write("notes.txt", "Notes\n");
+    git("add", "--all");
+    git("commit", "--quiet", "--message=First");
+    git("checkout", "--quiet", "-b", "add-flags");
+    write("featurevisor.config.js", config);
+    git("add", "--all");
+    git("commit", "--quiet", "--message=Add flags");
+    expect((await ask({ branch: { name: "main" } })).error).toEqual({
+      message: "Still on add-flags, as main does not have this project.",
+    });
+
+    git("checkout", "--quiet", "--detach");
+    git("commit", "--quiet", "--allow-empty", "--message=Try");
+    expect((await ask({ branch: { name: "add-flags" } })).error?.message).toMatch(
+      /^Nothing was checked out, as there are commits here that no branch has/,
+    );
+    expect((await ask({ branch: { name: "try", isNew: true } })).error).toBeUndefined();
+    expect((await ask({ branch: { name: "add-flags" } })).error).toBeUndefined();
+  });
+
+  it("knows a remote by all of its name", async () => {
+    await startWithCommit();
+    shareWithOthers();
+    git("--git-dir", path.join(directory, "remote.git"), "branch", "sam");
+    git("remote", "rename", "origin", "team/fork");
+    git("fetch", "--quiet", "team/fork");
+    expect(await askBranches()).toMatchObject([
+      { name: "main" },
+      { name: "sam", remote: "team/fork" },
+    ]);
+    const { repository } = await ask({ branch: { name: "sam", remote: "team/fork" } });
+    expect(repository).toMatchObject({ branch: "sam", remote: { name: "team/fork" } });
+  });
+
+  it("does not rebase what is on a fork already", async () => {
+    await startWithCommit();
+    const push = shareWithOthers();
+    const fork = path.join(directory, "fork.git");
+    git("clone", "--quiet", "--bare", root, fork);
+    git("remote", "rename", "origin", "upstream");
+    git("remote", "add", "origin", fork);
+    git("fetch", "--quiet", "--all");
+    git("branch", "--quiet", "--set-upstream-to=upstream/main");
+    git("config", "remote.pushDefault", "origin");
+    git("config", "pull.rebase", "true");
+    write("attributes/city.yml", ATTRIBUTE);
+    await commit("Add city");
+    await ask({ push: "origin" });
+    push("attributes/town.yml", ATTRIBUTE);
+    await ask({ pull: { remote: "upstream", branch: "main" } });
+    expect((await ask({ push: "origin" })).error).toBeUndefined();
   });
 
   it("pulls from where others push to, and pushes to a fork", async () => {

@@ -1,9 +1,10 @@
 import type { RepositoryRequest, RepositoryState } from "@featurevisor/catalog";
 
 import { readBranch } from "./commit";
-import type { Git } from "./git";
-import { readCommit, refuse, type Outcome } from "./outcome";
+import type { Git, GitAnswer } from "./git";
+import { readCommit, readLog, refuse, type Outcome } from "./outcome";
 import { findInTheWay, findUnderway, readUnderway, unreadable, type Repository } from "./read";
+import { listOf, listStagedApart, putStaged, readStaged, STILL_STAGED } from "./staged";
 
 const readCount = async (git: Git, ...range: string[]) => {
   const answer = await git(["rev-list", "--count", ...range]);
@@ -16,7 +17,7 @@ const MOST_MESSAGES = 10;
 
 /** What the latest commits of a range say in their first line, and who made them */
 async function readMessages(git: Git, ...range: string[]) {
-  const { output } = await git(["log", "-z", "--format=%an%n%s", `-${MOST_MESSAGES}`, ...range]);
+  const { output } = await readLog(git, "-z", "--format=%an%n%s", `-${MOST_MESSAGES}`, ...range);
   return output
     .toString("utf8")
     .split("\0")
@@ -30,10 +31,45 @@ async function readMessages(git: Git, ...range: string[]) {
 /** What is known here of a branch that is on a remote */
 export const nameThere = (remote: string, branch: string) => `refs/remotes/${remote}/${branch}`;
 
-type Settings = ReadonlyMap<string, string>;
+/** What Git is told of remotes and branches, wherever that is written down */
+async function readSettings(git: Git) {
+  const { output } = await git(["config", "-z", "--get-regexp", "^(remote|branch|fetch|pull)\\."]);
+  const settings = new Map<string, string[]>();
+  for (const setting of listOf(output)) {
+    const [key, ...value] = setting.split("\n");
+    settings.set(key, [...(settings.get(key) ?? []), value.join("\n")]);
+  }
+  const all = (key: string) => settings.get(key) ?? [];
+  return {
+    all,
+    /** Of several the last one counts */
+    get: (key: string): string | undefined => all(key).slice(-1)[0],
+    remotes: [...settings.keys()].flatMap((key) => /^remote\.(.+)\.url$/.exec(key)?.[1] ?? []),
+  };
+}
+
+type Settings = Awaited<ReturnType<typeof readSettings>>;
 
 const isRemote = (settings: Settings, name: string | undefined): name is string =>
-  settings.has(`remote.${name}.url`);
+  name !== undefined && settings.remotes.includes(name);
+
+/** The remotes there are by name, of which one may have slashes in it */
+export const listRemotes = async (git: Git) => (await readSettings(git)).remotes;
+
+/** Whether a fetch brings what a remote has on a branch, which in a clone of only one it does not */
+function isFetched(settings: Settings, remote: string, branch: string) {
+  const ref = `refs/heads/${branch}`;
+  return settings.all(`remote.${remote}.fetch`).some((each) => {
+    const [from, to = ""] = each.replace(/^\+/, "").split(":");
+    const [start, end = ""] = from.split("*");
+    return (
+      ref.startsWith(start) &&
+      ref.endsWith(end) &&
+      to.replace("*", () => ref.slice(start.length, ref.length - end.length)) ===
+        nameThere(remote, branch)
+    );
+  });
+}
 
 /** What the branch has to do with remotes, all of it as of when Git asked them last */
 export async function readRemotes(
@@ -41,17 +77,11 @@ export async function readRemotes(
   branch: string | undefined,
   head: string | undefined,
 ): Promise<Pick<RepositoryState, "remote" | "main">> {
-  const { output } = await git(["config", "-z", "--get-regexp", "^(remote|branch)\\."]);
-  const settings = new Map<string, string>();
-  for (const setting of output.toString("utf8").split("\0")) {
-    const [key, ...value] = setting.split("\n");
-    settings.set(key, value.join("\n"));
-  }
-  const names = [...settings.keys()].flatMap((key) => /^remote\.(.+)\.url$/.exec(key)?.[1] ?? []);
-  if (names.length === 0) return {};
+  const settings = await readSettings(git);
+  if (settings.remotes.length === 0) return {};
   const [remote, main] = await Promise.all([
-    branch === undefined ? undefined : readRemote(git, settings, names, branch, head),
-    readMain(git, settings, names, head),
+    branch === undefined ? undefined : readRemote(git, settings, branch, head),
+    readMain(git, settings, head),
   ]);
   return { ...(remote && { remote }), ...(main && { main }) };
 }
@@ -63,7 +93,6 @@ const MAIN_NAMES = ["main", "master"];
 async function readMain(
   git: Git,
   settings: Settings,
-  names: string[],
   head: string | undefined,
 ): Promise<RepositoryState["main"]> {
   const { output } = await git(["for-each-ref", "--format=%(refname) %(symref)", "refs/remotes"]);
@@ -79,7 +108,8 @@ async function readMain(
       refs.has(nameThere(remote, each)),
     );
   };
-  const ordered = ["upstream", "origin", ...names].filter((each) => names.includes(each));
+  const { remotes } = settings;
+  const ordered = ["upstream", "origin", ...remotes].filter((each) => remotes.includes(each));
   const first = ordered.find(findOn);
   if (first === undefined) return undefined;
   const branch = findOn(first)!;
@@ -102,7 +132,6 @@ async function readMain(
 async function readRemote(
   git: Git,
   settings: Settings,
-  names: string[],
   branch: string,
   head: string | undefined,
 ): Promise<NonNullable<RepositoryState["remote"]>> {
@@ -112,7 +141,7 @@ async function readRemote(
       settings.get("remote.pushdefault"),
       settings.get(`branch.${branch}.remote`),
       "origin",
-    ].find((each) => isRemote(settings, each)) ?? names[0];
+    ].find((each) => isRemote(settings, each)) ?? settings.remotes[0];
   const followed = settings.get(`branch.${branch}.remote`);
   const isFollowed =
     isRemote(settings, followed) &&
@@ -121,7 +150,8 @@ async function readRemote(
   const [there, theirs] = [nameThere(name, branch), nameThere(from, branch)];
   const isPushed = (await readCommit(git, there)) !== undefined;
   const isThere = from === name ? isPushed : (await readCommit(git, theirs)) !== undefined;
-  const common = { name, isPushed, ...(isThere && { from }) };
+  const isGone = isFollowed && !isThere && isFetched(settings, from, branch);
+  const common = { name, isPushed, ...(isThere && { from }), ...(isGone && { isGone }) };
   // Before the first commit there is nothing to push
   if (head === undefined) {
     return { ...common, unpushed: 0, messages: [], unpulled: 0, arriving: [] };
@@ -145,24 +175,50 @@ async function readRemote(
 }
 
 /**
+ * Asks a remote what it has by now, on this branch as well where only another one was cloned. What
+ * it does not have any more is forgotten, unless Git is told otherwise.
+ */
+async function fetchFrom(
+  git: Git,
+  name: string,
+  branch: string | undefined,
+  isQuiet = false,
+): Promise<GitAnswer> {
+  const settings = await readSettings(git);
+  const isToldToPrune = [`remote.${name}.prune`, "fetch.prune"].some(
+    (key) => settings.get(key) !== undefined,
+  );
+  const how = { writes: true, isQuiet };
+  const answer = await git(["fetch", ...(isToldToPrune ? [] : ["--prune"]), name], how);
+  if (answer.ok && branch !== undefined && !isFetched(settings, name, branch)) {
+    // It fails where the remote does not have it, which is nothing to tell
+    const ref = `+refs/heads/${branch}:${nameThere(name, branch)}`;
+    await git(["fetch", "--append", name, ref], how);
+  }
+  return answer;
+}
+
+/**
  * Asks each remote that the branch has to do with what there is by now. That only changes what is
  * known of them here.
  */
 export async function fetchRemotes(
   git: Git,
-  { remote, main }: Pick<RepositoryState, "remote" | "main">,
+  { branch, remote, main }: Pick<RepositoryState, "branch" | "remote" | "main">,
   { isQuiet = false } = {},
 ): Promise<Outcome> {
   const names = [...new Set([remote?.name, remote?.from, main?.remote])].filter(
     (each) => each !== undefined,
   );
+  let outcome: Outcome = {};
   for (const name of names) {
-    const answer = await git(["fetch", name], { writes: true, isQuiet });
-    if (answer.ok) continue;
+    const answer = await fetchFrom(git, name, branch, isQuiet);
+    // The others may well answer
+    if (answer.ok || outcome.error) continue;
     const why = answer.stopped === undefined ? "" : `, as ${answer.stopped}`;
-    return refuse(`${name} could not be reached${why}.`, answer);
+    outcome = refuse(`${name} could not be reached${why}.`, answer);
   }
-  return {};
+  return outcome;
 }
 
 /** Pushes the branch up to the commit that was seen of it, and never over anything that is there */
@@ -173,11 +229,16 @@ export async function pushBranch(
 ): Promise<Outcome> {
   if (branch === undefined || head === undefined) return refuse("There is no commit to push yet.");
   if (remote?.name !== name) return refuse(`The branch is not pushed to ${name} any more.`);
-  const { ok: follows } = await git(["config", "--get", `branch.${branch}.merge`]);
+  const settings = await readSettings(git);
+  const there = nameThere(name, branch);
   // By its commit, as another one may be made while the remote is waited for
   const answer = await git(["push", name, `${head}:refs/heads/${branch}`], { writes: true });
   if (answer.ok) {
-    if (!follows) {
+    // Which Git only sees to itself where a fetch brings it as well
+    if (!isFetched(settings, name, branch)) {
+      await git(["update-ref", there, head], { writes: true, settles: true });
+    }
+    if (settings.get(`branch.${branch}.merge`) === undefined) {
       // What `--set-upstream` does, which it only does for a branch by its name
       const follow = (key: string, value: string) =>
         git(["config", `branch.${branch}.${key}`, value], { writes: true, settles: true });
@@ -188,8 +249,7 @@ export async function pushBranch(
   }
   if (/\[rejected\]/.test(answer.said)) {
     // Somebody else pushed to it, and what they did can be looked at once it is here
-    await git(["fetch", name], { writes: true });
-    const there = nameThere(name, branch);
+    await fetchFrom(git, name, branch);
     const count = (await readCommit(git, there)) ? await readCount(git, there, "--not", head) : 0;
     if (count > 0) {
       const next =
@@ -199,20 +259,24 @@ export async function pushBranch(
       );
     }
   }
-  return refuse(
-    `Nothing was pushed, as ${answer.stopped ?? `Git or ${name} did not take it`}.`,
-    answer,
-  );
+  if (answer.stopped !== undefined) {
+    return refuse(
+      `The push was not waited for, as ${answer.stopped}. ${name} may have it by now. Sync to see.`,
+      answer,
+    );
+  }
+  return refuse(`Nothing was pushed, as Git or ${name} did not take it.`, answer);
 }
 
-/** Whether whoever set this up has their own commits put on top of the others, not merged with them */
-async function isRebased(git: Git, branch: string) {
-  for (const setting of [`branch.${branch}.rebase`, "pull.rebase"]) {
-    const { ok, output } = await git(["config", "--get", setting]);
-    if (ok) return !/^(false|no|off|0|)$/i.test(output.toString("utf8").trim());
-  }
-  return false;
+/** How whoever set this up has their own commits put on top of the others, if not merged with them */
+function getRebase(settings: Settings, branch: string): string[] | undefined {
+  const how = settings.get(`branch.${branch}.rebase`) ?? settings.get("pull.rebase") ?? "";
+  if (/^(false|no|off|0|)$/i.test(how)) return undefined;
+  return ["rebase", ...(/^m(erges)?$/.test(how) ? ["--rebase-merges"] : [])];
 }
+
+/** How many files are named of those that both sides changed */
+const MOST_NAMED = 3;
 
 /** What was pulled, on which branch, and where that was before */
 export interface Pulled {
@@ -240,7 +304,7 @@ export async function pullBranch(
   if (!isOwn && !(source === main?.branch && name === main.remote)) {
     return refuse(`The branch is not pulled from ${name}/${source} any more.`);
   }
-  const fetched = await git(["fetch", name], { writes: true });
+  const fetched = await fetchFrom(git, name, source);
   if (!fetched.ok) {
     return refuse(
       `Nothing was pulled, as ${fetched.stopped ?? `Git could not get it from ${name}`}.`,
@@ -256,7 +320,8 @@ export async function pullBranch(
   ]);
   if (pulled === 0) return { pulled };
   // What was pushed by itself is not made again on top of another one, as that takes force to push
-  const rebases = own > 0 && (isOwn || !remote?.isPushed) && (await isRebased(git, branch));
+  const isShared = remote?.isPushed && !(isOwn && remote.name === name);
+  const rebase = own > 0 && !isShared ? getRebase(await readSettings(git), branch) : undefined;
   return alone(async () => {
     const isAsSeen =
       (await readBranch(git)) === `refs/heads/${branch}` && (await readCommit(git)) === before;
@@ -270,11 +335,13 @@ export async function pullBranch(
       [
         // It would try what is not committed on top, and could leave it with conflicts
         ...["-c", "merge.autoStash=false", "-c", "rebase.autoStash=false"],
-        ...(rebases
-          ? ["rebase", there]
+        ...(rebase
+          ? [...rebase, there]
           : own > 0
             ? [
                 "merge",
+                // Which Git may be told to do with nothing else
+                "--ff",
                 "-m",
                 `Merge branch '${source}' of ${name}${isOwn ? "" : ` into ${branch}`}`,
                 there,
@@ -290,34 +357,48 @@ export async function pullBranch(
         : { pulled, takeBack: { branch, before, after } };
     };
     if (answer.ok) return (await readDone()) ?? { pulled: 0 };
-    const { output: conflicted } = await git(["diff", "--name-only", "--diff-filter=U"]);
+    const unmerged = await git(["diff", "--name-only", "--diff-filter=U", "-z"]);
+    const conflicted = listOf(unmerged.output);
     // Somebody in a terminal may be in the middle of another one by now
-    const isUnderway = readUnderway(gitDirectory, rebases) === there;
+    const isUnderway = readUnderway(gitDirectory, rebase !== undefined) === there;
     if (isUnderway) {
-      await git([rebases ? "rebase" : "merge", "--abort"], { writes: true, settles: true });
+      await git([rebase ? "rebase" : "merge", "--abort"], { writes: true, settles: true });
     }
     // A hook that comes after all of it can be stopped too
     const done = await readDone();
     if (done) return done;
-    if (rebases && !isUnderway && !answer.stopped && !(await git(["diff", "--quiet", "HEAD"])).ok) {
+    const isRefused = !isUnderway && !answer.stopped;
+    if (rebase && isRefused && !(await git(["diff", "--quiet", "HEAD"])).ok) {
       return refuse(
         "Nothing was pulled, as pulling rebases here, which Git only does once everything is committed. Commit or discard your changes first.",
       );
     }
-    const inTheWay =
-      isUnderway || answer.stopped
-        ? undefined
-        : await findInTheWay(git, { state, paths }, `HEAD...${there}`);
+    const inTheWay = isRefused
+      ? await findInTheWay(git, { state, paths }, `HEAD...${there}`)
+      : undefined;
     if (inTheWay !== undefined) {
       return refuse(
         `Nothing was pulled, as ${inTheWay} changed on ${isOwn ? name : source} too. Commit or discard yours first.`,
       );
     }
-    const why =
-      answer.stopped ??
-      (conflicted.length > 0
-        ? "both sides changed the same lines. Pull with Git, which lets you choose"
-        : "Git or one of its hooks did not take it");
+    if (own > 0 && isRefused && !(await git(["diff", "--cached", "--quiet"])).ok) {
+      return refuse(
+        "Nothing was pulled, as Git merges only once nothing is staged. Commit or unstage what is staged first.",
+        answer,
+      );
+    }
+    if (conflicted.length > 0 && !answer.stopped) {
+      // What Git says of it is to be done in files that are as they were before by now
+      const files = [
+        ...conflicted.slice(0, MOST_NAMED),
+        ...(conflicted.length > MOST_NAMED ? [`${conflicted.length - MOST_NAMED} more`] : []),
+      ];
+      const named = files.join(", ").replace(/, ([^,]*)$/, " and $1");
+      return refuse(
+        `Nothing was pulled, as both sides changed the same lines of ${named}. Run \`git pull ${rebase ? "" : "--no-rebase "}${name} ${source}\` in a terminal, which lets you choose.`,
+      );
+    }
+    const why = answer.stopped ?? "Git or one of its hooks did not take it";
     return refuse(`Nothing was pulled, as ${why}.`, answer);
   });
 }
@@ -335,6 +416,10 @@ export async function undoPull(
   if (state.head !== after) {
     return refuse("There is a newer commit by now, so what was pulled stays.");
   }
+  // It has nothing staged any more
+  const staged = await readStaged(git, [...(await listStagedApart(git, after))]);
   const back = await git(["reset", "--keep", before], { writes: true });
-  return back.ok ? {} : refuse("What was pulled could not be taken back.", back);
+  if (!back.ok) return refuse("What was pulled could not be taken back.", back);
+  const { ok } = staged.size > 0 ? await putStaged(git, staged) : back;
+  return ok ? {} : { note: STILL_STAGED };
 }

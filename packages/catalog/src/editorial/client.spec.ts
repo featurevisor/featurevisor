@@ -2,8 +2,8 @@ import type { InstructionIssue } from "@featurevisor/types";
 
 import { definitionOf, execute, subjectOf, testOf } from "./client";
 
-function answerWith(errors: Partial<InstructionIssue>[]) {
-  const fetch = jest.fn(async () => ({ json: async () => ({ ok: false, errors }) }));
+function answerWith(errors: Partial<InstructionIssue>[], results: unknown[] = []) {
+  const fetch = jest.fn(async () => ({ json: async () => ({ ok: false, errors, results }) }));
   (globalThis as { fetch: unknown }).fetch = fetch;
   return fetch;
 }
@@ -55,6 +55,15 @@ describe("execute", () => {
       // It says more than that something is missing
       "Missing required `rules`. Expected a list of rules.",
     ]);
+  });
+
+  test("says what lint found in the same words as what keeps it from being saved", async () => {
+    const wrong = { ...issue("Strings use single quotes.", "/conditions"), hint: "Write 'nl'." };
+    const found = { valid: false, errors: [wrong], warnings: [] };
+    answerWith([wrong], [found, { value: {} }]);
+    const { errors, results } = await execute({ instructions: [] });
+    expect(errors[0].message).toBe("Strings use single quotes. Write 'nl'.");
+    expect(results).toEqual([{ ...found, errors }, { value: {} }]);
   });
 
   test("says so when nobody answers", async () => {

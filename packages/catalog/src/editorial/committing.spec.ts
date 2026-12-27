@@ -4,7 +4,7 @@ import type {
   RepositoryState,
   UncommittedFile,
 } from "../repository";
-import { createCommitting, isBehindMain } from "./committing";
+import { createCommitting, isPushable, isBehindMain } from "./committing";
 import type { Notice } from "./drafts";
 
 const edited = (key: string, hash = "1"): UncommittedFile => ({
@@ -36,8 +36,16 @@ function createRepository(...files: UncommittedFile[]) {
     branch: "main" as string | undefined,
     /** Which remote has the branch that is checked out */
     from: "upstream" as string | undefined,
+    /** Which one has the main branch, and whether the branch was removed from its own */
+    mainOn: "upstream",
+    isGone: false,
     unpushed: 0,
     unpulled: 0,
+    /** What the last commit says, where it can be taken back, and all of what it says */
+    last: undefined as string | undefined,
+    message: undefined as string | undefined,
+    /** Whether something was changed on a page and not saved */
+    hasUnsaved: false,
     /** How many the main branch has that are not here, and when the remotes were asked last */
     missing: 0,
     askedAt: undefined as string | undefined,
@@ -45,16 +53,18 @@ function createRepository(...files: UncommittedFile[]) {
   const describeState = (seen = repository.files) => ({
     ...(repository.branch && { branch: repository.branch }),
     head: "abc",
+    ...(repository.last && { last: repository.last }),
     remote: {
       name: "origin",
       ...(repository.from && { from: repository.from }),
-      isPushed: true,
+      isPushed: !repository.isGone,
+      ...(repository.isGone && { isGone: true }),
       unpushed: repository.unpushed,
       unpulled: repository.unpulled,
       messages: Array.from({ length: repository.unpushed }, () => "Something"),
       arriving: [],
     },
-    main: { remote: "upstream", branch: "main", missing: repository.missing, own: 0 },
+    main: { remote: repository.mainOn, branch: "main", missing: repository.missing, own: 0 },
     ...(repository.askedAt && { askedAt: repository.askedAt }),
     files: seen,
     others: [],
@@ -73,7 +83,7 @@ function createRepository(...files: UncommittedFile[]) {
       repository.asked.push(request);
       repository.ids.push(id);
       repository.on.push(on);
-      const { commit, discard, branch, fetch, push, pull } = request;
+      const { commit, discard, branch, fetch, push, pull, undo } = request;
       if (fetch && !refusal) repository.askedAt = new Date().toISOString();
       // Nobody waits for it, so it says nothing of what is here
       if (fetch?.quietly) return { ...(refusal && { error: refusal }) };
@@ -96,12 +106,14 @@ function createRepository(...files: UncommittedFile[]) {
           : {
               ...(commit && { committed: "0123456789abcdef", undo: "0123456789abcdef" }),
               ...(discard && { undo: "discarded" }),
+              ...(undo === "abc" && { message: repository.message }),
               ...(pull && { pulled, ...(pulled && { undo: "pulled" }) }),
             }),
         repository: describeState(),
       };
     },
     (notice) => said.push(notice),
+    () => repository.hasUnsaved,
   );
   return { repository, committing };
 }
@@ -240,6 +252,114 @@ describe("a commit that is being made", () => {
     expect(repository.said[3]).toEqual({ text: "Switched to main" });
   });
 
+  test("says what is left behind on a branch that it goes from", async () => {
+    const { repository, committing } = createRepository();
+    [repository.branch, repository.unpushed] = ["one", 2];
+    await committing.refresh();
+    await committing.switchTo("main");
+    expect(repository.said[0]?.text).toBe("Switched to main. 2 commits on one are not pushed yet");
+    // A new one from here has them as well, and those of a branch that is gone were merged
+    await committing.switchTo("two", { isNew: true });
+    repository.isGone = true;
+    await committing.refresh();
+    await committing.switchTo("three");
+    expect(repository.said.slice(1).map((notice) => notice?.text)).toEqual([
+      "Switched to the new branch two",
+      "Switched to three",
+    ]);
+  });
+
+  test("says that what is not saved comes along to another branch", async () => {
+    const { repository, committing } = createRepository();
+    [repository.branch, repository.unpushed, repository.hasUnsaved] = ["one", 1, true];
+    await committing.refresh();
+    await committing.switchTo("main");
+    // On a new one from here nothing is any different
+    await committing.switchTo("two", { isNew: true });
+    expect(repository.said.map((notice) => notice?.text)).toEqual([
+      "Switched to main. 1 commit on one is not pushed yet. What is not saved came along",
+      "Switched to the new branch two",
+    ]);
+  });
+
+  test("takes back the last commit, and goes on from what that said", async () => {
+    const { repository, committing } = createRepository(edited("one"));
+    await committing.refresh();
+    expect(await committing.undoLast()).toBe(false);
+    repository.last = "Reach more";
+    await committing.refresh();
+    // As it was begun, what comes back would be left out as something that nobody has seen
+    committing.begin();
+    repository.message = "Reach more\n\nThey asked for it\nin the shop\n";
+    repository.files = [edited("two")];
+    expect(await committing.undoLast()).toBe(true);
+    expect(repository.asked).toEqual([{ undo: "abc" }]);
+    expect(repository.said[0]).toEqual({ text: "Took back “Reach more”", isWritten: true });
+    expect(committing.get()).toMatchObject({
+      subject: "Reach more",
+      body: "They asked for it\nin the shop",
+    });
+    expect(committing.get().left.size).toBe(0);
+
+    // What was typed for the next one stays
+    committing.type({ subject: "Reach all", body: "" });
+    await committing.undoLast();
+    expect(committing.get().subject).toBe("Reach all");
+    repository.refusal = { message: "It is pushed already, so it stays." };
+    expect(await committing.undoLast()).toBe(false);
+    expect(repository.said[2]).toEqual({ text: repository.refusal.message, tone: "danger" });
+  });
+
+  test("forgets what a commit said that was taken back, once nothing is left of it", async () => {
+    const { repository, committing } = createRepository(edited("one"));
+    repository.last = "Reach more";
+    await committing.refresh();
+    repository.files = [edited("one"), edited("two")];
+    // The repository of these tests goes back to what was there, which is the first one here
+    await committing.undoLast();
+    repository.files = [edited("one"), edited("two")];
+    await committing.refresh();
+    expect(committing.get().subject).toBe("Reach more");
+    repository.files = [edited("three")];
+    await committing.refresh();
+    expect(committing.get().subject).toBeUndefined();
+
+    // What somebody made of it is theirs
+    await committing.undoLast();
+    committing.type({ subject: "Reach all" });
+    repository.files = [];
+    await committing.refresh();
+    expect(committing.get().subject).toBe("Reach all");
+  });
+
+  test("goes on from the main branch as it is by now, and back to where that was", async () => {
+    const { repository, committing } = createRepository();
+    repository.branch = "one";
+    await committing.refresh();
+    expect(await committing.goToMain()).toBe(true);
+    expect(repository.said).toMatchObject([{ text: "Switched to main" }]);
+
+    repository.branch = "one";
+    repository.unpulled = 2;
+    await committing.refresh();
+    repository.asked.length = 0;
+    expect(await committing.goToMain("upstream")).toBe(true);
+    const pull = { remote: "upstream", branch: "main" };
+    const there = { branch: { name: "main", remote: "upstream" } };
+    expect(repository.asked).toEqual([there, { pull }]);
+    expect(repository.said[2]?.text).toBe("Switched to main, and pulled 2 commits from upstream");
+    await repository.said[2]?.undo?.();
+    expect(repository.asked.slice(2)).toEqual([{ undo: "pulled" }, { branch: { name: "one" } }]);
+  });
+
+  test("offers no push of a branch that is gone, as one that was merged would be back", () => {
+    const remote = { name: "origin", isPushed: false, messages: [], arriving: [] };
+    expect(isPushable({ ...remote, unpushed: 1, unpulled: 0 })).toBe(true);
+    expect(isPushable({ ...remote, unpushed: 0, unpulled: 0 })).toBe(false);
+    expect(isPushable({ ...remote, unpushed: 1, unpulled: 1 })).toBe(false);
+    expect(isPushable({ ...remote, unpushed: 1, unpulled: 0, isGone: true })).toBe(false);
+  });
+
   test("says why it stays on a branch, or why it cannot go back to one", async () => {
     const { repository, committing } = createRepository(edited("one"));
     await committing.refresh();
@@ -287,6 +407,25 @@ describe("a commit that is being made", () => {
     expect(await committing.sync()).toBe(true);
     expect(repository.asked[3]).toEqual({ fetch: {} });
     expect(repository.said[2]).toEqual({ text: "Fetched from origin" });
+
+    // What came to the main one is another thing to do
+    [repository.from, repository.missing] = ["upstream", 1];
+    await committing.refresh();
+    await committing.sync();
+    expect(repository.said[3]).toEqual({
+      text: "Nothing new on upstream/one, but 1 commit on main",
+    });
+  });
+
+  test("looks at where the main branch is as well, which in a fork is elsewhere", async () => {
+    const { repository, committing } = createRepository();
+    repository.mainOn = "elsewhere";
+    await committing.refresh();
+    await committing.sync();
+    expect(repository.asked).toEqual([
+      { pull: { remote: "upstream", branch: "main" } },
+      { fetch: { quietly: true } },
+    ]);
   });
 
   test("has on a branch what came to the main one since", async () => {
@@ -336,6 +475,8 @@ describe("a commit that is being made", () => {
     repository.refusal = { message: "origin could not be reached." };
     await committing.look();
     expect(committing.get()).toMatchObject({ unreachable: repository.refusal, error: undefined });
+    // Another remote may have answered, so what there is by now is read again all the same
+    expect(repository.reads).toBe(2);
     expect(repository.said).toEqual([]);
     repository.refusal = undefined;
     await committing.refresh();

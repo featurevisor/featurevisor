@@ -1,13 +1,13 @@
 import * as React from "react";
 
 import { Icon } from "../components/icons";
-import { BUTTON_CLASS } from "../components/ui";
+import { BUTTON_CLASS, Message } from "../components/ui";
 import { useCatalog } from "../context/CatalogContext";
 import { formatRelative } from "../dates";
 import type { Path } from "../editable";
 import { joinWords } from "../environmentSets";
 import type { CatalogManifest } from "../types";
-import { isBehindMain, nameMain, type Teller } from "./committing";
+import { isBehindMain, isPushable, nameMain, nameRemote, type Teller } from "./committing";
 import { PRIMARY_CLASS } from "./create";
 import { EditIcon } from "./icons";
 import { Floating, OptionList, useFloating } from "./parts";
@@ -22,6 +22,9 @@ export const BRANCHES: Path = ["branches"];
 
 const NAME_CLASS = "min-w-0 truncate font-mono text-xs text-text";
 
+/** About as much of a name as the top bar has room for */
+const SHOWN_LETTERS = 16;
+
 /**
  * The branch that is checked out, which is where a commit goes, with where it stands with its remote
  * and the way to another one or to a new one. Whatever is not committed comes along.
@@ -32,11 +35,13 @@ export function BranchMenu(props: { className?: string; inTopBar?: boolean }) {
   const floating = useFloating();
   const isSlow = useIsSlow(busy !== undefined);
   const branch = state?.branch;
-  const { unpulled = 0, unpushed = 0 } = state?.remote ?? {};
+  const { unpulled = 0, unpushed = 0, isGone } = state?.remote ?? {};
   const label = "Switch branch, or sync with a remote";
+  const isCut = inTopBar && (branch ?? "").length > SHOWN_LETTERS;
   const counts = [
     ["pull", unpulled],
-    ["push", unpushed],
+    // Most of what is gone there was merged
+    ["push", isGone ? 0 : unpushed],
   ] as const;
   const doing = {
     branch: "Switching",
@@ -50,7 +55,7 @@ export function BranchMenu(props: { className?: string; inTopBar?: boolean }) {
       <button
         {...floating.button}
         aria-description={label}
-        data-tip={inTopBar && !floating.open ? label : undefined}
+        data-tip={inTopBar && !floating.open ? (isCut ? branch : label) : undefined}
         data-tip-side="bottom"
         className={
           inTopBar
@@ -107,53 +112,59 @@ function OpenedFromElsewhere({ open }: { open: () => void }) {
 
 function Branches({ onDone }: { onDone: () => void }) {
   const { state, busy } = useCommitting();
+  const { branch, main, remote } = state ?? {};
   const ref = React.useRef<HTMLDivElement | null>(null);
   const { branches, isKnown } = useBranches();
   const failure = useFailure("menu");
-  const isOpen = React.useRef(true);
   React.useEffect(() => {
-    isOpen.current = true;
     void committing.look();
     return () => {
-      isOpen.current = false;
       // It was read here, and is about nothing that is anywhere else
       if (committing.get().error?.teller === "menu") committing.forgetError();
     };
   }, []);
+  // Once another one is checked out it is done with, as soon as that has nothing to pull
+  const shown = React.useRef({ branch, isLeft: false }).current;
+  const unpulled = remote?.unpulled ?? 0;
+  React.useEffect(() => {
+    if (branch !== shown.branch) Object.assign(shown, { branch, isLeft: true });
+    if (shown.isLeft && !busy && unpulled === 0) onDone();
+  }, [branch, busy]);
   // A button goes once there is nothing left for it to do, and the keyboard stays in here
   React.useEffect(() => {
     if (!busy && document.activeElement === document.body)
       ref.current?.querySelector("input")?.focus();
   }, [busy]);
   const names = branches.map(({ name }) => name);
-  const { branch, main } = state ?? {};
+  // The one that is gone back to most is not to be looked for among many
+  const rank = ({ name }: { name: string }) =>
+    name === branch ? 0 : name === main?.branch ? 1 : 2;
+  const listed = [...branches].sort((one, other) => rank(one) - rank(other));
 
   /** What a new branch may be made from, of which the one that is most likely meant comes first */
   const isApart = main !== undefined && main.missing + main.own > 0;
   const isOnMain = branch === main?.branch;
   const sources = !isApart
     ? [undefined]
-    : isOnMain && main.own > 0
+    : (isOnMain || branch === undefined) && main.own > 0
       ? [undefined, main]
       : [main, undefined];
-  const tellSource = (source: typeof main) =>
-    source === undefined
-      ? isOnMain
-        ? "from here"
-        : `from ${branch ?? "what is checked out"}`
-      : `from ${isOnMain ? `${source.remote}/${source.branch}` : source.branch}`;
+  const tellSource = (source: typeof main) => {
+    if (source === undefined)
+      return isOnMain ? "from here" : `from ${branch ?? "what is checked out"}`;
+    const from = `from ${isOnMain ? `${source.remote}/${source.branch}` : source.branch}`;
+    // What was done so far stays behind, which is easily missed until it is not on the page
+    return source.own > 0 ? `${from}, without the ${plural(source.own, "commit")} here` : from;
+  };
 
-  async function choose(value: string, way = 0) {
+  // What goes wrong is told in here
+  function choose(value: string, way = 0) {
     const chosen = branches.find(({ name }) => name === value);
     if (value === branch) return onDone();
-    const isDone = await (chosen
-      ? committing.switchTo(chosen.name, { remote: chosen.remote })
-      : committing.switchTo(
-          toBranchName(value)!,
-          sources[way] ? { from: pickSource(sources[way]) } : { isNew: true },
-        ));
-    // What went wrong is told in here
-    if (isDone && isOpen.current) onDone();
+    if (chosen) return void committing.switchTo(chosen.name, { remote: chosen.remote });
+    const source = sources[way];
+    const from = source && { remote: source.remote, branch: source.branch };
+    void committing.switchTo(toBranchName(value)!, from ? { from } : { isNew: true });
   }
 
   return (
@@ -163,7 +174,7 @@ function Branches({ onDone }: { onDone: () => void }) {
         label="Find a branch, or name a new one"
         empty={isKnown ? "Name the first branch" : "Reading the branches"}
         isWide
-        options={branches.map(({ name, remote, author, at }) => ({
+        options={listed.map(({ name, remote, author, at }) => ({
           value: name,
           detail: remote && `${author} on ${remote}`,
           aside: formatRelative(at),
@@ -187,13 +198,11 @@ function Branches({ onDone }: { onDone: () => void }) {
             </span>
           ));
         }}
-        onChoose={(value, way) => void choose(value, way)}
+        onChoose={choose}
       />
     </div>
   );
 }
-
-const pickSource = ({ remote, branch }: { remote: string; branch: string }) => ({ remote, branch });
 
 /** What went wrong, for the one place on the page that shows it */
 export function useFailure(teller: Teller) {
@@ -208,7 +217,9 @@ export function Failed({ failure }: { failure: NonNullable<ReturnType<typeof use
     <>
       <div role="alert" className="flex gap-2.5 text-ui leading-5 text-text">
         <Icon name="warning" className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
-        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{failure.message}</span>
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <Message>{failure.message}</Message>
+        </span>
         <button
           type="button"
           aria-label="Dismiss"
@@ -219,7 +230,13 @@ export function Failed({ failure }: { failure: NonNullable<ReturnType<typeof use
         </button>
       </div>
       {failure.output && (
-        <pre className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap pl-[1.625rem] font-mono text-xs leading-5 text-muted [overflow-wrap:anywhere]">
+        <pre
+          // What went wrong is said last by most
+          ref={(pre) => pre?.scrollTo(0, pre.scrollHeight)}
+          tabIndex={0}
+          aria-label="What Git said"
+          className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap pl-[1.625rem] font-mono text-xs leading-5 text-muted [overflow-wrap:anywhere]"
+        >
           {failure.output}
         </pre>
       )}
@@ -233,16 +250,32 @@ const MOST_COMMITS = 3;
 /** Where the branch stands with its remote and with the main one, and what brings them together */
 function Standing({ failure }: { failure: ReturnType<typeof useFailure> }) {
   const { state, isLooking, unreachable } = useCommitting();
+  const requestUrl = useRequestUrl();
   const { branch, remote, main, askedAt } = state ?? {};
-  const from = remote?.from ?? remote?.name ?? main?.remote;
+  const from = state && nameRemote(state);
   if (!state || from === undefined) {
-    return failure ? (
-      <div className="border-b border-border px-3 py-3">
-        <Failed failure={failure} />
+    if (!failure && branch === undefined) return null;
+    return (
+      <div className="border-b border-border px-3 py-2.5 text-ui leading-5">
+        {failure ? (
+          <Failed failure={failure} />
+        ) : (
+          <>
+            <p className="text-text">No remote yet</p>
+            <p className="text-xs leading-5 text-muted">What you commit stays on this machine</p>
+            {state?.last !== undefined && (
+              <p className="mt-1.5 flex items-baseline gap-3 text-xs leading-5">
+                <span className="min-w-0 truncate text-muted">{state.last}</span>
+                <UndoCommit className="ml-auto" />
+              </p>
+            )}
+          </>
+        )}
       </div>
-    ) : null;
+    );
   }
-  const { unpulled = 0, unpushed = 0, arriving = [], messages = [], isPushed } = remote ?? {};
+  const { unpulled = 0, unpushed = 0, isPushed, isGone } = remote ?? {};
+  const { arriving = [], messages = [] } = remote ?? {};
   const commits =
     unpulled > 0 ? arriving : messages.map((message) => ({ message, author: undefined }));
   const count = unpulled > 0 ? unpulled : unpushed;
@@ -253,13 +286,15 @@ function Standing({ failure }: { failure: ReturnType<typeof useFailure> }) {
           <p className="text-text">
             {branch === undefined
               ? "No branch is checked out"
-              : unpulled > 0
-                ? `${plural(unpulled, "commit")} to pull${unpushed > 0 ? `, ${unpushed} to push` : ` from ${from}`}`
-                : unpushed > 0
-                  ? `${plural(unpushed, "commit")} to push to ${remote!.name}`
-                  : isPushed
-                    ? `Up to date with ${from}`
-                    : `Not on ${from} yet`}
+              : isGone
+                ? `Gone from ${from}`
+                : unpulled > 0
+                  ? `${plural(unpulled, "commit")} to pull${unpushed > 0 ? `, ${unpushed} to push` : ` from ${from}`}`
+                  : unpushed > 0
+                    ? `${plural(unpushed, "commit")} to push to ${remote!.name}`
+                    : isPushed
+                      ? `Up to date with ${from}`
+                      : `Not on ${from} yet`}
           </p>
           <p role="status" className="text-xs leading-5 text-muted">
             {isLooking ? (
@@ -279,7 +314,7 @@ function Standing({ failure }: { failure: ReturnType<typeof useFailure> }) {
           <PushButton isShort isListed />
         </span>
       </div>
-      {count > 0 && commits.length > 0 && (
+      {!isGone && count > 0 && commits.length > 0 && (
         <ul className="mt-1.5 space-y-0.5 text-xs leading-5">
           {commits.slice(0, MOST_COMMITS).map(({ message, author }, index) => (
             <li key={index} className="flex gap-2">
@@ -287,6 +322,7 @@ function Standing({ failure }: { failure: ReturnType<typeof useFailure> }) {
               {author && (
                 <span className="ml-auto max-w-[40%] shrink-0 truncate text-faint">{author}</span>
               )}
+              {index === 0 && unpulled === 0 && <UndoCommit className="ml-auto" />}
             </li>
           ))}
           {count > MOST_COMMITS && (
@@ -294,12 +330,30 @@ function Standing({ failure }: { failure: ReturnType<typeof useFailure> }) {
           )}
         </ul>
       )}
-      {main && isBehindMain(state) && (
+      {isGone && main && (
+        <div className="mt-3 flex items-center gap-3">
+          <p className="min-w-0 flex-1 text-text [overflow-wrap:anywhere]">
+            {main.own === 0
+              ? `All of it is on ${nameMain(state)}`
+              : `If it was merged, go on from ${main.branch}`}
+          </p>
+          <ToMainButton />
+        </div>
+      )}
+      {main && !isGone && isBehindMain(state) && (
         <div className="mt-3 flex items-center gap-3">
           <p className="min-w-0 flex-1 text-text [overflow-wrap:anywhere]">
             {main.missing} new {main.missing === 1 ? "commit" : "commits"} on {nameMain(state)}
           </p>
           <UpdateButton />
+        </div>
+      )}
+      {requestUrl && (
+        <div className="mt-3 flex items-center gap-3">
+          <p className="min-w-0 flex-1 text-text [overflow-wrap:anywhere]">
+            {main && `${plural(main.own, "commit")} not on ${nameMain(state)} yet`}
+          </p>
+          <RequestLink url={requestUrl} className={BUTTON_CLASS} />
         </div>
       )}
       {failure && (
@@ -311,7 +365,7 @@ function Standing({ failure }: { failure: ReturnType<typeof useFailure> }) {
   );
 }
 
-/** Where a pushed branch is proposed to be merged, on the site of whoever hosts the repository */
+/** Where a branch is proposed to be merged, on the site of whoever hosts the repository */
 function getRequestUrl(links: CatalogManifest["links"], branch: string): string | undefined {
   const { provider, repository } = links ?? {};
   if (!provider || !repository) return undefined;
@@ -325,6 +379,42 @@ function getRequestUrl(links: CatalogManifest["links"], branch: string): string 
     gitlab: `${repository}/-/merge_requests/new?merge_request%5Bsource_branch%5D=${name}`,
     bitbucket: `${repository}/pull-requests/new?source=${name}`,
   }[provider];
+}
+
+/**
+ * That of the branch that is checked out, once all of it is pushed and as long as it has something
+ * that the main one does not
+ */
+export function useRequestUrl(): string | undefined {
+  const { branch, remote, main } = useCommitting().state ?? {};
+  const { links } = useCatalog().manifest;
+  // The links are those of the one that is called so
+  if (!branch || remote?.name !== "origin" || !remote.isPushed) return undefined;
+  if (remote.unpushed > 0 || remote.unpulled > 0 || main?.own === 0) return undefined;
+  return getRequestUrl(links, branch);
+}
+
+/** What the host of the repository calls it */
+export const nameRequest = (links: CatalogManifest["links"]) =>
+  `Open a ${links?.provider === "gitlab" ? "merge" : "pull"} request`;
+
+function RequestLink({ url, className }: { url: string; className: string }) {
+  const { links } = useCatalog().manifest;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className={`${className} shrink-0 pointer-coarse:h-10`}
+    >
+      {nameRequest(links)}
+      <Icon
+        name="external"
+        className={`h-3.5 w-3.5 ${className === PRIMARY_CLASS ? "" : "text-faint"}`}
+      />
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
 }
 
 /** Something that is done with a remote, of so many commits where that is known */
@@ -367,8 +457,8 @@ type Shown = { isPrimary?: boolean; isShort?: boolean };
 /** Brings what others pushed, by how much that is where it is known, and looks for it where not */
 export function SyncButton(shown: Shown) {
   const { state, busy } = useCommitting();
-  const { branch, remote, main } = state ?? {};
-  const from = remote?.from ?? remote?.name ?? main?.remote;
+  const { branch, remote } = state ?? {};
+  const from = state && nameRemote(state);
   if (from === undefined) return null;
   const count = remote?.unpulled || undefined;
   return (
@@ -390,11 +480,14 @@ export function SyncButton(shown: Shown) {
   );
 }
 
-/** Nothing where there is something to pull, as nothing is taken there before that is here */
+/**
+ * Nothing where there is something to pull, as nothing is taken there before that is here, or where
+ * the branch is gone, as one that was merged would be there again
+ */
 export function PushButton({ isListed, ...shown }: Shown & { isListed?: boolean }) {
   const { state, busy } = useCommitting();
   const { branch, remote } = state ?? {};
-  if (!branch || !remote || remote.unpulled > 0 || remote.unpushed === 0) return null;
+  if (!branch || !remote || !isPushable(remote)) return null;
   const { name, messages, unpushed } = remote;
   return (
     <StepButton
@@ -406,6 +499,24 @@ export function PushButton({ isListed, ...shown }: Shown & { isListed?: boolean 
       tip={`To ${name}/${branch}${isListed ? "" : `: ${tellMessages(messages, unpushed)}`}`}
       onClick={() => void committing.push()}
     />
+  );
+}
+
+/** Takes back the last commit, for as long as nobody else can have it */
+export function UndoCommit({ className = "" }: { className?: string }) {
+  const { state, busy } = useCommitting();
+  if (state?.last === undefined) return null;
+  return (
+    <button
+      type="button"
+      aria-label={`Take back “${state.last}”`}
+      aria-busy={busy === "undo"}
+      data-tip="Takes the commit back, and leaves its files as they are"
+      onClick={() => void committing.undoLast()}
+      className={`relative -mx-1.5 shrink-0 cursor-pointer rounded px-1.5 text-text outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:before:absolute pointer-coarse:before:-inset-2 ${className}`}
+    >
+      Undo
+    </button>
   );
 }
 
@@ -423,6 +534,23 @@ function UpdateButton() {
   );
 }
 
+/** Leaves a branch that is done with, for the one that it was merged to */
+function ToMainButton({ isPrimary }: { isPrimary?: boolean }) {
+  const { state } = useCommitting();
+  const { branches } = useBranches();
+  const main = branches.find(({ name }) => name === state?.main?.branch);
+  if (!main || main.name === state?.branch) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => void committing.goToMain(main.remote)}
+      className={`${isPrimary ? PRIMARY_CLASS : BUTTON_CLASS} shrink-0 pointer-coarse:h-10`}
+    >
+      Switch to {main.name}
+    </button>
+  );
+}
+
 /** What goes along with a push, as much of it as a tip has room for */
 function tellMessages(messages: string[], count: number) {
   const told = messages.slice(0, 3).map((message) => `“${message}”`);
@@ -434,28 +562,19 @@ function tellMessages(messages: string[], count: number) {
  * as nothing is taken there before it is here.
  */
 export function NextStep({ isPrimary }: { isPrimary?: boolean }) {
-  const { state } = useCommitting();
-  const { manifest } = useCatalog();
-  const { branch, remote } = state ?? {};
+  const { branch, remote } = useCommitting().state ?? {};
+  const requestUrl = useRequestUrl();
   if (!branch || !remote) return null;
   if (remote.unpulled > 0) return <SyncButton isPrimary={isPrimary} />;
+  if (remote.isGone) return isPrimary ? <ToMainButton isPrimary /> : null;
   // The page lists them once there is nothing else on it
   if (remote.unpushed > 0) return <PushButton isPrimary={isPrimary} isListed={isPrimary} />;
-  // The links are those of the one that is called so
-  const url =
-    remote.isPushed && remote.name === "origin" ? getRequestUrl(manifest.links, branch) : undefined;
-  if (!url) return null;
+  if (!requestUrl) return null;
   return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noreferrer"
-      className={`${isPrimary ? PRIMARY_CLASS : `${BUTTON_CLASS} max-sm:hidden`} shrink-0 pointer-coarse:h-10`}
-    >
-      Open a {manifest.links?.provider === "gitlab" ? "merge" : "pull"} request
-      <Icon name="external" className={`h-3.5 w-3.5 ${isPrimary ? "" : "text-faint"}`} />
-      <span className="sr-only"> (opens in a new tab)</span>
-    </a>
+    <RequestLink
+      url={requestUrl}
+      className={isPrimary ? PRIMARY_CLASS : `${BUTTON_CLASS} max-sm:hidden`}
+    />
   );
 }
 

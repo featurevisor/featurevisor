@@ -95,13 +95,17 @@ export function useKeptPlace() {
       const before = listControls(page);
       const isMenu = from.getAttribute("aria-haspopup") === "menu";
       const around = isMenu ? listAround(from) : [];
+      const dialog = from.closest("[aria-modal]");
       const { pathname } = window.location;
       const goOn = () => {
         const now = listControls(page);
         const list = around.find((each) => each.isConnected);
         const isAlike = (control: HTMLElement) => getUse(control) === getUse(from);
         const alike = list ? listOwn(now.filter(isAlike), list) : [];
+        // Nothing on the page is beside what was in a dialog that closed
+        const isClosed = dialog && !dialog.isConnected;
         const place =
+          !isClosed &&
           before.includes(from) &&
           (getNext(before, from, now, alike) ?? getPlace(before, from, now));
         (place || page).focus();

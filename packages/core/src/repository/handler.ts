@@ -76,6 +76,10 @@ function findMoved({ on }: RepositoryRequest, { branch, head }: RepositoryState)
   return `Nothing was done, as ${why}. Have another look, and then do it again.`;
 }
 
+/** How long somebody who makes a branch waits for what a remote has on the main one by now */
+const LOOK_MS = 5000;
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
+
 /** As many as anybody goes back to */
 const MOST_UNDONE = 50;
 /** What was discarded is kept for as long as that, and may be all the text of large files */
@@ -92,8 +96,7 @@ function createUndo() {
   return {
     get: (id: string) => done.get(id)?.takeBack,
     delete: (id: string) => done.delete(id),
-    add(takeBack: Undoable["takeBack"], size = 0) {
-      const id = randomUUID();
+    add(takeBack: Undoable["takeBack"], size = 0, id: string = randomUUID()) {
       done.set(id, { takeBack, size });
       let length = [...done.values()].reduce((sum, each) => sum + each.size, 0);
       for (const [oldest, each] of done) {
@@ -148,7 +151,7 @@ export function createRepositoryHandler(options: {
       if (!takeBack) return outcome;
       return {
         ...outcome,
-        undo: undoable.add((now) => undoCommit(read, now, takeBack)),
+        undo: undoable.add((now) => undoCommit(read, now, takeBack), 0, takeBack.commit),
       };
     }
     if (discard) {
@@ -172,8 +175,10 @@ export function createRepositoryHandler(options: {
       if (!takeBack) return outcome;
       return { ...outcome, undo: undoable.add((now) => undoPull(read, now, takeBack)) };
     }
-    const takeBack = undoable.get(undo!);
-    if (!takeBack) return refuse("Only what was done here is taken back here.");
+    // Whoever made the last commit, and before this was started as well
+    const undoLast = (now: Repository) => undoCommit(read, now, { commit: undo! });
+    const takeBack = undoable.get(undo!) ?? (undo === before.state.head ? undoLast : undefined);
+    if (!takeBack) return refuse("Only what was done here is taken back, or the last commit.");
     const outcome = await takeBack(before);
     if (!outcome.error) undoable.delete(undo!);
     return outcome;
@@ -205,9 +210,8 @@ export function createRepositoryHandler(options: {
     };
     const answer = keepAsked(id, operation, async () => {
       const branch = (await readBranch(read))?.slice("refs/heads/".length);
-      const outcome = await fetchRemotes(git, await readRemotes(read, branch, undefined), {
-        isQuiet: true,
-      });
+      const remotes = await readRemotes(read, branch, undefined);
+      const outcome = await fetchRemotes(git, { branch, ...remotes }, { isQuiet: true });
       return isStopped ? {} : outcome;
     }).finally(() => (looking = undefined));
     looking = { ...operation, answer };
@@ -244,9 +248,12 @@ export function createRepositoryHandler(options: {
     };
     // A commit is of files as they were seen, and a pull has to wait for the remote first
     const isAlone = request.commit === undefined && !needsRemote;
-    const answer = keepAsked(id, operation, () =>
-      last.then(() => (isAlone ? alone(work) : work())),
-    );
+    const answer = keepAsked(id, operation, async () => {
+      await last;
+      // The main branch as it is by now, where that is being asked anyway
+      if (request.branch?.from) await Promise.race([looking?.answer, wait(LOOK_MS)]);
+      return isAlone ? alone(work) : work();
+    });
     last = answer.catch(() => undefined);
     return answer;
   }

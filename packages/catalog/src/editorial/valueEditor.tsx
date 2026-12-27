@@ -95,7 +95,7 @@ import {
   ResetButton,
   toBoolean,
 } from "./valueInputs";
-import { changeAt, getOwn, has, isObject, omit, type Value } from "./values";
+import { changeAt, getOwn, getText, has, isObject, omit, type Value } from "./values";
 
 export interface ValueInputProps {
   label: string;
@@ -129,7 +129,6 @@ export interface ValueInputProps {
 const isTemplate = (value: unknown) => typeof value === "string" && value.includes("${{");
 const takesObject = (schema: Schema | undefined) =>
   ["object", "json", "any", undefined].includes(getValueKind(schema));
-const getText = (value: unknown) => (typeof value === "string" ? value : undefined);
 const additional = (schema: Schema | undefined) =>
   isObject(schema?.additionalProperties) ? (schema.additionalProperties as Schema) : undefined;
 const getRequired = (schema: Schema | undefined) =>
@@ -452,12 +451,19 @@ const MOST_OFFERED = 6;
 export function sayPart(within: Element | null | undefined, name: string) {
   // The parts of an object are on lines of their own, below its name
   const [own, part] = [name, getPartLabel(name, "")].map((label) => CSS.escape(label));
-  const goOn = () =>
-    [...(within?.querySelectorAll(`[data-name="${own}"], [data-name^="${part}"]`) || [])].some(
-      (line) => sayFirst(line),
-    );
-  // What adds to an object that has nothing yet is only there once its place is
-  if (!goOn()) requestAnimationFrame(goOn);
+  const lines = () => [
+    ...(within?.querySelectorAll(`[data-name="${own}"], [data-name^="${part}"]`) || []),
+  ];
+  const goOn = () => lines().some((line) => sayFirst(line));
+  if (goOn()) return;
+  requestAnimationFrame(() => {
+    // What adds to an object that has nothing yet is only there once its place is
+    if (goOn()) return;
+    // A list that has something from the start is there to have more
+    const adder = lines()[0]?.querySelector<HTMLElement>("[aria-haspopup][data-tip]");
+    adder?.focus();
+    adder?.click();
+  });
 }
 
 /** What an object does not say yet, a press away each, and another name where it takes any */
