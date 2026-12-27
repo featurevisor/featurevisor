@@ -79,7 +79,7 @@ describe("what a rule sets", () => {
       variables: { "hero.title": "Pay", "gone.title": "Pay" },
       variableOverrides: { limit: [{ conditions: "nl", value: 3 }] },
     });
-    expect(html.match(/aria-label="Show all of it"/g)).toHaveLength(1);
-    expect(html).toMatch(/aria-pressed="false" aria-label="Show all of it"/);
+    expect(html.match(/aria-label="Show all of [^"]+"/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-pressed="false" aria-label="Show all of [^"]+"/);
   });
 });

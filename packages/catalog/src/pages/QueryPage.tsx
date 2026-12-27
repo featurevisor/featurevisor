@@ -1060,7 +1060,7 @@ function ResultTable(props: {
   );
 
   return (
-    <div className="card overflow-x-auto">
+    <div className="card scrolls-aside">
       {/* Borders are the cells' own: a pinned cell would paint over ones it shared */}
       <table className="w-full border-separate border-spacing-0">
         <thead>

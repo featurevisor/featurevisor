@@ -760,6 +760,10 @@ interface ListColumn {
   /** Its width, and the list width it needs before it shows, narrowest first to go */
   className: string;
   cell: (entity: EntitySummary) => React.ReactNode;
+  /** What a cell says, for a column that is no wider than the longest of them */
+  text?: (entity: EntitySummary) => string | undefined;
+  /** The most it needs, which leaves the rest to the names and what they are */
+  maxWidth?: string;
 }
 
 function shorten(values: string[], shown = 1) {
@@ -803,6 +807,19 @@ function getRolloutColumns(environments: string[] | undefined): ListColumn[] {
   });
 }
 
+function getAttributeType(entity: EntitySummary) {
+  return entity.attributeFormat
+    ? `${entity.attributeType} · ${entity.attributeFormat}`
+    : formatVariableType(entity.attributeType);
+}
+
+function shortenTags(entity: EntitySummary) {
+  return shorten(
+    sortValues(entity.tags).map((tag) => `#${tag}`),
+    2,
+  );
+}
+
 const COLUMNS = {
   variableType: {
     label: "Type",
@@ -817,6 +834,7 @@ const COLUMNS = {
         {formatVariableType(entity.variableType, entity.isComposed)}
       </code>
     ),
+    text: (entity) => formatVariableType(entity.variableType, entity.isComposed),
   },
   defaultValue: {
     label: "Default",
@@ -836,13 +854,8 @@ const COLUMNS = {
   attributeType: {
     label: "Type",
     className: "hidden w-44 @xl:block",
-    cell: (entity) => (
-      <code className="font-mono text-xs">
-        {entity.attributeFormat
-          ? `${entity.attributeType} · ${entity.attributeFormat}`
-          : formatVariableType(entity.attributeType)}
-      </code>
-    ),
+    cell: (entity) => <code className="font-mono text-xs">{getAttributeType(entity)}</code>,
+    text: getAttributeType,
   },
   tags: {
     label: "Tags",
@@ -850,12 +863,10 @@ const COLUMNS = {
     cell: (entity) =>
       entity.tags?.length ? (
         <span data-tip={entity.tags.map((tag) => `#${tag}`).join(" ")} data-tip-cut="">
-          {shorten(
-            sortValues(entity.tags).map((tag) => `#${tag}`),
-            2,
-          )}
+          {shortenTags(entity)}
         </span>
       ) : null,
+    text: shortenTags,
   },
   owner: {
     label: "Owner",
@@ -866,16 +877,19 @@ const COLUMNS = {
           {shorten(entity.owners)}
         </span>
       ) : null,
+    text: (entity) => shorten(entity.owners || []),
   },
   requiredBy: {
     label: "Required by",
     className: "hidden w-36 @5xl:block",
     cell: (entity) => formatDependentCounts(entity),
+    text: formatDependentCounts,
   },
   usedBy: {
     label: "Used by",
     className: "hidden w-44 @3xl:block",
     cell: (entity) => formatDependentCounts(entity),
+    text: formatDependentCounts,
   },
   /** No definition has to refer to a schema that applications check values with */
   schemaUsedBy: {
@@ -931,7 +945,15 @@ function getListColumns(type: CatalogEntityType, index: CatalogIndex, environmen
     ...(type === "feature" ? getRolloutColumns(environments) : []),
     ...(type === "target" ? [getContentsColumn(index)] : []),
     ...TYPE_COLUMNS[type],
-  ].filter((column) => entities.some((entity) => column.cell(entity)));
+  ]
+    .filter((column) => entities.some((entity) => column.cell(entity)))
+    .map((column) => {
+      const { text } = column;
+      if (!text) return column;
+      const lengths = entities.map((entity) => (text(entity) || "").length);
+      // Half a rem holds any letter of these two sizes but the widest few
+      return { ...column, maxWidth: `${Math.max(column.label.length, ...lengths) / 2}rem` };
+    });
 }
 
 /**
@@ -1061,6 +1083,7 @@ const ListRow = React.memo(function ListRow(props: {
       {props.columns.map((column) => (
         <span
           key={column.label}
+          style={{ maxWidth: column.maxWidth }}
           className={`${column.className} ${NARROW.column(props.isByDate)} shrink-0 truncate text-ui leading-5 text-muted`}
         >
           <ColumnValue column={column} entity={entity} />
@@ -1611,6 +1634,7 @@ export function ListPage() {
             {columns.map((column) => (
               <span
                 key={column.label}
+                style={{ maxWidth: column.maxWidth }}
                 className={`${column.className} ${NARROW.column(isByDate)} shrink-0 truncate`}
               >
                 {column.label}

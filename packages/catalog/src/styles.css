@@ -215,6 +215,32 @@
 }
 
 /*
+ * What goes on beyond the edge of its box fades towards it until there is no more to come. The line
+ * around the box stays as it is, and so does anything that fits.
+ */
+@utility scrolls-aside {
+  overflow-x: auto;
+  scroll-padding-right: 2rem;
+
+  @supports (animation-timeline: scroll()) {
+    animation: fade-aside linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: calc(100% - 2rem) 100%;
+  }
+}
+
+@keyframes fade-aside {
+  from,
+  49% {
+    mask-image:
+      linear-gradient(to left, transparent, #000 2rem), linear-gradient(#000 0 0),
+      linear-gradient(#000 0 0);
+    mask-clip: padding-box, padding-box, border-box;
+    mask-composite: add, exclude;
+  }
+}
+
+/*
  * Twenty ticks, one for every twentieth of the users: see `Ticks`. The mask cuts them out of
  * whatever fills the element, so a fill of whole steps always ends between two ticks.
  */

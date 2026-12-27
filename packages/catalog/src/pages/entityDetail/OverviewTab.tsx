@@ -338,7 +338,7 @@ export function CompositionTable(props: {
         False and null values do not gate other members.
       </p>
       <Editable kind="composition">
-        <div className="card overflow-x-auto">
+        <div className="card scrolls-aside">
           <table className="w-full text-left text-ui [overflow-wrap:anywhere]">
             <thead className="caption border-b border-border">
               <tr>

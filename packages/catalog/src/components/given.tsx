@@ -63,7 +63,7 @@ export function Given(props: {
       ref={toggle}
       type="button"
       aria-pressed={isWhole}
-      aria-label="Show all of it"
+      aria-label={`Show all of ${of ?? "the value"}`}
       data-tip={isWhole ? "Show only what differs" : "Show all of it"}
       onClick={(event) => {
         byKeyboard.current = event.detail === 0;

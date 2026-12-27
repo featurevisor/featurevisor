@@ -58,9 +58,9 @@ export const ITEM_CLASS =
   "relative col-span-full grid min-w-0 grid-cols-subgrid items-baseline border-t border-border py-2 first:border-t-0 first:pt-0 last:pb-0";
 /** Where a change goes, which is often longer than what it puts there, its sign, and what that is */
 export const CHANGES_CLASS =
-  "grid min-w-0 grid-cols-[fit-content(60%)_auto_minmax(0,1fr)] pr-7 text-xs leading-6 @max-3xs:pr-0";
+  "grid min-w-0 grid-cols-[fit-content(60%)_auto_minmax(0,1fr)] pr-7 text-xs leading-6 @max-3xs:grid-cols-[fit-content(calc(100%-2.5rem))_auto_minmax(0,1fr)] @max-3xs:pr-0";
 export const NUMBERED_CHANGES_CLASS =
-  "grid min-w-0 grid-cols-[auto_fit-content(60%)_auto_minmax(0,1fr)] pr-7 text-xs leading-6 @max-3xs:pr-0";
+  "grid min-w-0 grid-cols-[auto_fit-content(60%)_auto_minmax(0,1fr)] pr-7 text-xs leading-6 @max-3xs:grid-cols-[auto_fit-content(calc(100%-2.5rem))_auto_minmax(0,1fr)] @max-3xs:pr-0";
 export const CHANGE_CLASS = "col-span-full grid min-w-0 grid-cols-subgrid items-baseline";
 /** What it puts there is below the two others where there is no room beside them, as with a value */
 export const WIDE_CHANGE_CLASS = "min-w-0 @max-2xl:[grid-column:-4/-1] @max-2xl:pl-3";
@@ -335,7 +335,7 @@ export function TableFrame(props: {
     <div
       data-outer={props.isOuter || undefined}
       data-pinned={props.isPinned || undefined}
-      className={`-mx-4 scroll-pl-36 overflow-x-auto [overflow-y:clip] ${
+      className={`-mx-4 scrolls-aside scroll-pl-36 [overflow-y:clip] ${
         // All the way across, as only its first line has something at its end: see `getColumnWidths`
         props.isOuter
           ? "-my-3 mr-[calc(-1*max(1rem,calc(0.5rem+var(--ends,0rem))))] [.card_&]:my-0 [.card_&]:px-4 [.card_&]:mr-[calc(-1rem-var(--ends,0rem))]"

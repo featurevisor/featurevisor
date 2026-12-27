@@ -361,7 +361,7 @@ export function VariableValuesTable(props: {
     <section>
       <h2 className="section-title mb-3">{names.length > 0 ? "What each sets" : "About each"}</h2>
       {hasTable && (
-        <div data-pinned={isBrief(compared) || undefined} className="card overflow-x-auto">
+        <div data-pinned={isBrief(compared) || undefined} className="card scrolls-aside">
           <table className="w-full text-ui">
             <thead className="caption border-b border-border text-left">
               <tr>

@@ -8,7 +8,11 @@ jest.mock("react-markdown", () => () => null);
 
 type Rows = Array<Record<string, unknown>>;
 
-const compare = (staging: Rows, production: Rows, kind: "rules" | "force" = "rules") =>
+const compare = (
+  staging: Rows,
+  production: Rows,
+  kind: "rules" | "force" | "overrides" = "rules",
+) =>
   renderToStaticMarkup(
     <MemoryRouter>
       <EnvironmentComparison
@@ -94,6 +98,36 @@ describe("two environments side by side", () => {
       "size, which differs | 2 | 3",
       "Same variables | colour | colour",
     ]);
+  });
+
+  it("pairs what is within an override by its name as well", () => {
+    const guests = { key: "guests", conditions: "guests", value: 1 };
+    const phones = { key: "phones", conditions: "ios", value: 3 };
+    const benelux = { key: "benelux", conditions: "benelux", value: 0 };
+    const html = compare(
+      [{ ...benelux, overrides: [{ ...guests, description: "Nobody we know" }] }],
+      [
+        {
+          ...benelux,
+          overrides: [
+            { key: "returning", conditions: "returning", value: 2, overrides: [phones] },
+            guests,
+          ],
+        },
+      ],
+      "overrides",
+    );
+    expect(lines(html)).toEqual([
+      "benelux | benelux | benelux",
+      "Value | 0 | 0",
+      "returning | Not in staging | returning",
+      "Value | 2",
+      "phones | ios",
+      "Value | 3",
+      "guests is the same in both | guests | guests",
+    ]);
+    expect(html).toContain('rowSpan="4"');
+    expect(html).not.toContain(MARK);
   });
 
   it("says that force entries pair by position, having no keys", () => {
