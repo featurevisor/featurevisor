@@ -117,6 +117,38 @@ rules: # from the top
     expect(folded("three\nfour")).toBe("description: >-\n  three\n\n  four\n");
   });
 
+  it("writes a text that gets several lines as a block, whichever way it was written", () => {
+    const written = 'key: nl\nconditions: |\n  country == "nl"\n  and age > 18\n';
+    for (const before of ["country == 'nl'", '"countries.nl"', "'countries.nl'"]) {
+      const text = change(`key: nl\nconditions: ${before}\n`, (value) => {
+        value.conditions = 'country == "nl"\nand age > 18\n';
+      });
+      expect(text).toBe(written);
+    }
+  });
+
+  it("writes new lists of a few words on one line where the others are", () => {
+    const add = (value: any) => {
+      value.rules[0].regions = ["north", "south"];
+      value.rules.push({ key: "all", steps: [{ key: "a", tags: ["x"] }] });
+    };
+    expect(change("tags: [web, ios]\nrules:\n  - key: nl\n", add)).toBe(
+      "tags: [web, ios]\nrules:\n  - key: nl\n    regions: [north, south]\n" +
+        "  - key: all\n    steps:\n      - key: a\n        tags: [x]\n",
+    );
+    expect(change("tags:\n  - web\nrules:\n  - key: nl\n", add)).toContain(
+      "    regions:\n      - north\n",
+    );
+  });
+
+  it("spaces the rules of another environment as those that are there", () => {
+    const rules = "  production:\n    - key: a\n\n    - key: b\n";
+    const copyRules = (value: any) => (value.rules.staging = value.rules.production);
+    expect(change(`rules:\n${rules}`, copyRules)).toBe(
+      `rules:\n${rules}${rules.replace("production", "staging")}`,
+    );
+  });
+
   it("keeps the heading of a section when the first item under it goes", () => {
     const sections = "a: 1\n\n# ---- limits ----\n\n# about b\nb: 2\n\n# about c\nc: 3\nd: 4\n";
     const without = (...keys: string[]) =>
@@ -164,7 +196,7 @@ rules: # from the top
       "description: a\ntags: all # both\n",
     );
     expect(change(flow, (value) => (value.tags = { or: ["web"] }))).toBe(
-      "description: a\ntags:\n  # both\n  or:\n    - web\n",
+      "description: a\ntags:\n  # both\n  or: [web]\n",
     );
     const apart = "tags:\n  # one\n  # two\n\n  - web\n";
     expect(change(apart, (value) => (value.tags = "all"))).toContain(

@@ -11,6 +11,7 @@ import {
   type Alias,
   type Node,
   type Pair,
+  type YAMLSeq,
 } from "yaml";
 
 import type { ProjectConfig } from "../config";
@@ -46,6 +47,45 @@ function spacing(items: Written[]): (items: Written[]) => void {
   const first = items[0]?.spaceBefore;
   if (items.length < 2 || !items.slice(1).every((item) => item?.spaceBefore)) return () => {};
   return (next) => next.forEach((item, i) => (item.spaceBefore = i > 0 || first));
+}
+
+/** Spaces the items of a new list as those of the lists beside it are, such as another environment's */
+function spaceAlike(node: unknown, siblings: unknown[]) {
+  if (!isSeq(node)) return;
+  const lists = siblings.filter((other) => isSeq(other) && other.items.length > 1);
+  if (lists.length === 0) return;
+  const isSpaced = lists.every((list) =>
+    ((list as YAMLSeq).items as Written[]).slice(1).every((item) => item?.spaceBefore),
+  );
+  if (isSpaced) (node.items as Written[]).forEach((item, i) => (item.spaceBefore = i > 0));
+}
+
+/** A new list as wide as this has its items on lines of their own */
+const MAX_FLOW_WIDTH = 80;
+
+/** Writes new lists of a few plain values on one line, where all of those in the file are */
+function flowAlike(doc: Document): (node: unknown) => void {
+  const isPlainList = (node: unknown): node is YAMLSeq =>
+    isSeq(node) && node.items.length > 0 && node.items.every(isScalar);
+  let found = 0;
+  let onOneLine = 0;
+  const known = new Set<unknown>();
+  visit(doc, {
+    Seq(_, node) {
+      known.add(node);
+      if (!isPlainList(node)) return;
+      found += 1;
+      if (node.flow) onOneLine += 1;
+    },
+  });
+  if (found === 0 || onOneLine < found) return () => {};
+  return (node) =>
+    visit(node as Node, {
+      Seq(_, list) {
+        if (known.has(list) || !isPlainList(list)) return;
+        if (JSON.stringify(list.toJSON()).length <= MAX_FLOW_WIDTH) list.flow = true;
+      },
+    });
 }
 
 /** A value's own key, for matching list items */
@@ -145,9 +185,8 @@ function create(doc: Document, value: unknown, old: unknown): unknown {
   const node = doc.createNode(value) as Written;
   if (!old || typeof old !== "object") return node;
   const { comment, commentBefore, flow, type } = old as Written;
-  if (typeof value === "string" && (value.includes("\n") || /^QUOTE/.test(String(type)))) {
-    node.type = type;
-  }
+  const kind = String(value).includes("\n") ? /^BLOCK/ : /^QUOTE/;
+  if (typeof value === "string" && kind.test(String(type))) node.type = type;
   if ((isScalar(old) || flow) && !isScalar(node)) {
     node.commentBefore = [commentBefore, comment].filter(Boolean).join("\n") || undefined;
   } else {
@@ -196,7 +235,12 @@ function assign(doc: Document, current: unknown, value: unknown): unknown {
   const byKey = new Map(pairs.map((pair) => [keyName(pair), pair]));
   node.items = Object.entries(value).map(([key, item]) => {
     const pair = byKey.get(key) ?? doc.createPair(key, item);
-    if (byKey.has(key)) {
+    if (!byKey.has(key)) {
+      spaceAlike(
+        pair.value,
+        pairs.map((other) => other.value),
+      );
+    } else {
       const next = assign(doc, pair.value, item) as Node & Written;
       // the comment between a key and its list goes beside a text that takes the list's place
       if (isScalar(next) && !isScalar(pair.value) && !next.comment) {
@@ -225,7 +269,9 @@ function edit(original: string, value: unknown, parser: CustomParser) {
         visit(doc, { Alias: (_, alias) => writtenOut(doc, alias) ?? visit.REMOVE });
         visit(doc, { Node: (_, node: Written) => void delete node.anchor });
       }
+      const flow = parser === parsers.yml ? flowAlike(doc) : undefined;
       doc.contents = assign(doc, doc.contents, value) as Document["contents"];
+      flow?.(doc.contents);
       if (jsonEqual(doc.toJS(), value)) return render(original, doc, parser);
     } catch {
       // an alias left without its anchor, or a file that does not parse
