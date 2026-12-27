@@ -23,7 +23,7 @@ import { createPatch, fromPointer } from "./patch";
 import { findMark, getTabOf, goToMark, waitForMark } from "./problems";
 import { getRoot } from "./references";
 import { getRoute } from "./routes";
-import { Elsewhere, Failing, getUsers, MOST_USERS, Told, Way, WAY_CLASS } from "./told";
+import { Elsewhere, Failures, getUsers, MOST_USERS, Told, Way, WAY_CLASS } from "./told";
 import { drafts, getOpened, useCurrent, useDrafted, useIsWriting, useNotice } from "./state";
 import { equal, identityOf, isObject, withoutName } from "./values";
 
@@ -58,13 +58,14 @@ export function countChanges({ draft }: Entry) {
       : [],
   );
   const places = new Set(
-    patch.map(({ path }) => {
+    patch.map(({ op, path }, step) => {
       const within = moved.find((place) => path.startsWith(`${place}/`));
       if (within) return within;
       const told = getTold(path);
-      return told && isTold(told, "add") && isTold(told, "remove")
-        ? told
-        : path.replace(/^(.*?\/conditions)\/.*$/, "$1");
+      if (told && isTold(told, "add") && isTold(told, "remove")) return told;
+      if (/\/conditions\//.test(path)) return path.replace(/^(.*?\/conditions)\/.*$/, "$1");
+      // Where one is in a list says nothing of which it is, as the steps before it moved the others
+      return op !== "replace" && /\/(\d+|-)$/.test(path) ? `${path} ${step}` : path;
     }),
   );
   const left = patch.flatMap(({ op, path }) => (op === "remove" ? toItems(find(base, path)) : []));
@@ -387,6 +388,7 @@ export function SaveBar() {
                 </button>
                 <button
                   type="button"
+                  data-saves=""
                   aria-busy={saving}
                   data-tip={
                     firstProblem
@@ -452,13 +454,28 @@ function Said(props: { onDismiss: () => void }) {
   if (notice) last.current = notice;
   const said = last.current;
   if (!said) return null;
+  const { failures = [] } = said;
+  const failing = countSpecs(failures.map(({ issue }) => issue));
+  const isWarning = said.tone === "danger" || failing > 0;
   return (
     <div role="status" className="flex min-w-0 flex-1 items-center gap-2.5 pl-1 text-ui text-text">
       <Icon
-        name={said.tone === "danger" ? "warning" : "check"}
-        className={`h-4 w-4 ${said.tone === "danger" ? "text-danger" : "text-success"}`}
+        name={isWarning ? "warning" : "check"}
+        className={`h-4 w-4 ${
+          said.tone === "danger" ? "text-danger" : isWarning ? "text-warning" : "text-success"
+        }`}
       />
       <span className="min-w-0 [overflow-wrap:anywhere]">{said.text}</span>
+      {failures.length > 0 && (
+        <Way
+          to={{ ...definitionOf(failures[0].issue)!, set: failures[0].set }}
+          path={failures[0].issue.path}
+        >
+          <span className="font-sans">
+            {plural(failing, "test")} {failing === 1 ? "fails" : "fail"}
+          </span>
+        </Way>
+      )}
       {said.undo ? (
         <button
           type="button"
@@ -612,9 +629,7 @@ function Review(props: {
               <Wrong key={index} definition={definition} problem={issue} onLeave={props.onLeave} />
             ))}
             <Elsewhere issues={lastCheck?.elsewhere || []} set={definition.set} />
-            {(lastCheck?.failures || []).map((issue, index) => (
-              <Failing key={index} of={definition} issue={issue} />
-            ))}
+            <Failures of={definition} issues={lastCheck?.failures || []} />
             {(lastCheck?.hints || []).map((hint) => (
               <Told key={hint} tone="text-warning">
                 {hint}

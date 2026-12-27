@@ -3,6 +3,11 @@ export function isMac() {
   return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 }
 
+/** Whether the reader asked for less to move, which holds for what a page scrolls by itself too */
+export const prefersStill = () =>
+  typeof window !== "undefined" &&
+  Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+
 /** The keys that open search, as the reader's own keyboard has them */
 export function getSearchKeys() {
   return [isMac() ? "⌘" : "Ctrl", "K"];

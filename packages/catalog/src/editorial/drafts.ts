@@ -134,6 +134,8 @@ export const getText = ({ file, draft, lastCheck }: Entry): FileText | undefined
 export interface Notice {
   text: string;
   tone?: "danger";
+  /** The tests that fail now that it is saved */
+  failures?: Array<{ issue: InstructionIssue; set?: string }>;
   /** Of what was done at once, which is said before drafts until one of them is changed again */
   isApart?: boolean;
   undo?: () => Promise<unknown> | void;
@@ -269,7 +271,7 @@ export function createDrafts(options: {
   }
 
   /** What is remembered of a definition when it changes, after which there is nothing to redo */
-  function remember(entry: Entry, step?: string): Partial<Entry> {
+  function remember(entry: Entry, step?: string, order = ++steps): Partial<Entry> {
     if (notice?.isApart) notice = undefined;
     const id = idOf(entry.definition);
     const now = Date.now();
@@ -283,9 +285,7 @@ export function createDrafts(options: {
     for (const [id, each] of entries) {
       if (each.future.length > 0) entries.set(id, { ...each, future: [] });
     }
-    return isSame
-      ? {}
-      : { past: [...entry.past, { ...getNow(entry), order: ++steps }].slice(-MOST_STEPS) };
+    return isSame ? {} : { past: [...entry.past, { ...getNow(entry), order }].slice(-MOST_STEPS) };
   }
 
   /** Everything on a page: its definitions, and the specs of them that were changed as well */
@@ -621,6 +621,21 @@ export function createDrafts(options: {
     };
   }
 
+  function changeOne(
+    definition: Definition,
+    change: (value: Value) => Value,
+    step?: string,
+    order?: number,
+  ) {
+    const entry = entries.get(idOf(definition));
+    if (!entry?.file && !entry?.draft) return;
+    const from = getNow(entry);
+    const value = change(from.value);
+    if (equal(value, from.value)) return;
+    setDraft(definition, { ...from, value }, remember(entry, step, order));
+    rebase(definition);
+  }
+
   /** As a response names it, which leaves the set to the request */
   const ownId = ({ kind, key }: Definition) => idOf({ kind, key });
 
@@ -678,13 +693,13 @@ export function createDrafts(options: {
      * each letter typed into a field does, are taken back as one.
      */
     change(definition: Definition, change: (value: Value) => Value, step?: string) {
-      const entry = entries.get(idOf(definition));
-      if (!entry?.file && !entry?.draft) return;
-      const from = getNow(entry);
-      const value = change(from.value);
-      if (equal(value, from.value)) return;
-      setDraft(definition, { ...from, value }, remember(entry, step));
-      rebase(definition);
+      changeOne(definition, change, step);
+    },
+
+    /** Changes several at once, which is taken back as the one thing it was */
+    changeAll(changes: Array<[Definition, (value: Value) => Value]>) {
+      const order = ++steps;
+      for (const [definition, change] of changes) changeOne(definition, change, undefined, order);
     },
 
     /**
@@ -846,6 +861,13 @@ export function createDrafts(options: {
       const saved: Saved[] = [];
       let problem: string | undefined;
 
+      // Known already where each was looked at as it is now, and otherwise asked once it is saved
+      const failures = drafts.every(({ check }) => check)
+        ? drafts.flatMap(({ check, definition: { set } }) =>
+            check!.failures.map((issue) => ({ issue, set })),
+          )
+        : undefined;
+
       drafts.forEach(({ definition }) => put(definition, { saving: true }));
       try {
         for (const set of sets) {
@@ -864,8 +886,9 @@ export function createDrafts(options: {
       if (paths.length === 0) {
         if (problem) setNotice({ text: problem, tone: "danger" });
       } else {
-        setNotice({
+        const said: Notice = {
           ...(problem ? { text: `${text}. ${problem}`, tone: "danger" } : { text }),
+          failures,
           undo: async () => {
             let isBack = true;
             for (const { set, undo } of saved)
@@ -874,7 +897,9 @@ export function createDrafts(options: {
               drafts.forEach(({ definition }) => put(definition, { past: [], future: [] }));
             store.refresh();
           },
-        });
+        };
+        setNotice(said);
+        if (!failures) void tellFailing(said, drafts);
       }
       return saved.length === sets.length;
     },
@@ -990,6 +1015,22 @@ export function createDrafts(options: {
           }) as Instruction,
       ),
     };
+  }
+
+  /** Says of what was saved before it was looked at which of its tests fail, while that is news */
+  async function tellFailing(said: Notice, saved: Entry[]) {
+    const failures: Notice["failures"] = [];
+    for (const set of new Set(saved.map(({ definition }) => definition.set))) {
+      const ofSet = saved.filter(({ definition }) => definition.set === set);
+      const instructions = ofSet.flatMap(({ definition }) => testOf(definition));
+      if (instructions.length === 0) continue;
+      const response = await execute({ set, instructions }).catch(() => undefined);
+      for (const result of response?.results ?? []) {
+        const found = (result as TestInstructionResult).failures ?? [];
+        failures.push(...found.map((issue) => ({ issue, set })));
+      }
+    }
+    if (notice === said && failures.length > 0) setNotice({ ...said, failures });
   }
 
   /** Puts each problem with the definition it is about */

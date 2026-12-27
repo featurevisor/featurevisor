@@ -6,7 +6,15 @@ import { moveItem, moveKey } from "./arrange";
 import type { Follow } from "./carry";
 import { followValues, listChoices, withChoices } from "./choiceModel";
 import { carryField } from "./fieldNames";
-import { ADD_CLASS, ActionMenu, INLINE_BUTTON_CLASS, Picker, type Action } from "./parts";
+import {
+  ADD_CLASS,
+  ActionMenu,
+  INLINE_BUTTON_CLASS,
+  INLINE_FIELD_CLASS,
+  Picker,
+  TypedText,
+  type Action,
+} from "./parts";
 import {
   inItems,
   inOthers,
@@ -16,7 +24,7 @@ import {
   toItemOf,
   type Reshape,
 } from "./reshape";
-import { MissingInput, ReadInput } from "./readInput";
+import { MissingInput, ReadInput, useNamed } from "./readInput";
 import { isRead } from "./reads";
 import { getRuleSchema, getWords, listRules, VOCABULARIES, type Rule } from "./rules";
 import { getChoices, getValueKind, type Read, type Schema } from "./schemas";
@@ -39,7 +47,7 @@ export interface Shared {
   setKey?: string;
   /** What was only just added, by where it is, which has the keyboard next */
   next?: string;
-  setNext: (next: string | undefined) => void;
+  setNext: React.Dispatch<React.SetStateAction<string | undefined>>;
 }
 
 export const SharedContext = React.createContext<Shared>(undefined!);
@@ -74,7 +82,7 @@ export function stayNaming(event: React.MouseEvent) {
 export const NAMING = "Name of the property";
 
 /** Where the name of another property is typed */
-export const adding = (at: Path) => idOf(at, "+");
+export const adding = (at: Path, after = "") => idOf(at, `+${after}`);
 
 /** What a list is told as one with, such as `object[]`, unless it is a list of lists */
 export function getFolded(schema: Schema) {
@@ -155,6 +163,12 @@ export const getItemsPart = ({ at, schema, onChange }: PartProps, items: Schema)
   onChange: (changed, reshape, follow) =>
     onChange({ ...schema, items: changed }, reshape && inItems(reshape), follow),
 });
+
+/** One more in a list, after one that is in it or else at its end */
+function insertAfter(all: string[], after: string | undefined, name: string) {
+  const at = after === undefined ? -1 : all.indexOf(after);
+  return at === -1 ? [...all, name] : [...all.slice(0, at + 1), name, ...all.slice(at + 1)];
+}
 
 /** What is inside a value: its properties, any others it takes, and its forms */
 export function getInside({ at, schema, onChange }: PartProps) {
@@ -297,14 +311,16 @@ export function getInside({ at, schema, onChange }: PartProps) {
     named,
     other,
     forms: formed,
-    /** Another property, at the end of the order where that has all of them */
-    add: (name: string) => {
+    /** Another property, after one of them or at the end, as in their order where that has all */
+    add: (name: string, after?: string) => {
       const isComplete = names.every((each) => getOrder(schema)?.includes(each));
+      const own = Object.keys(properties);
+      const order = (all: string[]) => insertAfter(all, after, name);
       put({
-        properties: { ...properties, [name]: { type: "string" } },
-        ...(isComplete
-          ? { annotations: withOrder(schema, (order) => [...order, name]).annotations }
-          : {}),
+        properties: Object.fromEntries(
+          order(own).map((each) => [each, properties[each] ?? { type: "string" }]),
+        ),
+        ...(isComplete ? { annotations: withOrder(schema, order).annotations } : {}),
       });
     },
   };
@@ -379,7 +395,7 @@ export function getRuleActions(
     ...(ofForms && schema === root
       ? VOCABULARIES.filter(({ key }) => schema[key] === undefined)
       : []),
-  ].map(({ key, label, initial }) => ({ label, run: () => onAdd(key, initial) }));
+  ].map(({ key, label, initial }) => ({ label, word: key, run: () => onAdd(key, initial) }));
 }
 
 /** The same for a part, where a list and what is in it are on one line */
@@ -497,7 +513,7 @@ export function Rules(props: PartProps & { isAlone?: boolean; without?: string }
   const rules = listOwnRules(props, false)
     .filter(({ rule }) => rule.key !== props.without)
     .sort((a, b) => Number(a.rule.key === "enum") - Number(b.rule.key === "enum"));
-  const { root, read } = React.useContext(SharedContext);
+  const { root, read, next } = React.useContext(SharedContext);
   const ref = React.useRef<HTMLSpanElement | null>(null);
   const latest = React.useRef(rules);
   React.useEffect(() => {
@@ -546,6 +562,7 @@ export function Rules(props: PartProps & { isAlone?: boolean; without?: string }
                 schema={getRuleSchema(rule.key, schema, root, read)}
                 initial={rule.initial}
                 read={read}
+                isNew={next === toMissingId(at, rule.key)}
               />
             )}
             <button
@@ -565,7 +582,58 @@ export function Rules(props: PartProps & { isAlone?: boolean; without?: string }
 }
 
 /** A limit that is about to be read from elsewhere, for `next` */
+const describing = (at: Path) => idOf(at, "description");
+/** Whether something is being said of any of them, which takes the column for it */
+export const isDescribing = (next: string | undefined) => Boolean(next?.endsWith(":description"));
+
+/** What one is about, for as long as it is asked for or says anything */
+export function Description(props: PartProps & { name: string; className?: string }) {
+  const { at, name, schema, onChange } = props;
+  const { next, setNext } = React.useContext(SharedContext);
+  const id = describing(at);
+  return (
+    <span
+      className={INLINE_FIELD_CLASS}
+      // While it is changed it stays, also with nothing in it for a moment
+      onFocus={() => setNext(id)}
+      onBlur={() => setNext((now) => (now === id ? undefined : now))}
+      onKeyDownCapture={(event) => {
+        // With nothing said there is nothing to take back but the asking
+        if (event.key !== "Escape" || schema.description !== undefined) return;
+        event.stopPropagation();
+        setNext(undefined);
+        const row = event.currentTarget.closest("[data-part]");
+        row?.querySelector<HTMLElement>('[aria-label^="More for"]')?.focus();
+      }}
+    >
+      <TypedText
+        multiline
+        label={`Description of ${name}`}
+        value={String(schema.description ?? "")}
+        placeholder="description"
+        autoFocus={next === id}
+        onChange={(text) =>
+          onChange(text ? { ...schema, description: text } : omit(schema, "description"))
+        }
+        className={props.className}
+      />
+    </span>
+  );
+}
+
+/** Whether there is a place for that, and what asks for it otherwise */
+export function useDescription({ at, schema }: PartProps) {
+  const { next, setNext } = React.useContext(SharedContext);
+  const isThere = schema.description !== undefined || next === describing(at);
+  return [
+    isThere,
+    !isThere && { label: "Add a description", run: () => setNext(describing(at)) },
+  ] as const;
+}
+
 export const toReadId = (at: Path, key: string) => idOf(at, `${key}/read`);
+/** The value that goes while there is nothing there to read */
+export const toMissingId = (at: Path, key: string) => idOf(at, `${key}/missing`);
 
 const NUMBER_CLASS = "contents [&_*]:!font-sans [&_*]:!text-ui";
 
@@ -578,7 +646,8 @@ export function RuleInput(props: {
   adder?: HTMLElement | null;
 }) {
   const { at, schema, rule, value } = props;
-  const { root, read, setKey, next } = React.useContext(SharedContext);
+  const { root, read, setKey, next, setNext } = React.useContext(SharedContext);
+  const named = useNamed(rule.key, value);
   const isNew = next === idOf(at, rule.key);
   if (rule.options) {
     return (
@@ -594,7 +663,7 @@ export function RuleInput(props: {
       </Picker>
     );
   }
-  const isAsked = next === toReadId(at, rule.key);
+  const isAsked = named.typed !== undefined || next === toReadId(at, rule.key);
   if (isAsked || isRead(rule.key, value)) {
     return (
       <ReadInput
@@ -604,17 +673,26 @@ export function RuleInput(props: {
         root={root}
         value={value}
         onChange={props.set}
+        onClosed={() => {
+          if (!isAsked) return;
+          named.leave();
+          setNext((now) => (now === toReadId(at, rule.key) ? undefined : now));
+        }}
         read={read}
         setKey={setKey}
         initial={rule.initial}
         initiallyOpen={isAsked}
+        typed={named.typed}
       />
     );
   }
   const taken = getRuleSchema(rule.key, schema, root, read);
   return (
     // A number is a word of its sentence
-    <span className={typeof value === "number" ? NUMBER_CLASS : "contents"}>
+    <span
+      className={typeof value === "number" ? NUMBER_CLASS : "contents"}
+      onKeyDownCapture={named.onKeyDownCapture}
+    >
       <ValueInput
         isPart
         adder={props.adder}
@@ -623,7 +701,8 @@ export function RuleInput(props: {
         value={value}
         onChange={props.set}
         read={read}
-        autoFocus={isNew ? "all" : undefined}
+        autoFocus={isNew || named.hasLeft ? "all" : undefined}
+        takes={named.takes}
       />
     </span>
   );

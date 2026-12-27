@@ -24,7 +24,7 @@ import {
   useFocusOnClose,
   useFullView,
 } from "./fullView";
-import { isMac } from "../platform";
+import { isMac, prefersStill } from "../platform";
 
 /** Columns fit their longest key between these widths, and longer keys are cut with an ellipsis */
 const MIN_NODE_WIDTH = 152;
@@ -664,7 +664,7 @@ function MapCanvas(props: {
     if (full && node && (!document.activeElement || document.activeElement === document.body)) {
       node.focus({ preventScroll: true });
     }
-    if (!surroundings || typeof surroundings.animate !== "function" || prefersReducedMotion()) {
+    if (!surroundings || typeof surroundings.animate !== "function" || prefersStill()) {
       return;
     }
     surroundings.animate([{ opacity: 0.25 }, { opacity: 1 }], {
@@ -1191,13 +1191,5 @@ function NodeContent(props: {
       </span>
       <span className="col-start-2 row-start-2 min-w-0">{props.name}</span>
     </span>
-  );
-}
-
-function prefersReducedMotion() {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
 }

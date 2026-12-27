@@ -106,7 +106,7 @@ export function useEntry(definition: Definition): Entry | undefined {
 }
 
 /** The same for several, in one list that stays the same one until something in it changes */
-function useEntries(definitions: Definition[]): Array<Entry | undefined> {
+export function useEntries(definitions: Definition[]): Array<Entry | undefined> {
   const last = React.useRef<Array<Entry | undefined>>([]);
   return React.useSyncExternalStore(drafts.subscribe, () => {
     const next = definitions.map((definition) => drafts.get(definition));

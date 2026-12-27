@@ -9,7 +9,7 @@ import type {
   VariableAssertion,
 } from "@featurevisor/types";
 
-import { Editable, useDraft, useEditorial } from "../editable";
+import { Editable, useDraft, useEditorial, type Path } from "../editable";
 import { AssertionContent, getAssertionElementId, TestPermalink } from "./assertions";
 import { Badge, EmptyState, EntityKey, LabelValueBadge, MarkdownContent, getLead } from "./ui";
 import { entityLabels, getEntityRoute } from "../entityTypes";
@@ -181,7 +181,10 @@ function pluralize(count: number, noun: string) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-function isMatrixTemplate(value: unknown) {
+const NO_CASES = "None until there is a value for each of these";
+
+/** Whether some of it is filled in from a matrix, so that every case has its own */
+function isFilledIn(value: unknown) {
   return typeof value === "string" && value.includes("${{");
 }
 
@@ -196,7 +199,7 @@ export function getAssertionSummary(
 ) {
   const parts: string[] = [];
   const authored = assertion as Partial<FeatureAssertion & VariableAssertion & ScenarioAssertion>;
-  const fromMatrix = (field: string) => isMatrixTemplate(template?.[field]);
+  const fromMatrix = (field: string) => isFilledIn(template?.[field]);
   if (authored.environment && !fromMatrix("environment")) parts.push(`in ${authored.environment}`);
   if (authored.target && !fromMatrix("target")) parts.push(`target ${authored.target}`);
   if (hasValue(authored.at) && !fromMatrix("at")) parts.push(`at ${authored.at}%`);
@@ -324,15 +327,17 @@ function TestSpec(props: TestSpecProps) {
     const linked =
       props.selectedPermalink === permalink ||
       Boolean(props.selectedPermalink?.startsWith(`${permalink}:check:`));
-    // The cases of a matrix are as open as it was before it had one
+    // The first case of a matrix is as open as it was before it had one
     const rowKey = rowKeys[expanded.assertionIndex];
     const id = expanded.caseIndex === undefined ? `${rowKey}` : `${rowKey}.${expanded.caseIndex}`;
-    const toggle = toggled[id] ?? toggled[rowKey];
+    // All of them say the same but for a value or two, so the first is enough to read
+    const isOneMore = Boolean(expanded.caseIndex);
+    const toggle = toggled[id] ?? (isOneMore ? undefined : toggled[rowKey]);
+    const isOpenAtFirst = !isOneMore && (!collapsible || rowKey >= firstCount);
     const open =
       linked && toggle?.selection !== props.selectedPermalink
         ? true
-        : (toggle?.open ??
-          (!collapsible || linked || result?.passed === false || rowKey >= firstCount));
+        : (toggle?.open ?? (isOpenAtFirst || linked || result?.passed === false));
     return { id, expanded, permalink, result, open };
   });
   const allOpen = items.every((item) => item.open);
@@ -374,8 +379,10 @@ function TestSpec(props: TestSpecProps) {
   const references = (
     <TestReferences test={props.test} entity={props.entity} setKey={props.setKey} />
   );
-  // A scenario's own page starts with all it checks. Elsewhere the heading says whose spec it is.
-  const leadsWithReferences = "scenario" in props.test && !props.entity;
+  // A scenario's own page starts with all it checks, unless its one case says that right there.
+  // Elsewhere the heading says whose spec it is.
+  const isOnItsOwn = "scenario" in props.test && !props.entity;
+  const leadsWithReferences = isOnItsOwn && items.length > 1;
 
   const drawCase = ({ id, expanded, permalink, result, open }: (typeof items)[number]) => {
     const selected = props.selectedPermalink === permalink;
@@ -383,19 +390,23 @@ function TestSpec(props: TestSpecProps) {
     const bodyId = `${getAssertionElementId(permalink)}-body`;
     // A scenario is its one assertion, which is all that its file has
     const at = "scenario" in props.test ? [] : ["assertions", expanded.assertionIndex];
-    // A one line description is what the case is called, a longer one follows the name
-    const lead = getLead(assertion.description);
-    const summary = getAssertionSummary(
-      props.test,
-      assertion,
-      props.test.assertions?.[expanded.assertionIndex] as Record<string, unknown>,
-    );
-    // What it is called is changed where it stands, once there is more of it than its name
-    const isNamed = isEditorial && open && (Boolean(lead) || !assertion.description);
     const matrixValues = Object.entries(expanded.matrixValues || {});
+    const authored = props.test.assertions?.[expanded.assertionIndex];
+    // What all cases of a matrix are called is said once, above them
+    const isToldAbove = Boolean(authored?.matrix) && !isFilledIn(authored?.description);
+    const description = isToldAbove ? undefined : assertion.description;
+    // A one line description is what the case is called, a longer one follows the name
+    const lead = getLead(description);
+    const summary = getAssertionSummary(props.test, assertion, authored as Record<string, unknown>);
+    // What it is called is changed where it stands, once there is more of it than its name
+    const isNamed =
+      isEditorial && open && !authored?.matrix && (Boolean(lead) || !assertion.description);
+    const values = matrixValues.map(([key, value]) => (
+      <LabelValueBadge key={key} label={key} value={String(value)} compact />
+    ));
     // Without anything beside it, the name has the whole line
     const hasAside =
-      assertion.promotable === false || matrixValues.length > 0 || (!open && summary);
+      assertion.promotable === false || (!isToldAbove && values.length > 0) || (!open && summary);
 
     return (
       <article
@@ -438,11 +449,11 @@ function TestSpec(props: TestSpecProps) {
                   <span className="flex h-5 shrink-0 items-center">
                     <Chevron open={open} />
                   </span>
-                  <span className={lead ? "sr-only" : ""}>
+                  <span className={lead || isToldAbove ? "sr-only" : ""}>
                     {assertionKind === "case" ? "Case" : "Assertion"}
-                    {!lead && ` ${expanded.label}`}
+                    {!lead && !isToldAbove && ` ${expanded.label}`}
                   </span>
-                  {lead && (
+                  {(lead || isToldAbove) && (
                     <>
                       {" "}
                       <span
@@ -451,7 +462,13 @@ function TestSpec(props: TestSpecProps) {
                       >
                         {expanded.label}
                       </span>
-                      {!isNamed && <span className="min-w-0">{lead}</span>}
+                      {isToldAbove ? (
+                        <span className="flex min-w-0 flex-wrap gap-x-3">
+                          {values.length > 0 ? values : NO_CASES}
+                        </span>
+                      ) : (
+                        !isNamed && <span className="min-w-0">{lead}</span>
+                      )}
                     </>
                   )}
                 </button>
@@ -461,8 +478,7 @@ function TestSpec(props: TestSpecProps) {
                       kind="text"
                       at={[...at, "description"]}
                       label="description"
-                      // The cases of a matrix share theirs, which the first of them offers
-                      offer={expanded.caseIndex ? false : "with-row"}
+                      offer="with-row"
                       next={[...at, "schema" in props.test ? "value" : "context"]}
                     >
                       {lead}
@@ -473,9 +489,7 @@ function TestSpec(props: TestSpecProps) {
               {hasAside && (
                 <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 self-start pl-[1.375rem] text-xs leading-5 text-muted @3xl:pl-0">
                   {assertion.promotable === false && <Badge>not promotable</Badge>}
-                  {matrixValues.map(([key, value]) => (
-                    <LabelValueBadge key={key} label={key} value={String(value)} compact />
-                  ))}
+                  {!isToldAbove && values}
                   {!open && summary && <span className="min-w-0 flex-1 basis-56">{summary}</span>}
                 </div>
               )}
@@ -495,14 +509,14 @@ function TestSpec(props: TestSpecProps) {
               )}
             </div>
           </div>
-          {assertion.description && !lead && (
+          {description && !lead && (
             <div className="mt-1 pl-[1.375rem]">
-              {open ? (
+              {open && !authored?.matrix ? (
                 <Editable kind="text" at={[...at, "description"]} label="description" block>
-                  <MarkdownContent value={assertion.description} quiet />
+                  <MarkdownContent value={description} quiet />
                 </Editable>
               ) : (
-                <MarkdownContent value={assertion.description} quiet />
+                <MarkdownContent value={description} quiet />
               )}
             </div>
           )}
@@ -528,6 +542,53 @@ function TestSpec(props: TestSpecProps) {
           </div>
         )}
       </article>
+    );
+  };
+
+  /** What the cases of a matrix have in common, which is said once above them */
+  const drawShared = (index: number, at: Path) => {
+    const { matrix, description, key } = props.test.assertions?.[index] ?? {};
+    if (!matrix) return null;
+    // A scenario's own page has it at the top, and one that is filled in is read in each case
+    const isTold = !isOnItsOwn && (isEditorial || !isFilledIn(description));
+    const lead = getLead(description);
+    const text = { kind: "text", at: [...at, "description"], label: "description" } as const;
+    return (
+      <>
+        {isTold && (
+          <header className={`pl-4 pt-2.5 ${isEditorial ? "pr-18 pointer-coarse:pr-21" : "pr-4"}`}>
+            <h3 className="flex min-w-0 items-start gap-2 pl-[1.375rem] text-ui font-normal leading-5 text-text">
+              <span className={lead ? "sr-only" : "shrink-0"}>
+                {assertionKind === "case" ? "Case" : "Assertion"} {key || index + 1}
+              </span>
+              {lead && (
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 tabular-nums text-faint"
+                  style={{ minWidth: `${longestLabel}ch` }}
+                >
+                  {key || index + 1}
+                </span>
+              )}
+              {(lead || !description) && (
+                <span className="min-w-0">
+                  <Editable {...text} offer="with-row">
+                    {lead}
+                  </Editable>
+                </span>
+              )}
+            </h3>
+            {description && !lead && (
+              <div className="mt-1 pl-[1.375rem]">
+                <Editable {...text} block>
+                  <MarkdownContent value={description} quiet />
+                </Editable>
+              </div>
+            )}
+          </header>
+        )}
+        <Editable kind="assertion" at={at} of="matrix" label="matrix" />
+      </>
     );
   };
 
@@ -623,7 +684,7 @@ function TestSpec(props: TestSpecProps) {
       )}
 
       {reportNote && <p className="text-ui text-muted">{reportNote}</p>}
-      {!leadsWithReferences && references}
+      {!isOnItsOwn && references}
 
       {assertions.length === 0 ? (
         <EmptyState
@@ -638,9 +699,7 @@ function TestSpec(props: TestSpecProps) {
             const at = "scenario" in props.test ? [] : ["assertions", index];
             return (
               <Editable key={rowKeys[index]} kind="row" at={at} what="assertion">
-                {props.test.assertions?.[index]?.matrix && (
-                  <Editable kind="assertion" at={at} of="matrix" label="matrix" />
-                )}
+                {drawShared(index, at)}
                 {listed}
               </Editable>
             );

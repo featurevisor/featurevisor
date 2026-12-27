@@ -6,7 +6,7 @@ import type { Listed, Path } from "../editable";
 import { getLastKey, isMac } from "../platform";
 import { getFreeName, getNames } from "./names";
 import { canHaveOverrides } from "./ownSettings";
-import type { Action, Option } from "./parts";
+import { bringIntoView, type Action, type Option } from "./parts";
 import {
   findRows,
   findSettings,
@@ -169,10 +169,18 @@ function paste(taken: Taken, isByKeyboard: boolean) {
       tone: "danger",
     });
   }
-  if (!find) return;
+  if (find) show(find, count, isByKeyboard);
+}
+
+function show(find: NonNullable<Outcome["find"]>, count: number, isByKeyboard: boolean) {
   arriving = { find, count, isByKeyboard };
   // It may be there already, where it took the place of another
   setTimeout(arrive);
+}
+
+/** Shows what came all at once, and how far it goes, from where whoever has no pointer goes on */
+export function showArrived(at: Path, count = 1) {
+  show(() => findAt(at), count, getLastKey() !== undefined);
 }
 
 function findAt(at: Path) {
@@ -186,14 +194,11 @@ function arrive() {
   if (!arriving || !element) return;
   const { count, isByKeyboard } = arriving;
   arriving = undefined;
-  const isOutOfView = (y: number) => y < 0 || y > window.innerHeight;
-  const { top: above, bottom: below } = element.getBoundingClientRect();
-  // Where it starts is what says what it is, so that is what is seen of a tall one
-  if (isOutOfView(above) || isOutOfView(below)) element.scrollIntoView({ block: "start" });
   let last: Element = element;
   for (let index = 1; index < count && last.nextElementSibling; index++) {
     last = last.nextElementSibling;
   }
+  bringIntoView(element, last);
   said.set({ x: 0, y: 0, around: getArea(element, last) });
   // One that is open has the keyboard in it by itself
   if (!isByKeyboard || element.contains(document.activeElement)) return;

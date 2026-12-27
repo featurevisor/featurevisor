@@ -1,6 +1,7 @@
 import * as React from "react";
 import { flushSync } from "react-dom";
 
+import { prefersStill } from "../platform";
 import { arrange, findNearest, moveItem, type Layout, type Place } from "./arrange";
 import { EditIcon } from "./icons";
 
@@ -12,8 +13,6 @@ const MOST_SCROLL = 16;
 /** How long the others take to make room, and what is let go to settle there */
 const GLIDE = 200;
 const EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
-
-const isStill = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /** How far to the side a row is taken before it goes in the one above it, or out of what it is in */
 const ASIDE = 24;
@@ -63,7 +62,7 @@ function glide(parent: Element, order: number[], change: () => void, lifted?: nu
     const from = seen[order[position]];
     const { left, top } = row.getBoundingClientRect();
     const [x, y] = [from?.left - left, from?.top - top];
-    if (!from || isStill() || !row.animate || (Math.abs(x) < 0.5 && Math.abs(y) < 0.5)) return;
+    if (!from || prefersStill() || !row.animate || (Math.abs(x) < 0.5 && Math.abs(y) < 0.5)) return;
     const isLifted = order[position] === lifted;
     if (isLifted) row.dataset.sort = "settling";
     const gliding = row.animate(

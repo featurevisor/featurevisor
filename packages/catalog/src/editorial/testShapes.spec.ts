@@ -218,10 +218,11 @@ describe("what is expected", () => {
   test("goes by short names, and by the paths of a schema's fields", () => {
     const { expectedIssues, expectedToBeValid } = describeAssertion({ schema: "address" });
     const properties = { expectedIssues, expectedToBeValid };
-    const schema = getPartSchema(properties, EXPECTED, ["city", "country"]);
+    const schema = getPartSchema(properties, EXPECTED, ["city", "owner.name.first"]);
     expect(Object.keys(propertiesOf(schema))).toEqual(["valid", "issues"]);
     expect(propertiesOf(propertiesOf(schema).issues.items).path).toMatchObject({
-      enum: ["city", "country", "(the value)"],
+      // What a field is in can be missing or left out as a whole
+      enum: ["city", "owner", "owner.name", "owner.name.first", "(the value)"],
     });
   });
 });

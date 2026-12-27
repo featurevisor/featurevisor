@@ -66,7 +66,7 @@ export function getMissingAttributes(bucketBy: unknown, index: CatalogIndex | nu
 }
 
 /** What a new assertion says to begin with, which is what is likely meant or easily changed */
-export function getFirstAssertion(test: Value, { index, config, read }: Project): Value {
+export function getFirstAssertion(test: Value, { config, read }: Project): Value {
   const environments = Array.isArray(config?.environments) ? config.environments : [];
   const situation = {
     ...(environments.length > 0 ? { environment: environments[environments.length - 1] } : {}),
@@ -78,18 +78,7 @@ export function getFirstAssertion(test: Value, { index, config, read }: Project)
     const variable = read("variable", String(test.variable));
     return { ...situation, expectedValue: variable?.defaultValue ?? null };
   }
-  if ("scenario" in test) {
-    // One of each kind of check to go by, about what the project has
-    const [feature] = keysOf(index, "feature");
-    const [variable] = keysOf(index, "variable");
-    return {
-      ...situation,
-      checks: [
-        ...(feature ? [{ feature, enabled: true }] : []),
-        ...(variable ? [{ variable, operator: "exists" }] : []),
-      ],
-    };
-  }
+  if ("scenario" in test) return { ...situation, checks: [] };
   return { ...situation, at: 50, expectedToBeEnabled: true };
 }
 

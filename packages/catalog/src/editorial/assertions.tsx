@@ -12,7 +12,6 @@ import {
   EditArea,
   Floating,
   focusAdder,
-  focusFirst,
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
   NumberText,
@@ -30,6 +29,7 @@ import {
   getChoices,
   getFirstValue,
   getPropertySchema,
+  getValueKind,
   listFields,
   resolveSchema,
   shapeOf,
@@ -48,7 +48,7 @@ import {
 } from "./state";
 import { ASSERTION_FIELDS, getAssertionSchema, getPartSchema, NEW_CHECK } from "./testShapes";
 import { Rest } from "./texts";
-import { getPartLabel, ValueInput } from "./valueEditor";
+import { getPartLabel, sayPart, ValueInput } from "./valueEditor";
 import { RemoveButton } from "./valueInputs";
 import { equal, getAt, isObject, stepOf, type Value } from "./values";
 
@@ -147,7 +147,7 @@ function FactControl({ at, of, label, children }: Places["assertion"] & React.Pr
             }}
             className="inline-flex items-baseline"
           >
-            <ChangeMark field={mark} was={was === undefined ? undefined : `${was}%`} />
+            <ChangeMark field={mark} was={was === undefined ? undefined : `${was}%`} isAmid />
             <NumberText
               label={label}
               value={typeof current === "number" ? current : undefined}
@@ -170,6 +170,7 @@ function FactControl({ at, of, label, children }: Places["assertion"] & React.Pr
             field={mark}
             was={was === undefined ? undefined : `${was}%`}
             label={`Edit ${label}`}
+            isAmid
             onOpen={() => setOpen(true)}
           >
             {children}
@@ -181,7 +182,7 @@ function FactControl({ at, of, label, children }: Places["assertion"] & React.Pr
   const choices = name === "at" ? [] : getChoices(getProperties()[name]) || [];
   return (
     <span className="relative inline-flex max-w-full">
-      <ChangeMark field={mark} was={typeof was === "string" ? was : undefined} />
+      <ChangeMark field={mark} was={typeof was === "string" ? was : undefined} isAmid />
       <Picker
         label={name === "environment" ? "Where is it evaluated?" : `Which ${label}?`}
         options={[
@@ -250,16 +251,9 @@ function PartControl({ at, of, label, children }: Places["assertion"] & React.Pr
     // Whoever said that there is one more thing to it says what that is next
     if (typeof open !== "string") return;
     const name = (JSON.parse(open) as string[]).reduce(getPartLabel, label);
-    // The parts of an object are on lines of their own, below its name
-    const [own, inner] = [name, getPartLabel(name, "")].map((each) => CSS.escape(each));
-    const line = ref.current?.querySelector(`[data-name="${own}"], [data-name^="${inner}"]`);
-    if (of !== "matrix") {
-      // What adds to an object that has nothing yet is only there once its place is
-      if (!focusFirst(line)) requestAnimationFrame(() => focusFirst(line));
-      return;
-    }
+    if (of !== "matrix") return sayPart(ref.current, name);
     // What it is besides its first value, which is there already
-    focusAdder(line);
+    focusAdder(ref.current?.querySelector(`[data-name="${CSS.escape(name)}"]`));
     // Only as it opens, whatever becomes of it since
   }, [open, label, of]);
 
@@ -431,8 +425,12 @@ function AssertionSetterList(props: { at: Path; first?: Mode; onDone: () => void
     const part = takePart(value, of);
     const said = isObject(part) ? part : {};
     const [name, inner] = path;
-    const isYes = of === EXPECTED && ["enabled", "matches", "valid"].includes(name);
     const schema = getPropertySchema(getSchema(of), path, read);
+    // What is asked about is more often so than not
+    const isYes =
+      of === EXPECTED
+        ? ["enabled", "matches", "valid"].includes(name)
+        : of === "context" && getValueKind(schema) === "boolean";
     const first = isYes || (schema?.defaultValue ?? getFirstValue(schema, read));
     const own = inner === undefined ? first : { ...((said[name] as Value) || {}), [inner]: first };
     set(of, { ...said, [name]: own });

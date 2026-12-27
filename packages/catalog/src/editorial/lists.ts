@@ -30,12 +30,6 @@ export function compareLists(file: unknown[], now: unknown[], list?: string): Ch
 function compare(file: unknown[], now: unknown[], list?: string) {
   const pairs = pairSelves(file, now, list);
 
-  const gone = pairs.flatMap((position, from): Gone[] => {
-    if (position !== undefined) return [];
-    const next = pairs.slice(from + 1).find((each) => each !== undefined);
-    return [{ from, before: next ?? now.length, name: nameOf(file[from], list) }];
-  });
-
   const kept = pairs.flatMap((position, from) =>
     position === undefined ? [] : [{ position, from }],
   );
@@ -43,6 +37,16 @@ function compare(file: unknown[], now: unknown[], list?: string) {
   const moved = new Map(
     kept.filter((_, index) => !isSteady[index]).map(({ position, from }) => [position, from]),
   );
+  // It stood before the next one that is still where it was, or else after the last such one. With
+  // none that are, it goes after whichever was before it.
+  const steady = kept.filter((_, index) => isSteady[index]);
+  const gone = pairs.flatMap((position, from): Gone[] => {
+    if (position !== undefined) return [];
+    const next = steady.find((each) => each.from > from);
+    const last = steady[steady.length - 1] ?? kept.filter((each) => each.from < from).pop();
+    const before = next?.position ?? (last ? last.position + 1 : now.length);
+    return [{ from, before, name: nameOf(file[from], list) }];
+  });
   return { gone, moved };
 }
 

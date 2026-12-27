@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
-import type { TestScenario } from "@featurevisor/types";
+import type { Test, TestScenario } from "@featurevisor/types";
 jest.mock("react-markdown", () => () => null);
 import { TestReferences, RelatedScenarios, getTestCheckRoute } from "./testNavigation";
 import { EntityTests } from "./tests";
@@ -106,12 +106,13 @@ describe("catalog test navigation", () => {
   }
 
   it("renders a complete scenario and its navigation on the test overview", () => {
-    const html = renderTab(React.createElement(OverviewTab), {
-      type: "test",
-      key: scenario.key,
-      entity: scenario,
-    });
-    expect(html).toContain("What it checks");
+    const draw = (entity: Test) =>
+      renderTab(React.createElement(OverviewTab), { type: "test", key: scenario.key, entity });
+    // One case says what it checks itself
+    const html = draw(scenario);
+    expect(html).not.toContain("What it checks");
+    const two = { ...scenario, assertions: [...scenario.assertions, ...scenario.assertions] };
+    expect(draw(two as Test)).toContain("What it checks");
     expect(html).toContain("Case 1");
     expect(html).toContain('href="/sets/staging/variables/backup"');
     expect(html).not.toContain("Not run");

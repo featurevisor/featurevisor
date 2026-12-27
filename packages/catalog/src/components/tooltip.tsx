@@ -110,6 +110,8 @@ export function TooltipLayer() {
     let visible = false;
     let closedAt = -NEIGHBOUR_WINDOW;
     let pointerX: number | undefined;
+    // What it is about may go without a word, such as once it was deleted
+    const observer = new MutationObserver(() => anchor?.isConnected || hide());
 
     function show(next: HTMLElement, instant: boolean, x?: number) {
       const text = next.dataset.tip;
@@ -118,6 +120,7 @@ export function TooltipLayer() {
       if (!text || !next.isConnected || isUsed) return;
       if (next.hasAttribute("data-tip-cut") && !isCut(next)) return;
       visible = true;
+      observer.observe(document.body, { childList: true, subtree: true });
       setShown({ anchor: next, text, keys: next.dataset.tipKeys?.split(" ") || [], x, instant });
     }
 
@@ -125,6 +128,7 @@ export function TooltipLayer() {
       window.clearTimeout(timer);
       if (!visible) return;
       visible = false;
+      observer.disconnect();
       closedAt = performance.now();
       setShown(null);
     }
@@ -195,6 +199,7 @@ export function TooltipLayer() {
     window.addEventListener("blur", hide);
     return () => {
       window.clearTimeout(timer);
+      observer.disconnect();
       document.removeEventListener("pointerover", onPointerOver, passive);
       document.removeEventListener("pointermove", onPointerMove, passive);
       document.documentElement.removeEventListener("pointerleave", onPointerLeave);

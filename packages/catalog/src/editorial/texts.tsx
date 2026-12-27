@@ -59,17 +59,26 @@ function CommentsOf(props: { at: Path; comments: Map<unknown, Comment[]>; classN
 /** Words where they stand, typed over in the type they are read in */
 export function TextControl(props: Places["text"] & { children?: React.ReactNode }) {
   const isOfRow = props.at.length > 1 && props.at[props.at.length - 1] === "description";
+  const row = props.at.slice(0, -1);
+  if (!isOfRow) return <WordsControl {...props} />;
+  if (props.offer !== "with-row") {
+    return (
+      <>
+        <WordsControl {...props} />
+        <RowComments at={row} />
+      </>
+    );
+  }
+  // On the line of what it is called, for as long as a row has only that
   return (
-    <>
+    <span
+      className={
+        props.children ? "block" : "flex flex-wrap items-start gap-x-3 has-[textarea]:block"
+      }
+    >
       <WordsControl {...props} />
-      {isOfRow && (
-        <RowComments
-          at={props.at.slice(0, -1)}
-          // On the line of it, where a row has only that
-          className={props.offer === "with-row" ? "" : undefined}
-        />
-      )}
-    </>
+      <RowComments at={row} className={props.children ? "" : "order-first"} />
+    </span>
   );
 }
 
@@ -82,9 +91,11 @@ function WordsControl(props: Places["text"] & { children?: React.ReactNode }) {
   const isInNew = React.useContext(NewContext);
 
   if (open !== false) {
+    // Its place says what it waits for, which is only wrong once it is left with nothing in it
+    const told = field.value ? field : { ...field, problems: [] };
     return (
       <span className={`relative ${block ? "mt-0.5 block text-ui leading-5 text-muted" : "block"}`}>
-        <ChangeMark field={field} />
+        <ChangeMark field={told} />
         <span className={`flex ${OPEN_CLASS}`}>
           <TypedText
             label={label}
@@ -106,7 +117,7 @@ function WordsControl(props: Places["text"] & { children?: React.ReactNode }) {
             className="flex-1"
           />
         </span>
-        <Problems field={field} />
+        <Problems field={told} />
       </span>
     );
   }
@@ -160,12 +171,19 @@ export function Rest(props: {
   /** What was there before, where that is short enough to say */
   was?: string;
   markClassName?: string;
+  /** With other words before it on its line */
+  isAmid?: boolean;
   children: React.ReactNode;
 }) {
   const Tag = props.block ? "div" : "span";
   return (
     <Tag className={props.block ? "relative" : "relative inline-block max-w-full"}>
-      <ChangeMark field={props.field} was={props.was} className={props.markClassName} />
+      <ChangeMark
+        field={props.field}
+        was={props.was}
+        className={props.markClassName}
+        isAmid={props.isAmid}
+      />
       <Tag
         role="button"
         tabIndex={0}

@@ -19,9 +19,8 @@ import {
   EditArea,
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
-  INLINE_FIELD_CLASS,
   openInPlace,
-  TypedText,
+  REMOVE_KEYS,
 } from "./parts";
 import { VOCABULARIES } from "./rules";
 import { getValueKind, type Read, type Schema } from "./schemas";
@@ -53,6 +52,9 @@ import {
   type Inner,
   type OnChange,
   type PartProps,
+  Description,
+  isDescribing,
+  useDescription,
 } from "./structureParts";
 import { NameInput } from "./texts";
 import { useAdder } from "./valueEditor";
@@ -203,7 +205,9 @@ function StructureEditor(props: {
     hasRequired: columns.current.hasRequired || now.hasRequired,
     hasRules: columns.current.hasRules || now.hasRules,
     hasDescriptions:
-      columns.current.hasDescriptions || parts.some(({ description }) => description !== undefined),
+      columns.current.hasDescriptions ||
+      isDescribing(next) ||
+      parts.some(({ description }) => description !== undefined),
   };
   const { hasRequired, hasDescriptions } = columns.current;
   // The last one there is takes nothing from the others
@@ -283,30 +287,34 @@ function Parts(props: PartProps & { depth: number }) {
   }
 
   const { named, names, other, forms, add } = getInside(props);
+  const nameNew = (after?: string) => (
+    <div role="row" className={STRUCTURE_ROW_CLASS}>
+      <span role="cell" className={`${getCellClass(false)} font-mono`} style={getStep(depth)}>
+        <NameInput
+          label={NAMING}
+          value=""
+          taken={names}
+          onDone={(name) => {
+            setNext(name ? idOf([...at, "properties", name], "type") : undefined);
+            if (name) add(name, after);
+          }}
+        />
+      </span>
+    </div>
+  );
   return (
     <>
       {named.length > 0 && (
         <div role="rowgroup" className={GROUP_CLASS}>
           {named.map((inner) => (
-            <Part key={inner.name} {...inner} depth={depth} />
+            <React.Fragment key={inner.name}>
+              <Part {...inner} depth={depth} />
+              {next === adding(at, inner.name) && nameNew(inner.name)}
+            </React.Fragment>
           ))}
         </div>
       )}
-      {next === adding(at) && (
-        <div role="row" className={STRUCTURE_ROW_CLASS}>
-          <span role="cell" className={`${getCellClass(false)} font-mono`} style={getStep(depth)}>
-            <NameInput
-              label={NAMING}
-              value=""
-              taken={names}
-              onDone={(name) => {
-                setNext(name ? idOf([...at, "properties", name], "type") : undefined);
-                if (name) add(name);
-              }}
-            />
-          </span>
-        </div>
-      )}
+      {next === adding(at) && nameNew()}
       {other && <Part {...other} depth={depth} />}
       {forms.map((form, index) => (
         <Part key={index} {...form} depth={depth} />
@@ -325,6 +333,7 @@ function Part(props: Inner & { depth: number }) {
   const [isNaming, setNaming] = React.useState(false);
   const { item, grip } = useSortable({ label: name, onMove: onMove ?? (() => undefined) });
   const own = { at, schema, onChange };
+  const [isDescribed, describeIt] = useDescription(own);
   const { type } = getFolded(schema) ?? schema;
   const isAnything = schema.type === ANYTHING.type;
   const forms = getForms(schema);
@@ -393,7 +402,7 @@ function Part(props: Inner & { depth: number }) {
               // Of a list there is still to say what is in it
               if (!isChoosing || chosen === "array") return;
               if (chosen === "object") setNext(adding(getItems(schema) ? [...at, "items"] : at));
-              else setNext(props.isNamed ? adding(at.slice(0, -2)) : undefined);
+              else setNext(props.isNamed ? adding(at.slice(0, -2), name) : undefined);
             }}
           />
         </span>
@@ -451,22 +460,7 @@ function Part(props: Inner & { depth: number }) {
         </span>
         {hasDescriptions && (
           <span role="cell" className="min-w-0 pr-7 text-ui text-muted">
-            {schema.description !== undefined && (
-              <span className={INLINE_FIELD_CLASS}>
-                <TypedText
-                  multiline
-                  label={`Description of ${name}`}
-                  value={String(schema.description)}
-                  placeholder="description"
-                  autoFocus={schema.description === ""}
-                  onChange={(text) => onChange({ ...schema, description: text })}
-                  onBlur={() => {
-                    if (!schema.description) onChange(omit(schema, "description"));
-                  }}
-                  className="leading-6"
-                />
-              </span>
-            )}
+            {isDescribed && <Description {...own} name={name} className="leading-6" />}
           </span>
         )}
         <span
@@ -479,12 +473,12 @@ function Part(props: Inner & { depth: number }) {
             className={`with-part ${ICON_BUTTON_CLASS}`}
             actions={[
               onRename && { label: "Rename", run: () => setNaming(true) },
-              schema.description === undefined &&
-                !isAnything && {
-                  label: "Add a description",
-                  run: () => onChange({ ...schema, description: "" }),
-                },
+              !isAnything && describeIt,
               !hasRules && plus && { label: hint!, run: plus },
+              props.isNamed && {
+                label: "Add a property after it",
+                run: () => setNext(adding(at.slice(0, -2), name)),
+              },
               onRequire && {
                 label: props.isRequired ? "Make it optional" : "Make it required",
                 run: () => onRequire(!props.isRequired),
@@ -493,7 +487,7 @@ function Part(props: Inner & { depth: number }) {
                 label: describeAdding(schema, ofForms),
                 actions: rules,
               },
-              onRemove && { label: "Delete", tone: "danger", run: onRemove },
+              onRemove && { label: "Delete", tone: "danger", keys: REMOVE_KEYS, run: onRemove },
             ]}
           />
         </span>

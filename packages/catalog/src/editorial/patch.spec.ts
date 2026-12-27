@@ -172,12 +172,43 @@ describe("createPatch", () => {
     expect(patch(before, after)).toEqual([{ op: "replace", path: "/0/value", value: "be" }]);
   });
 
+  test("keeps items without names apart whatever is done to them at once", () => {
+    const assertion = (country: string, extra = {}) => ({
+      environment: "production",
+      at: 20,
+      context: { country, userId: `user-${country}` },
+      expectedToBeEnabled: true,
+      ...extra,
+    });
+    const [dutch, german, nordic] = [
+      assertion("nl"),
+      assertion("de", { description: "Germany ships free" }),
+      assertion("se", { description: "Elsewhere one in ten" }),
+    ];
+    const copy = { ...dutch, context: { country: "be", userId: "user-1" } };
+    const before = { assertions: [dutch, german, nordic] };
+
+    // The last one first, a copy of the second, and the last of them taken out
+    expect(patch(before, { assertions: [nordic, dutch, copy] })).toEqual([
+      { op: "remove", path: "/assertions/1" },
+      { op: "move", from: "/assertions/0", path: "/assertions/1" },
+      { op: "add", path: "/assertions/-", value: copy },
+    ]);
+    // With one of them changed as well, which is still the one it was
+    const later = { ...dutch, at: 30 };
+    expect(patch(before, { assertions: [nordic, later, copy] })).toEqual([
+      { op: "replace", path: "/assertions/0/at", value: 30 },
+      { op: "remove", path: "/assertions/1" },
+      { op: "move", from: "/assertions/0", path: "/assertions/1" },
+      { op: "add", path: "/assertions/-", value: copy },
+    ]);
+  });
+
   test("replaces a list that names cannot tell apart", () => {
     expect(patch([rule("a"), rule("a", 5)], [rule("b", 5), rule("b")])).toEqual([
       { op: "replace", path: "/0/key", value: "b" },
-      { op: "replace", path: "/0/percentage", value: 5 },
       { op: "replace", path: "/1/key", value: "b" },
-      { op: "replace", path: "/1/percentage", value: 0 },
+      { op: "move", from: "/0", path: "/1" },
     ]);
     expect(patch({ in: [1, 2, 3] }, { in: [1, 3] })).toEqual([
       { op: "replace", path: "/in", value: [1, 3] },
@@ -232,5 +263,8 @@ describe("createPatch", () => {
 
     for (let round = 0; round < 3000; round++) patch({ root: value(3) }, { root: value(3) });
     for (let round = 0; round < 3000; round++) patch(list(2), list(2));
+
+    const nameless = () => names.map(() => ({ at: random(3), nested: value(1) })).slice(random(6));
+    for (let round = 0; round < 3000; round++) patch(nameless(), nameless());
   });
 });

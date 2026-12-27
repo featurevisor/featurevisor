@@ -64,12 +64,14 @@ export function AssertionContent(props: {
     : Object.entries({
         environment: "Environment",
         target: "Target",
-        at: "feature" in test ? "Bucket" : "Required feature bucket",
+        at: "feature" in test ? "Bucket" : "Bucket in features",
       }).filter(([name]) => assertion[name] !== undefined);
   const hasGiven = isOfSchema || !isEmpty(assertion[given] ?? {});
   // Who edits it sees where it is said that there is nothing
   const saysNoContext = !isOfSchema && !hasGiven && !isEditorial;
-  const { checks, children } = assertion as { checks?: TestCheck[]; children?: Assertion[] };
+  const { children, ...own } = assertion as { checks?: TestCheck[]; children?: Assertion[] };
+  // All that a scenario and those that go on from it are for, so there is always a place for one
+  const checks = own.checks ?? (isEditorial && "scenario" in test ? [] : undefined);
   const childKeys = useRowKeys(children || []);
   const part = { assertion, at };
 

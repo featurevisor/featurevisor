@@ -6,7 +6,8 @@ import { MENU_ITEM_CLASS, moveInMenu } from "../components/menu";
 import { usePresence } from "../components/presence";
 import { isLeaving } from "../components/tabOrder";
 import { BUTTON_CLASS, Message, SEARCH_INPUT } from "../components/ui";
-import { getLastKey } from "../platform";
+import { getLastKey, isMac, prefersStill } from "../platform";
+import { keepInPlace } from "../viewChoice";
 import { isWalkedTo } from "./arrows";
 import { EditIcon, type EditIconName } from "./icons";
 import { ChangeMark, type Marked } from "./marks";
@@ -48,7 +49,10 @@ export function usePressElsewhere(active: boolean, onPress: () => void, isInTheW
       const finish = () => {
         if (signal.aborted) return;
         press.abort();
-        latest.current();
+        // What was opened by the press stays under the pointer, whatever closes above it
+        const active = document.activeElement;
+        const anchor = active === document.body ? undefined : active;
+        keepInPlace(anchor, () => flushSync(latest.current));
       };
       document.addEventListener("click", finish, { signal });
       document.addEventListener("pointerup", () => window.setTimeout(finish, RELEASE), { signal });
@@ -205,10 +209,15 @@ export interface Action {
   disabled?: boolean;
   /** The keys that do the same to what is pointed at */
   keys?: string;
+  /** What a file calls it, which finds it as well */
+  word?: string;
   run?: () => void;
   /** More to choose from, which take the menu's place */
   actions?: Action[];
 }
+
+/** What deletes one of a list where the button of its menu has the keyboard */
+export const REMOVE_KEYS = isMac() ? "⌫" : "Del";
 
 /** A menu of things to do, from the button that opens it */
 export function ActionMenu(props: {
@@ -238,6 +247,20 @@ export function ActionMenu(props: {
     setInner(undefined);
   };
 
+  /** Deletes what the menu is of from its button already, as there is always a way back */
+  const runByKey = (event: React.KeyboardEvent) => {
+    const { key, metaKey, ctrlKey, altKey, repeat } = event;
+    if (!["Backspace", "Delete"].includes(key) || metaKey || ctrlKey || altKey || repeat) {
+      return false;
+    }
+    const found = actions.find((action) => action.keys === REMOVE_KEYS);
+    if (!found) return false;
+    event.preventDefault();
+    if (open) floating.layer.onClose(true);
+    found.run?.();
+    return true;
+  };
+
   React.useEffect(() => {
     if (!open) setInner(undefined);
   }, [open]);
@@ -257,6 +280,7 @@ export function ActionMenu(props: {
         {...floating.button}
         aria-haspopup="menu"
         onKeyDown={(event) => {
+          if (runByKey(event)) return;
           // With Alt it is the row that is meant, and on a walk what comes below it
           if (event.key !== "ArrowDown" || event.altKey || isWalkedTo(event.currentTarget)) return;
           event.preventDefault();
@@ -282,6 +306,7 @@ export function ActionMenu(props: {
           className="overflow-y-auto p-1"
           onKeyDown={(event) => {
             const focused = document.activeElement as HTMLElement;
+            if (runByKey(event)) return;
             if (inner && (event.key === "ArrowLeft" || event.key === "Escape")) {
               event.stopPropagation();
               goBack();
@@ -315,6 +340,7 @@ export function ActionMenu(props: {
                 type="button"
                 role="menuitem"
                 data-item={action.label}
+                data-word={action.word}
                 data-inner={action.actions && ""}
                 disabled={action.disabled}
                 onClick={() => {
@@ -335,6 +361,9 @@ export function ActionMenu(props: {
                     </span>
                   )}
                 </span>
+                {action.word && (
+                  <span className="pl-3 font-mono text-2xs text-faint">{action.word}</span>
+                )}
                 {action.keys && (
                   <kbd className="self-start pl-3 font-sans text-xs text-faint pointer-coarse:hidden">
                     {action.keys}
@@ -386,6 +415,8 @@ export interface Option {
   label?: string;
   /** What tells it from others alike, such as a type or a description */
   detail?: string;
+  /** What finds it besides, though it does not say so */
+  words?: string;
   kind?: Kind;
   /** Something to do, said in words rather than by a name */
   icon?: EditIconName;
@@ -417,9 +448,11 @@ export function OptionList(props: {
   onDone?: () => void;
   /** Whether a text that is pasted was more than something to look for, and is done with */
   onPaste?: (text: string) => boolean;
+  /** What was typed before it opened */
+  typed?: string;
 }) {
   const id = React.useId();
-  const [typed, setTyped] = React.useState("");
+  const [typed, setTyped] = React.useState(props.typed ?? "");
   const [position, setPosition] = React.useState(0);
   const listRef = React.useRef<HTMLDivElement | null>(null);
   const { chosen = [], listDeeper } = props;
@@ -430,7 +463,8 @@ export function OptionList(props: {
   const found = React.useMemo(() => {
     const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
     const matches = options.filter((option) => {
-      const text = `${option.label ?? option.value} ${option.value} ${option.detail || ""}`;
+      const { value, label = "", detail = "", words: besides = "" } = option;
+      const text = `${label} ${value} ${detail} ${besides}`;
       return words.every((word) => text.toLowerCase().includes(word));
     });
     // What starts with it before what only has it somewhere
@@ -611,6 +645,12 @@ export function Picker(
         aria-description={list.label}
         data-tip={tip}
         className={className}
+        onKeyDown={(event) => {
+          if (open || !isTyping(event)) return;
+          // The key goes on to the field of the list, which has the keyboard by then
+          event.stopPropagation();
+          flushSync(() => floating.setOpen(true));
+        }}
       >
         {children}
       </button>
@@ -868,6 +908,17 @@ export function focusFirst(element: Element | null | undefined) {
   return takeKeyboard(element?.querySelector<HTMLElement>(CONTROL));
 }
 
+/** Goes on in what was just added. One that is chosen from a list has that open for it. */
+export function sayFirst(element: Element | null | undefined) {
+  const control = focusFirst(element);
+  if (control?.matches("[aria-haspopup][aria-expanded=false]")) control.click();
+  return control;
+}
+
+/** Whether a key is a letter or a digit that is typed, wherever the keyboard is */
+export const isTyping = ({ key, metaKey, ctrlKey, altKey }: React.KeyboardEvent) =>
+  /^[\p{L}\d]$/u.test(key) && !metaKey && !ctrlKey && !altKey;
+
 /** Goes on in a control, where typing takes the place of what it says */
 function takeKeyboard(control: HTMLElement | null | undefined) {
   control?.focus();
@@ -879,10 +930,11 @@ function takeKeyboard(control: HTMLElement | null | undefined) {
 const [COVERED_ABOVE, COVERED_BELOW] = [128, 96];
 
 /** Has all of what was just added be seen, or as much of it from its start as there is room for */
-export function bringIntoView(element: Element) {
-  const { top, bottom } = element.getBoundingClientRect();
-  const below = bottom - (window.innerHeight - COVERED_BELOW);
-  if (below > 0) window.scrollBy({ top: Math.min(below, top - COVERED_ABOVE), behavior: "smooth" });
+export function bringIntoView(element: Element, last = element) {
+  const above = element.getBoundingClientRect().top - COVERED_ABOVE;
+  const below = last.getBoundingClientRect().bottom - (window.innerHeight - COVERED_BELOW);
+  const top = above < 0 ? above : Math.min(Math.max(below, 0), above);
+  if (top !== 0) window.scrollBy({ top, behavior: prefersStill() ? "instant" : "smooth" });
 }
 
 /** The first value there is in it, before its names and what arranges it */
@@ -898,18 +950,48 @@ function getPressed(x: number, y: number) {
   const range = caret ? undefined : document.caretRangeFromPoint?.(x, y);
   const node = caret?.offsetNode ?? range?.startContainer;
   if (node?.nodeType !== Node.TEXT_NODE) return undefined;
-  return { text: node.textContent ?? "", offset: caret?.offset ?? range?.startOffset ?? 0 };
+  return { node, text: node.textContent ?? "", offset: caret?.offset ?? range?.startOffset ?? 0 };
+}
+
+/** Whatever says the same in an element, be it to read or to type in, which has no quotes */
+function listSaying(text: string, within: Element) {
+  const unquote = (each: string) => each.replace(/^"(.*)"$/s, "$1").trim();
+  const said = unquote(text);
+  const walker = document.createTreeWalker(within, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  const found: Node[] = [];
+  while (said && walker.nextNode()) {
+    const node = walker.currentNode;
+    // What a field began with is still in it, where nobody sees it
+    if (node.parentNode instanceof HTMLTextAreaElement) continue;
+    const its = node instanceof HTMLTextAreaElement ? node.value : node.nodeValue;
+    if (its !== null && unquote(its) === said) found.push(node);
+  }
+  return found;
+}
+
+/** The middle of it, as a field is as tall as its line and a text only as its letters */
+function getMiddle(node: Node) {
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  const { top, bottom } = (node instanceof Element ? node : range).getBoundingClientRect();
+  return (top + bottom) / 2;
 }
 
 /**
  * Opens what changes something, and goes on in whatever of it stands where it was pressed. This is
- * for what looks the same open as it did, so that a part of it is one press away and not two.
+ * for what looks the same open as it did, so that a part of it is one press away and not two. What
+ * was pressed stays under the pointer, also where something above it takes more room by then.
  */
 export function openInPlace(event: React.MouseEvent, open: () => void) {
   const { clientX: x, clientY: y, currentTarget } = event;
   const pressed = getPressed(x, y);
   const { parentElement } = currentTarget;
+  const alike = pressed && parentElement ? listSaying(pressed.text, parentElement) : [];
+  const index = pressed ? alike.indexOf(pressed.node) : -1;
+  const before = index === -1 ? 0 : getMiddle(alike[index]);
   flushSync(open);
+  const same = index === -1 ? undefined : listSaying(pressed!.text, parentElement!)[index];
+  if (same) window.scrollBy({ top: getMiddle(same) - before, behavior: "instant" });
   let element = document.elementFromPoint(x, y);
   // Beside it is as good, such as on the name of a value
   while (element && !element.matches(CONTROL) && !element.querySelector(CONTROL)) {
@@ -926,7 +1008,10 @@ export function openInPlace(event: React.MouseEvent, open: () => void) {
     const { length } = control.value;
     const caret = pressed?.text === control.value ? pressed.offset : length;
     control.setSelectionRange(caret, caret);
-  } else if (pressed?.text.trim() && control.matches("[aria-haspopup], [data-renames]")) {
+  } else if (
+    pressed?.text.trim() &&
+    control.matches("[aria-haspopup], [data-renames], [role=switch]")
+  ) {
     // What it says was pressed, rather than its name or an empty place
     if (control.textContent?.includes(pressed.text.trim())) control.click();
   }
@@ -1049,7 +1134,8 @@ export function EditArea(props: {
           event.stopPropagation();
           close();
           if (isDone && props.onDone) return props.onDone();
-          requestAnimationFrame(() => buttonRef.current?.focus());
+          // Where it was read, as what it is of can begin far above that
+          requestAnimationFrame(() => buttonRef.current?.focus({ preventScroll: true }));
         }}
         onBlur={({ relatedTarget, currentTarget }) => {
           // Left with the keyboard, it closes as it does by a press elsewhere

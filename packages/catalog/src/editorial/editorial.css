@@ -28,6 +28,7 @@
  * there to be pressed. What was marked and is saved now is told where it is, and goes by itself.
  */
 .change-line,
+.change-under,
 .change-dash {
   transition: transform 120ms var(--ease-out);
 }
@@ -37,6 +38,13 @@
 
   .group\/mark:hover & {
     transform: scaleX(2);
+  }
+}
+
+/* Beneath what stands amid other words */
+.change-under {
+  .group\/mark:hover & {
+    transform: scaleY(2);
   }
 }
 
@@ -81,6 +89,7 @@ html {
 @media (prefers-reduced-motion: reduce) {
   .save-bar,
   .change-line,
+  .change-under,
   .change-dash {
     transition: none;
   }
@@ -242,7 +251,7 @@ html {
 
   :is([data-cell], [data-part="property"]):hover > .with-cell,
   [data-part="property"]:hover > * > * > .with-cell,
-  .with-cell:focus-visible {
+  .with-cell:is(:focus-visible, [aria-expanded="true"]) {
     opacity: 1;
   }
 }

@@ -204,6 +204,24 @@ describe("a draft", () => {
     expect(read()).toMatchObject({ description: "One", rules: [everyone(20)] });
   });
 
+  test("is taken back with those that were changed along with it", async () => {
+    const { drafts, project } = await open();
+    project.write("test:features.checkout", { feature: "checkout", assertions: [{ at: 1 }] });
+    drafts.watch(spec);
+    await settle();
+    drafts.change(checkout, setPercentage(20));
+    drafts.changeAll([
+      [checkout, setPercentage(30)],
+      [spec, (value) => ({ ...value, assertions: [] })],
+    ]);
+    drafts.undo([checkout]);
+    expect(drafts.get(checkout)!.draft?.value).toEqual({ rules: [everyone(20)] });
+    expect(drafts.get(spec)!.draft).toBeUndefined();
+    drafts.redo([checkout]);
+    expect(drafts.get(checkout)!.draft?.value).toEqual({ rules: [everyone(30)] });
+    expect(drafts.get(spec)!.draft?.value.assertions).toEqual([]);
+  });
+
   test("is looked at once it rests, together with the tests it has", async () => {
     const { drafts, project } = await open();
     project.lint = (_id, value) =>
@@ -374,6 +392,28 @@ describe("a draft", () => {
 });
 
 describe("saving", () => {
+  test("saving says which tests fail from now on, checked before or not", async () => {
+    const { drafts, project } = await open();
+    const listFailing = () =>
+      drafts.getNotice()?.failures?.map(({ issue: { message } }) => message) ?? [];
+    project.test = () => ["No longer enabled"];
+    drafts.change(checkout, setPercentage(20));
+    await settle();
+    await drafts.save([checkout]);
+    expect(listFailing()).toEqual(["No longer enabled"]);
+    // Saved before it was checked, they are run right after
+    drafts.change(checkout, setPercentage(30));
+    expect(await drafts.save([checkout])).toBe(true);
+    await settle();
+    expect(listFailing()).toEqual(["No longer enabled"]);
+    project.test = () => [];
+    drafts.change(checkout, setPercentage(40));
+    await drafts.save([checkout]);
+    await settle();
+    expect(drafts.getNotice()?.text).toBe("Saved features/checkout.json");
+    expect(listFailing()).toEqual([]);
+  });
+
   test("writes what changed, unless the file did since, and can be undone", async () => {
     const { drafts, project } = await open();
     drafts.change(checkout, setPercentage(20));

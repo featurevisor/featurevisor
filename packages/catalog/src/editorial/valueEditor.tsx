@@ -41,9 +41,10 @@ import {
   readJson,
   type Entries,
   type Shape,
+  isSame,
 } from "../components/valueShape";
 import { moveItem } from "./arrange";
-import { isMac } from "../platform";
+import { getLastKey, isMac } from "../platform";
 import { DUPLICATE_KEYS, toItems, useItemClip } from "./clipboard";
 import { EditIcon } from "./icons";
 import {
@@ -54,8 +55,10 @@ import {
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
   INLINE_FIELD_CLASS,
+  isTyping,
   NumberText,
   Picker,
+  sayFirst,
   TypedText,
   useFloating,
   type Option,
@@ -89,6 +92,7 @@ import {
   ASIDE,
   RemoveButton,
   ResetButton,
+  toBoolean,
 } from "./valueInputs";
 import { changeAt, isObject, omit, type Value } from "./values";
 
@@ -115,6 +119,8 @@ export interface ValueInputProps {
   adder?: HTMLElement | null;
   /** What stands there for a choice that was not made */
   empty?: React.ReactNode;
+  /** What a number is told to be, once something else is typed */
+  takes?: string;
   /** What there is without it: see `Base` */
   base?: Base;
 }
@@ -169,7 +175,7 @@ export function ValueInput(props: ValueInputProps) {
         value={typeof value === "number" ? value : undefined}
         onChange={onChange}
         parse={(typed) => parseNumber(typed, isWhole)}
-        takes={isWhole ? "A whole number" : "A number"}
+        takes={props.takes ?? (isWhole ? "A whole number" : "A number")}
         isAmongOthers={props.isPart}
         autoFocus={autoFocus}
         className="font-mono text-xs leading-[inherit]"
@@ -310,13 +316,17 @@ function UnionInput(props: ValueInputProps & { schema: Schema }) {
 
 /**
  * How a value is laid out for as long as it is changed. What was a table when it opened stays one,
- * with the columns it had, whatever is emptied or added on the way.
+ * with the columns it had, whatever is emptied or added on the way. One that had nothing in it has
+ * a column for whatever an item can say, as nothing else tells what there is to say of it.
  */
-function useShape(value: unknown): Shape {
+function useShape(value: unknown, itemSchema: Schema | undefined, read: Read): Shape {
   const kept = React.useRef<Shape>(undefined);
   const now = getShape(value);
   const before = kept.current;
-  if (before?.kind === "table" && canBeTable(value, before)) {
+  if (before?.kind === "empty" && now.kind === "table") {
+    const said = [Object.fromEntries(listCells(itemSchema, read).map((key) => [key, 0]))];
+    kept.current = { ...now, columns: [...new Set([...getColumns(said), ...now.columns])] };
+  } else if (before?.kind === "table" && canBeTable(value, before)) {
     const rows = (before.names ? Object.values(value as Entries) : value) as Entries[];
     const nest = before.nest ?? (now.kind === "table" ? now.nest : undefined);
     const columns = getColumns(
@@ -330,6 +340,23 @@ function useShape(value: unknown): Shape {
     kept.current = now;
   }
   return kept.current!;
+}
+
+/** How many properties a first item has a place for, beside which the others are offered */
+const MOST_CELLS = 6;
+
+/** What an item can say that fits in the cell of a table, in the order of its schema */
+function listCells(itemSchema: Schema | undefined, read: Read): string[] {
+  const properties = Object.entries(getProperties(resolveSchema(itemSchema, read)));
+  const fits = ([, schema]: [string, Schema]) => {
+    const resolved = resolveSchema(schema, read);
+    const items = isObject(resolved?.items) ? resolveSchema(resolved.items as Schema, read) : {};
+    return ![resolved, items].some((each) => getValueKind(each) === "object");
+  };
+  return properties
+    .filter(fits)
+    .slice(0, MOST_CELLS)
+    .map(([key]) => key);
 }
 
 function canBeTable(value: unknown, before: Shape & { kind: "table" }) {
@@ -352,6 +379,8 @@ function describe(schema: Schema | undefined) {
 
 export const getPartLabel = (label: string, key: string) => `${label} › ${key}`;
 
+const getRowLabel = (label: string, name: string | number) => `${label} ${name}`;
+
 /** Which one of a list it is, and of which list where that is one of several in a value */
 function nameItem(noun: string, index: number, label: string) {
   const [, ...parts] = label.split(" › ");
@@ -362,7 +391,9 @@ function nameItem(noun: string, index: number, label: string) {
 function ObjectInput(props: ValueInputProps) {
   const { schema, onChange, read, depth } = props;
   const value = isObject(props.value) ? props.value : {};
-  const shape = useShape(value);
+  const shape = useShape(value, additional(schema), read);
+  // The property that was only just asked for
+  const [asked, setAsked] = React.useState<string>();
   if (shape.kind === "table") return <TableInput {...props} value={value} shape={shape} />;
 
   const properties = getProperties(schema);
@@ -373,7 +404,14 @@ function ObjectInput(props: ValueInputProps) {
     ...required.filter((key) => key in properties && !(key in value)),
   ];
   const rows = (
-    <Rows {...props} keys={keys} value={value} properties={properties} required={required} />
+    <Rows
+      {...props}
+      keys={keys}
+      value={value}
+      properties={properties}
+      required={required}
+      asked={asked}
+    />
   );
   const adder = (
     <PropertyAdder
@@ -382,7 +420,10 @@ function ObjectInput(props: ValueInputProps) {
       keys={keys}
       read={read}
       place={props.adder}
-      onAdd={(key, first) => onChange({ ...value, [key]: first })}
+      onAdd={(key, first) => {
+        setAsked(key);
+        onChange({ ...value, [key]: first });
+      }}
     />
   );
   if (depth !== undefined) {
@@ -408,6 +449,18 @@ const toCreate = (taken: string[]) => (typed: string) =>
 /** Properties that are left out are offered by name, as many as can be read at a glance */
 const MOST_OFFERED = 6;
 
+/** Goes on in what was just said for the first time, by its name in all of the value */
+export function sayPart(within: Element | null | undefined, name: string) {
+  // The parts of an object are on lines of their own, below its name
+  const [own, part] = [name, getPartLabel(name, "")].map((label) => CSS.escape(label));
+  const goOn = () =>
+    [...(within?.querySelectorAll(`[data-name="${own}"], [data-name^="${part}"]`) || [])].some(
+      (line) => sayFirst(line),
+    );
+  // What adds to an object that has nothing yet is only there once its place is
+  if (!goOn()) requestAnimationFrame(goOn);
+}
+
 /** What an object does not say yet, a press away each, and another name where it takes any */
 function PropertyAdder(props: {
   /** What the object is called, as others in the same value may have the same properties */
@@ -425,23 +478,26 @@ function PropertyAdder(props: {
   const isOpen = isOpenEnded(schema);
   // Whoever added it says what it is next
   const added = React.useRef<{ name: string; within: Element | null | undefined }>(undefined);
+  const last = React.useRef<string>(undefined);
   const ref = React.useRef<HTMLSpanElement | null>(null);
   React.useEffect(() => {
+    // Taken back, it is offered again, from where whoever has no pointer goes on
+    if (last.current && !added.current && !keys.includes(last.current)) {
+      const again = `[aria-label="Add ${CSS.escape(last.current)}"]`;
+      const around = place || ref.current;
+      last.current = undefined;
+      if (getLastKey() === undefined || document.activeElement !== document.body) return;
+      (around?.querySelector<HTMLElement>(again) ?? around?.querySelector("button"))?.focus();
+    }
     if (!added.current) return;
     const { name, within } = added.current;
     added.current = undefined;
-    // The parts of an object are on lines of their own, below its name
-    const [own, part] = [name, getPartLabel(name, "")].map((label) => CSS.escape(label));
-    const goOn = () =>
-      [...(within?.querySelectorAll(`[data-name="${own}"], [data-name^="${part}"]`) || [])].some(
-        (line) => focusFirst(line),
-      );
-    // What adds to an object that has nothing yet is only there once its place is
-    if (!goOn()) requestAnimationFrame(goOn);
+    sayPart(within, name);
   });
   if ((left.length === 0 && !isOpen) || schema?.isAddedOtherwise) return null;
 
   const add = (key: string) => {
+    last.current = key;
     // Found before it is added, as nothing is offered any more once the last one is
     added.current = {
       name: getPartLabel(props.label, key),
@@ -503,6 +559,7 @@ function Rows(
     value: Value;
     properties: Record<string, Schema>;
     required: string[];
+    asked?: string;
   },
 ) {
   const { value, properties, schema, onChange, depth = 0 } = props;
@@ -513,6 +570,7 @@ function Rows(
         <Property
           key={key}
           name={key}
+          isAsked={props.asked === key}
           depth={depth}
           label={getPartLabel(props.label, key)}
           schema={properties[key] ?? additional(schema)}
@@ -585,14 +643,16 @@ function PartName(props: {
 function Property(
   props: ValueInputProps & {
     name: string;
+    isAsked?: boolean;
     depth: number;
     taken: string[];
     onRemove?: () => void;
     onRename?: (name: string) => void;
   },
 ) {
-  const { name, depth, taken, onRemove, onRename, ...input } = props;
+  const { name, isAsked, depth, taken, onRemove, onRename, ...input } = props;
   const { value, base } = props;
+  const { place } = useAsked(value, onRemove, isAsked);
   const [adder, adderPlace] = useAdder();
   const { kind } = getShape(value);
   // An object has its own properties below its name, on the same lines
@@ -600,7 +660,7 @@ function Property(
   const isWide = kind === "table" || kind === "items";
   return (
     <>
-      <div data-part="property" data-name={props.label} className={ROW_CLASS}>
+      <div {...place} data-part="property" data-name={props.label} className={ROW_CLASS}>
         <span className={NAME_CLASS} style={getStep(depth)}>
           <PartName name={name} tip={describe(props.schema)} taken={taken} onRename={onRename} />
         </span>
@@ -634,17 +694,66 @@ function Property(
   );
 }
 
-/** Where something could be said and is not */
-function Unsaid(props: Pick<ValueInputProps, "label" | "schema" | "onChange" | "read">) {
+/**
+ * What was only just asked for is taken back by Escape, and a text is not there either until
+ * something is typed in it
+ */
+function useAsked(value: unknown, remove: (() => void) | undefined, initially = false) {
+  const first = React.useRef<{ value: unknown } | undefined>(initially ? { value } : undefined);
+  // Once something was said it stays, also with nothing in it
+  if (first.current && !isSame(first.current.value, value)) first.current = undefined;
+  const place = {
+    onBlur: ({ currentTarget, relatedTarget }: React.FocusEvent) => {
+      if (!first.current || !remove || currentTarget.contains(relatedTarget)) return;
+      // Another window has it, which leaves the field in use
+      if (currentTarget.contains(document.activeElement)) return;
+      first.current = undefined;
+      if (value === "") remove();
+    },
+    onKeyDownCapture: (event: React.KeyboardEvent) => {
+      const { currentTarget, target } = event;
+      if (event.key !== "Escape" || !first.current || !remove) return;
+      // What opened from it closes first
+      if (!currentTarget.contains(target as Node)) return;
+      event.stopPropagation();
+      first.current = undefined;
+      flushSync(remove);
+      if (currentTarget.isConnected) focusFirst(currentTarget);
+    },
+  };
+  return { place, ask: (next: unknown) => void (first.current = { value: next }) };
+}
+
+/** Where something could be said and is not, which typing says as well as a press */
+function Unsaid(
+  props: Pick<ValueInputProps, "label" | "schema" | "onChange" | "read"> & {
+    onAsk?: (first: unknown) => void;
+  },
+) {
+  const { label, read, onChange } = props;
+  const schema = resolveSchema(shapeOf(props.schema, undefined), read);
+  const choices = getBranches(schema, read) ? undefined : getChoices(schema);
+  // Nothing is said until one of them is chosen
+  if (choices && choices.length > 1) {
+    return <ChoiceInput {...{ label, schema, choices, onChange }} value={undefined} isUnsaid />;
+  }
+  const ask = (place: Element | null, first = getFirstValue(schema, read) ?? "") => {
+    props.onAsk?.(first);
+    flushSync(() => onChange(first));
+    return focusFirst(place);
+  };
   return (
     <button
       type="button"
       data-set=""
-      aria-label={`Set ${props.label}`}
-      onClick={(event) => {
-        const place = event.currentTarget.parentElement;
-        props.onChange(getFirstValue(props.schema, props.read) ?? "");
-        requestAnimationFrame(() => focusFirst(place));
+      aria-label={`Set ${label}`}
+      onClick={(event) => ask(event.currentTarget.parentElement)}
+      onKeyDown={(event) => {
+        if (!isTyping(event) && !/^[^\s\w]$/.test(event.key)) return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        // The key goes on to what has the keyboard by then, but for one that is a word by itself
+        const isEither = getValueKind(schema) === "boolean";
+        ask(event.currentTarget.parentElement, isEither ? toBoolean(event.key) : undefined);
       }}
       className={`${INLINE_BUTTON_CLASS} with-cell font-sans text-faint`}
     >
@@ -659,7 +768,7 @@ function ListInput(props: ValueInputProps) {
   const items = Array.isArray(props.value) ? (props.value as unknown[]) : [];
   const itemSchema = isObject(schema?.items) ? (schema.items as Schema) : undefined;
   const kind = getValueKind(resolveSchema(itemSchema, read));
-  const shape = useShape(items);
+  const shape = useShape(items, itemSchema, read);
   const takesParts = kind === "object" || kind === "array";
 
   if (shape.kind === "words" || (shape.kind === "empty" && !takesParts)) {
@@ -904,12 +1013,19 @@ interface TableOf {
   canStay?: (name: string) => boolean;
 }
 
+/** What one of them goes by, where they may be one of several kinds */
+function findSchema(schema: Schema | undefined, item: Value, read: Read): Schema | undefined {
+  const resolved = resolveSchema(schema, read);
+  const branches = getBranches(resolved, read);
+  return branches ? branches[findBranch(resolved!, item, read)] : resolved;
+}
+
 /** What the items of a list go by, which may each be one of several kinds */
 function goBy(schema: Schema | undefined, read: Read): Pick<TableOf, "schemaOf" | "settle"> {
   const itemSchema = resolveSchema(schema, read);
   const branches = getBranches(itemSchema, read);
   return {
-    schemaOf: (item) => (branches ? branches[findBranch(itemSchema!, item, read)] : itemSchema),
+    schemaOf: (item) => findSchema(itemSchema, item, read),
     settle: (before, after) =>
       branches ? (settleBranch(itemSchema!, before, after, read) as Value) : after,
   };
@@ -926,10 +1042,27 @@ function getNest(schema: Schema | undefined, read: Read): string | undefined {
   return nested.length === 1 ? nested[0] : undefined;
 }
 
+/**
+ * One more line of a table, with what it cannot do without and what it goes by. The rest has a
+ * place to be said in, where nothing is better than whatever would stand for it.
+ */
+function getFirstLine(schema: Schema | undefined, items: Value[], read: Read): Value {
+  const item = getFirstItem(schema, items, read) as Value;
+  const said = findSchema(schema, item, read);
+  const [properties, required] = [getProperties(said), getRequired(said)];
+  const canWait = (key: string) => key in properties && !required.includes(key);
+  return Object.fromEntries(
+    Object.entries(item).filter(([key], index) => index === 0 || !canWait(key)),
+  );
+}
+
 /** Objects that are alike, a line each and all of it to be typed in */
 function TableInput(props: ValueInputProps & { shape: TableShape }) {
   const { schema, read, onChange, label } = props;
-  const { columns, names } = props.shape;
+  const { names } = props.shape;
+  // What was asked for has its column before anything is said in it
+  const [asked, setAsked] = React.useState<string[]>([]);
+  const columns = [...new Set([...props.shape.columns, ...asked])];
   const value = props.value as Value | Value[];
   const items = (names ? Object.values(value) : value) as Value[];
   const properties = names ? getProperties(schema) : {};
@@ -950,15 +1083,14 @@ function TableInput(props: ValueInputProps & { shape: TableShape }) {
     name !== undefined && name in properties
       ? resolveSchema(properties[name], read)
       : by.schemaOf(item);
-  const schemas = names
-    ? items.map((item, index) => schemaOf(item, names[index]))
-    : (branches ?? [itemSchema]);
+  const [shown, more] = useMost(items, 50);
+  const schemas =
+    names || branches ? shown.map((item, index) => schemaOf(item, names?.[index])) : [itemSchema];
   const own: Record<string, Schema> = Object.assign({}, ...schemas.map(getProperties));
   const left = Object.keys(own).filter((key) => !columns.includes(key) && key !== nest);
   const canSayAnything = schemas.some(isOpenEnded);
   const canAddColumn = left.length > 0 || canSayAnything;
   const [ref, goTo] = useNextItem<HTMLDivElement>();
-  const [shown, more] = useMost(items, 50);
   const table: TableOf = {
     columns,
     numeric,
@@ -996,7 +1128,8 @@ function TableInput(props: ValueInputProps & { shape: TableShape }) {
             </span>
           ))}
           {canAddColumn && (
-            <span className="-my-1 -ml-6 self-center">
+            // Over a first column that stays in view, which reaches as far as this
+            <span className="relative z-[3] -my-1 -ml-6 self-center">
               <Picker
                 label="Add a property to one of them"
                 tip="Add another property"
@@ -1007,16 +1140,19 @@ function TableInput(props: ValueInputProps & { shape: TableShape }) {
                 create={canSayAnything ? toCreate([...columns, nest ?? ""]) : undefined}
                 empty="Type its name"
                 onChoose={(key) => {
-                  const at = Math.max(
-                    0,
-                    items.findIndex((item, index) => canSay(schemaOf(item, names?.[index]), key)),
+                  const at = shown.findIndex((item, index) =>
+                    canSay(schemaOf(item, names?.[index]), key),
                   );
-                  const schema = own[key] ?? additional(schemaOf(items[at], names?.[at]));
-                  setItems(
-                    changeAt(items, [at, key], () => getFirstValue(schema, read)) as Value[],
-                  );
+                  flushSync(() => setAsked([...asked, key]));
+                  const cell = getPartLabel(getRowLabel(label, names?.[at] ?? at + 1), key);
+                  const place = ref.current?.querySelector(`[data-name="${CSS.escape(cell)}"]`);
+                  const control = sayFirst(place);
+                  if (!control?.matches("[data-set]")) return;
+                  control.click();
+                  // What has parts of its own is said in a layer of its own
+                  sayFirst(place);
                 }}
-                className={ICON_BUTTON_CLASS}
+                className={`${ICON_BUTTON_CLASS} focus-visible:ring-inset`}
               >
                 <Icon name="plus" className="h-3.5 w-3.5" />
               </Picker>
@@ -1047,7 +1183,7 @@ function TableInput(props: ValueInputProps & { shape: TableShape }) {
             offered={Object.keys(properties).filter((name) => !names.includes(name))}
             canName={isOpenEnded(schema)}
             onAdd={(name) => {
-              onChange({ ...(value as Value), [name]: getFirstItem(itemSchema, items, read) });
+              onChange({ ...(value as Value), [name]: getFirstLine(itemSchema, items, read) });
               goTo(items.length);
             }}
           />
@@ -1055,7 +1191,7 @@ function TableInput(props: ValueInputProps & { shape: TableShape }) {
           <AddButton
             className="-ml-1.5"
             onClick={() => {
-              onChange([...items, getFirstItem(itemSchema, items, read)]);
+              onChange([...items, getFirstLine(itemSchema, items, read)]);
               goTo(items.length);
             }}
           >
@@ -1141,7 +1277,7 @@ function TableRows(props: TableRowsProps) {
           <TableRow
             key={index}
             table={table}
-            label={`${props.label} ${name ?? index + 1}`}
+            label={getRowLabel(props.label, name ?? index + 1)}
             index={index}
             item={item}
             depth={depth}
@@ -1228,65 +1364,26 @@ function TableRow(props: {
             />
           </span>
         )}
-        {columns.map((column, position) => {
-          const isLeftOut = !(column in item);
-          const canGo = !isLeftOut && !required.includes(column);
-          const cell = {
-            label: `${label} › ${column}`,
-            schema: properties[column] ?? additional(schema),
-            read,
-            base: partOf(base, column),
-            onChange: (next: unknown) =>
-              onChange(table.settle(item, changeAt(item, [column], () => next) as Value)),
-          };
-          return (
-            <span
-              key={column}
-              role="cell"
-              data-cell=""
-              data-same={isBase(cell.base, item[column]) || undefined}
-              // With nothing left in it to delete, it goes itself
-              onKeyDown={(event) => {
-                const { currentTarget: cell, target } = event;
-                const isDelete = event.key === "Backspace" || event.key === "Delete";
-                if (!canGo || !isDelete || event.repeat || (target as HTMLInputElement).value)
-                  return;
-                // What opened from it is not in it
-                if (!cell.contains(target as Node)) return;
-                event.preventDefault();
-                flushSync(() => onChange(omit(item, column)));
-                focusFirst(cell);
-              }}
-              // A few words take lines of their own, which what leaves them out would come below
-              className={`${getCellClass(numeric[position], !names && position === 0)} ${Array.isArray(item[column]) ? "flex items-start" : ""}`}
-              style={position === 0 && depth > 0 ? getStep(depth) : undefined}
-            >
-              {isLeftOut && !canSay(schema, column) ? null : isLeftOut ? (
-                <Unsaid
-                  {...cell}
-                  schema={cell.schema ?? { type: numeric[position] ? "number" : "string" }}
-                />
-              ) : hasParts(item[column]) ? (
-                <LargeValue {...cell} value={item[column]} />
-              ) : (
-                <ValueInput {...cell} value={item[column]} isPart isQuiet block={false} />
-              )}
-              {canGo && (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-label={`Leave out ${column}`}
-                  aria-keyshortcuts="Delete"
-                  data-tip={`Leave out ${column}`}
-                  onClick={() => cell.onChange(undefined)}
-                  className="with-cell in-hand -mr-6 ml-1 inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded align-middle text-faint outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                  <Icon name="minus" className="h-3 w-3" />
-                </button>
-              )}
-            </span>
-          );
-        })}
+        {columns.map((column, position) => (
+          <TableCell
+            key={column}
+            name={column}
+            label={getPartLabel(label, column)}
+            schema={properties[column] ?? additional(schema)}
+            value={item[column]}
+            isLeftOut={!(column in item)}
+            canSay={canSay(schema, column)}
+            isRequired={required.includes(column)}
+            isNumeric={numeric[position]}
+            isFirst={!names && position === 0}
+            style={position === 0 && depth > 0 ? getStep(depth) : undefined}
+            read={read}
+            base={partOf(base, column)}
+            onChange={(next) =>
+              onChange(table.settle(item, changeAt(item, [column], () => next) as Value))
+            }
+          />
+        ))}
         <ItemActions
           noun={noun}
           className="-my-1 self-center"
@@ -1297,7 +1394,7 @@ function TableRow(props: {
               ? undefined
               : () => {
                   const like = inner.length > 0 ? inner : [omit(item, nest)];
-                  setInner([...inner, getFirstItem(within, like, read) as Value]);
+                  setInner([...inner, getFirstLine(within, like, read)]);
                   goToInner(inner.length);
                 }
           }
@@ -1317,6 +1414,74 @@ function TableRow(props: {
         />
       )}
     </div>
+  );
+}
+
+/** What an item says under one name, or a place to say it */
+function TableCell(
+  props: ValueInputProps & {
+    name: string;
+    isLeftOut: boolean;
+    canSay: boolean;
+    isRequired: boolean;
+    isNumeric: boolean;
+    isFirst: boolean;
+    style?: React.CSSProperties;
+  },
+) {
+  const { name, isLeftOut, isNumeric, isFirst, style, ...cell } = props;
+  const { value } = cell;
+  const remove = props.isRequired ? undefined : () => cell.onChange(undefined);
+  const { place, ask } = useAsked(value, remove);
+  return (
+    <span
+      {...place}
+      role="cell"
+      data-cell=""
+      data-name={cell.label}
+      data-same={isBase(cell.base, value) || undefined}
+      // With nothing left in it to delete, it goes itself
+      onKeyDown={(event) => {
+        const { currentTarget: cell, target } = event;
+        const isDelete = event.key === "Backspace" || event.key === "Delete";
+        if (isLeftOut || !remove || !isDelete || event.repeat) return;
+        // What opened from it is not in it
+        if ((target as HTMLInputElement).value || !cell.contains(target as Node)) return;
+        event.preventDefault();
+        flushSync(remove);
+        focusFirst(cell);
+      }}
+      // A few words take lines of their own, which what leaves them out would come below
+      className={`${getCellClass(isNumeric, isFirst)} ${Array.isArray(value) ? "flex items-start" : ""}`}
+      style={style}
+    >
+      {isLeftOut ? (
+        props.canSay && (
+          <Unsaid
+            {...cell}
+            schema={cell.schema ?? { type: isNumeric ? "number" : "string" }}
+            onAsk={ask}
+          />
+        )
+      ) : hasParts(value) ? (
+        <LargeValue {...cell} />
+      ) : (
+        <ValueInput {...cell} isPart isQuiet block={false} />
+      )}
+      {!isLeftOut && remove && (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={`Leave out ${name}`}
+          aria-keyshortcuts="Delete"
+          data-tip={`Leave out ${name}`}
+          onClick={remove}
+          className="with-cell in-hand -mr-6 ml-1 inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded align-middle text-faint outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          <Icon name="minus" className="h-3 w-3" />
+        </button>
+      )}
+    </span>
   );
 }
 

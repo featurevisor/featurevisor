@@ -9,13 +9,14 @@ import { useCatalogIndex } from "../useCatalogIndex";
 import { EditIcon } from "./icons";
 import { NewContext, RowMarks, VariableMarks } from "./marks";
 import {
+  type Action,
   ActionMenu,
   ADD_CLASS,
   AddButton,
   ICON_BUTTON_CLASS,
   OVER_ROW_CLASS,
+  REMOVE_KEYS,
   WITH_ROW_CLASS,
-  type Action,
 } from "./parts";
 import { moveInside, moveItem, moveOutside } from "./arrange";
 import { asChanges, writeChanges } from "./asChanges";
@@ -23,7 +24,14 @@ import { AddAssertion, AddChild, AssertionSetter } from "./assertions";
 import { AddCheck, getCheckActions, getLogic } from "./checks";
 import { withSaid } from "./ownSettings";
 import { nameRows } from "./pieces";
-import { DUPLICATE_KEYS, isValueOf, useClip, useTake, useTakeSettings } from "./clipboard";
+import {
+  DUPLICATE_KEYS,
+  isValueOf,
+  showArrived,
+  useClip,
+  useTake,
+  useTakeSettings,
+} from "./clipboard";
 import { AddEntry, getSchemaOf, insert, startEntry, useOverridden } from "./entries";
 import { Setter } from "./ownVariables";
 import { removeNamed, renameKey } from "./references";
@@ -75,7 +83,8 @@ const staysEmpty = (list: Path) => {
   const [field, environment] = list;
   if (list.some((part) => typeof part === "number")) return false;
   return (
-    ["rules", "assertions"].includes(String(field)) ||
+    // A scenario is one for its checks, which are at its root
+    ["rules", "assertions", "checks"].includes(String(field)) ||
     (["mutations", "issues"].includes(String(field)) && typeof environment === "string")
   );
 };
@@ -298,6 +307,7 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
             {
               label: "Delete",
               tone: "danger",
+              keys: REMOVE_KEYS,
               run: remove,
             },
           ]}
@@ -394,9 +404,15 @@ function useNesting(at: Path, what: Places["row"]["what"], items: unknown[]) {
   };
 }
 
+/** A row's own menu, which comes after what is in it but is not that of a row in it */
+const getMenu = (row: Element | null | undefined) =>
+  [...(row?.querySelectorAll<HTMLElement>("[aria-haspopup=menu]") || [])]
+    .filter((menu) => menu.closest("[data-row]") === row)
+    .pop();
+
 /**
  * Before the row that has the keyboard is gone: the one that takes its place has it next, or
- * the one before it, or else what adds another
+ * the one before it, or else what puts it back, or the row it was in
  */
 function goOnNearby() {
   if (getLastKey() === undefined) return;
@@ -405,13 +421,20 @@ function goOnNearby() {
   const list = row.parentElement;
   const getRows = () => [...(list?.children || [])].filter((each) => each.matches("[data-row]"));
   const index = getRows().indexOf(row);
+  const around: Element[] = [];
+  for (let each = list; each; each = each.parentElement) around.push(each);
   // Once the page is without it, which no frame has to be drawn for
   setTimeout(() => {
     const rows = list?.isConnected ? getRows() : [];
-    const menus = (rows[index] ?? rows[index - 1])?.querySelectorAll<HTMLElement>(
-      "[aria-haspopup=menu]",
-    );
-    (menus?.[menus.length - 1] ?? document.getElementById("main-content"))?.focus();
+    const left = around.filter((each) => each.isConnected);
+    // What puts all of them back stands beside the list, though no further off than its section
+    const section = left[0]?.closest("section, [data-row]");
+    const next =
+      getMenu(rows[index] ?? rows[index - 1]) ??
+      section?.querySelector<HTMLElement>("[data-put-all-back]") ??
+      getMenu(left[0]?.closest("[data-row]")) ??
+      document.getElementById("main-content");
+    next?.focus();
   });
 }
 
@@ -592,6 +615,7 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
             ? "Along with every value it is set to here"
             : "Along with what rules and force entries say of it",
           tone: "danger",
+          keys: REMOVE_KEYS,
           run: () => {
             goOnNearby();
             drafts.change(field.definition, (value) =>
@@ -710,7 +734,8 @@ export function AddControl(props: Places["add"]) {
     take: (piece) => take(piece),
     isList: true,
   });
-  if (names.length === 0) {
+  const taking = useTaking(props.at);
+  if (names.length === 0 && !(props.first && taking)) {
     return (
       <div {...place} className="contents">
         <Add {...props} />
@@ -723,12 +748,45 @@ export function AddControl(props: Places["add"]) {
       className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${props.first ? "justify-center" : ""}`}
     >
       <Add {...props} />
-      <button type="button" onClick={putBack} className={ADD_CLASS}>
-        <EditIcon name="undo" className="h-3.5 w-3.5" />
-        Put back {names.length === 1 ? names[0] || "the one it had" : `all ${names.length}`}
-      </button>
+      {names.length > 0 ? (
+        <button type="button" data-put-all-back="" onClick={putBack} className={ADD_CLASS}>
+          <EditIcon name="undo" className="h-3.5 w-3.5" />
+          Put back {names.length === 1 ? names[0] || "the one it had" : `all ${names.length}`}
+        </button>
+      ) : taking!.actions ? (
+        <ActionMenu label={taking!.label} actions={taking!.actions} className={ADD_CLASS}>
+          {taking!.label}…
+        </ActionMenu>
+      ) : (
+        <button type="button" onClick={taking!.run} className={ADD_CLASS}>
+          {taking!.label}
+        </button>
+      )}
     </div>
   );
+}
+
+/** What an environment can have as another one does, where any other has something */
+function useTaking(at: Path): Action | undefined {
+  const { detail } = useShown();
+  const read = useRead();
+  const change = useChange();
+  const [field, environment] = at as [string, string | undefined];
+  if (at.length !== 2 || !environment || !detail.environments?.includes(environment)) return;
+  const sources = detail.environments.filter((other) => {
+    const list = other !== environment && read([field, other]);
+    return Array.isArray(list) && list.length > 0;
+  });
+  if (sources.length === 0) return;
+  const label = `Take the ${field === "force" ? "force entries" : field} of`;
+  const take = (other: string) => () => {
+    const list = read([field, other]) as Value[];
+    change(at, () => list);
+    showArrived([...at, 0], list.length);
+  };
+  return sources.length > 1
+    ? { label, actions: sources.map((other) => ({ label: other, run: take(other) })) }
+    : { label: `${label} ${sources[0]}`, run: take(sources[0]) };
 }
 
 /** What a list had that has nothing in it any more, when no row is left to have a mark for it */
@@ -741,11 +799,13 @@ function useEmptied({ at, what }: Places["add"]) {
   const isNamed = what === "variation" || what === "variable";
   return {
     names,
-    putBack: () =>
-      isNamed
-        ? // Along with what the rest of the feature gave them
-          putBack([], (file) => names.reduce((rest, name) => removeNamed(rest, what, name), file))
-        : list.putBack(),
+    putBack: () => {
+      if (isNamed) {
+        // Along with what the rest of the feature gave them
+        putBack([], (file) => names.reduce((rest, name) => removeNamed(rest, what, name), file));
+      } else list.putBack();
+      showArrived([...at, what === "variable" ? names[0] : 0], names.length);
+    },
   };
 }
 
@@ -831,14 +891,8 @@ export function EnvironmentControl({ at }: Places["environment"]) {
   useField(at);
   const exposeAt = environment ? ["expose", environment] : ["expose"];
   const expose = useField(exposeAt);
-  const others = environment
-    ? (detail.environments || []).filter((each) => each !== environment)
-    : [];
   const from = environment && getInheritedFrom(authored, environment, inherit);
-  const sources = others.filter((other) => {
-    const list = read([field, other]);
-    return Array.isArray(list) && list.length > 0;
-  });
+  const taking = useTaking(at);
   const noun = field === "force" ? "force entries" : field;
   const isRules = field === "rules";
   const inheritsFrom = environment && inherit?.[environment]?.from;
@@ -849,21 +903,7 @@ export function EnvironmentControl({ at }: Places["environment"]) {
 
   const actions: Array<Action | false | undefined | ""> = [
     switchIn(environment),
-    ...(sources.length > 1
-      ? [
-          {
-            label: `Take the ${noun} of`,
-            actions: sources.map((other) => ({
-              label: other,
-              run: () => change(at, () => read([field, other])),
-            })),
-          },
-        ]
-      : sources.map((other) => ({
-          label: `Take the ${noun} of ${other}`,
-          detail: `In place of what ${environment} has`,
-          run: () => change(at, () => read([field, other])),
-        }))),
+    taking && { ...taking, detail: taking.run && `In place of what ${environment} has` },
     !isSet &&
       hasOwn &&
       inheritsFrom && {

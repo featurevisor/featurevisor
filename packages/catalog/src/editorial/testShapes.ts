@@ -166,7 +166,11 @@ export function getPartSchema(
   paths: string[] = [],
 ): Schema | undefined {
   if (typeof of === "string") return properties[of];
-  const path: Schema = { type: "string", enum: [...paths, ROOT], isOpen: true };
+  // Each of them by itself, and what it is in, which can be missing or left out as a whole
+  const fields = new Set(
+    paths.flatMap((each) => each.split(".").map((_, end, all) => all.slice(0, end + 1).join("."))),
+  );
+  const path: Schema = { type: "string", enum: [...fields, ROOT], isOpen: true };
   const withPath = (schema: Schema) => {
     const items = schema.items as Schema;
     return items.type === "array"

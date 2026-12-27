@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
  * Switching changes the height of everything on the page that is shown one way or another, so the
  * control the reader used would move with what is above it. It stays where it was on screen.
  */
-function keepInPlace(anchor: Element | undefined, change: () => void) {
+export function keepInPlace(anchor: Element | null | undefined, change: () => void) {
   if (!anchor) return change();
   const before = anchor.getBoundingClientRect().top;
   change();

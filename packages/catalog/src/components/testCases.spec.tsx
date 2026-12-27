@@ -68,10 +68,36 @@ const collapsed = (html: string) =>
   (html.match(/<h3[^>]*><button[^>]*aria-expanded="false"/g) || []).length;
 
 describe("Catalog test cases", () => {
-  it("keeps small specs open", () => {
+  it("keeps small specs open, and of the cases of a matrix the first", () => {
+    const separate = {
+      key: "allocation",
+      feature: "allocation",
+      assertions: [0, 50, 100].map((at) => ({ at, expectedToBeEnabled: true })),
+    } as Test;
+    expect(expanded(render(separate))).toBe(3);
+    expect(render(separate)).toContain("Collapse all");
+
     const html = render(scenario([0, 50, 100]));
-    expect(expanded(html)).toBe(3);
-    expect(html).toContain("Collapse all");
+    expect(expanded(html)).toBe(1);
+    expect(collapsed(html)).toBe(2);
+    expect(html).toContain("Expand all");
+  });
+
+  it("says once what the cases of a matrix are called, unless each has its own", () => {
+    const describe = (description: string) =>
+      render({
+        key: "features.allocation",
+        feature: "allocation",
+        assertions: [{ matrix: { at: [0, 50] }, at: "${{ at }}", description }],
+      } as unknown as Test);
+    const shared = describe("One in ten");
+    expect(shared.match(/One in ten/g)).toHaveLength(1);
+    expect(shared.indexOf("One in ten")).toBeLessThan(shared.indexOf("1.1"));
+
+    const own = describe("At ${{ at }}%");
+    expect(own).toContain("At 0%");
+    expect(own).toContain("At 50%");
+    expect(own).not.toContain("${{");
   });
 
   it("collapses larger specs to one line per case without repeating matrix values", () => {

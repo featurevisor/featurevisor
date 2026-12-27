@@ -11,15 +11,16 @@ import { AddEntry } from "./entries";
 import { compareLists } from "./lists";
 import { ChangeMark, GoneMark, NewContext } from "./marks";
 import {
+  type Action,
   ActionMenu,
   Floating,
   ICON_BUTTON_CLASS,
+  type Option,
   OptionList,
   OVER_ROW_CLASS,
+  REMOVE_KEYS,
   useFloating,
   WITH_ROW_CLASS,
-  type Action,
-  type Option,
 } from "./parts";
 import { getFirstChange, offerPlaces, tellType } from "./places";
 import {
@@ -146,6 +147,7 @@ export function SettingControl(props: Places["setting"] & React.PropsWithChildre
                   ? "Along with what some get instead"
                   : undefined,
               tone: "danger",
+              keys: REMOVE_KEYS,
               run: () => say(),
             },
           ]}

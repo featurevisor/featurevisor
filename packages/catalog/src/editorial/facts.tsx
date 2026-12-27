@@ -11,14 +11,15 @@ import { useCatalogIndex } from "../useCatalogIndex";
 import { EditIcon } from "./icons";
 import { ChangeMark } from "./marks";
 import {
-  ADD_CLASS,
+  type Action,
   ActionMenu,
+  ADD_CLASS,
   ICON_BUTTON_CLASS,
+  type Option,
   Picker,
   Problems,
+  REMOVE_KEYS,
   WITH_ROW_CLASS,
-  type Action,
-  type Option,
 } from "./parts";
 import { getMetadataFields, getOwnerSchema } from "./metadataFields";
 import { getChoices, getFirstValue, type Schema } from "./schemas";
@@ -492,6 +493,7 @@ export function DeadlineControl({ at, children }: Places["deadline"] & React.Pro
             {
               label: "Delete",
               tone: "danger",
+              keys: REMOVE_KEYS,
               run: () => field.set(undefined),
             },
           ]}

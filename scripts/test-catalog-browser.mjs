@@ -669,10 +669,10 @@ async function runCase({ base, hash, sets, environments }, index) {
     await clickText("a", "Open " + scenarioKey);
     const scenarioRoute = scope + "/tests/" + encode(scenarioKey);
     await waitFor(at(scenarioRoute));
-    await waitFor(
-      "document.querySelectorAll('a[aria-label^=\"Link to check \"]').length === 6",
-      "Scenario expands matrix and child checks",
-    );
+    const countCheckLinks = "document.querySelectorAll('a[aria-label^=\"Link to check \"]').length";
+    await waitFor(countCheckLinks + " === 3", "The first case of a matrix is open");
+    await clickText("button", "Expand all");
+    await waitFor(countCheckLinks + " === 6", "Scenario expands matrix and child checks");
     await evaluate(
       "[...document.querySelectorAll('a[aria-label^=\"Link to check \"]')].at(-1).click()",
     );
@@ -3212,6 +3212,58 @@ async function runEditorial() {
     await clickText("button", "Cancel");
     await waitFor("!" + save);
 
+    // A column that is asked for has the keyboard, and has nothing written for it until something is
+    // typed there. What is true or false is the other one once it is pressed.
+    const notices = [
+      "description: What is said on top of the page",
+      "type: array",
+      "items:",
+      "  type: object",
+      "  properties:",
+      "    title:",
+      "      type: string",
+      "    urgent:",
+      "      type: boolean",
+      "    note:",
+      "      type: string",
+      "",
+      "defaultValue:",
+      "  - title: Closed on Monday",
+      "    urgent: false",
+      "  - title: Free delivery",
+      "    urgent: false",
+      "",
+    ].join("\n");
+    mkdirSync(file("variables"), { recursive: true });
+    writeFileSync(file("variables", "notices.yml"), notices);
+    await cdp.send("Page.navigate", { url: origin + "/variables/notices" });
+    await waitFor("Boolean(document.querySelector('" + named("Edit default value") + "'))");
+    await pressText(0, "Closed on Monday");
+    await click(named("Add another property"));
+    await waitFor("document.activeElement.role === 'combobox'");
+    await type("note");
+    await press("Enter");
+    const isIn = (start) =>
+      "document.activeElement.ariaLabel.startsWith('" +
+      start +
+      "') && document.activeElement.ariaLabel.endsWith(' 1 › note')";
+    await waitFor(isIn("default value"), "The new column has the keyboard");
+    await press("Escape");
+    await waitFor(isIn("Set default value") + " && !" + save, "Nothing is left of it");
+    await key("U");
+    await waitFor(isIn("default value"), "Typing says it after all");
+    await type("Until noon");
+    await waitFor(save);
+    await clickText("button", "Cancel");
+    await waitFor("!" + save);
+    await cdp.send("Page.reload");
+    await waitFor("Boolean(document.querySelector('" + named("Edit default value") + "'))");
+    await pressText(0, "false");
+    await waitFor(save);
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved variables/notices.yml"));
+    assert.equal(read("variables", "notices.yml"), notices.replace("false", "true"));
+
     // An exception that says nothing yet stays open for what is typed, and what was wrong with its
     // file before is told apart, with a way to where that is
     const limits = [
@@ -3296,6 +3348,27 @@ async function runEditorial() {
       read("tests", "checkout.spec.yml"),
       /- matrix:\n {6}country:\n {8}- nl\n {8}- de\n[^]*country: \$\{\{ country \}\}\n/,
     );
+
+    // Tests that would fail are told once each, and what they would get can be what they expect
+    // from now on, all of it in one step
+    const buckets = tests.replace("at: 5\n", "at: 40\n").replace("Enabled: true", "Enabled: false");
+    writeFileSync(file("tests", "checkout.spec.yml"), buckets);
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+    await waitFor("Boolean(" + percentage + ")");
+    await evaluate(percentage + ".focus(); " + percentage + ".select()");
+    await type("60");
+    await waitFor(has("2 tests would fail"));
+    await click(".save-bar [aria-expanded]");
+    await waitFor(has("Assertion 1, at 40%"));
+    await clickText("button", "Expect all 2 of these instead");
+    await waitFor(has("3 changes") + " && !" + has("would fail"));
+    await key("z", command);
+    await waitFor(has("1 change") + " && " + has("2 tests would fail"), "It is undone as one");
+    // Saved as they are, it says so and leads there
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("2 tests fail"));
+    assert.equal(read("tests", "checkout.spec.yml"), buckets);
+    writeFileSync(file("features", "checkout.yml"), written);
     writeFileSync(file("tests", "checkout.spec.yml"), tests);
 
     // One that is pasted before another is the one that is new, and the others are as they were

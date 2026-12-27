@@ -14,6 +14,7 @@ import {
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
   INLINE_FIELD_CLASS,
+  isTyping,
   NumberText,
   Picker,
   TypedText,
@@ -81,7 +82,14 @@ export function LooseInput(props: {
   );
 }
 
-/** True or false, which the other one is always a press away from */
+/** How long letters are taken for one word */
+const WORD_TIME = 600;
+
+/** What the first letter of a word says for one that is either: `true`, `yes`, `false` or `no` */
+export const toBoolean = (letter: string) =>
+  ({ t: true, y: true, f: false, n: false })[letter.toLowerCase()];
+
+/** True or false, which the other one is always a press away from. Typing says it as well. */
 export function BooleanInput(props: {
   label: string;
   value: unknown;
@@ -90,10 +98,25 @@ export function BooleanInput(props: {
   isQuiet?: boolean;
 }) {
   const isOn = props.value === true;
+  const typed = React.useRef<number>(undefined);
   return (
     <button
       type="button"
       role="switch"
+      onKeyDown={(event) => {
+        if (isTyping(event)) {
+          const isNew = Date.now() - (typed.current ?? 0) > WORD_TIME;
+          const said = isNew ? toBoolean(event.key) : undefined;
+          typed.current = Date.now();
+          event.stopPropagation();
+          if (said !== undefined && said !== isOn) props.onChange(said);
+        } else if (event.key === "Enter" && typed.current !== undefined) {
+          // Done with what was typed, as it is in a field, rather than the other one after all
+          event.preventDefault();
+          typed.current = undefined;
+        }
+      }}
+      onBlur={() => (typed.current = undefined)}
       aria-checked={isOn}
       aria-label={props.label}
       data-tip={`Change to ${!isOn}`}
@@ -115,6 +138,8 @@ export function ChoiceInput(props: {
   autoFocus?: Focus;
   /** What stands there for a choice that was not made */
   empty?: React.ReactNode;
+  /** In a cell that has nothing, and need not have anything */
+  isUnsaid?: boolean;
   /** In a column, which is as wide as what it says */
   isQuiet?: boolean;
 }) {
@@ -136,11 +161,13 @@ export function ChoiceInput(props: {
       }
       create={props.schema?.isOpen ? (typed) => `Use ${typed}` : undefined}
       initiallyOpen={Boolean(props.autoFocus) && value === undefined}
-      className={`${INLINE_BUTTON_CLASS} font-mono text-xs leading-[inherit] ${
-        isChoice(choices, value) || (props.schema?.isOpen && value) ? "" : "text-faint"
-      }`}
+      className={`${INLINE_BUTTON_CLASS} ${
+        props.isUnsaid ? "with-cell font-sans" : "font-mono text-xs leading-[inherit]"
+      } ${isChoice(choices, value) || (props.schema?.isOpen && value) ? "" : "text-faint"}`}
     >
-      {value === undefined || (value === "" && chosen < 0) ? (
+      {props.isUnsaid ? (
+        "set"
+      ) : value === undefined || (value === "" && chosen < 0) ? (
         (props.empty ?? "choose")
       ) : (
         <span className="min-w-0 truncate">
@@ -148,10 +175,12 @@ export function ChoiceInput(props: {
           {typeof value === "string" ? value : JSON.stringify(value)}
         </span>
       )}
-      <Icon
-        name="chevronDown"
-        className={`choice-mark h-3 w-3 shrink-0 text-faint ${props.isQuiet ? "-mr-4" : ""}`}
-      />
+      {!props.isUnsaid && (
+        <Icon
+          name="chevronDown"
+          className={`choice-mark h-3 w-3 shrink-0 text-faint ${props.isQuiet ? "-mr-4" : ""}`}
+        />
+      )}
     </Picker>
   );
 }

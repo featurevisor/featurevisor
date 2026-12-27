@@ -32,7 +32,7 @@ import {
   useFloating,
   type Option,
 } from "./parts";
-import { MissingInput, ReadInput } from "./readInput";
+import { MissingInput, ReadInput, useNamed } from "./readInput";
 import { isRead } from "./reads";
 import { getMutatedRuleSchema } from "./rules";
 import type { Read, Schema } from "./schemas";
@@ -77,8 +77,8 @@ function RuleOptions(props: {
     const value = `${way.path} ${of.name} ${index}`;
     ways.set(value, way);
     return isDeeper
-      ? { value, label: of.name || ALL, detail: way.says }
-      : { value, label: way.says, detail: way.detail, inWords: true };
+      ? { value, label: of.name || ALL, detail: way.says, words: way.words }
+      : { value, label: way.says, detail: way.detail, words: way.words, inWords: true };
   };
   const options = field
     ? field.ways.map((way, index) => toOption(way, index, field, false))
@@ -166,6 +166,7 @@ function RuleValue(props: {
   const { deed, choices, rule } = readRuleChange(path, value);
   const said = choices?.find(({ isSaid }) => isSaid);
   const setKey = useField(at).definition.set;
+  const named = useNamed(rule ?? "", value);
   if (choices && said) {
     return (
       <Picker
@@ -182,20 +183,23 @@ function RuleValue(props: {
   if (deed === "remove") return <Removed />;
   const takes = getMutatedRuleSchema(schema, path, root, read);
   const set = (next: unknown) => onChange([path, next], stepOf(value, next));
-  if (rule && (added === "read" || isRead(rule, value))) {
+  const isAsked = (added === "read" && !named.hasLeft) || named.typed !== undefined;
+  if (rule && (isAsked || isRead(rule, value))) {
     const shared = { value: value as never, onChange: set, read };
     const initial = typeof value === "number" || Array.isArray(value) ? value : 0;
     return (
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
         <ReadInput
           {...shared}
+          onClosed={() => isAsked && named.leave()}
+          typed={named.typed}
           label={rule}
           rule={rule}
           at={[...at, ...toRuleAt(path)]}
           root={root}
           setKey={setKey}
           initial={initial}
-          initiallyOpen={added === "read"}
+          initiallyOpen={isAsked}
         />
         {isRead(rule, value) && <MissingInput {...shared} schema={takes} initial={initial} />}
       </span>
@@ -204,6 +208,7 @@ function RuleValue(props: {
   return (
     <div
       data-mutation-value=""
+      onKeyDownCapture={named.onKeyDownCapture}
       className={
         typeof value === "number"
           ? "min-w-0 text-text [&_*]:!font-sans [&_*]:!text-ui"
@@ -218,7 +223,8 @@ function RuleValue(props: {
         onChange={set}
         read={read}
         adder={props.adder}
-        autoFocus={added ? "all" : false}
+        autoFocus={added || named.hasLeft ? "all" : false}
+        takes={named.takes}
       />
     </div>
   );

@@ -32,6 +32,7 @@ import {
   type Project,
 } from "./shapes";
 import { drafts, openAt, useConfig, useReader, useTargets } from "./state";
+import { listCheckStarts } from "./testShapes";
 import { goesByTags, isSelectable, selects } from "./targets";
 import { changeSchema } from "./reshape";
 import { getItems, getTypeName, isBlank, TypePicker } from "./variables";
@@ -90,6 +91,8 @@ export function CreateDialog() {
 interface Asked {
   schema: Schema;
   subject?: string;
+  /** What a scenario checks to begin with */
+  check?: string;
   tags?: string[];
   metadata: Value;
 }
@@ -127,7 +130,9 @@ function getStart(
       const [kind, ...rest] = (asked.subject || "feature:").split(":");
       const test = { [kind]: rest.join(":") };
       const assertion = getFirstAssertion(test, project);
-      return kind === "scenario" ? assertion : { ...test, assertions: [assertion] };
+      if (kind !== "scenario") return { ...test, assertions: [assertion] };
+      const first = listCheckStarts(project).find(({ value }) => value === asked.check);
+      return { ...assertion, checks: first ? [first.first] : [] };
     }
     default:
       return {};
@@ -145,6 +150,8 @@ const getDefault = (schema: Schema, read: Read) =>
 
 /** One of others takes theirs, and an object has none to say before its properties */
 const hasDefault = (schema: Schema) => schema.compose === undefined && !isBlank(schema);
+/** What another one is more likely to be typed for than taken as it is */
+const isTypedIn = ({ type }: Schema) => ["string", "integer", "number"].includes(String(type));
 
 /** Everyone who owns something, most of it first */
 function getOwnersOf(index: Project["index"]): string[] {
@@ -227,6 +234,8 @@ function Dialog(props: Wanted & { onClose: () => void }) {
 
   const project = { index, config, read };
   const isScenario = type === "test" && asked.subject === SCENARIO;
+  const starts = isScenario ? listCheckStarts(project).filter(({ kind }) => kind) : [];
+  const firstCheck = starts.find(({ value }) => value === asked.check);
   // A scenario has nothing else to say what it is about
   const isDescribed = DESCRIBED.includes(type) || isScenario;
   const [view] = useConditionView();
@@ -344,7 +353,8 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     props.onCreated?.(name);
     if (isStaying) return;
     if (type === "segment" && isUnsaid) openAt(["conditions"], asked.subject);
-    if (type === "test") openAt(isScenario ? [] : ["assertions", 0]);
+    // What a scenario is about and checks was asked for, so who it is for comes next
+    if (type === "test") openAt(isScenario ? ["context"] : ["assertions", 0]);
     // Neither of these says anything until more is said of it
     if (isBlank(value)) openAt(["structure"], "properties");
     if (value.oneOf) openAt(["structure"]);
@@ -415,7 +425,9 @@ function Dialog(props: Wanted & { onClose: () => void }) {
       ? "It needs a key."
       : unsaid.length > 0
         ? `It needs ${unsaid.join(" and ")}, which this project requires.`
-        : problems[0]?.message
+        : isScenario && !from && !firstCheck
+          ? "It needs something to check."
+          : problems[0]?.message
     : problems.find((problem) => !isAboutMissing(problem))?.message;
 
   return (
@@ -469,7 +481,9 @@ function Dialog(props: Wanted & { onClose: () => void }) {
                 initiallyOpen={!asked.subject}
                 onChoose={(subject) => {
                   setAsked({ ...asked, subject });
-                  goOnFromChoice();
+                  // Any other goes by what it tests
+                  if (subject === SCENARIO && !key) window.setTimeout(() => focus("Key"));
+                  else goOnFromChoice();
                 }}
                 className={`${CHOICE_CLASS} ${asked.subject ? "text-text" : "text-faint"}`}
               >
@@ -486,7 +500,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
             <TypedText
               label="Key"
               value={key}
-              placeholder={name || (PLACEHOLDERS[type] ?? "key")}
+              placeholder={name || PLACEHOLDERS[isScenario ? "scenario" : type]}
               autoFocus={
                 (type === "test" && !asked.subject) || (props.name && isDescribed)
                   ? undefined
@@ -512,10 +526,29 @@ function Dialog(props: Wanted & { onClose: () => void }) {
               />
             </div>
           )}
+          {isScenario && !from && (
+            <Ask label="Checks" isUnsaid={!asked.check} isNeeded>
+              <Picker
+                label="What does it check first?"
+                options={starts}
+                chosen={asked.check ? [asked.check] : []}
+                onChoose={(check) => {
+                  setAsked({ ...asked, check });
+                  goOnFromChoice();
+                }}
+                className={`${CHOICE_CLASS} ${firstCheck ? "text-text" : "text-faint"}`}
+              >
+                {firstCheck?.label ?? "choose the first"}
+                <Icon name="chevronDown" className="h-3 w-3 text-faint" />
+              </Picker>
+            </Ask>
+          )}
           {!from && (type === "attribute" || type === "variable" || type === "schema") && (
-            <Ask label="Type">
+            <Ask label="Type" isUnsaid={!props.value}>
               <TypePicker
                 schema={asked.schema}
+                // Of a list it asks next what is in it
+                onChosen={(chosen) => chosen !== "array" && goOnFromChoice()}
                 onChange={(next, reshape) => {
                   const schema = changeSchema(asked.schema, [], next, reshape, read);
                   setAsked({ ...asked, schema });
@@ -542,7 +575,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
             </Ask>
           )}
           {!from && type === "variable" && hasDefault(asked.schema) && (
-            <Ask label="Default">
+            <Ask label="Default" isUnsaid={isTypedIn(asked.schema)} onDone={goOn}>
               <ValueInput
                 label="Default value"
                 schema={asked.schema}
@@ -664,7 +697,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
   );
 }
 
-const PLACEHOLDERS: Partial<Record<Wanted["type"], string>> = {
+const PLACEHOLDERS: Record<string, string> = {
   feature: "key, such as newCheckout",
   variable: "key, such as supportEmail",
   attribute: "key, such as country",
@@ -672,6 +705,7 @@ const PLACEHOLDERS: Partial<Record<Wanted["type"], string>> = {
   target: "key, such as web",
   schema: "key, such as address",
   test: "key, or as what it tests",
+  scenario: "key, such as guestCheckout",
   query: "key, such as rollouts.inProgress",
 };
 

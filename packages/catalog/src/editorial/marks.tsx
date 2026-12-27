@@ -54,6 +54,8 @@ export function ChangeMark(props: {
   /** What was there before, in words */
   was?: string;
   className?: string;
+  /** With other words before it on its line, which a line beside it would go through */
+  isAmid?: boolean;
 }) {
   const { changed, added, problems, savedAt, putBack } = props.field;
   const isInNew = React.useContext(NewContext);
@@ -61,7 +63,12 @@ export function ChangeMark(props: {
   const isMarked = changed && !isInNew;
   const isSaved = useJustSaved(isMarked, savedAt);
   // Over the column that stays in view in a table, which covers the margin as well
-  const className = `group/mark absolute -left-3 inset-y-0 z-[2] flex w-2.5 items-stretch py-0.5 ${props.className || ""}`;
+  const className = `group/mark absolute z-[2] flex ${
+    props.isAmid
+      ? "inset-x-0 -bottom-1 h-2 items-center"
+      : "-left-3 inset-y-0 w-2.5 items-stretch py-0.5"
+  } ${props.className || ""}`;
+  const lineClass = props.isAmid ? "h-0.5 w-full rounded-full" : "w-0.5 rounded-full";
 
   if (isWrong) {
     return (
@@ -71,7 +78,7 @@ export function ChangeMark(props: {
         data-problem={problems[0].path || ""}
         className={className}
       >
-        <span className="w-0.5 rounded-full bg-danger" />
+        <span className={`${lineClass} bg-danger`} />
         <span className="sr-only">Problem</span>
       </span>
     );
@@ -79,7 +86,7 @@ export function ChangeMark(props: {
   if (isSaved) {
     return (
       <span aria-hidden="true" className={`${className} pointer-events-none`}>
-        <span className="change-saved w-0.5 rounded-full bg-success" />
+        <span className={`change-saved ${lineClass} bg-success`} />
       </span>
     );
   }
@@ -89,7 +96,7 @@ export function ChangeMark(props: {
   if (added || !putBack) {
     return (
       <span data-mark="" data-tip={told} className={className}>
-        <span className="w-0.5 rounded-full bg-accent" />
+        <span className={`${lineClass} bg-accent`} />
         <span className="sr-only">{told}</span>
       </span>
     );
@@ -109,7 +116,7 @@ export function ChangeMark(props: {
       }}
       className={`${className} cursor-pointer`}
     >
-      <span className="change-line w-0.5 rounded-full bg-accent" />
+      <span className={`${props.isAmid ? "change-under" : "change-line"} ${lineClass} bg-accent`} />
     </button>
   );
 }

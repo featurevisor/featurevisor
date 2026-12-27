@@ -31,6 +31,25 @@ test("one that is gone is told by the one it stood before", () => {
   expect(compare([dutch, rule("deutsch"), nordic, everyone]).gone).toEqual([]);
 });
 
+test("one that is gone stood beside those that did not move since", () => {
+  // The last one went first, so where that is now says nothing of the one before it
+  expect(compare([everyone, dutch, german]).gone).toEqual([{ from: 2, before: 3, name: "nordic" }]);
+  expect(compare([everyone, dutch, rule("copy", 5), nordic]).gone).toEqual([
+    { from: 1, before: 3, name: "german" },
+  ]);
+});
+
+test("one that was copied, changed and left behind is still told from its copy", () => {
+  const assertion = (country: string, at = 20) => ({ at, context: { country, userId: country } });
+  const [first, second, third] = ["nl", "de", "se"].map((country) => assertion(country));
+  const copy = { at: 20, context: { country: "be", userId: "nl" } };
+  const now = [{ ...third, at: 5 }, { ...first, at: 30 }, copy];
+  const { gone, moved } = compare(now, "assertions", [first, second, third]);
+  expect(gone).toEqual([{ from: 1, before: 2, name: undefined }]);
+  // Of the two that are left each is where the other one was, so either may have moved
+  expect(moved.map(([, from]) => from).sort()).toEqual([0, 2]);
+});
+
 test("a variation is not gone by being called otherwise and given another share", () => {
   const before = [
     { value: "control", weight: 50 },

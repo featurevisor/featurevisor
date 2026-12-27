@@ -1,3 +1,4 @@
+import { prefersStill } from "../platform";
 import type { Definition } from "./client";
 import { fromPointer } from "./patch";
 import { identityOf, type Path } from "./values";
@@ -68,7 +69,7 @@ export async function waitForMark(find: () => HTMLElement | undefined) {
 
 /** Brings what is marked into view, and to whoever cannot see it */
 export function goToMark(mark: HTMLElement | undefined) {
-  mark?.scrollIntoView({ block: "center", behavior: "smooth" });
+  mark?.scrollIntoView({ block: "center", behavior: prefersStill() ? "instant" : "smooth" });
   // In a file's source, a press brings the caret to it
   if (mark instanceof HTMLButtonElement) mark.click();
   else

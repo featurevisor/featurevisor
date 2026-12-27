@@ -49,5 +49,6 @@ export function getShortcuts() {
     { label: "Undo", keys: [command, "Z"] },
     { label: "Save", keys: [command, "S"] },
     { label: "Redo", keys: [command, shift, "Z"] },
+    { label: "Delete", keys: [isMac() ? "⌫" : "Del"] },
   ];
 }

@@ -177,19 +177,30 @@ export function pairItems(
       nameOf(from[index], list) === nameOf(to[position], list),
   );
   claim((index, position) => equal(withoutName(from[index]), withoutName(to[position])));
-  if (from.length === to.length) claim((index, position) => index === position);
-  // One without a name that was changed while others came or went is the one that is most like it
-  for (const index of open) {
-    if (pairs[index] !== undefined || !isObject(from[index])) continue;
-    if (identityOf(from[index], list) !== undefined) continue;
-    const likeness = rest.map((position) =>
-      isFree(position) && isObject(to[position]) && identityOf(to[position], list) === undefined
-        ? getLikeness(from[index], to[position])
-        : 0,
-    );
-    const most = Math.max(0, ...likeness);
-    if (most >= 0.5) pairs[index] = rest[likeness.indexOf(most)];
-  }
+  // One without a name that was changed is the one that is most like it, wherever it is by now.
+  // One that is more like another than that one is a copy of the other, which was changed as well.
+  const isNameless = (item: unknown) => isObject(item) && identityOf(item, list) === undefined;
+  const likenesses = rest
+    .filter((position) => isFree(position) && isNameless(to[position]))
+    .flatMap((position) => {
+      const all = from.map((item) => (isNameless(item) ? getLikeness(item, to[position]) : 0));
+      const most = Math.max(...all);
+      return open
+        .filter((index) => pairs[index] === undefined && isNameless(from[index]))
+        .map((index) => ({ index, position, likeness: all[index], isCopy: all[index] < most }));
+    });
+  // Of those that are as much alike it is the one that stayed where it was
+  const getDistance = ({ index, position }: { index: number; position: number }) =>
+    Math.abs(index - position);
+  likenesses
+    .filter(({ likeness, isCopy }) => likeness >= 0.5 && !isCopy)
+    .sort((one, other) => other.likeness - one.likeness || getDistance(one) - getDistance(other))
+    .forEach(({ index, position }) => {
+      if (pairs[index] === undefined && isFree(position)) pairs[index] = position;
+    });
+  const isCopy = (at: number) =>
+    likenesses.some((each) => each.index === at && each.position === at && each.isCopy);
+  if (from.length === to.length) claim((index, position) => index === position && !isCopy(index));
   return pairs;
 }
 

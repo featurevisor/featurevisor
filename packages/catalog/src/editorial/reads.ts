@@ -163,6 +163,34 @@ export function listPartsOf(
   ];
 }
 
+/** How many objects are looked into for whether there is anything in them that a rule takes */
+const MOST_LOOKED_INTO = 40;
+
+/** Those of all sources that do not turn out to be an object with nothing in it that fits */
+export function dropUnfit(
+  sources: Option[],
+  key: string,
+  read: Read,
+  inputs: Record<string, Schema>,
+  index: CatalogIndex | null,
+): Option[] {
+  const holders = new Set(
+    (["variable", "attribute"] as const).flatMap((kind) =>
+      (index?.entities[kind] ?? [])
+        .filter((each) => mayHold(kind === "variable" ? each.variableType : each.attributeType))
+        .map(({ key: name }) => write({ [kind]: name })),
+    ),
+  );
+  if (key === ANY_VALUE || holders.size > MOST_LOOKED_INTO) return sources;
+  return sources.filter(({ value }) => {
+    if (!holders.has(value)) return true;
+    const schema = getSourceSchema(JSON.parse(value) as Value, read);
+    return (
+      getValueKind(schema) !== "object" || listPartsOf(key, schema, read, inputs, index).length > 0
+    );
+  });
+}
+
 /** A read of another place, or of another part of it, with what goes while there is nothing there */
 export function readFrom(value: unknown, source: Value, part: Value = {}): Value {
   const missing = isObject(value) ? pick(value, "ifMissing") : {};
@@ -251,6 +279,7 @@ export function getReadActions(
     at: Path;
   }>,
   onRead: (at: Path, key: string) => void,
+  onMissing: (at: Path, key: string) => void,
 ): Action[] {
   return rules
     .filter(({ rule }) => isReadable(rule.key))
@@ -275,7 +304,10 @@ export function getReadActions(
           actions: IF_MISSING.map(({ value: chosen, label, detail }) => ({
             label: label![0].toUpperCase() + label!.slice(1),
             detail,
-            run: () => set(withMissing(value, chosen, rule.initial)),
+            run: () => {
+              set(withMissing(value, chosen, rule.initial));
+              if (chosen === "value") onMissing(at, rule.key);
+            },
           })),
         },
       ];

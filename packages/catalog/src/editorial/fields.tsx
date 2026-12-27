@@ -25,6 +25,7 @@ import { nullableOf, variantsOf } from "../components/schemaRules";
 import { ChoicesInput } from "./choices";
 import { listChoices } from "./choiceModel";
 import {
+  type Action,
   ActionMenu,
   AddButton,
   focusFirst,
@@ -32,8 +33,8 @@ import {
   INLINE_BUTTON_CLASS,
   INLINE_FIELD_CLASS,
   Picker,
+  REMOVE_KEYS,
   TypedText,
-  type Action,
 } from "./parts";
 import { getReadActions } from "./reads";
 import { getRuleSchema, listRules, MESSAGES, VOCABULARIES } from "./rules";
@@ -58,11 +59,14 @@ import {
   Rules,
   SharedContext,
   stayNaming,
+  toMissingId,
   toReadId,
   TypeCell,
   type Inner,
   type OnChange,
   type PartProps,
+  Description,
+  useDescription,
 } from "./structureParts";
 import { NameInput } from "./texts";
 import { ValueInput } from "./valueEditor";
@@ -597,32 +601,34 @@ function Fields(props: Scoped & { isNested?: boolean }) {
     ...scopes.map((scope) => [...scope, name]),
     [...at, "properties", name, "messages"],
   ];
-  const isAdding = next === adding(at);
+  const nameNew = (after?: string) => (
+    <div className={`${getFieldClass(isNested)} font-mono text-ui`}>
+      <NameInput
+        label={NAMING}
+        value=""
+        taken={names}
+        onDone={(name) => {
+          setNext(name ? idOf([...at, "properties", name], "type") : undefined);
+          if (name) add(name, after);
+        }}
+      />
+    </div>
+  );
   return (
     <>
       <div className={isNested ? NESTED_CLASS : "divide-y divide-border"}>
         {inner.map((each) => (
-          <Field
-            key={each.name}
-            {...each}
-            isNested={isNested}
-            scopes={scopesOf(each.name)}
-            chooses={each.name === key ? { at, schema, onChange } : undefined}
-          />
-        ))}
-        {isAdding && (
-          <div className={`${getFieldClass(isNested)} font-mono text-ui`}>
-            <NameInput
-              label={NAMING}
-              value=""
-              taken={names}
-              onDone={(name) => {
-                setNext(name ? idOf([...at, "properties", name], "type") : undefined);
-                if (name) add(name);
-              }}
+          <React.Fragment key={each.name}>
+            <Field
+              {...each}
+              isNested={isNested}
+              scopes={scopesOf(each.name)}
+              chooses={each.name === key ? { at, schema, onChange } : undefined}
             />
-          </div>
-        )}
+            {next === adding(at, each.name) && nameNew(each.name)}
+          </React.Fragment>
+        ))}
+        {next === adding(at) && nameNew()}
         {other && <Field {...other} isNested={isNested} scopes={scopesOf("*").slice(0, -1)} />}
         {!variants &&
           forms.map((form, index) => (
@@ -713,7 +719,9 @@ function FormLabel(props: Inner & Scoped & { isNested?: boolean }) {
           label={`More for “${name}”`}
           align="right"
           className={`with-part ${ICON_BUTTON_CLASS}`}
-          actions={[onRemove && { label: "Delete", tone: "danger", run: onRemove }]}
+          actions={[
+            onRemove && { label: "Delete", tone: "danger", keys: REMOVE_KEYS, run: onRemove },
+          ]}
         />
       </span>
     </div>
@@ -747,6 +755,7 @@ function Field(
   const isWith = !props.isRequired && (requiredWith.length > 0 || next === idOf(at, "with"));
   const { item, grip } = useSortable({ label: name, onMove: onMove ?? (() => undefined) });
   const own: PartProps = { at, schema, onChange };
+  const [isDescribed, describeIt] = useDescription(own);
   const isChoosing = next === idOf(at, "type");
   const isAnything = schema.type === ANYTHING.type;
   const folded = getFolded(schema);
@@ -908,11 +917,11 @@ function Field(
             className={`with-part ${ICON_BUTTON_CLASS}`}
             actions={[
               onRename && { label: "Rename", run: () => setNaming(true) },
-              schema.description === undefined &&
-                !isAnything && {
-                  label: "Add a description",
-                  run: () => onChange({ ...schema, description: "" }),
-                },
+              !isAnything && describeIt,
+              onRename && {
+                label: "Add a property after it",
+                run: () => setNext(adding(at.slice(0, -2), name)),
+              },
               onRequire && {
                 label: props.isRequired ? "Make it optional" : "Make it required",
                 run: () => onRequire(!props.isRequired),
@@ -926,10 +935,12 @@ function Field(
                 },
               ...(isAnything
                 ? []
-                : getReadActions(listOwnRules(details, false), (place, key) =>
-                    setNext(toReadId(place, key)),
+                : getReadActions(
+                    listOwnRules(details, false),
+                    (place, key) => setNext(toReadId(place, key)),
+                    (place, key) => setNext(toMissingId(place, key)),
                   )),
-              onRemove && { label: "Delete", tone: "danger", run: onRemove },
+              onRemove && { label: "Delete", tone: "danger", keys: REMOVE_KEYS, run: onRemove },
             ]}
           />
         </span>
@@ -943,21 +954,9 @@ function Field(
         <Annotations own={own} inner={folded && holder} />
         <Messages {...own} scopes={scopes} />
         <FieldChanges links={links} />
-        {schema.description !== undefined && (
+        {isDescribed && (
           <p className="flex text-ui text-muted">
-            <span className={INLINE_FIELD_CLASS}>
-              <TypedText
-                multiline
-                label={`Description of ${name}`}
-                value={String(schema.description)}
-                placeholder="description"
-                autoFocus={schema.description === ""}
-                onChange={(text) => onChange({ ...schema, description: text })}
-                onBlur={() => {
-                  if (!schema.description) onChange(omit(schema, "description"));
-                }}
-              />
-            </span>
+            <Description {...own} name={name} />
           </p>
         )}
         {(isObjects || forms) && !isAnything && (

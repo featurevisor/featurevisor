@@ -1,5 +1,6 @@
 import type { CatalogIndex } from "../types";
 import {
+  dropUnfit,
   getFieldsAround,
   getPart,
   getReadActions,
@@ -42,6 +43,18 @@ describe("limits that are read from elsewhere", () => {
     ]);
     expect(labels(listSources(index, "minimum"))).toContain("rate");
     expect(labels(listSources(index, "enum"))).toEqual(["sizes", "services", "checkout › limit"]);
+  });
+
+  test("an object with nothing in it that fits is not offered", () => {
+    const sources = listSources(index, "minimum");
+    expect(labels(sources)).toContain("services");
+    const hold = (type: string) => () => ({ type: "object", properties: { of: { type } } });
+    const offer = (type: string, key = "minimum") =>
+      labels(dropUnfit(sources, key, hold(type), {}, index));
+    expect(offer("string")).toEqual(labels(sources).filter((label) => label !== "services"));
+    expect(offer("integer")).toEqual(labels(sources));
+    // Until it is known what is in it, it may be the one
+    expect(labels(dropUnfit(sources, "minimum", read, {}, index))).toEqual(labels(sources));
   });
 
   test("of an object it is one part, or the one that something else says", () => {
@@ -99,14 +112,22 @@ describe("limits that are read from elsewhere", () => {
   });
 
   test("a limit is read from elsewhere, and one that is says what goes without", () => {
-    const set = jest.fn();
+    const [set, say] = [jest.fn(), jest.fn()];
     const rule = { key: "maximum", label: "At most", initial: 100 };
     const actions = (value: unknown) =>
-      getReadActions([{ rule, schema: { maximum: value }, set, isOfItems: false, at: [] }], set);
+      getReadActions(
+        [{ rule, schema: { maximum: value }, set, isOfItems: false, at: [] }],
+        set,
+        say,
+      );
     expect(actions(5).map(({ label }) => label)).toEqual(["Read “at most” from elsewhere"]);
     const [action] = actions({ attribute: "seatLimit" });
     expect(action.label).toBe("If seatLimit is missing");
     action.actions![1].run!();
     expect(set).toHaveBeenCalledWith({ attribute: "seatLimit", ifMissing: "skip" });
+    expect(say).not.toHaveBeenCalled();
+    // Another value has the one it starts with to be typed over
+    action.actions![2].run!();
+    expect(say).toHaveBeenCalledWith([], "maximum");
   });
 });

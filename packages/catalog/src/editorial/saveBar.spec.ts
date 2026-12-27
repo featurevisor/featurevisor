@@ -36,6 +36,17 @@ describe("what the bar counts", () => {
     expect(countChanges(toEntry(override({ value: maximum }), differs))).toBe(1);
   });
 
+  it("counts each that was moved, added or taken out where they have no names", () => {
+    const assertion = (country: string) => ({ at: country.charCodeAt(0), context: { country } });
+    const [dutch, german, nordic, swiss] = ["nl", "de", "se", "ch"].map(assertion);
+    const spec = (...assertions: unknown[]) => ({ assertions });
+    const before = spec(dutch, german, nordic);
+    expect(countChanges(toEntry(before, spec(nordic, dutch, { ...dutch }, german)))).toBe(2);
+    expect(countChanges(toEntry(before, spec(nordic, dutch, { ...dutch })))).toBe(3);
+    expect(countChanges(toEntry(before, spec(nordic)))).toBe(2);
+    expect(countChanges(toEntry(before, spec(dutch, german, nordic, swiss, { at: 1 })))).toBe(2);
+  });
+
   it("takes an override that goes into another, or out of it, for one", () => {
     const phones = { key: "phones", conditions: "phones", value: 2 };
     const nl = { key: "nl", conditions: "nl", value: 1 };

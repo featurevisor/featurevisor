@@ -62,14 +62,11 @@ describe("a new assertion", () => {
     ).not.toHaveProperty("environment");
   });
 
-  test("starts a scenario with checks of what the project has", () => {
+  test("starts a scenario with no checks, as nobody but its author knows of what", () => {
     expect(getFirstAssertion({ scenario: "" }, project)).toEqual({
       environment: "production",
       context: {},
-      checks: [
-        { feature: "checkout", enabled: true },
-        { variable: "limit", operator: "exists" },
-      ],
+      checks: [],
     });
   });
 });

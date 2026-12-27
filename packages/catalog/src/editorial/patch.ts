@@ -1,5 +1,6 @@
 import type { PatchOperation } from "@featurevisor/types";
 
+import { pairItems } from "./merge";
 import { equal, identityOf, isObject, isOrdered, withoutName, type Value } from "./values";
 
 /**
@@ -65,45 +66,70 @@ export function createPatch(before: unknown, after: unknown): PatchOperation[] {
     const toNames = getNames(to, property);
     if (fromNames && toNames) {
       visitNamed(from, fromNames, to, toNames, tokens);
-    } else if (from.every(isObject) && to.every(isObject) && isStepAway(from, to, tokens)) {
-      return;
-    } else if (from.length === to.length && from.every(isObject) && to.every(isObject)) {
-      from.forEach((item, index) => visit(item, to[index], [...tokens, String(index)]));
     } else {
-      replace(tokens, to);
+      const areObjects = from.every(isObject) && to.every(isObject);
+      const pairs = areObjects ? pairItems(from, to, property) : [];
+      if (pairs.some((position) => position !== undefined)) visitUnnamed(from, to, pairs, tokens);
+      else replace(tokens, to);
     }
   }
 
-  /** Items without names, where some were only added, taken out or moved, as others stay as they are */
-  function isStepAway(from: unknown[], to: unknown[], tokens: string[]) {
-    const shorter = Math.min(from.length, to.length);
-    let start = 0;
-    while (start < shorter && equal(from[start], to[start])) start++;
-    let end = 0;
-    while (end < shorter - start && equal(from[from.length - 1 - end], to[to.length - 1 - end]))
-      end++;
-    const before = from.slice(start, from.length - end);
-    const after = to.slice(start, to.length - end);
-    const at = (index: number) => toPointer([...tokens, String(index)]);
+  /** Items without names go by where they are, which is what each step before it has made of it */
+  function visitUnnamed(
+    from: unknown[],
+    to: unknown[],
+    pairs: Array<number | undefined>,
+    tokens: string[],
+  ) {
+    const at = (index: number) => [...tokens, String(index)];
+    const current: number[] = [];
+    from.forEach((item, index) => {
+      const place = at(current.length);
+      const position = pairs[index];
+      if (position === undefined) {
+        operations.push({ op: "remove", path: toPointer(place) });
+        return;
+      }
+      visit(item, to[position], place);
+      current.push(position);
+    });
+    arrange(
+      current,
+      to.map((_, position) => position),
+      to,
+      tokens,
+      (id) => String(current.indexOf(id)),
+    );
+  }
 
-    if (before.length === 0 && start + end > 0) {
-      after.forEach((value, index) =>
-        operations.push({ op: "add", path: at(start + index), value }),
-      );
-      return true;
-    }
-    if (after.length === 0 && start + end > 0) {
-      before.forEach(() => operations.push({ op: "remove", path: at(start) }));
-      return true;
-    }
-    if (before.length !== after.length) return false;
-    const last = before.length - 1;
-    const isDown = equal(before[0], after[last]) && equal(before.slice(1), after.slice(0, last));
-    const isUp = equal(before[last], after[0]) && equal(before.slice(0, last), after.slice(1));
-    if (!isDown && !isUp) return false;
-    const [first, second] = [at(start), at(start + last)];
-    operations.push({ op: "move", from: isDown ? first : second, path: isDown ? second : first });
-    return true;
+  /** Adds what is new, and moves what is there, until the list has everything where it goes */
+  function arrange<Id>(
+    current: Id[],
+    wanted: Id[],
+    to: unknown[],
+    tokens: string[],
+    tell: (id: Id) => string,
+  ) {
+    wanted.forEach((id, index) => {
+      if (current[index] === id) return;
+      if (!current.includes(id)) {
+        const position = index === current.length ? "-" : String(index);
+        operations.push({ op: "add", path: toPointer([...tokens, position]), value: to[index] });
+        current.splice(index, 0, id);
+        return;
+      }
+      // When the next one is right, the one here moved down, which is one move rather than many
+      const down = current[index + 1] === id;
+      const moved = down ? current[index] : id;
+      const target = down ? Math.min(wanted.indexOf(moved), current.length - 1) : index;
+      operations.push({
+        op: "move",
+        from: toPointer([...tokens, tell(moved)]),
+        path: toPointer([...tokens, String(target)]),
+      });
+      current.splice(current.indexOf(moved), 1);
+      current.splice(target, 0, moved);
+    });
   }
 
   function visitNamed(
@@ -133,26 +159,7 @@ export function createPatch(before: unknown, after: unknown): PatchOperation[] {
       current.push(name);
     });
 
-    toNames.forEach((name, index) => {
-      if (current[index] === name) return;
-      if (!current.includes(name)) {
-        const position = index === current.length ? "-" : String(index);
-        operations.push({ op: "add", path: toPointer([...tokens, position]), value: to[index] });
-        current.splice(index, 0, name);
-        return;
-      }
-      // When the next one is right, the one here moved down, which is one move rather than many
-      const down = current[index + 1] === name;
-      const moved = down ? current[index] : name;
-      const target = down ? Math.min(toNames.indexOf(moved), current.length - 1) : index;
-      operations.push({
-        op: "move",
-        from: toPointer([...tokens, `@${moved}`]),
-        path: toPointer([...tokens, String(target)]),
-      });
-      current.splice(current.indexOf(moved), 1);
-      current.splice(target, 0, moved);
-    });
+    arrange(current, toNames, to, tokens, (name) => `@${name}`);
   }
 
   visit(before, after, []);

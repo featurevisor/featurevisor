@@ -25,6 +25,8 @@ export interface Way {
   value: unknown;
   says: string;
   detail?: string;
+  /** What finds it besides, though it does not say so */
+  words?: string;
   /** Read as a value is checked, from somewhere that is chosen next */
   isRead?: boolean;
 }
@@ -157,6 +159,7 @@ export function listChangeable(schema: Schema | undefined, root: Schema, read: R
             (code): Way => ({
               ...inObject(holder, holderAt, code, holder?.[code] ?? ""),
               says: `when it fails ${code} …`,
+              words: "message",
               detail: MESSAGES[code],
             }),
           );

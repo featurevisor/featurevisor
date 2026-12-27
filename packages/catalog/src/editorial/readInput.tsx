@@ -4,10 +4,12 @@ import { useCatalogIndex } from "../useCatalogIndex";
 import { INLINE_BUTTON_CLASS, Picker, type Option } from "./parts";
 import {
   ANY_VALUE,
+  dropUnfit,
   getPart,
   getSource,
   getSourceSchema,
   IF_MISSING,
+  isReadable,
   getFieldsAround,
   listPartsOf,
   listSources,
@@ -40,6 +42,10 @@ export function ReadInput(props: {
   /** What it is written as where it is read no longer */
   initial: unknown;
   initiallyOpen?: boolean;
+  /** What was typed where it was written before */
+  typed?: string;
+  /** With something chosen by then or not */
+  onClosed?: () => void;
   /** The fields that it can be read from as well */
   inputs?: Record<string, Schema>;
   /** What stands there while nothing is chosen */
@@ -59,13 +65,10 @@ export function ReadInput(props: {
     [index, rule, here, inputs],
   );
   const part = isObject(value) ? getPart(value) : {};
-  const parts = listPartsOf(
-    rule,
-    getSourceSchema(source, read),
-    read,
-    inputs ?? getFieldsAround(root, at, read),
-    index,
-  );
+  const around = inputs ?? getFieldsAround(root, at, read);
+  const parts = listPartsOf(rule, getSourceSchema(source, read), read, around, index);
+  // Of an object that was only just chosen there is still to say which of it
+  const [isAsking, setAsking] = React.useState(false);
   const name = source.input ?? source.attribute ?? source.variable;
   const [kind] = ["input", "attribute", "variable"].filter((each) => source[each] !== undefined);
   const isKeyed = part.key !== undefined;
@@ -75,14 +78,17 @@ export function ReadInput(props: {
       {name !== undefined && <span>{kind === "input" ? "field" : kind}</span>}
       <Picker
         label={`Find what “${props.label.toLowerCase()}” is read from`}
-        options={options}
+        options={dropUnfit(options, rule, read, around, index)}
+        typed={props.typed}
         chosen={name !== undefined ? [writeSource(source)] : props.empty ? [] : [HERE]}
         initiallyOpen={props.initiallyOpen}
+        onClosed={props.onClosed}
         create={(typed) =>
           isAny || (isNumber && isDigits(typed)) ? `Write ${typed} here` : undefined
         }
         onChoose={(chosen) => {
           const isListed = options.some((option) => option.value === chosen);
+          setAsking(isListed && chosen !== HERE);
           if (chosen === HERE) onChange(name === undefined ? value : props.initial);
           else if (isListed) onChange(readFrom(value, JSON.parse(chosen) as Value));
           else onChange(isDigits(chosen) ? Number(chosen) : chosen);
@@ -98,7 +104,9 @@ export function ReadInput(props: {
       </Picker>
       {(parts.length > 0 || Object.keys(part).length > 0) && (
         <Picker
+          key={writeSource(source)}
           label="Which of it?"
+          initiallyOpen={isAsking && Object.keys(part).length === 0}
           options={parts}
           chosen={[write(part)]}
           onChoose={(chosen) => onChange(readFrom(value, source, JSON.parse(chosen) as Value))}
@@ -109,6 +117,36 @@ export function ReadInput(props: {
       )}
     </>
   );
+}
+
+/**
+ * What is typed where a limit is a number: a name is that of what it is read from instead, which
+ * Enter then finds.
+ */
+export function useNamed(rule: string, value: unknown) {
+  const [typed, setTyped] = React.useState<string>();
+  const [hasLeft, setLeft] = React.useState(false);
+  const isLimit = typeof value === "number" && isReadable(rule);
+  return {
+    typed,
+    /** Once there was a look elsewhere, the number has the keyboard again where nothing was chosen */
+    hasLeft,
+    leave: () => {
+      setTyped(undefined);
+      setLeft(true);
+    },
+    takes: isLimit ? "A number, or Enter to read it from elsewhere" : undefined,
+    onKeyDownCapture: (event: React.KeyboardEvent) => {
+      const { target, key } = event;
+      if (key !== "Enter" || !isLimit || !(target instanceof HTMLTextAreaElement)) return;
+      const name = target.value.trim();
+      if (!/^\p{L}/u.test(name)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setTyped(name);
+      setLeft(false);
+    },
+  };
 }
 
 const getName = (name: string, kind: string) => (kind === "attribute" ? name.split(".")[0] : name);
@@ -133,9 +171,12 @@ export function MissingInput(props: {
   schema: Schema | undefined;
   initial: unknown;
   read: Read;
+  /** Whether what goes instead was only just asked for */
+  isNew?: boolean;
 }) {
   const { value, onChange } = props;
   const { ifMissing } = value;
+  const [isChosen, setChosen] = React.useState(false);
   if (ifMissing === undefined || ifMissing === "fail") return null;
   const isOther = isObject(ifMissing);
   return (
@@ -145,7 +186,10 @@ export function MissingInput(props: {
         label="And if there is none?"
         options={IF_MISSING}
         chosen={[isOther ? "value" : "skip"]}
-        onChoose={(chosen) => onChange(withMissing(value, chosen, props.initial))}
+        onChoose={(chosen) => {
+          setChosen(chosen === "value");
+          onChange(withMissing(value, chosen, props.initial));
+        }}
         className={INLINE_BUTTON_CLASS}
       >
         {isOther ? "or else" : "if there is one"}
@@ -158,6 +202,7 @@ export function MissingInput(props: {
           value={ifMissing.value}
           onChange={(next) => onChange({ ...value, ifMissing: { value: next } })}
           read={props.read}
+          autoFocus={isChosen || props.isNew ? "all" : undefined}
         />
       )}
     </>
