@@ -25,6 +25,9 @@ export function reference(type: EntityType, key: string) {
   return { [type]: key } as { [K in EntityType]?: string };
 }
 
+/** A kind of definition in the plural */
+export const plural = (type: string) => (type === "query" ? "queries" : `${type}s`);
+
 /** `feature "checkout"`, for messages, or `Feature "checkout"` to start one */
 export function describe(type: EntityType, key: string, start = false) {
   const text = `${type === "variable" ? "global variable" : type} "${key}"`;

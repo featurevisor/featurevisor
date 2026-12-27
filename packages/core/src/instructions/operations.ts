@@ -28,6 +28,7 @@ import {
   patternsMatching,
   referencesIn,
   renameReferences,
+  type ReferenceOptions,
 } from "./references";
 import { ENTITY_TYPES, OPS, entityOf } from "./request";
 import type { Stage } from "./stage";
@@ -50,9 +51,19 @@ type Named<K extends InstructionOp> = Extract<Instruction, { op: K }> & {
   key: string;
 };
 
-const expressionOptions = (stage: Stage) => ({
-  namespaceCharacter: stage.config.namespaceCharacter,
-});
+/**
+ * How the project's expressions and queries are read. A name in a query is an attribute when the
+ * project has it, so `renamed` counts for one this request has just renamed.
+ */
+async function referenceOptions(stage: Stage, renamed: string[] = []): Promise<ReferenceOptions> {
+  return {
+    ...stage.datasource.getExpressionOptions(),
+    fql: {
+      environments: stage.config.environments || [],
+      attributes: [...(await stage.keys("attribute")), ...renamed],
+    },
+  };
+}
 
 /** The project's hash, combining every definition's kind, key and hash */
 export async function projectHash(stage: Stage): Promise<string> {
@@ -264,7 +275,7 @@ const OPERATIONS: {
   async references({ type, key }, { stage }) {
     // a misspelt key would otherwise answer that nothing uses it
     await existing(stage, type, key);
-    const options = expressionOptions(stage);
+    const options = await referenceOptions(stage);
     const value = await stage.read(type, key);
     const uses = unique(
       referencesIn(type, value, options).map((found) =>
@@ -489,7 +500,7 @@ const OPERATIONS: {
 
     const updated: ReturnType<typeof reference>[] = [];
     if (updateReferences !== false) {
-      const options = expressionOptions(stage);
+      const options = await referenceOptions(stage, type === "attribute" ? [key] : []);
       for (const referrer of ENTITY_TYPES) {
         for (const referrerKey of await stage.keys(referrer)) {
           let current: unknown;
@@ -504,6 +515,19 @@ const OPERATIONS: {
             updated.push(reference(referrer, referrerKey));
           }
           const named = reference(referrer, referrerKey);
+          const refersTo = (value: unknown) =>
+            referencesIn(referrer, value, options).some(
+              (found) => found.type === type && found.key === key,
+            );
+          if (referrer === "query" && next === undefined && refersTo(current)) {
+            warnings.push({
+              code: "query_reference",
+              message: `Query "${referrerKey}" names "${key}", and FQL would not read "${to}" as the same ${type} there. Change the query by hand.`,
+              ...named,
+              path: "/query",
+              instruction: index,
+            });
+          }
           for (const found of referrer === "target" ? patternsMatching(current, type, key) : []) {
             const path = keyedPointer(current, found);
             warnings.push({
@@ -514,7 +538,10 @@ const OPERATIONS: {
               instruction: index,
             });
           }
-          if ((referrer === "test" || referrer === "scenario") && matrixMentions(current, key)) {
+          if (
+            (referrer === "test" || referrer === "scenario") &&
+            matrixMentions(next ?? current, key)
+          ) {
             warnings.push({
               code: "matrix_reference",
               message: `A matrix in ${describe(referrer, referrerKey)} mentions "${key}", which a rename does not rewrite. Update it if it names the renamed ${type}.`,

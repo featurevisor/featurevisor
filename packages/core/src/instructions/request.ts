@@ -22,6 +22,7 @@ export const ENTITY_TYPES: readonly EntityType[] = [
   "target",
   "test",
   "scenario",
+  "query",
 ];
 
 type Field =

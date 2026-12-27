@@ -9,6 +9,8 @@ import { getProjectConfig } from "../config/projectConfig";
 import { Datasource } from "../datasource";
 import { formatDefinition } from "../formatter/formatDefinition";
 import { lintProject } from "../linter/lintProject";
+import { createTestReport } from "../tester/report";
+import { testProject } from "../tester/testProject";
 import { executeInstructions } from "./execute";
 
 /** Copies a directory, leaving out what `skip` names. Plain calls, never fs.cpSync, whose native filter callbacks have crashed Jest workers. */
@@ -477,6 +479,128 @@ describe("instructions on Example 1", () => {
       );
   });
 
+  it("reads what valueFrom compares with as a reference, and renames it", async () => {
+    const used = await example.run([{ op: "references", variable: "minimumAppVersion" }]);
+    expect((used.results[0] as { usedBy: unknown[] }).usedBy).toEqual(
+      expect.arrayContaining([
+        {
+          feature: "forceUpdate",
+          path: "/rules/production/@unsupported/conditions/0/valueFrom/variable",
+        },
+      ]),
+    );
+    const response = await example.run([
+      { op: "rename", variable: "minimumAppVersion", to: "oldestAppVersion" },
+      { op: "rename", attribute: "appVersion", to: "clientVersion" },
+      { op: "rename", feature: "expressShipping", to: "express" },
+    ]);
+    expect(codes(response)).toEqual([]);
+    const forceUpdate = example.read("features/forceUpdate.yml");
+    expect(forceUpdate).toContain("            variable: oldestAppVersion\n");
+    expect(forceUpdate).toContain("            attribute: clientVersion\n");
+    expect(forceUpdate).toContain("    # The same comparison written from the variable's side.\n");
+    expect(example.read("segments/expressEligible.yml")).toContain("      feature: express\n");
+    expect((await example.lint()).errors).toEqual([]);
+  });
+
+  it("works on the queries kept in a project like on any definition", async () => {
+    const [described, listed, read] = (
+      await example.run([
+        { op: "describe" },
+        { op: "list", type: "query" },
+        { op: "read", query: "rollouts.inProgress", path: "/metadata/owner" },
+      ])
+    ).results as Record<string, any>[];
+    expect(described.counts.query).toBe(2);
+    expect(listed.items.map((item: { query: string }) => item.query)).toEqual([
+      "ownerless",
+      "rollouts.inProgress",
+    ]);
+    expect(read).toMatchObject({
+      file: "queries/rollouts/inProgress.yml",
+      value: "platform-team",
+    });
+
+    const query = [
+      "# New checkout, by country",
+      "FROM features",
+      "WHERE key = 'discount' and segments includes 'blackFridayWeekend'",
+      "CONTEXT { userId: 'user-1' }",
+      "FOR EACH country ['nl', OTHER]",
+      "SELECT feature(key), feature('discount').variation, variable('minimumAppVersion')",
+      "",
+    ].join("\n");
+    const created = await example.run([
+      { op: "create", query: "discounts", value: { description: "Discounts", query } },
+      { op: "references", feature: "discount" },
+      { op: "lint", query: "discounts" },
+    ]);
+    expect(codes(created)).toEqual([]);
+    const file = (text: string) =>
+      `description: Discounts\n\nquery: |\n${text.replace(/^(?=.)/gm, "  ")}`;
+    expect(example.read("queries/discounts.yml")).toBe(file(query));
+    expect((created.results[1] as { usedBy: unknown[] }).usedBy).toContainEqual({
+      query: "discounts",
+      path: "/query",
+    });
+
+    const renamed = await example.run([
+      { op: "rename", feature: "discount", to: "sale" },
+      { op: "rename", segment: "blackFridayWeekend", to: "saleWeekend" },
+      { op: "rename", attribute: "country", to: "nation" },
+      { op: "rename", variable: "minimumAppVersion", to: "oldestAppVersion" },
+      { op: "rename", query: "discounts", to: "sales" },
+    ]);
+    expect(codes(renamed)).toEqual([]);
+    expect(example.exists("queries/discounts.yml")).toBe(false);
+    expect(example.read("queries/sales.yml")).toBe(
+      file(
+        query
+          .replace(/'discount'/g, "'sale'")
+          .replace("blackFridayWeekend", "saleWeekend")
+          .replace("EACH country", "EACH nation")
+          .replace("minimumAppVersion", "oldestAppVersion"),
+      ),
+    );
+    expect((await example.lint()).errors).toEqual([]);
+
+    // a query is project configuration, so it breaks, and is linted, like the rest
+    const broken = await example.run([{ op: "delete", variable: "oldestAppVersion" }]);
+    expect(broken.written).toBe(false);
+    expect(broken.errors).toContainEqual(
+      expect.objectContaining({
+        code: "invalid_query",
+        query: "sales",
+        file: "queries/sales.yml",
+        path: "/query",
+        line: 9,
+        message: expect.stringContaining("No global variable called oldestAppVersion"),
+      }),
+    );
+  });
+
+  it("warns about a query FQL could not read the new key in", async () => {
+    const response = await example.run([
+      {
+        op: "create",
+        query: "byCountry",
+        value: {
+          description: "By country",
+          query: "FROM features\nFOR EACH country ['nl']\nSELECT country, feature(key)\n",
+        },
+      },
+      { op: "rename", attribute: "country", to: "owner" },
+    ]);
+    expect(response.warnings).toContainEqual({
+      code: "query_reference",
+      message:
+        'Query "byCountry" names "country", and FQL would not read "owner" as the same attribute there. Change the query by hand.',
+      query: "byCountry",
+      path: "/query",
+      instruction: 1,
+    });
+  });
+
   it("refuses to break what it does not touch, and writes nothing", async () => {
     const before = example.files();
     const response = await example.run([{ op: "delete", segment: "blackFridayWeekend" }]);
@@ -688,6 +812,42 @@ describe("instructions in other projects", () => {
     }
   });
 
+  // lint finds a reference a rename left behind only where it reads one, and specs find the rest
+  it.each(["example-1", "example-forms"])(
+    "rename everything in %s at once, and leave its specs passing",
+    async (name) => {
+      const example = project(name);
+      const log = jest.spyOn(console, "log").mockImplementation(() => {});
+      const test = async () => {
+        const report = createTestReport();
+        await testProject({ ...example.deps(), options: {} }, { json: true, report });
+        return report.summary;
+      };
+      try {
+        const before = await test();
+        expect(before.assertions).toMatchObject({ passed: expect.any(Number), failed: 0 });
+        const listed = await example.run([{ op: "list" }]);
+        const { items } = listed.results[0] as { items: Record<string, string>[] };
+        const response = await example.run(
+          items
+            .filter((item) => !item.test && !item.scenario)
+            // a spec of the forms asserts who a rollout reaches, which a feature's new key changes
+            .filter((item) => !(item.feature && name === "example-forms"))
+            .map((item) => {
+              const [kind, key] = Object.entries(item).find(([field]) => field !== "hash")!;
+              return { op: "rename", [kind]: key, to: `${key}Renamed` };
+            }),
+        );
+        expect(response.errors).toEqual([]);
+        expect(await test()).toEqual(before);
+      } finally {
+        log.mockRestore();
+        example.remove();
+      }
+    },
+    60000,
+  );
+
   it("write JSON definitions in their own layout", async () => {
     const example = project("example-json");
     try {
@@ -756,6 +916,44 @@ describe("instructions in other projects", () => {
         checkout.replace("and country exists", "and nation exists"),
       );
       expect(checkout).toContain("  # Never alongside the legacy checkout\n");
+      expect((await example.lint()).errors).toEqual([]);
+    } finally {
+      example.remove();
+    }
+  });
+
+  it("rename schemas, and what schemas read, wherever a form names them", async () => {
+    const example = project("example-forms");
+    try {
+      const schema = await example.run([{ op: "references", schema: "address" }]);
+      expect(schema.results[0]).toMatchObject({
+        uses: expect.arrayContaining([
+          { schema: "formAnnotations", path: "/annotationsSchema/schema" },
+          { schema: "country", path: "/properties/country/schema" },
+        ]),
+        usedBy: expect.arrayContaining([
+          { schema: "checkout", path: "/properties/deliveryAddress/schema" },
+          { test: "schemas.address", path: "/schema" },
+        ]),
+      });
+
+      const signUp = example.read("schemas/signUp.yml");
+      const response = await example.run([
+        { op: "rename", schema: "address", to: "forms.address" },
+        { op: "rename", schema: "formAnnotations", to: "forms.annotations" },
+        { op: "rename", attribute: "eighteenYearsAgo", to: "adultSince" },
+        { op: "rename", feature: "strictUsernames", to: "longUsernames" },
+      ]);
+      expect(codes(response)).toEqual([]);
+      expect(example.read("schemas/checkout.yml")).toContain("    schema: forms.address\n");
+      expect(example.read("tests/schemas/address.spec.yml")).toMatch(/^schema: forms\.address\n/);
+      // input('…') reads the value validated, which no rename of an attribute touches
+      expect(example.read("schemas/signUp.yml")).toBe(
+        signUp
+          .replace("schema: formAnnotations", "schema: forms.annotations")
+          .replace(/eighteenYearsAgo/g, "adultSince")
+          .replace("feature('strictUsernames')", "feature('longUsernames')"),
+      );
       expect((await example.lint()).errors).toEqual([]);
     } finally {
       example.remove();

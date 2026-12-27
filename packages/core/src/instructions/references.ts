@@ -1,12 +1,20 @@
 import { isDeepStrictEqual } from "node:util";
 
 import type { EntityType } from "@featurevisor/types";
+import { fqlReferences, type FqlProject } from "@featurevisor/catalog";
 import { compile, containsExpression, expandConditions } from "@featurevisor/expressions";
 import type { ExpressionOptions } from "@featurevisor/expressions";
 
 import { visitConditionLocations } from "../datasource/conditionLocations";
 import { collectReferences, type ReferringEntityType } from "../linter/definitionReferences";
 import { conditionsAsExpressions } from "../rewrite/conditions";
+import {
+  forEachSchemaChild,
+  schemaEntryLists,
+  schemaPathEnd,
+  writtenSchemaNodes,
+} from "../schemaNodes";
+import { schemaOperations } from "../schemaReads";
 import { isObject } from "./pointer";
 
 /**
@@ -22,15 +30,22 @@ export interface Reference {
   path: Path;
   /**
    * How the key is written there: as the whole string, as the start of an attribute path such as
-   * `user.id`, as a property name, such as a sticky feature, or inside a condition expression.
+   * `user.id`, as a property name, such as a sticky feature, or inside a condition expression or
+   * a query.
    */
-  form: "value" | "prefix" | "property" | "expression";
+  form: "value" | "prefix" | "property" | "expression" | "query";
+}
+
+/** How a project's expressions and queries are read */
+export interface ReferenceOptions extends ExpressionOptions {
+  fql: FqlProject;
 }
 
 const REFERRING: ReadonlySet<EntityType> = new Set<EntityType>([
   "segment",
   "feature",
   "variable",
+  "schema",
   "test",
   "scenario",
   "target",
@@ -47,24 +62,124 @@ function at(root: unknown, path: Path): unknown {
   return current;
 }
 
-/** Every reusable schema a schema-shaped value names, with where */
+const schemaReference = (key: string, path: Path): Reference => ({
+  type: "schema",
+  key,
+  path,
+  form: "value",
+});
+
+/** `${{ target }}`, a value a matrix gives */
+const PLACEHOLDER = /^\$\{\{\s*([^{}]+?)\s*\}\}$/;
+
+/**
+ * The Targets a scenario, or a spec's assertions, ask for: by key, or from a matrix, when nothing
+ * but the description reads the same values, as a context would mean something else by them.
+ */
+function targetReferences(value: Record<string, unknown>): Reference[] {
+  const found: Reference[] = [];
+  const add = (key: unknown, path: Path) => {
+    if (typeof key === "string" && !key.includes("${{")) {
+      found.push({ type: "target", key, path, form: "value" });
+    }
+  };
+  const visit = (asking: unknown, path: Path) => {
+    if (!isObject(asking)) return;
+    const { target, matrix, ...rest }: Record<string, unknown> = {
+      ...asking,
+      description: undefined,
+    };
+    add(target, [...path, "target"]);
+    const name = typeof target === "string" ? PLACEHOLDER.exec(target)?.[1] : undefined;
+    const values = name !== undefined && isObject(matrix) ? matrix[name] : undefined;
+    if (!Array.isArray(values)) return;
+    const others = [...JSON.stringify(rest).matchAll(/\$\{\{\s*([^{}]+?)\s*\}\}/g)];
+    if (others.some((other) => other[1] === name)) return;
+    values.forEach((key, i) => add(key, [...path, "matrix", name!, i]));
+  };
+  visit(value, []);
+  if (Array.isArray(value.assertions)) {
+    value.assertions.forEach((assertion, i) => visit(assertion, ["assertions", i]));
+  }
+  return found;
+}
+
+/** Every reusable schema a schema-shaped value names, with where, in what its mutations write too */
 function schemaReferences(node: unknown, path: Path, found: Reference[]) {
   if (!isObject(node)) return;
   if (typeof node.schema === "string") {
-    found.push({ type: "schema", key: node.schema, path: [...path, "schema"], form: "value" });
+    found.push(schemaReference(node.schema, [...path, "schema"]));
   }
-  if (isObject(node.items)) schemaReferences(node.items, [...path, "items"], found);
-  if (isObject(node.additionalProperties)) {
-    schemaReferences(node.additionalProperties, [...path, "additionalProperties"], found);
+  // the vocabularies of annotations and options are schemas too
+  for (const keyword of ["annotationsSchema", "optionSchema"]) {
+    schemaReferences(node[keyword], [...path, keyword], found);
   }
-  if (isObject(node.properties)) {
-    for (const [name, property] of Object.entries(node.properties)) {
-      schemaReferences(property, [...path, "properties", name], found);
+  forEachSchemaChild(node, (child, part) => schemaReferences(child, [...path, ...part], found));
+  for (const { list, path: at } of schemaEntryLists(node.mutations)) {
+    mutationReferences(list, [...path, "mutations", ...at], found);
+  }
+}
+
+/** The schemas that mutations name, where they write a node or point a reference elsewhere */
+function mutationReferences(mutations: unknown[], path: Path, found: Reference[]) {
+  mutations.forEach((mutation, i) => {
+    if (!isObject(mutation)) return;
+    for (const { operation, path: at } of schemaOperations(mutation, [...path, i])) {
+      if (!("value" in operation)) continue;
+      const end = schemaPathEnd(operation.path);
+      if (end === "reference" && typeof operation.value === "string") {
+        found.push(schemaReference(operation.value, at));
+      }
+      for (const written of writtenSchemaNodes(end, operation.value)) {
+        schemaReferences(written.node, [...at, ...written.path], found);
+      }
+    }
+    if (Array.isArray(mutation.mutations)) {
+      mutationReferences(mutation.mutations, [...path, i, "mutations"], found);
+    }
+  });
+}
+
+/** The fields that select each kind of definition in a Target, by key or pattern */
+const SELECTORS = {
+  feature: ["includeFeatures", "excludeFeatures"],
+  variable: ["includeVariables", "excludeVariables"],
+  schema: ["includeSchemas", "excludeSchemas"],
+};
+
+/** The schemas and Targets a definition names, which lint's walker leaves out */
+function schemasAndTargets(type: EntityType, value: unknown): Reference[] {
+  const found: Reference[] = [];
+  if (!isObject(value)) return found;
+  if (type === "schema" || type === "attribute" || type === "variable") {
+    schemaReferences(value, [], found);
+  }
+  if (type === "schema" && isObject(value.embed)) {
+    for (const [environment, key] of Object.entries(value.embed)) {
+      if (typeof key === "string") found.push(schemaReference(key, ["embed", environment]));
     }
   }
-  if (Array.isArray(node.oneOf)) {
-    node.oneOf.forEach((branch, i) => schemaReferences(branch, [...path, "oneOf", i], found));
+  if (type === "feature" && isObject(value.variablesSchema)) {
+    for (const [name, variable] of Object.entries(value.variablesSchema)) {
+      schemaReferences(variable, ["variablesSchema", name], found);
+    }
   }
+  if (type === "test" && typeof value.schema === "string") {
+    found.push(schemaReference(value.schema, ["schema"]));
+  }
+  if (type === "test" || type === "scenario") found.push(...targetReferences(value));
+  if (type === "target") {
+    for (const field of SELECTORS.schema) {
+      const keys = value[field];
+      if (!Array.isArray(keys)) continue;
+      keys.forEach((key, i) => {
+        if (typeof key === "string" && !key.includes("*")) {
+          found.push(schemaReference(key, [field, i]));
+        }
+      });
+    }
+  }
+  return found;
 }
 
 /** Lint's references in a definition, with how each key is written */
@@ -75,15 +190,65 @@ function fromCollected(definitionType: ReferringEntityType, value: unknown): Ref
       .filter((reference) => reference.featureVariable === undefined)
       .map(({ kind, key, path }) => {
         const parent = path[path.length - 2];
-        const form: Reference["form"] =
-          parent === "stickyFeatures" || parent === "stickyVariables"
-            ? "property"
-            : kind === "attribute" && at(value, path) !== key
-              ? "prefix"
-              : "value";
-        return { type: kind, key, path, form };
+        const sticky =
+          (definitionType === "test" || definitionType === "scenario") &&
+          (parent === "stickyFeatures" || parent === "stickyVariables");
+        const form: Reference["form"] = sticky
+          ? "property"
+          : kind === "attribute" && String(at(value, path)).includes(".")
+            ? "prefix"
+            : "value";
+        // a path, such as the user.id a feature buckets by, starts with its attribute's key
+        return { type: kind, key: kind === "attribute" ? key.split(".")[0] : key, path, form };
       })
   );
+}
+
+/**
+ * What a spec's expected evaluations name: the definition evaluated, and those in the conditions
+ * that decided it. Lint does not read these, so a rename that missed them would only fail the spec.
+ */
+function evaluationReferences(spec: Record<string, unknown>): Reference[] {
+  const found: Reference[] = [];
+  const visit = (evaluation: unknown, path: Path) => {
+    if (!isObject(evaluation)) return;
+    // a variable without its feature is the global one the spec is about
+    const [type, field]: ["feature" | "variable", string] =
+      "featureKey" in evaluation || !("variable" in spec)
+        ? ["feature", "featureKey"]
+        : ["variable", "variableKey"];
+    const key = evaluation[field];
+    if (typeof key === "string") found.push({ type, key, path: [...path, field], form: "value" });
+    // its own conditions, and those of the rule or force entry that matched
+    for (const part of [[], ["traffic"], ["force"]]) {
+      const holder = at(evaluation, part);
+      if (!isObject(holder) || holder.conditions === undefined) continue;
+      for (const reference of fromCollected("segment", { conditions: holder.conditions })) {
+        found.push({ ...reference, path: [...path, ...part, ...reference.path] });
+      }
+    }
+  };
+  const visitEach = (evaluations: unknown, path: Path) => {
+    if (!isObject(evaluations)) return;
+    for (const name of Object.keys(evaluations)) visit(evaluations[name], [...path, name]);
+  };
+  const visitAssertions = (assertions: unknown, path: Path) => {
+    if (!Array.isArray(assertions)) return;
+    assertions.forEach((assertion, i) => {
+      if (!isObject(assertion)) return;
+      const here = [...path, i];
+      const { expectedEvaluation, expectedEvaluations: several } = assertion;
+      visit(expectedEvaluation, [...here, "expectedEvaluation"]);
+      if (isObject(several)) {
+        visit(several.flag, [...here, "expectedEvaluations", "flag"]);
+        visit(several.variation, [...here, "expectedEvaluations", "variation"]);
+        visitEach(several.variables, [...here, "expectedEvaluations", "variables"]);
+      }
+      visitAssertions(assertion.children, [...here, "children"]);
+    });
+  };
+  visitAssertions(spec.assertions, ["assertions"]);
+  return found;
 }
 
 interface ExpressionAt {
@@ -95,7 +260,9 @@ interface ExpressionAt {
 /** Every condition expression in a definition, where it is written */
 function expressionsIn(type: EntityType, value: unknown, options: ExpressionOptions) {
   const found: ExpressionAt[] = [];
-  if (type !== "segment" && type !== "feature" && type !== "variable") return found;
+  if (type !== "segment" && type !== "feature" && type !== "variable" && type !== "schema") {
+    return found;
+  }
   visitConditionLocations(type, value, (_location, conditions, path) => {
     if (conditions === undefined || !containsExpression(conditions, options)) return;
     for (const expression of expandConditions(conditions as never, options).expressions) {
@@ -115,12 +282,24 @@ function treeOf(expression: ExpressionAt, options: ExpressionOptions): unknown {
   return result.errors.length ? undefined : result.conditions;
 }
 
+/** A saved query's FQL */
+const queryOf = (value: unknown) =>
+  isObject(value) && typeof value.query === "string" ? value.query : "";
+
 /** Every reference a definition makes, with its authored path */
 export function referencesIn(
   type: EntityType,
   value: unknown,
-  options: ExpressionOptions,
+  options: ReferenceOptions,
 ): Reference[] {
+  if (type === "query") {
+    return fqlReferences(queryOf(value), options.fql).map((reference) => ({
+      type: reference.type,
+      key: reference.key,
+      path: ["query"],
+      form: "query",
+    }));
+  }
   const found: Reference[] = [];
   const expressions = expressionsIn(type, value, options);
   if (REFERRING.has(type)) {
@@ -138,14 +317,8 @@ export function referencesIn(
       found.push({ ...reference, path: expression.path, form: "expression" });
     }
   }
-  if (type === "schema" || type === "attribute" || type === "variable") {
-    schemaReferences(value, [], found);
-  }
-  if (type === "feature" && isObject(value) && isObject(value.variablesSchema)) {
-    for (const [name, variable] of Object.entries(value.variablesSchema)) {
-      schemaReferences(variable, ["variablesSchema", name], found);
-    }
-  }
+  found.push(...schemasAndTargets(type, value));
+  if (type === "test" && isObject(value)) found.push(...evaluationReferences(value));
   return found;
 }
 
@@ -179,28 +352,26 @@ function rewrite(root: unknown, reference: Reference, to: string) {
 }
 
 /**
- * Test spec and Target contexts name attributes as properties, which no reference walker sees.
- * Keys are renamed in place, keeping their order, and anything that is not a plain object or a
- * list, such as a date a parser made, is left as it is. Undefined when no context names it.
+ * The contexts of a test, scenario or Target, which name attributes as properties, where no
+ * reference walker sees them: its own, its assertions' and their children's. Values beside them,
+ * such as the one a schema spec validates, may hold a `context` that is no context.
  */
-function renameContextKeys(value: unknown, from: string, to: string): unknown {
+function contextsOf(value: unknown): Record<string, unknown>[] {
+  if (!isObject(value)) return [];
+  const inside = [value.assertions, value.children].flatMap((list) =>
+    Array.isArray(list) ? list.flatMap(contextsOf) : [],
+  );
+  return isObject(value.context) ? [value.context, ...inside] : inside;
+}
+
+/** The value with an attribute renamed in its contexts, or undefined when none name it */
+function renameInContexts(value: unknown, from: string, to: string): unknown {
   const result = structuredClone(value);
-  let changed = false;
-  // plain in any realm, where a date, which some parsers make, is not
-  const plain = (node: unknown): node is Record<string, unknown> =>
-    Object.prototype.toString.call(node) === "[object Object]";
-  const visit = (node: unknown) => {
-    if (Array.isArray(node)) return node.forEach(visit);
-    if (!plain(node)) return;
-    const context = node.context;
-    if (plain(context) && Object.prototype.hasOwnProperty.call(context, from)) {
-      renameKey(context, from, to);
-      changed = true;
-    }
-    Object.values(node).forEach(visit);
-  };
-  visit(result);
-  return changed ? result : undefined;
+  const naming = contextsOf(result).filter((context) =>
+    Object.prototype.hasOwnProperty.call(context, from),
+  );
+  naming.forEach((context) => renameKey(context, from, to));
+  return naming.length ? result : undefined;
 }
 
 /** The key a `feature('…')` or `variable('…')` read starts with */
@@ -219,45 +390,80 @@ function renamedSource(
 ): string | undefined {
   const { from, to } = renamed;
   const { source, root } = expression;
-  let text = source;
-  const { spans } = compile(source, { ...options, root });
-  // from the last subject back, so each edit leaves the offsets before it in place
-  for (const span of [...spans].reverse()) {
-    const start = span.subject.start.offset;
-    const subject = source.slice(start, span.subject.end.offset);
-    const read = READ.exec(subject);
-    let at: number | undefined;
+  const starts: number[] = [];
+  /** Finds the key where it is read, on either side of a comparison, or as a segment alone */
+  const find = (start: number, end: number, bare: "segment" | "attribute") => {
+    // a version compared with a read wraps it, as in semver(appVersion)
+    const wrapper = /^semver\(\s*/.exec(source.slice(start, end))?.[0].length ?? 0;
+    const text = source.slice(start + wrapper, end);
+    const read = READ.exec(text);
     if (read) {
-      if (read[1] === renamed.type && read[2] === from)
-        at = start + read[0].length - 1 - from.length;
-    } else if (!span.operator) {
-      if (renamed.type === "segment" && subject === from) at = start;
-    } else if (
-      renamed.type === "attribute" &&
-      (subject === from || subject.startsWith(`${from}.`))
-    ) {
-      at = start;
+      if (read[1] === renamed.type && read[2] === from) {
+        starts.push(start + wrapper + read[0].length - 1 - from.length);
+      }
+      return;
     }
-    if (at !== undefined) text = text.slice(0, at) + to + text.slice(at + from.length);
+    const name = /^[^\s()]*/.exec(text)![0];
+    // an attribute's path, such as account.plan, starts with its key
+    if (renamed.type === bare && (bare === "segment" ? name : name.split(".")[0]) === from) {
+      starts.push(start + wrapper);
+    }
+  };
+  for (const { subject, operator, value } of compile(source, { ...options, root }).spans) {
+    find(subject.start.offset, subject.end.offset, operator ? "attribute" : "segment");
+    if (value) find(value.start.offset, value.end.offset, "attribute");
   }
+  // from the last back, so each edit leaves the offsets before it in place
+  const text = starts
+    .sort((a, b) => b - a)
+    .reduce((edited, at) => edited.slice(0, at) + to + edited.slice(at + from.length), source);
   const built = compile(text, { ...options, root });
   return !built.errors.length && isDeepStrictEqual(built.conditions, expected) ? text : undefined;
 }
 
 /**
+ * A query with a renamed key changed where it names it, or undefined unless the edited text names
+ * the same definitions in the same places. It would not when FQL reads the new key as a word of
+ * its own or a property of its rows.
+ */
+function renamedQuery(
+  source: string,
+  renamed: { type: EntityType; from: string; to: string },
+  options: ReferenceOptions,
+): string | undefined {
+  const { from, to } = renamed;
+  const names = fqlReferences(source, options.fql);
+  const matches = (name: { type: EntityType; key: string }) =>
+    name.type === renamed.type && name.key === from;
+  const text = names
+    .filter(matches)
+    .reduceRight(
+      (edited, { start, end }) => edited.slice(0, start) + to + edited.slice(end),
+      source,
+    );
+  const expected = names.map((name) => [name.type, matches(name) ? to : name.key]);
+  const named = fqlReferences(text, options.fql).map((name) => [name.type, name.key]);
+  return text !== source && isDeepStrictEqual(named, expected) ? text : undefined;
+}
+
+/**
  * The definition with every reference to one renamed definition rewritten, or undefined when it
- * has none. An expression keeps its own text with only the key changed. Where that cannot build
- * the renamed tree, the expression is written again from its tree, as
- * `convert --to=expressions --exact` writes it. A renamed attribute is renamed in the contexts
- * of tests, scenarios and Targets too.
+ * has none, or for a query, when FQL cannot write the new key. An expression keeps its own text
+ * with only the key changed. Where that cannot build the renamed tree, the expression is written
+ * again from its tree, as `convert --to=expressions --exact` writes it. A renamed attribute is
+ * renamed in the contexts of tests, scenarios and Targets too.
  */
 export function renameReferences(
   type: EntityType,
   value: unknown,
   renamed: { type: EntityType; from: string; to: string },
-  options: ExpressionOptions,
+  options: ReferenceOptions,
 ): unknown {
   const { from, to } = renamed;
+  if (type === "query") {
+    const query = renamedQuery(queryOf(value), renamed, options);
+    return query === undefined ? undefined : { ...(value as object), query };
+  }
   const matching = referencesIn(type, value, options).filter(
     (reference) => reference.type === renamed.type && reference.key === from,
   );
@@ -295,18 +501,15 @@ export function renameReferences(
     renamed.type === "attribute" &&
     (type === "test" || type === "scenario" || type === "target")
   ) {
-    result = renameContextKeys(result ?? value, from, to) ?? result;
+    result = renameInContexts(result ?? value, from, to) ?? result;
   }
   return result;
 }
 
 /** Target patterns such as `checkout.*` that matched a key, which a rename cannot rewrite */
 export function patternsMatching(value: unknown, type: EntityType, key: string): Path[] {
-  if (!isObject(value) || (type !== "feature" && type !== "variable")) return [];
-  const fields =
-    type === "feature"
-      ? ["includeFeatures", "excludeFeatures"]
-      : ["includeVariables", "excludeVariables"];
+  if (!isObject(value) || !(type in SELECTORS)) return [];
+  const fields = SELECTORS[type as keyof typeof SELECTORS];
   const found: Path[] = [];
   for (const field of fields) {
     const patterns = value[field];

@@ -12,7 +12,7 @@ import { Datasource } from "../datasource/datasource";
 import { FilesystemAdapter } from "../datasource/filesystemAdapter";
 import { isScenarioSpec } from "../datasource/testSpecs";
 import { unifiedDiff } from "../rewrite/diff";
-import { InstructionError, describe, notFound } from "./errors";
+import { InstructionError, describe, notFound, plural } from "./errors";
 import { hashText, renderFile } from "./files";
 import type { FileWrite } from "./write";
 
@@ -137,7 +137,7 @@ export class Stage {
           if (error instanceof AttributeNamespaceError) return new Set(error.validKeys);
           throw new InstructionError(
             "read_failed",
-            `Could not list ${type}s: ${error instanceof Error ? error.message : String(error)}`,
+            `Could not list ${plural(type)}: ${error instanceof Error ? error.message : String(error)}`,
           );
         },
       );
@@ -278,7 +278,7 @@ export class Stage {
       throw new InstructionError(
         "invalid_value",
         type === "scenario"
-          ? `A scenario has root "checks" and no "feature", "segment" or "variable". Write a spec about one definition as a test.`
+          ? `A scenario has root "checks" and no "feature", "segment", "variable" or "schema". Write a spec about one definition as a test.`
           : `This value has root "checks", so it is a scenario. Write it as { "scenario": "${key}" }.`,
         { [type]: key },
       );

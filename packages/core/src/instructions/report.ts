@@ -7,6 +7,7 @@ import type {
   InstructionsResponse,
 } from "@featurevisor/types";
 
+import { plural } from "./errors";
 import { entityOf } from "./request";
 
 /**
@@ -45,7 +46,7 @@ function details(instruction: Instruction, result: InstructionResult): string[] 
     case "describe": {
       const counts = Object.entries((data.counts as Record<EntityType, number>) || {})
         .filter(([, count]) => count > 0)
-        .map(([type, count]) => `${count} ${type}${count === 1 ? "" : "s"}`);
+        .map(([type, count]) => `${count} ${count === 1 ? type : plural(type)}`);
       return [
         `${dim("hash")} ${data.hash ?? "none"}${data.set ? `  ${dim("set")} ${data.set}` : ""}`,
         ...(Array.isArray(data.environments)

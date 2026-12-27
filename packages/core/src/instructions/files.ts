@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 
 import type { EntityType } from "@featurevisor/types";
-import type { CustomParser } from "@featurevisor/parsers";
-import { isMap, isScalar, isSeq, type Document, type Node, type Pair } from "yaml";
+import { parsers, type CustomParser } from "@featurevisor/parsers";
+import { Document, isMap, isScalar, isSeq, type Node, type Pair } from "yaml";
 
 import type { ProjectConfig } from "../config";
 import { formatDefinition, isIgnoredFile } from "../formatter/formatDefinition";
 import { getFormatExpressionOptions } from "../formatter/expressions";
 import { load, render } from "../rewrite/documents";
+import { yamlOptions } from "../rewrite/lines";
 import { jsonEqual } from "./patch";
 import { isObject } from "./pointer";
 
@@ -158,7 +159,11 @@ export function renderFile(
     }
   }
 
-  const written = parser.stringify(structuredClone(value));
+  // yml would fold a block with a long line, where expressions and queries read as written
+  const written =
+    parser === parsers.yml
+      ? new Document(value).toString(yamlOptions(""))
+      : parser.stringify(structuredClone(value));
   return {
     text: formatted(written.endsWith("\n") ? written : `${written}\n`),
     merged: original === undefined,

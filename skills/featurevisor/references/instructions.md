@@ -39,7 +39,7 @@ Always pass `--json` when reading the output. Without it, a terminal gets a repo
 }
 ```
 
-An instruction names its definition by kind: `"feature"`, `"segment"`, `"attribute"`, `"variable"` (global), `"schema"`, `"target"`, `"test"` or `"scenario"`. A list alone, or one instruction alone, is a request with only those instructions. Projects with Sets need `"set"` or `--set`.
+An instruction names its definition by kind: `"feature"`, `"segment"`, `"attribute"`, `"variable"` (global), `"schema"`, `"target"`, `"test"`, `"scenario"` or `"query"` (saved). A list alone, or one instruction alone, is a request with only those instructions. Projects with Sets need `"set"` or `--set`.
 
 | `op`                | Does                                                                                                                                |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -52,7 +52,7 @@ An instruction names its definition by kind: `"feature"`, `"segment"`, `"attribu
 | `create`, `replace` | A whole definition, new or existing                                                                                                 |
 | `update`            | A JSON Patch                                                                                                                        |
 | `delete`            | Removes a definition. Fails while anything still refers to it                                                                       |
-| `rename`            | Renames it and rewrites every reference, conditions, expressions and test contexts included                                         |
+| `rename`            | Renames it and rewrites every reference, in conditions, expressions, schemas, tests and saved queries too                           |
 | `copy`              | Copies it to a new key                                                                                                              |
 
 Later instructions see earlier ones, so `lint` and `evaluate` after an `update` show the result before anything is written. `evaluate` warns of a deprecated feature or variable it reads, and of context values that do not fit their attributes, such as a number for a string attribute, so check its warnings before trusting the answer.
@@ -95,7 +95,8 @@ Warnings to relay to the user:
 
 - `rename_rebuckets`: users are bucketed by feature key, so a renamed feature allocates users afresh.
 - `pattern_reference`: a Target selects by a pattern that matched the old key.
-- `matrix_reference`: a test matrix mentions the old key.
+- `matrix_reference`: a test matrix still mentions the old key.
+- `query_reference`: a saved query names the old key, and FQL would read the new one as something else there, such as a property of its rows.
 - `existing_errors`: the project had lint errors this request did not cause.
 - `file_rewritten`: a file was written whole, so check its comments in the diff.
 

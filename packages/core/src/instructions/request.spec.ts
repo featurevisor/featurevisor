@@ -103,7 +103,7 @@ describe("readRequest", () => {
       '/instructions/6/patch/1/from: Patch op "move" needs "from".',
       '/instructions/6/patch/2/path: "a" is not a JSON Pointer. Pointers start with "/".',
       '/instructions/7/pathh: "read" has no field "pathh". Did you mean "path"?',
-      '/instructions/8/type: Unknown kind "featuer". Did you mean "feature"? The kinds are attribute, segment, feature, variable, schema, target, test, scenario.',
+      '/instructions/8/type: Unknown kind "featuer". Did you mean "feature"? The kinds are attribute, segment, feature, variable, schema, target, test, scenario, query.',
       '/instructions/8/keys: "keys" is a glob, such as "checkout.*", or a list of them.',
     ]);
   });
