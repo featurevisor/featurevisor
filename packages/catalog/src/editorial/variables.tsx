@@ -7,6 +7,7 @@ import type { Path, Places } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
 import type { Definition } from "./client";
 import { EditIcon } from "./icons";
+import { isValueOf, useClip } from "./clipboard";
 import { ChangeMark } from "./marks";
 import {
   EditArea,
@@ -104,6 +105,10 @@ const isOptional = (at: Path, isCell: boolean | undefined) =>
   (isCell && at[at.length - 2] === "variables") ||
   (at.includes("issues") && ["path", "params"].includes(String(at[at.length - 1])));
 
+/** Whether a value is what a row says of a variable, or what some of its people get */
+const isInRow = (at: Path) =>
+  ["variables", "overrides", "variableOverrides"].some((list) => at.includes(list));
+
 /** A value, changed by what it is: a press for a switch, a list for a choice, or typed */
 export function ValueControl(props: Places["value"] & { children?: React.ReactNode }) {
   const { at, label, cell, base } = props;
@@ -123,6 +128,22 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
     kind === "json" ||
     (field.value !== null && typeof field.value === "object");
   const was = field.original === undefined ? undefined : JSON.stringify(field.original);
+  const { place } = useClip({
+    at,
+    label,
+    // What is one of a row's settings is copied as that, with who else gets another
+    read: isLarge && field.value !== undefined && !isInRow(at) ? () => field.value : undefined,
+    take: (piece) =>
+      isLarge && isValueOf(schema, piece, read)
+        ? {
+            label: `as the ${label}`,
+            run: () => {
+              change(piece);
+              return { at };
+            },
+          }
+        : undefined,
+  });
   const canRemove = isOptional(at, cell) && field.value !== undefined;
   const remove = canRemove && (
     <RemoveButton
@@ -236,7 +257,10 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
   }
   return (
     // What takes it away is in the corner of its box, with what else there is
-    <div className={`group/row relative w-full min-w-0 ${remove ? "[--corner:1.5rem]" : ""}`}>
+    <div
+      {...place}
+      className={`group/row relative w-full min-w-0 ${remove ? "[--corner:1.5rem]" : ""}`}
+    >
       <EditArea
         label={`Edit ${label}`}
         field={field}

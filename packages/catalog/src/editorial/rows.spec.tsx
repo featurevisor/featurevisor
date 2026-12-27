@@ -1,6 +1,6 @@
 import { insert } from "./entries";
 import { parsePercentage, snap } from "./rollout";
-import { getFreeName, getNames } from "./texts";
+import { getFreeName, getNames } from "./names";
 
 jest.mock("./state", () => ({}));
 

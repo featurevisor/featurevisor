@@ -6,7 +6,8 @@ import type { Editorial } from "../editable";
 import "./editorial.css";
 import { GivenControl, MutationControl } from "./changes";
 import { AssertionControl, EmbedControl, SelectionControl } from "./records";
-import { getCommands } from "./commands";
+import { ClipboardLayer } from "./clipboard";
+import { getCommands, getShortcuts } from "./commands";
 import { CompositionControl } from "./composition";
 import { ConditionsControl } from "./conditions";
 import { CreateControl, CreateDialog } from "./create";
@@ -46,6 +47,7 @@ function Page(props: { children?: React.ReactNode }) {
     <div className="flex min-h-[calc(100vh-7.25rem)] flex-col">
       <div className="flex-1">{props.children}</div>
       <SaveBar />
+      <ClipboardLayer />
       <CreateDialog />
     </div>
   );
@@ -57,6 +59,7 @@ export const editorial: Editorial = {
   useQueryDraft,
   useUnsaved,
   getCommands,
+  getShortcuts,
   controls: {
     page: Page,
     definition: ShownDefinition,

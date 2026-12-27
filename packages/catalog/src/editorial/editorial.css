@@ -287,3 +287,19 @@ html {
 [data-same] .text-text {
   color: var(--mv-color-muted);
 }
+
+/* Around what was copied, or what was pasted and is there now, for as long as it takes to see it */
+.copied-around {
+  animation: copied-around 900ms ease-out both;
+}
+
+@keyframes copied-around {
+  0%,
+  35% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}

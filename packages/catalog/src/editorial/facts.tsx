@@ -35,7 +35,8 @@ import {
   valueOf,
 } from "./state";
 import { getTargetsNow, goesByTags, isSelectable } from "./targets";
-import { getFreeName, NameInput } from "./texts";
+import { getFreeName } from "./names";
+import { NameInput } from "./texts";
 import { equal, isObject, omit, type Value } from "./values";
 import { DateInput } from "./valueInputs";
 

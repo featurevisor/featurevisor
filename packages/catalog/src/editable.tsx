@@ -145,6 +145,8 @@ export interface Editorial {
   Provider: React.ComponentType<{ children: React.ReactNode }>;
   /** What the palette can do besides, or with something that was typed and is `missing` */
   getCommands: (setKey?: string, missing?: string) => Command[];
+  /** The keys that only editing has, for the list of all of them */
+  getShortcuts: () => Array<{ label: string; keys: string[] }>;
   controls: { [Kind in keyof Places]: React.ComponentType<Places[Kind] & Children> };
   /** A definition as its file has it now, with what the reader changed and has not saved */
   useDraft: (
@@ -201,6 +203,9 @@ const none: Editorial["getCommands"] = () => [];
 
 /** Commands that only editing has, for the palette */
 export const useEditorialCommands = () => React.useContext(EditorialContext)?.getCommands ?? none;
+
+/** Keys that only editing has, for the list of them all */
+export const useEditorialShortcuts = () => React.useContext(EditorialContext)?.getShortcuts() ?? [];
 
 /** What is inside, or what changes it in its place. With nothing inside it is there only to edit. */
 export function Editable<Kind extends keyof Places>(

@@ -6,6 +6,7 @@ import { readKey } from "../components/mutationPath";
 import { useDefinition } from "../components/mutations";
 import { tellBrief } from "../components/value";
 import type { Path, Places } from "../editable";
+import { isValueOf, useClip, usePasting, useTake, useTakeSettings } from "./clipboard";
 import { AddEntry } from "./entries";
 import { compareLists } from "./lists";
 import { ChangeMark, GoneMark, NewContext } from "./marks";
@@ -21,10 +22,19 @@ import {
   type Option,
 } from "./parts";
 import { getFirstChange, offerPlaces } from "./places";
-import { getSetting, toDifference, toKey, toWhole, withSetting } from "./ownSettings";
+import {
+  canHaveOverrides,
+  getSetting,
+  toDifference,
+  toKey,
+  toWhole,
+  withSetting,
+  withWhole,
+} from "./ownSettings";
+import { getSettingPiece } from "./pieces";
 import { getFirstValue, type Schema } from "./schemas";
 import { openAt, useField, usePutBack, useRead, useReader } from "./state";
-import { getNames } from "./texts";
+import { getNames } from "./names";
 import { changeAt, getAt, isObject, omit, type Value } from "./values";
 
 /*
@@ -34,9 +44,6 @@ import { changeAt, getAt, isObject, omit, type Value } from "./values";
  */
 
 const isWhole = ({ path }: { path: string }) => path === "";
-
-/** Everyone a force entry matches gets the same, so none of them can have another value */
-const canHaveOverrides = ([list]: Path) => list !== "force";
 
 /** Around all that is said of one variable: see `Places` */
 export function SettingControl(props: Places["setting"] & React.PropsWithChildren) {
@@ -57,8 +64,31 @@ export function SettingControl(props: Places["setting"] & React.PropsWithChildre
   const isTurned = !isNew && !isGone && was.entries.some(isWhole) !== entries.some(isWhole);
   const isSaid = row.changed && !isInNew && (isNew || isGone || isTurned);
 
+  const read = useReader(row.definition.set);
+  const takeSettings = useTakeSettings(at);
+  const takeOverrides = useTake([...at, "variableOverrides", name], "variableOverride");
+  const schema = (useRead()(["variablesSchema"]) as Record<string, Schema> | undefined)?.[name];
+  const clip = useClip({
+    at: [...at, "variables", name],
+    label: name,
+    read: () => getSettingPiece(definition, row.value, name),
+    remove: () => say(),
+    take: (piece) =>
+      takeSettings(piece) ??
+      (canHaveOverrides(at) ? takeOverrides(piece) : undefined) ??
+      (isValueOf(schema, piece, read)
+        ? {
+            label: `as its value`,
+            run: () => {
+              say(withWhole(setting, piece));
+              return { at: [...at, "variables", name] };
+            },
+          }
+        : undefined),
+  });
+
   return (
-    <div data-row="" className="group/row relative [--menu:2.75rem]">
+    <div {...clip.place} data-row="" className="group/row relative [--menu:2.75rem]">
       <ChangeMark
         field={{
           changed: isSaid,
@@ -103,6 +133,7 @@ export function SettingControl(props: Places["setting"] & React.PropsWithChildre
           className={`${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}`}
           actions={[
             ...getSayings(setting, defaultValue, say),
+            ...clip.actions,
             {
               label: "Remove",
               detail:
@@ -273,13 +304,17 @@ function SetterList(props: React.ComponentProps<typeof Setter> & { onDone: () =>
   const setOne = (key: string, first: unknown) =>
     change((now) => ({ ...now, variables: { ...((now.variables as Value) || {}), [key]: first } }));
 
+  const pasting = usePasting(useTakeSettings(at), props.onDone);
+
   return (
     <OptionList
       key={String(isForSome)}
       label={isForSome ? "Another value of which one?" : "What else do they get?"}
-      options={options}
+      options={isForSome ? options : [...pasting.options, ...options]}
+      onPaste={pasting.onPaste}
       listDeeper={listParts}
       onChoose={(chosen) => {
+        if (pasting.choose(chosen)) return;
         if (chosen === SOME) return setForSome(true);
         props.onDone();
         const [kind, ...rest] = chosen.split(":");

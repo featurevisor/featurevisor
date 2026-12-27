@@ -20,7 +20,9 @@ import {
 import { moveItem } from "./arrange";
 import { asChanges, writeChanges } from "./asChanges";
 import { withSaid } from "./ownSettings";
-import { AddEntry, insert, startEntry, useOverridden } from "./entries";
+import { nameRows } from "./pieces";
+import { isValueOf, useClip, useTake, useTakeSettings } from "./clipboard";
+import { AddEntry, getSchemaOf, insert, startEntry, useOverridden } from "./entries";
 import { Setter } from "./ownVariables";
 import { removeNamed } from "./references";
 import {
@@ -36,7 +38,8 @@ import {
   useShown,
   type Field,
 } from "./state";
-import { getFreeName, getNames, NAMED_BY, NameInput, openName } from "./texts";
+import { getFreeName, getNames, NAMED_BY } from "./names";
+import { NameInput, openName } from "./texts";
 import { getFirstAssertion } from "./shapes";
 import { useSwitch } from "./rollout";
 import { getDisabledActions, getExposeActions, getPromotableActions } from "./settings";
@@ -98,10 +101,42 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
     look: isCard ? "cards" : isNested ? "loose" : "rows",
     onMove: (from, to) => list.update((now) => moveItem(now as unknown[], from, to)),
   });
+  const remove = () => {
+    goOnNearby();
+    list.update((now) => {
+      const left = (now as unknown[]).filter((_, position) => position !== index);
+      return left.length > 0 || staysEmpty(at) ? left : undefined;
+    });
+  };
+  const takeRows = useTake(listAt, what);
+  const takeSettings = useTakeSettings(at);
+  const read = useRead();
+  const readOther = useReader(field.definition.set);
+  const clip = useClip({
+    at,
+    label: nameRows(what, [item]),
+    // One of a list, as its file has it
+    read: () => [item],
+    remove,
+    take: (piece) =>
+      takeRows(piece, index) ??
+      (what === "rule" || what === "force" ? takeSettings(piece) : undefined) ??
+      ((what === "override" || what === "variableOverride") &&
+      isValueOf(getSchemaOf(at, read), piece, readOther)
+        ? {
+            label: "as its value",
+            run: () => {
+              field.update((now) => withSaid(now || {}, "value", piece));
+              return { at };
+            },
+          }
+        : undefined),
+  });
 
   return (
     <div
       {...sortable.item}
+      {...clip.place}
       data-row=""
       // Where its buttons are always there, what a rule does is said beside them, not beneath
       className={`group/row relative ${what === "rule" || what === "force" ? "pointer-coarse:@2xl:[&_dl]:pr-18" : what === "override" ? "[--menu:2.75rem]" : ""}`}
@@ -177,6 +212,7 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
                 else if (copy.key) openName([...listAt, index + 1]);
               },
             },
+            ...clip.actions,
             ...copyTo,
             ...(["rule", "override", "assertion"].includes(what)
               ? getPromotableActions(item, field.definition.set, (change) =>
@@ -186,13 +222,7 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
             {
               label: "Delete",
               tone: "danger",
-              run: () => {
-                goOnNearby();
-                list.update((now) => {
-                  const left = (now as unknown[]).filter((_, position) => position !== index);
-                  return left.length > 0 || staysEmpty(at) ? left : undefined;
-                });
-              },
+              run: remove,
             },
           ]}
         />
@@ -202,15 +232,16 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
 }
 
 /**
- * Before the row whose menu has the keyboard is gone: the one that takes its place has it next, or
+ * Before the row that has the keyboard is gone: the one that takes its place has it next, or
  * the one before it, or else what adds another
  */
 function goOnNearby() {
   if (getLastKey() === undefined) return;
   const row = document.activeElement?.closest("[data-row]");
-  const list = row?.parentElement;
+  if (!row) return;
+  const list = row.parentElement;
   const getRows = () => [...(list?.children || [])].filter((each) => each.matches("[data-row]"));
-  const index = getRows().indexOf(row!);
+  const index = getRows().indexOf(row);
   // Once the page is without it, which no frame has to be drawn for
   setTimeout(() => {
     const rows = list?.isConnected ? getRows() : [];
@@ -325,6 +356,16 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
   const isVariable = what === "variable";
   const disabled = useField(["disabledVariationValue"]);
   const isWhenDisabled = !isVariable && String(disabled.value) === name;
+  const takeRows = useTake(at.slice(0, -1), what);
+  const takeSettings = useTakeSettings(at);
+  const clip = useClip({
+    at,
+    label: isVariable ? `variable ${name}` : nameRows(what, [item]),
+    read: () => (isVariable ? { [name]: item } : [item]),
+    take: (piece) =>
+      takeRows(piece, isVariable ? undefined : Number(at[at.length - 1])) ??
+      (isVariable ? undefined : takeSettings(piece)),
+  });
 
   const menu = (
     <ActionMenu
@@ -378,6 +419,7 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
             }
           },
         },
+        ...clip.actions,
         {
           label: "Delete",
           detail: isVariable
@@ -397,7 +439,7 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
 
   const Row = isVariable ? VariableRow : VariationRow;
   return (
-    <Row at={at} field={field} name={name} menu={menu}>
+    <Row at={at} field={field} name={name} menu={menu} place={clip.place}>
       <NewContext.Provider value={field.added}>{props.children}</NewContext.Provider>
     </Row>
   );
@@ -408,13 +450,14 @@ interface NamedRowProps {
   field: Field<Value>;
   name: string;
   menu: React.ReactNode;
+  place: ReturnType<typeof useClip>["place"];
   children: React.ReactNode;
 }
 
 /** Shown from A to Z, so it has no place to be moved to */
-function VariableRow({ at, field, menu, children }: NamedRowProps) {
+function VariableRow({ at, field, menu, place, children }: NamedRowProps) {
   return (
-    <div data-row="" className="group/row relative [--menu:1.25rem]">
+    <div {...place} data-row="" className="group/row relative [--menu:1.25rem]">
       <VariableMarks at={at} field={field} className="!-left-3.5" />
       {children}
       <div className={`absolute right-2 top-3.5 flex ${OVER_ROW_CLASS}`}>{menu}</div>
@@ -423,7 +466,7 @@ function VariableRow({ at, field, menu, children }: NamedRowProps) {
 }
 
 /** In the order that the bar above has them, which who gets which goes by */
-function VariationRow({ at, field, name, menu, children }: NamedRowProps) {
+function VariationRow({ at, field, name, menu, place, children }: NamedRowProps) {
   const list = useField<Value[]>(at.slice(0, -1));
   const sortable = useSortable({
     label: name,
@@ -433,6 +476,7 @@ function VariationRow({ at, field, name, menu, children }: NamedRowProps) {
   return (
     <div
       {...sortable.item}
+      {...place}
       data-row=""
       // Beside the share at its end where that is all there is room for, or no pointer to bring it
       className="group/row relative pointer-coarse:pr-9 @max-xl:pr-7"
@@ -474,9 +518,22 @@ export function AddControl(props: Places["add"]) {
     { variation: AddVariation, variable: AddVariable, assertion: AddAssertion }[what as string] ??
     AddEntry;
   const { names, putBack } = useEmptied(props);
-  if (names.length === 0) return <Add {...props} />;
+  const { place } = useClip({
+    at: props.at,
+    label: "",
+    take: useTake(props.at, what),
+    isList: true,
+  });
+  if (names.length === 0) {
+    return (
+      <div {...place} className="contents">
+        <Add {...props} />
+      </div>
+    );
+  }
   return (
     <div
+      {...place}
       className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${props.first ? "justify-center" : ""}`}
     >
       <Add {...props} />

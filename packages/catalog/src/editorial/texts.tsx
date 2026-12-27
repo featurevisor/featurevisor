@@ -3,9 +3,9 @@ import * as React from "react";
 import type { Path, Places } from "../editable";
 import { ChangeMark, NewContext, type Marked } from "./marks";
 import { AddButton, Hint, Problems, TypedText, WITH_ROW_CLASS } from "./parts";
+import { getNames, NAMED_BY } from "./names";
 import { renameNamed } from "./references";
 import { drafts, openAt, useField, useOpened } from "./state";
-import { getAt, isObject } from "./values";
 
 const OPEN_CLASS = "-mx-1 rounded bg-surface px-1 ring-1 ring-accent";
 const CLOSED_CLASS =
@@ -173,16 +173,6 @@ export function NameInput(props: {
   );
 }
 
-/** The property an item of a list is named by, where it is not named by where it is */
-export const NAMED_BY: Partial<Record<Places["name"]["what"], string>> = {
-  rule: "key",
-  override: "key",
-  variableOverride: "key",
-  variation: "value",
-  mutation: "key",
-  issue: "key",
-};
-
 export function NameControl(props: Places["name"] & { children?: React.ReactNode }) {
   const { at, what, again } = props;
   const isInNew = React.useContext(NewContext);
@@ -234,28 +224,6 @@ export function NameControl(props: Places["name"] & { children?: React.ReactNode
       {props.children}
     </Rest>
   );
-}
-
-export function getNames(list: unknown, property?: string): string[] {
-  if (Array.isArray(list)) {
-    return list.map((item) => String(getAt(item, [property ?? "key"]) ?? ""));
-  }
-  return isObject(list) ? Object.keys(list) : [];
-}
-
-/** A name like the one wanted that none of the others has */
-export function getFreeName(wanted: string, taken: string[]) {
-  if (!taken.includes(wanted)) return wanted;
-  const stem = wanted.replace(/-?\d+$/, "");
-  if (!stem) {
-    // Rules that are only numbered go on being so
-    let next = Number(wanted);
-    while (taken.includes(String(next))) next++;
-    return String(next);
-  }
-  let count = 2;
-  while (taken.includes(`${stem}-${count}`)) count++;
-  return `${stem}-${count}`;
 }
 
 /** Adds one more, and has it named at once */

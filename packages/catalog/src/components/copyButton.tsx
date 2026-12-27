@@ -2,7 +2,8 @@ import * as React from "react";
 
 import { Icon } from "./icons";
 
-async function copyText(value: string) {
+/** Puts a text on the clipboard, with whatever way the browser has for it */
+export async function copyText(value: string) {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(value);

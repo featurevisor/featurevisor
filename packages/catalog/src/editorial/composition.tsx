@@ -6,7 +6,8 @@ import type { CatalogIndex } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { ADD_CLASS, EditArea, INLINE_BUTTON_CLASS, Picker, type Option } from "./parts";
 import { useField, useOpened, useShown } from "./state";
-import { getFreeName, NameInput } from "./texts";
+import { getFreeName } from "./names";
+import { NameInput } from "./texts";
 import { omit } from "./values";
 import { RemoveButton } from "./valueInputs";
 

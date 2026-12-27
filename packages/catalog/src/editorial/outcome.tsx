@@ -9,7 +9,8 @@ import { parsePercentage } from "./rollout";
 import { Grip, useSortable } from "./sortable";
 import { pairItems } from "./merge";
 import { useField, useReached, useRead, type Field } from "./state";
-import { getNames, NameControl } from "./texts";
+import { getNames } from "./names";
+import { NameControl } from "./texts";
 import { isObject, type Value } from "./values";
 import { moveEnd, round, setWeight, sum } from "./weights";
 

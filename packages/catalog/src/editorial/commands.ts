@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import type { Command } from "../components/search";
+import { isMac } from "../platform";
 import { getCreateCommands } from "./create";
 import { isKey } from "./wanted";
 
@@ -33,4 +34,17 @@ export function getCommands(setKey?: string, missing?: string): Command[] {
   if (!isKey(key)) return [];
   const group = `Nothing is called “${key}” yet`;
   return getCreateCommands(setKey, key).map((command) => ({ ...command, group }));
+}
+
+/** What the keys do that only editing has */
+export function getShortcuts() {
+  const [command, shift] = isMac() ? ["⌘", "⇧"] : ["Ctrl", "Shift"];
+  return [
+    { label: "Copy", keys: [command, "C"] },
+    { label: "Undo", keys: [command, "Z"] },
+    { label: "Cut", keys: [command, "X"] },
+    { label: "Redo", keys: [command, shift, "Z"] },
+    { label: "Paste", keys: [command, "V"] },
+    { label: "Save", keys: [command, "S"] },
+  ];
 }

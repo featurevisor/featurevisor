@@ -7,7 +7,7 @@ import { usePresence } from "../components/presence";
 import { isLeaving } from "../components/tabOrder";
 import { BUTTON_CLASS, Message, SEARCH_INPUT } from "../components/ui";
 import { getLastKey } from "../platform";
-import { EditIcon } from "./icons";
+import { EditIcon, type EditIconName } from "./icons";
 import { ChangeMark, type Marked } from "./marks";
 import type { Field } from "./state";
 
@@ -202,6 +202,8 @@ export interface Action {
   icon?: React.ReactNode;
   tone?: "danger";
   disabled?: boolean;
+  /** The keys that do the same to what is pointed at */
+  keys?: string;
   run?: () => void;
   /** More to choose from, which take the menu's place */
   actions?: Action[];
@@ -331,6 +333,11 @@ export function ActionMenu(props: {
                     </span>
                   )}
                 </span>
+                {action.keys && (
+                  <kbd className="self-start pl-3 font-sans text-xs text-faint pointer-coarse:hidden">
+                    {action.keys}
+                  </kbd>
+                )}
                 {action.actions && <Icon name="chevronRight" className="h-3.5 w-3.5 text-faint" />}
               </button>
             </React.Fragment>
@@ -378,6 +385,8 @@ export interface Option {
   /** What tells it from others alike, such as a type or a description */
   detail?: string;
   kind?: Kind;
+  /** Something to do, said in words rather than by a name */
+  icon?: EditIconName;
   /** Says how to choose rather than being a choice, so the list stays open after it */
   isMode?: boolean;
 }
@@ -398,6 +407,8 @@ export function OptionList(props: {
   empty?: string;
   /** Where several can be chosen, Enter once more, which would only take back the last one */
   onDone?: () => void;
+  /** Whether a text that is pasted was more than something to look for, and is done with */
+  onPaste?: (text: string) => boolean;
 }) {
   const id = React.useId();
   const [typed, setTyped] = React.useState("");
@@ -465,6 +476,9 @@ export function OptionList(props: {
             setTyped(event.target.value);
             setPosition(0);
           }}
+          onPaste={(event) => {
+            if (props.onPaste?.(event.clipboardData.getData("text/plain"))) event.preventDefault();
+          }}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
@@ -498,8 +512,11 @@ export function OptionList(props: {
           return (
             <div key={option.value} aria-selected={isChosen} {...optionProps(index)}>
               {option.kind && <KindIcon kind={option.kind} className="h-3.5 w-3.5 text-faint" />}
+              {option.icon && <EditIcon name={option.icon} className="h-3.5 w-3.5 text-faint" />}
               {/* What it says of itself gives way to its name, down to nothing */}
-              <span className="max-w-full shrink-0 truncate font-mono text-xs leading-5">
+              <span
+                className={`max-w-full shrink-0 truncate leading-5 ${option.icon ? "" : "font-mono text-xs"}`}
+              >
                 {option.label ?? option.value}
               </span>
               {option.detail && (
@@ -563,6 +580,11 @@ export function Picker(
             const isMode = list.options.some((option) => option.isMode && option.value === value);
             if (!several && !isMode) floating.layer.onClose(true);
             onChoose(value);
+          }}
+          onPaste={(text) => {
+            const isTaken = Boolean(list.onPaste?.(text));
+            if (isTaken) floating.layer.onClose(true);
+            return isTaken;
           }}
           onDone={several ? () => floating.layer.onClose(true) : undefined}
         />

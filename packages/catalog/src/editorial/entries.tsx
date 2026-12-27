@@ -7,6 +7,7 @@ import { BUTTON_CLASS } from "../components/ui";
 import { useConditionView } from "../conditionView";
 import type { Listed, Path, Places } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
+import { usePasting, useTake } from "./clipboard";
 import {
   getAudiences,
   getSubjects,
@@ -20,7 +21,7 @@ import { getSetting } from "./ownSettings";
 import { ADD_CLASS, ICON_BUTTON_CLASS, Picker, WITH_ROW_CLASS, type Option } from "./parts";
 import { getFirstValue, type Schema } from "./schemas";
 import { openAt, openNext, useConfig, useField, useRead, useReader, useShown } from "./state";
-import { getFreeName, getNames } from "./texts";
+import { getFreeName, getNames } from "./names";
 import { isObject, type Value } from "./values";
 import { isKey, openCreate } from "./wanted";
 
@@ -119,13 +120,16 @@ export function AddEntry(props: Places["add"] & { beside?: string }) {
     ...(isOfSchema ? getSubjects(index, inputs) : getAudiences(index)),
   ];
 
+  const pasting = usePasting(useTake(at, what));
+
   return (
     <div className={first || beside ? "flex" : "-ml-1.5"}>
       <Picker
         label={beside ?? (isOfSchema ? "What does it depend on?" : "Who is it for?")}
         tip={beside && "Give some of them another"}
         align={beside ? "right" : undefined}
-        options={options}
+        options={[...pasting.options, ...options]}
+        onPaste={pasting.onPaste}
         create={(typed) =>
           isExpression(typed)
             ? `For ${typed}`
@@ -137,6 +141,7 @@ export function AddEntry(props: Places["add"] & { beside?: string }) {
           beside ? `${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}` : first ? BUTTON_CLASS : ADD_CLASS
         }
         onChoose={(chosen) => {
+          if (pasting.choose(chosen)) return;
           const isNew = !isExpression(chosen) && !options.some(({ value }) => value === chosen);
           const subject = isNew ? `segment:${chosen}` : chosen;
           const settings = {

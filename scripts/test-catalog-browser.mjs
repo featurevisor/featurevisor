@@ -649,7 +649,7 @@ async function runCase({ base, hash, sets, environments }, index) {
     );
     await click("button[aria-label=" + json("Copy " + featureKey) + "]");
     await waitFor("document.body.innerText.includes(" + json("Copied " + featureKey) + ")");
-    assert.equal(await evaluate("window.__copiedCatalogKey"), featureKey);
+    assert.equal(await evaluate("window.__copied"), featureKey);
 
     await clickText("main a", "Tests");
     await waitFor(at(entity + "/tests"));
@@ -3099,6 +3099,43 @@ async function runEditorial() {
     await waitFor("!" + save);
     assert.equal(read("features", "checkout.yml"), written);
 
+    // What has the keyboard or the pointer is copied as its file has it, and pasted after another
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+    const more = "document.querySelector('[data-clip] " + named("More for this rule") + "')";
+    await waitFor("Boolean(" + more + ")");
+    const command = "[/Mac/.test(navigator.platform) ? 'metaKey' : 'ctrlKey']: true";
+    await evaluate(
+      more +
+        ".focus({ focusVisible: true }); " +
+        more +
+        ".dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true, " +
+        command +
+        " }))",
+    );
+    await waitFor("window.__copied");
+    const copied = await evaluate("window.__copied");
+    assert.match(copied, /^- key: everyone\n {2}conditions: "\*"\n {2}percentage: 10\n$/);
+    const paste = (text) =>
+      evaluate(
+        "(() => { const clipboardData = new DataTransfer(); clipboardData.setData('text/plain', " +
+          json(text) +
+          "); document.activeElement.dispatchEvent(new ClipboardEvent('paste'," +
+          " { clipboardData, bubbles: true, cancelable: true })); })()",
+      );
+    await paste(copied.replace('"*"', "{ attribute: country, operator: equals, value: nl }"));
+    await waitFor(save);
+    // It has a name of its own, and is asked before the one that everyone matches
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved features/checkout.yml"));
+    const pasted = read("features", "checkout.yml");
+    assert.match(pasted, /key: everyone-2\n[^]*key: everyone\n/);
+    // Where there is no place for it, it says where there is one
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
+    await waitFor("Boolean(document.querySelector('" + named("Edit description") + "'))");
+    await paste(copied);
+    await waitFor(has("A rule goes on a feature’s Rules tab"));
+    writeFileSync(file("features", "checkout.yml"), written);
+
     // A query that was typed can be kept, and is then typed over like anything else
     await cdp.send("Page.navigate", { url: origin + "/query" });
     await clickText("button", "Save query");
@@ -3198,7 +3235,7 @@ async function main() {
     // Capture the browser API boundary without touching the user's operating system clipboard.
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
       source:
-        "Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.__copiedCatalogKey = value; } } });" +
+        "Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.__copied = value; } } });" +
         "window.__errors = []; addEventListener('error', ({ message }) => window.__errors.push(message));",
     });
     let count = 0;

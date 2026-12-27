@@ -1,5 +1,6 @@
 import { getGiven, getSettings, type Change, type Setting } from "../components/changes";
 import { readKey } from "../components/mutationPath";
+import type { Path } from "../editable";
 import { asChanges } from "./asChanges";
 import { getRoot } from "./references";
 import { isObject, omit, type Value } from "./values";
@@ -19,6 +20,9 @@ const toEntries = (name: string, changes: Change[]): Setting["entries"] =>
   changes.map(([path, value]) => ({ key: toKey(name, path), path, value }));
 
 const NOTHING: Said = { entries: [], overrides: [] };
+
+/** Everyone a force entry matches gets the same, so none of them can have another value */
+export const canHaveOverrides = ([list]: Path) => list !== "force";
 
 /** All that a row says of a variable, which may be nothing */
 export const getSetting = (feature: unknown, row: unknown, name: string): Setting =>
