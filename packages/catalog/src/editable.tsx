@@ -75,8 +75,9 @@ export interface Places {
   conditions: { at: Path; everyone?: boolean; label?: string };
   /** A rule's share of the users it matches */
   percentage: { at: Path; size?: "sm" | "md"; name?: string };
-  /** What a rule or a force entry gives, by the place of that rule or entry */
+  /** Whether a force entry gives the feature, by the place of that entry */
   enabled: { at: Path };
+  /** The one variation a rule or a force entry gives, by the place of that rule or entry */
   variation: { at: Path };
   /**
    * How variations split people: a feature's own, or those of a rule. A `bare` one is the bar alone,

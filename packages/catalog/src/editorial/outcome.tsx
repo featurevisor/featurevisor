@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { AllocationBar, ShareBar } from "../components/variations";
+import { AllocationBar, orderVariations, ShareBar } from "../components/variations";
 import type { Path, Places } from "../editable";
 import { moveItem } from "./arrange";
 import { ChangeMark, type Marked } from "./marks";
@@ -13,13 +13,11 @@ import { getNames, NameControl } from "./texts";
 import { isObject, type Value } from "./values";
 import { moveEnd, round, setWeight, sum } from "./weights";
 
-/** Whether those a rule matches get the feature, which they do unless it says otherwise */
+/** Whether those a force entry matches get the feature. For a rule that is up to its rollout. */
 export function EnabledControl({ at, children }: Places["enabled"] & React.PropsWithChildren) {
   const field = useField<boolean>([...at, "enabled"]);
   const ref = useReached<HTMLSpanElement>([...at, "enabled"], () => "button[role=switch]");
   const isOn = field.value !== false;
-  // Rules enable whoever they match, and one that says so all the same is from before
-  if (at[0] !== "force" && field.value === undefined) return children;
   return (
     <span ref={ref} className="relative">
       <ChangeMark field={field} was={field.original === false ? "false" : "true"} />
@@ -28,8 +26,8 @@ export function EnabledControl({ at, children }: Places["enabled"] & React.Props
         role="switch"
         aria-checked={isOn}
         aria-label="Enabled"
-        data-tip={at[0] === "force" ? `Change to ${!isOn}` : "Leave it out, as rules do"}
-        onClick={() => field.set(at[0] === "force" ? !isOn : undefined)}
+        data-tip={`Change to ${!isOn}`}
+        onClick={() => field.set(!isOn)}
         className={INLINE_BUTTON_CLASS}
       >
         {children}
@@ -68,8 +66,11 @@ interface Share {
 
 const isMap = (value: unknown): value is Record<string, number> => isObject(value);
 
-/** A feature's own variations have their weights, and a rule has a weight for each by its name */
-function readShares(value: unknown): Share[] {
+/**
+ * A feature's own variations have their weights, and a rule has a weight for each by its name, here
+ * in the order of the feature's, `names`.
+ */
+function readShares(value: unknown, names: string[] = []): Share[] {
   if (Array.isArray(value)) {
     return (value as Value[]).map((each) => ({
       name: String(each.value),
@@ -77,9 +78,10 @@ function readShares(value: unknown): Share[] {
     }));
   }
   return isMap(value)
-    ? Object.keys(value)
-        .sort((left, right) => left.localeCompare(right))
-        .map((name) => ({ name, weight: Number(value[name]) || 0 }))
+    ? orderVariations(Object.keys(value), names).map((name) => ({
+        name,
+        weight: Number(value[name]) || 0,
+      }))
     : [];
 }
 
@@ -102,7 +104,9 @@ function writeShares(value: unknown, shares: Share[]): unknown {
 /** How variations split people, always all of them: what one gets more of, others have less of */
 export function useShares(at: Path) {
   const field = useField(at);
-  const shares = readShares(field.value);
+  const names = getNames(useRead()(["variations"]), "value");
+  const shares = readShares(field.value, names);
+  const was = readShares(field.original, names);
   const weights = shares.map(({ weight }) => weight);
   const set = (next: number[]) =>
     field.update(
@@ -113,10 +117,10 @@ export function useShares(at: Path) {
         ),
       "weights",
     );
-  return { field, shares, weights, set };
+  return { field, shares, was, weights, set };
 }
 
-type Shares = Omit<ReturnType<typeof useShares>, "field">;
+type Shares = Omit<ReturnType<typeof useShares>, "field" | "was">;
 
 function ShareText({ shares, weights, set, index }: Shares & { index: number }) {
   const { name, weight } = shares[index];
@@ -149,8 +153,7 @@ export function WeightControl({ at }: Places["weight"] & React.PropsWithChildren
 /** Shares are typed below the bar, or their ends dragged along it */
 export function WeightsControl({ at, bare }: Places["weights"] & React.PropsWithChildren) {
   const all = useShares(at);
-  const { field, shares, weights } = all;
-  const was = readShares(field.original);
+  const { field, shares, was, weights } = all;
   const total = sum(weights);
   // A feature's own have names to change, and an order, which who gets which goes by
   const isOwn = Array.isArray(field.value);

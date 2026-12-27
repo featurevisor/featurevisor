@@ -848,7 +848,7 @@ export function AllocationBar(props: {
           const content = (
             <>
               <span
-                className={`h-2 w-2 rounded-sm ${
+                className={`h-2 w-2 shrink-0 rounded-sm ${
                   item.muted ? "bg-slate-300" : variationColor(index)
                 }`}
               />
@@ -875,96 +875,118 @@ function OutcomeLabel(props: { children: React.ReactNode }) {
   return <div className="caption mb-1">{props.children}</div>;
 }
 
-/** What a matching rule or force entry does: enabled state, variation and variation weights */
-export function RuleOutcome(props: {
+/** What a force entry gives those it matches, besides variables */
+export function ForceOutcome(props: {
   row: Record<string, unknown>;
   at: Path;
   className?: string;
-  /**
-   * Rules only. A matching rule enables the feature unless it says otherwise, and takes its
-   * variation from the rule, then the rule's weights, then these feature variations.
-   */
-  ruleDefaults?: { variations?: Array<{ value?: unknown; weight?: unknown }> };
 }) {
   const { row } = props;
-  const weights = sortedRecordEntries(row.variationWeights as Record<string, unknown> | undefined);
-  const hasVariation = row.variation !== undefined;
   const hasEnabled = typeof row.enabled === "boolean";
-  const isRule = Boolean(props.ruleDefaults);
-  const disabled = row.enabled === false;
-  // A rule that names no variation falls back to the feature's own weights.
-  const featureWeights =
-    isRule && !disabled && !hasVariation && !weights.length
-      ? (props.ruleDefaults?.variations || []).map(
-          (variation) => [String(variation.value), variation.weight] as [string, unknown],
-        )
-      : [];
-
-  if (!isRule && !hasEnabled && !hasVariation && !weights.length) {
-    return null;
-  }
+  const hasVariation = row.variation !== undefined;
+  if (!hasEnabled && !hasVariation) return null;
 
   return (
     <div className={`space-y-1.5 ${props.className || ""}`}>
       <h3 className="caption @2xl:sr-only">Outcome</h3>
-      <div className="space-y-4">
-        {(hasEnabled || hasVariation || isRule) && (
-          <dl className="grid grid-cols-[3.75rem_minmax(0,1fr)] gap-x-3 text-ui leading-6">
-            {(hasEnabled || isRule) && (
-              <>
-                <dt className="text-faint">Enabled</dt>
-                <dd className="flex flex-wrap items-baseline gap-x-2 font-mono text-text">
-                  <Editable kind="enabled" at={props.at}>
-                    <span className={disabled ? "text-muted" : "text-success"}>
-                      {disabled ? "false" : "true"}
-                    </span>
-                  </Editable>
-                  {!hasEnabled && (
-                    <span className="whitespace-nowrap font-sans text-xs text-faint">
-                      by default
-                    </span>
-                  )}
-                </dd>
-              </>
-            )}
-            {hasVariation && (
-              <>
-                <dt className="text-faint">Variation</dt>
-                <dd className="font-mono text-text [overflow-wrap:anywhere]">
-                  <Editable kind="variation" at={props.at}>
-                    {String(row.variation)}
-                  </Editable>
-                </dd>
-              </>
-            )}
-          </dl>
+      <dl className="grid grid-cols-[3.75rem_minmax(0,1fr)] gap-x-3 text-ui leading-6">
+        {hasEnabled && (
+          <>
+            <dt className="text-faint">Enabled</dt>
+            <dd className="font-mono">
+              <Editable kind="enabled" at={props.at}>
+                <span className={row.enabled ? "text-success" : "text-muted"}>
+                  {String(row.enabled)}
+                </span>
+              </Editable>
+            </dd>
+          </>
         )}
-        {featureWeights.length > 0 && (
-          <div>
-            <OutcomeLabel>Variation weights, from the feature</OutcomeLabel>
-            <AllocationBar
-              items={featureWeights.map(([variation, weight]) => ({
-                label: <span className="font-mono text-xs">{variation}</span>,
-                weight: Number(weight) || 0,
-              }))}
-            />
-          </div>
+        {hasVariation && (
+          <>
+            <dt className="text-faint">Variation</dt>
+            <dd className="font-mono text-text [overflow-wrap:anywhere]">
+              <Editable kind="variation" at={props.at}>
+                {String(row.variation)}
+              </Editable>
+            </dd>
+          </>
         )}
-        {weights.length > 0 && (
-          <div>
-            <OutcomeLabel>Variation weights</OutcomeLabel>
-            <Editable kind="weights" at={[...props.at, "variationWeights"]}>
+      </dl>
+    </div>
+  );
+}
+
+/**
+ * Which variation those get that a rule gives the feature to: one for all of them, a split of its
+ * own, or else the feature's. How many get it at all is up to its rollout, and nothing else.
+ */
+export function RuleVariation(props: {
+  row: Record<string, unknown>;
+  at: Path;
+  /** Those of the feature */
+  variations: Array<{ value?: unknown; weight?: unknown }>;
+  className?: string;
+}) {
+  const { row, at } = props;
+  const names = props.variations.map(({ value }) => String(value));
+  const own = row.variationWeights as Record<string, unknown> | undefined;
+  const place = names.indexOf(String(row.variation));
+  const toItem = (name: string, weight: unknown) => ({
+    label: <span className="font-mono text-xs">{name}</span>,
+    weight: Number(weight) || 0,
+  });
+
+  return (
+    <div className={`space-y-1.5 ${props.className || ""}`}>
+      <h3 className="caption @2xl:sr-only">Variation</h3>
+      {row.variation !== undefined ? (
+        <div className="flex text-ui leading-6">
+          <Editable kind="variation" at={at}>
+            <span className="flex min-w-0 gap-2">
+              {place !== -1 && (
+                <span
+                  aria-hidden="true"
+                  className={`mt-2 h-2 w-2 shrink-0 rounded-sm ${variationColor(place)}`}
+                />
+              )}
+              <span className="min-w-0 text-left font-mono text-text [overflow-wrap:anywhere]">
+                {String(row.variation)}
+              </span>
+            </span>
+          </Editable>
+        </div>
+      ) : (
+        // The bar is on one line with the rollout beside it
+        <div className="space-y-1.5 @2xl:pt-1.5">
+          {own ? (
+            <Editable kind="weights" at={[...at, "variationWeights"]}>
               <AllocationBar
-                items={weights.map(([variation, weight]) => ({
-                  label: <span className="font-mono text-xs">{variation}</span>,
-                  weight: Number(weight) || 0,
-                }))}
+                items={orderVariations(Object.keys(own), names).map((name) =>
+                  toItem(name, own[name]),
+                )}
               />
             </Editable>
-          </div>
-        )}
-      </div>
+          ) : (
+            <AllocationBar
+              items={props.variations.map(({ weight }, index) => toItem(names[index], weight))}
+            />
+          )}
+          <p className="text-xs text-faint">
+            {own ? "Weights of its own" : "From the feature’s weights"}
+          </p>
+        </div>
+      )}
     </div>
+  );
+}
+
+/** Names in the order the feature has its variations, as their place is what gives them a colour */
+export function orderVariations(names: string[], variations: string[]) {
+  const placeOf = (name: string) =>
+    variations.includes(name) ? variations.indexOf(name) : variations.length;
+  return [...names].sort(
+    (left, right) => placeOf(left) - placeOf(right) || left.localeCompare(right),
   );
 }
 

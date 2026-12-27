@@ -712,23 +712,43 @@ describe("Catalog entity surfaces", () => {
       expect(variationOnly).toContain("The feature is disabled for everyone.");
     });
 
-    it("shows every rule's outcome, including what it inherits", () => {
+    it("says which variation every rule gives, including what comes from the feature", () => {
       const html = renderRules({
         variations: [
-          { value: "control", weight: 10 },
           { value: "treatment", weight: 90 },
+          { value: "control", weight: 10 },
         ],
         rules: [
-          { key: "qa", conditions: "qa", percentage: 100, variation: "treatment" },
+          { key: "qa", conditions: "qa", percentage: 100, variation: "control" },
+          {
+            key: "nl",
+            conditions: "nl",
+            percentage: 100,
+            variationWeights: { control: 30, treatment: 70 },
+          },
           { key: "everyone", conditions: "*", percentage: 50 },
-          { key: "off", conditions: "legacy", percentage: 100, enabled: false },
         ],
       });
-      // Every rule gets an outcome, not only those that set something, below the column's heading.
-      expect(html.match(/>Outcome</g)).toHaveLength(4);
-      expect(html.match(/by default/g)).toHaveLength(2);
-      // Only the rule that names no variation and stays enabled falls back to the feature.
-      expect(html.match(/Variation weights, from the feature/g)).toHaveLength(1);
+      // The column's heading, and one in every rule for where there are no columns
+      expect(html.match(/>Variation</g)).toHaveLength(4);
+      expect(html.match(/Weights of its own/g)).toHaveLength(1);
+      expect(html.match(/From the feature’s weights/g)).toHaveLength(1);
+      // Each has the colour that it has everywhere else, which goes by the feature's order
+      const controls = html.match(/bg-[\w-]+(?="><\/span><span[^>]*>(<span[^>]*>)?control<)/g);
+      expect(new Set(controls).size).toBe(1);
+      expect(controls).toHaveLength(3);
+    });
+
+    it("has no more than the rollout for a rule without variations", () => {
+      const html = renderRules({
+        rules: [
+          { key: "qa", conditions: "qa", percentage: 100 },
+          { key: "everyone", conditions: "*", percentage: 50 },
+        ],
+      });
+      expect(html).toContain(">Rollout<");
+      for (const other of ["Outcome", "Enabled", "Variation"])
+        expect(html).not.toContain(`>${other}<`);
     });
 
     it("compares environments with positions and weights as percentages", () => {

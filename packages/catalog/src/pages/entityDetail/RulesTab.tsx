@@ -11,7 +11,7 @@ import {
 } from "../../components/ui";
 import { ConditionTree, RootConditionsBox, SharedConditionView } from "../../components/trees";
 import { ValueParts } from "../../components/value";
-import { RuleOutcome, RuleValues } from "../../components/variations";
+import { ForceOutcome, RuleValues, RuleVariation } from "../../components/variations";
 import { parseEntityConditions, type ConditionNode } from "../../components/conditionExpression";
 import {
   RulePermalink,
@@ -293,10 +293,16 @@ function RuleList(props: {
   setKey?: string;
 }) {
   const what = props.isRules ? "rule" : "force";
-  const hasRollout = props.rows.some((row) => typeof row.percentage === "number");
-  const columns = hasRollout
-    ? "@2xl:grid-cols-[minmax(7.5rem,1.1fr)_minmax(0,2fr)_minmax(9.5rem,0.9fr)_minmax(0,1.6fr)]"
-    : "@2xl:grid-cols-[minmax(7.5rem,1fr)_minmax(0,2fr)_minmax(0,1.8fr)]";
+  const variations = props.featureVariations || [];
+  // Without any, a rule says who gets the feature and how many of them, and that is all
+  const hasVariations =
+    props.isRules &&
+    (variations.length > 0 || props.rows.some((row) => row.variation || row.variationWeights));
+  const columns = !props.isRules
+    ? "@2xl:grid-cols-[minmax(7.5rem,1fr)_minmax(0,2fr)_minmax(0,1.8fr)]"
+    : hasVariations
+      ? "@2xl:grid-cols-[minmax(7.5rem,1.1fr)_minmax(0,2fr)_minmax(9.5rem,0.9fr)_minmax(0,1.9fr)]"
+      : "@2xl:grid-cols-[minmax(7.5rem,1.1fr)_minmax(0,3.2fr)_minmax(12.5rem,1.3fr)]";
 
   return (
     <SharedConditionView.Provider value>
@@ -306,8 +312,8 @@ function RuleList(props: {
           labels={[
             props.isRules ? "Rule" : "Entry",
             "Conditions",
-            ...(hasRollout ? ["Rollout"] : []),
-            "Outcome",
+            ...(props.isRules ? ["Rollout"] : ["Outcome"]),
+            ...(hasVariations ? ["Variation"] : []),
           ]}
         />
         <div className="divide-y divide-border">
@@ -363,7 +369,7 @@ function RuleList(props: {
                     </Editable>
                   </div>
 
-                  {hasRollout && (
+                  {props.isRules ? (
                     <div className="min-w-0 max-w-sm space-y-1.5">
                       <h3 className="caption @2xl:sr-only">Rollout</h3>
                       {typeof row.percentage === "number" && (
@@ -372,16 +378,19 @@ function RuleList(props: {
                         </Editable>
                       )}
                     </div>
+                  ) : (
+                    <ForceOutcome row={row} at={at} className="min-w-0" />
                   )}
 
-                  <RuleOutcome
-                    row={row}
-                    at={at}
-                    className="min-w-0"
-                    ruleDefaults={
-                      props.isRules ? { variations: props.featureVariations } : undefined
-                    }
-                  />
+                  {hasVariations && (
+                    <RuleVariation
+                      row={row}
+                      at={at}
+                      variations={variations}
+                      // Its bar ends before what a row offers in its corner while editing
+                      className="min-w-0 @2xl:pr-11"
+                    />
+                  )}
 
                   {/* Values can run long, so they take the width beside the rule's name */}
                   <RuleValues
