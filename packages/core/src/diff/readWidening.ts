@@ -2,7 +2,7 @@ import { READ_KEYWORDS } from "@featurevisor/schemas/internal";
 
 import { resolveForEnvironment, type InheritConfig } from "../builder/environments";
 import { compileConditionPath } from "../datasource/conditions";
-import { visitConditionLocations } from "../datasource/conditionLocations";
+import { visitConditionLocations } from "@featurevisor/expressions";
 import { hasOwn, isSchemaNode, type SchemaNode } from "../schemaNodes";
 import { forEachSchemaRead } from "../schemaReads";
 import { label, show } from "./schemaWidening";

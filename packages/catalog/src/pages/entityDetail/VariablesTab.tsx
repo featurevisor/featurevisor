@@ -12,6 +12,7 @@ import {
 } from "../../components/variations";
 import { ReferenceChips, getFeatureReaders } from "../../components/dependencies";
 import { getEnvironmentMap, slugifyFragment, useEntityDetail } from "./shared";
+import { Editable } from "../../editable";
 
 /**
  * Every place in a feature that sets each variable: variations, rules and force entries, in
@@ -87,6 +88,7 @@ export function FeatureVariablesTab() {
       <EmptyState
         title="No variables"
         description="A feature’s variables are values that change with it, such as a label or a limit, without a new release of the application."
+        action={<Editable kind="add" at={["variablesSchema"]} what="variable" first />}
       />
     );
   }
@@ -97,11 +99,14 @@ export function FeatureVariablesTab() {
   }
 
   return (
-    <FeatureVariablesList
-      variablesSchema={variablesSchema}
-      setKey={setKey}
-      setBy={getVariableSetters(entity, getBasePath(setKey), detail.key)}
-      readBy={readBy}
-    />
+    <div className="space-y-3">
+      <FeatureVariablesList
+        variablesSchema={variablesSchema}
+        setKey={setKey}
+        setBy={getVariableSetters(entity, getBasePath(setKey), detail.key)}
+        readBy={readBy}
+      />
+      <Editable kind="add" at={["variablesSchema"]} what="variable" />
+    </div>
   );
 }

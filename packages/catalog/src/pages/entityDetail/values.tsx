@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 
+import { Editable } from "../../editable";
 import { CompactValue, fitsCell } from "../../components/compactValue";
 import { EntityKey, OverviewSection } from "../../components/ui";
 import { VariableValueView } from "../../components/variables";
@@ -144,7 +145,9 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
                       name={<span className="font-sans text-faint">Default</span>}
                       who={rows.length === 0 ? "Everyone" : "Everyone else"}
                     >
-                      <CompactValue value={definition.defaultValue} />
+                      <Editable kind="value" at={["defaultValue"]} label="default value" cell>
+                        <CompactValue value={definition.defaultValue} />
+                      </Editable>
                     </Row>
                   )}
                 </ol>
@@ -168,7 +171,9 @@ export function DefaultValue(props: { detail: EntityDetail }) {
 
   return isShown ? null : (
     <OverviewSection title="Default value">
-      <VariableValueView value={defaultValue} />
+      <Editable kind="value" at={["defaultValue"]} label="default value">
+        <VariableValueView value={defaultValue} />
+      </Editable>
     </OverviewSection>
   );
 }

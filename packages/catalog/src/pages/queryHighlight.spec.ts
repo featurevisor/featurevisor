@@ -1,6 +1,7 @@
 import { parseFql } from "../query/fql";
 
-import { highlight, markErrors } from "./queryHighlight";
+import { markErrors } from "../components/codeEditor";
+import { highlight } from "./queryHighlight";
 
 const project = {
   environments: ["staging", "production"],

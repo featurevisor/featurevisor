@@ -3,6 +3,7 @@ import { prefetchEntityDetail } from "../api";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { useCatalog } from "../context/CatalogContext";
+import { Editable } from "../editable";
 import { TestReportSummary } from "../components/testReport";
 import {
   decodeRouteSegment,
@@ -1428,20 +1429,22 @@ export function ListPage() {
           )
         }
         actions={
-          QUERY_TYPES.has(type) &&
-          total > 0 && (
-            <Link
-              to={queryHref(
-                getBasePath(setKey && decodeRouteSegment(setKey)),
-                searchToFql(type as QuerySubject, query),
-              )}
-              className={BUTTON_CLASS}
-              data-tip="This list as an FQL report, its search written as conditions"
-            >
-              <KindIcon kind="query" className="h-3.5 w-3.5 text-faint" />
-              Open in Query
-            </Link>
-          )
+          <div className="flex flex-wrap items-center gap-2 empty:hidden">
+            {QUERY_TYPES.has(type) && total > 0 && (
+              <Link
+                to={queryHref(
+                  getBasePath(setKey && decodeRouteSegment(setKey)),
+                  searchToFql(type as QuerySubject, query),
+                )}
+                className={BUTTON_CLASS}
+                data-tip="This list as an FQL report, its search written as conditions"
+              >
+                <KindIcon kind="query" className="h-3.5 w-3.5 text-faint" />
+                Open in Query
+              </Link>
+            )}
+            <Editable kind="create" type={type} setKey={setKey && decodeRouteSegment(setKey)} />
+          </div>
         }
       />
 

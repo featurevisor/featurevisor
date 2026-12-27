@@ -1,0 +1,434 @@
+import * as React from "react";
+import type { DescribedConfig, DescribeResult, InstructionIssue } from "@featurevisor/types";
+
+import { useOptionalCatalog, useRevision } from "../context/CatalogContext";
+import type { Editorial } from "../editable";
+import { ENVIRONMENT_FIELDS } from "../environmentSets";
+import type { CatalogEntityType, CatalogManifest, EntityDetail } from "../types";
+import { execute, idOf, type Definition } from "./client";
+import { createDrafts, type Drafts, type Entry } from "./drafts";
+import { fromPointer } from "./patch";
+import type { Read } from "./schemas";
+import {
+  changeAt,
+  equal,
+  expand,
+  getAt,
+  getCounterpart,
+  identityOf,
+  withOwnEntry,
+  type Path,
+  type Value,
+} from "./values";
+
+function getProject() {
+  return (
+    document
+      .querySelector('meta[name="featurevisor-catalog-editorial"]')
+      ?.getAttribute("content") || undefined
+  );
+}
+
+export const drafts: Drafts = createDrafts({ storage: window.localStorage, project: getProject() });
+
+/** The project's settings that say what a valid definition is, once they are here */
+const ConfigContext = React.createContext<DescribedConfig | undefined>(undefined);
+
+export function ConfigProvider(props: { children: React.ReactNode }) {
+  const revision = useRevision();
+  const [config, setConfig] = React.useState<DescribedConfig>();
+
+  React.useEffect(() => {
+    let active = true;
+    execute({ instructions: [{ op: "describe" }] })
+      .then(({ results }) => {
+        const result = results[0] as DescribeResult | undefined;
+        if (active && result) setConfig((now) => (equal(now, result.config) ? now : result.config));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [revision]);
+
+  return <ConfigContext.Provider value={config}>{props.children}</ConfigContext.Provider>;
+}
+
+export function useConfig() {
+  return React.useContext(ConfigContext);
+}
+
+export function useEntry(definition: Definition): Entry | undefined {
+  return React.useSyncExternalStore(drafts.subscribe, () => drafts.get(definition));
+}
+
+/** The same for several, in one list that stays the same one until something in it changes */
+function useEntries(definitions: Definition[]): Array<Entry | undefined> {
+  const last = React.useRef<Array<Entry | undefined>>([]);
+  return React.useSyncExternalStore(drafts.subscribe, () => {
+    const next = definitions.map((definition) => drafts.get(definition));
+    const isSame =
+      next.length === last.current.length &&
+      next.every((entry, index) => entry === last.current[index]);
+    if (!isSame) last.current = next;
+    return last.current;
+  });
+}
+
+export function useDrafted() {
+  return React.useSyncExternalStore(drafts.subscribe, drafts.getDrafted);
+}
+
+export function useNotice() {
+  return React.useSyncExternalStore(drafts.subscribe, drafts.getNotice);
+}
+
+export const valueOf = (entry: Entry | undefined) => entry?.draft?.value ?? entry?.file?.value;
+
+export function useWatched(definitions: Definition[]) {
+  const ids = JSON.stringify(definitions);
+  React.useEffect(() => {
+    const stops = (JSON.parse(ids) as Definition[]).map((each) => drafts.watch(each));
+    return () => stops.forEach((stop) => stop());
+  }, [ids]);
+  return useEntries(definitions);
+}
+
+/**
+ * Reads other definitions, such as the attribute a condition compares, with what is unsaved in
+ * them. Each is fetched once something asks for it, and is undefined until it is here.
+ */
+export function useReader(set: string | undefined): Read {
+  const [wanted, setWanted] = React.useState<Definition[]>([]);
+  const asked = React.useRef(new Map<string, Definition>());
+  useWatched(wanted);
+
+  React.useEffect(() => {
+    const more = [...asked.current.values()];
+    asked.current.clear();
+    if (more.length > 0) setWanted((now) => [...now, ...more]);
+  });
+
+  return (kind, key) => {
+    const definition = { kind, key, set };
+    const id = idOf(definition);
+    if (!wanted.some((each) => idOf(each) === id)) asked.current.set(id, definition);
+    return valueOf(drafts.get(definition));
+  };
+}
+
+/** The definition a page is about */
+export interface Shown {
+  detail: EntityDetail;
+  setKey?: string;
+}
+
+const ShownContext = React.createContext<Shown | undefined>(undefined);
+
+/**
+ * The files of the page that is open, for what is drawn around it, such as the bar that saves:
+ * those of the definition, and those of its specs where they are on the page as well
+ */
+const opened = new Map<object, Definition[]>();
+let current: Definition[] = [];
+
+function putOpened(owner: object, files: Definition[] | undefined) {
+  if (files) opened.set(owner, files);
+  else opened.delete(owner);
+  current = [...opened.values()].flat();
+  drafts.touch();
+}
+
+/**
+ * Around the page of a definition, so that everything on it knows what it is a part of, and around
+ * each spec on that page, which is a definition too
+ */
+export function ShownDefinition(props: Shown & { children?: React.ReactNode }) {
+  const { detail, setKey } = props;
+  const manifest = useOptionalCatalog()?.manifest;
+  const value = React.useMemo(() => ({ detail, setKey }), [detail, setKey]);
+  const files = JSON.stringify(getFiles(value, manifest));
+
+  React.useEffect(() => {
+    const owner = {};
+    putOpened(owner, JSON.parse(files));
+    return () => putOpened(owner, undefined);
+  }, [files]);
+
+  return <ShownContext.Provider value={value}>{props.children}</ShownContext.Provider>;
+}
+
+/** What is unsaved on the page that is open, along with what is to be saved with it */
+export function useCurrent(): Entry[] {
+  const entries = useDrafted();
+  const definitions = React.useSyncExternalStore(drafts.subscribe, () => current);
+  const ids = definitions.flatMap((each) => [idOf(each), ...drafts.getGroup(each).map(idOf)]);
+  return entries.filter(({ definition }) => ids.includes(idOf(definition)));
+}
+
+export function useShown() {
+  const shown = React.useContext(ShownContext);
+  if (!shown) throw new Error("Only a definition’s page has something to edit.");
+  return shown;
+}
+
+/** Environments that are sets of their own in the project, where the Catalog shows them as one */
+function getLanes(manifest: CatalogManifest | undefined) {
+  const config = manifest?.projectConfig;
+  return config?.environmentSets ? config.environments || [] : undefined;
+}
+
+function getKind(type: CatalogEntityType, entity?: Value): Definition["kind"] {
+  return type === "test" && entity && "scenario" in entity ? "scenario" : type;
+}
+
+/**
+ * The files a page is made of. It is one, except where each environment has a set of its own: the
+ * rules of an environment are then in its set, and the rest is as the environment shown has it.
+ */
+export function getFiles(shown: Shown, manifest: CatalogManifest | undefined): Definition[] {
+  const { detail, setKey } = shown;
+  const kind = getKind(detail.type, detail.entity);
+  const lanes = getLanes(manifest);
+  if (!lanes) return [{ kind, key: detail.key, set: setKey }];
+  const { perEnvironment } = detail;
+  return lanes
+    .filter((_, index) => !perEnvironment || perEnvironment.versions[index] > 0)
+    .map((set) => ({ kind, key: detail.key, set }));
+}
+
+/** Where something on the page is written: in which file, and where in it */
+export function locate(
+  shown: Shown,
+  at: Path,
+  manifest: CatalogManifest | undefined,
+): { definition: Definition; path: Path } {
+  const { detail, setKey } = shown;
+  const kind = getKind(detail.type, detail.entity);
+  const lanes = getLanes(manifest);
+  if (!lanes) return { definition: { kind, key: detail.key, set: setKey }, path: at };
+  const ofLane = ENVIRONMENT_FIELDS[detail.type]?.includes(String(at[0])) && at.length > 1;
+  return ofLane
+    ? {
+        definition: { kind, key: detail.key, set: String(at[1]) },
+        path: [at[0], ...at.slice(2)],
+      }
+    : {
+        definition: {
+          kind,
+          key: detail.key,
+          set: detail.perEnvironment?.shown ?? lanes[lanes.length - 1],
+        },
+        path: at,
+      };
+}
+
+export function useLocate() {
+  const shown = useShown();
+  const manifest = useOptionalCatalog()?.manifest;
+  return (at: Path) => locate(shown, at, manifest);
+}
+
+/** The definition a page shows, as its files have it now and with what is unsaved on top */
+export const useDraft: Editorial["useDraft"] = (detail, { type, key, setKey }) => {
+  const manifest = useOptionalCatalog()?.manifest;
+  const config = useConfig();
+  const lanes = getLanes(manifest);
+  // Before its page data is here, as for one that was only just created
+  const shown =
+    detail && detail.key === key
+      ? detail
+      : type && key && type !== "test"
+        ? ({ type, key, entity: {} } as EntityDetail)
+        : undefined;
+  const files = shown ? getFiles({ detail: shown, setKey }, manifest) : [];
+  const entries = useWatched(files);
+
+  return React.useMemo(() => {
+    const shownIn = shown?.perEnvironment?.shown ?? lanes?.[lanes.length - 1];
+    const values = files.map((file, index) => ({ set: file.set, value: valueOf(entries[index]) }));
+    const own = lanes ? values.find(({ set }) => set === shownIn)?.value : values[0]?.value;
+    if (!shown || !own) return detail;
+    const settings = { namespaceCharacter: config?.namespaceCharacter };
+    const { kind } = files[0];
+    let entity = expand(kind, own, settings);
+    for (const field of (lanes && ENVIRONMENT_FIELDS[shown.type]) || []) {
+      const byEnvironment = Object.fromEntries(
+        values.flatMap(({ set, value }) =>
+          value?.[field] === undefined ? [] : [[set, expand(kind, value, settings)[field]]],
+        ),
+      );
+      entity = {
+        ...entity,
+        [field]: Object.keys(byEnvironment).length > 0 ? byEnvironment : undefined,
+      };
+    }
+    if (shown.type === "test") {
+      const scenario = kind === "scenario" ? { scenario: shown.key } : {};
+      entity = { ...entity, ...scenario, key: shown.key };
+    }
+    if (detail && equal(entity, detail.entity)) return detail;
+    return {
+      environments: manifest?.projectConfig.environments,
+      ...shown,
+      entity,
+      draft: true,
+    };
+    // The rest follows from these, and is made anew every time
+  }, [detail, type, key, entries, config, manifest]);
+};
+
+export interface Field<Type = unknown> {
+  /** What is there, as its author would write it */
+  value: Type | undefined;
+  /** What the file has in its place */
+  original: Type | undefined;
+  changed: boolean;
+  /** Not in the file yet, such as a rule that was added */
+  added: boolean;
+  problems: InstructionIssue[];
+  definition: Definition;
+  /** Puts another value there, or takes it out when it is undefined */
+  set: (value: Type | undefined, step?: string) => void;
+  /** Changes what is there, or something elsewhere in the definition along with it */
+  update: (change: (value: Type | undefined) => Type | undefined, step?: string) => void;
+}
+
+/** The file a page is about, or the one of the environment it shows where each has its own */
+export function useCurrentFile() {
+  const { definition } = useLocate()([]);
+  return { definition, entry: useEntry(definition) };
+}
+
+/** Every file of the definition a page is about, which may not have one in each environment */
+export function useFiles(): Definition[] {
+  const shown = useShown();
+  const manifest = useOptionalCatalog()?.manifest;
+  const files = getFiles(shown, manifest);
+  const entries = useEntries(files);
+  return files.filter((_, index) => files.length === 1 || entries[index]?.file);
+}
+
+/** Changes whatever is at a place of the definition a page shows */
+export type ChangeAt = (at: Path, change: (value: unknown) => unknown, step?: string) => void;
+
+export function useChange(): ChangeAt {
+  const locateAt = useLocate();
+  const inherit = useOptionalCatalog()?.manifest.projectConfig.inheritEnvironments;
+  return (at, change, step) => {
+    const { definition, path } = locateAt(at);
+    drafts.change(
+      definition,
+      (whole) => changeAt(withOwnEntry(whole, path, inherit), path, change, true) as Value,
+      step && `${path.join("/")} ${step}`,
+    );
+  };
+}
+
+/** What a page has at a place now, where it is needed outside of drawing it */
+export function useRead() {
+  const locateAt = useLocate();
+  const inherit = useOptionalCatalog()?.manifest.projectConfig.inheritEnvironments;
+  return (at: Path): unknown => {
+    const { definition, path } = locateAt(at);
+    const value = valueOf(drafts.get(definition));
+    return value && getAt(withOwnEntry(value, path, inherit), path);
+  };
+}
+
+/** Places that can be opened from elsewhere, and one that is to open once it is on the page */
+const openers = new Map<string, (hint?: string) => void>();
+let awaited: { id: string; hint?: string } | undefined;
+const toId = (at: Path) => at.join("\u0000");
+
+/** Opens a place for changing it, such as the name of a rule that was only just added */
+export function openAt(at: Path, hint?: string) {
+  const id = toId(at);
+  const wanted = (awaited = { id, hint });
+  // Whoever is there once what was just changed is drawn, as a row may only then have its place.
+  // One that is still to come, as after leaving for another page, finds it waiting.
+  window.setTimeout(() => {
+    const open = openers.get(id);
+    if (!open || awaited !== wanted) return;
+    awaited = undefined;
+    open(hint);
+  });
+}
+
+export function useOpened(at: Path, open: (hint?: string) => void) {
+  const id = toId(at);
+  const latest = React.useRef(open);
+  React.useEffect(() => {
+    latest.current = open;
+  });
+  React.useEffect(() => {
+    const opener = (hint?: string) => latest.current(hint);
+    openers.set(id, opener);
+    if (awaited?.id === id) {
+      const { hint } = awaited;
+      awaited = undefined;
+      opener(hint);
+    }
+    return () => {
+      if (openers.get(id) === opener) openers.delete(id);
+    };
+  }, [id]);
+}
+
+/** One place in the definition a page shows: what is there, and how to change it */
+export function useField<Type = unknown>(at: Path): Field<Type> {
+  const locateAt = useLocate();
+  const inherit = useOptionalCatalog()?.manifest.projectConfig.inheritEnvironments;
+  const { definition, path } = locateAt(at);
+  const entry = useEntry(definition);
+  const changeAtPath = useChange();
+  const update: Field<Type>["update"] = (change, step) =>
+    changeAtPath(at, change as (value: unknown) => unknown, step);
+
+  const current = valueOf(entry);
+  const value = current && (getAt(withOwnEntry(current, path, inherit), path) as Type | undefined);
+  const base = entry?.draft?.base.value ?? entry?.file?.value;
+  const original =
+    current &&
+    (getCounterpart(
+      withOwnEntry(current, path, inherit),
+      base && withOwnEntry(base, path, inherit),
+      path,
+    ) as Type | undefined);
+  const changed = Boolean(entry?.draft) && !equal(value, original);
+
+  return {
+    value,
+    original,
+    changed,
+    added: changed && original === undefined,
+    problems: getProblemsAt(entry, path),
+    definition,
+    update,
+    set: (next, step) => update(() => next, step),
+  };
+}
+
+const NO_PROBLEMS: InstructionIssue[] = [];
+
+/** The problems at a place or anywhere in it, by where the response says they are */
+function getProblemsAt(entry: Entry | undefined, path: Path): InstructionIssue[] {
+  const problems = entry?.lastCheck?.problems;
+  if (!entry?.draft || !problems?.length) return NO_PROBLEMS;
+  const names = getNames(entry.draft.value, path);
+  return problems.filter((issue) => {
+    if (!issue.path) return false;
+    const tokens = fromPointer(issue.path);
+    return names.every((candidates, index) => candidates.includes(tokens[index]));
+  });
+}
+
+/** What each part of a path may be called in a pointer: its position, and its name if it has one */
+export function getNames(value: Value, path: Path): string[][] {
+  return path.map((part, index) => {
+    const list = getAt(value, path.slice(0, index));
+    if (!Array.isArray(list)) return [String(part)];
+    const name = identityOf(list[Number(part)], path[index - 1]);
+    return name === undefined ? [String(part)] : [String(part), `@${name}`];
+  });
+}

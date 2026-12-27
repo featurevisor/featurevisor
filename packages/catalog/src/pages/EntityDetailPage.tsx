@@ -36,6 +36,7 @@ import {
 import { EnvironmentDot, describeEnvironmentStatus } from "../components/EnvironmentDot";
 import { Icon, KindIcon } from "../components/icons";
 import { useCatalog, useRevision } from "../context/CatalogContext";
+import { Editable, useDraft, useEditorial } from "../editable";
 import { queryHref } from "../query/link";
 import { whoGetsThisQuery } from "../query/report";
 import { formatFullTimestamp, formatRelative } from "../dates";
@@ -202,6 +203,7 @@ const ENTITY_TABS = new Set([
   "usage",
   "contents",
   "history",
+  "source",
 ]);
 
 /**
@@ -287,6 +289,19 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
       </Link>
     </div>
   );
+}
+
+/** A tab with nothing in it opens where something can be added to it */
+function withRoomForMore<Tab extends { to: string; count?: number }>(tab: Tab): Tab {
+  return tab.to === "usage" || tab.to === "contents"
+    ? tab
+    : { ...tab, count: tab.count || undefined };
+}
+
+/** The file itself, for whatever is quicker to type and for all that has no place of its own */
+export function SourceTab() {
+  if (!useEditorial()) return <Navigate to=".." replace />;
+  return <Editable kind="source" />;
 }
 
 /**
@@ -410,12 +425,17 @@ function EntityDetailView() {
       : null,
   );
   // The page shows what one environment has, where they do not all have the same
-  const detail = useDetailIn(loaded);
+  const detail = useDraft(useDetailIn(loaded), {
+    type: isEntityPath(entityPath) ? entityPathToType[entityPath] : undefined,
+    key: decodedEntityKey,
+    setKey,
+  });
   const [searchParams] = useSearchParams();
   const shownIn = searchParams.get(ENVIRONMENT_PARAM);
   const [error, setError] = React.useState<string | null>(null);
   const [notFound, setNotFound] = React.useState(false);
   const revision = useRevision();
+  const isEditorial = useEditorial();
   const dependencies = useEntityDependencies(detail, setKey);
   useDocumentTitle(
     notFound ? "Not found" : decodedEntityKey,
@@ -455,7 +475,8 @@ function EntityDetailView() {
 
   const type = entityPathToType[entityPath];
 
-  if (notFound) {
+  // One that is only just made may be here before the Catalog has it
+  if (notFound && !detail) {
     return <EntityNotFound type={type} entityKey={decodedEntityKey} setKey={setKey} />;
   }
 
@@ -522,15 +543,30 @@ function EntityDetailView() {
         ? [{ to: "usage", label: "Usage", count: countUsage(detail, dependencies) }]
         : []),
     { to: "history", label: "History" },
+    ...(isEditorial ? [{ to: "source", label: "Source" }] : []),
   ];
+  const lead = getLead(entity.description);
 
   return (
-    <div>
+    <Editable kind="definition" detail={detail} setKey={setKey}>
       <PageHeader
         // A long key breaks between its words, in lines of even length
-        title={<EntityKey value={detail.key} className="[text-wrap:balance]" />}
+        title={
+          <Editable kind="key">
+            <EntityKey value={detail.key} className="[text-wrap:balance]" />
+          </Editable>
+        }
         titleAction={<CopyEntityKeyButton entityKey={detail.key} />}
-        lead={getLead(entity.description)}
+        lead={
+          // Of a test, each of its assertions says what it is about instead
+          detail.type === "test"
+            ? lead
+            : (lead || isEditorial) && (
+                <Editable kind="text" at={["description"]} label="description" offer>
+                  {lead}
+                </Editable>
+              )
+        }
         description={<EntityByline detail={detail} setKey={setKey} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -543,6 +579,7 @@ function EntityDetailView() {
               editLinks={detail.editLinks}
               perEnvironment={detail.perEnvironment}
             />
+            <Editable kind="actions" />
           </div>
         }
       />
@@ -557,12 +594,13 @@ function EntityDetailView() {
       <DeprecatedDependencies detail={detail} setKey={setKey} />
       {/* Going from tab to tab stays in the environment chosen */}
       <Tabs
-        items={tabs}
+        // Where there is nothing yet, there is something to add
+        items={isEditorial ? tabs.map(withRoomForMore) : tabs}
         search={shownIn ? `?${new URLSearchParams({ [ENVIRONMENT_PARAM]: shownIn })}` : undefined}
       />
       <div className="page-x py-6">
         <Outlet context={{ detail, setKey }} />
       </div>
-    </div>
+    </Editable>
   );
 }

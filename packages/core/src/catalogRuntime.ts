@@ -18,4 +18,5 @@ export const catalogRuntime = {
   reloadCatalogProject,
   resolveOverrideValue: resolveCatalogOverrideValue,
   previewPromotions,
+  instructionsHandlerPath: require.resolve("./instructions/handler"),
 };

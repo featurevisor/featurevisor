@@ -1,8 +1,12 @@
-import { containsExpression, expandConditions } from "@featurevisor/expressions";
+import {
+  containsExpression,
+  expandConditions,
+  visitConditionLocations,
+  type ConditionPath,
+} from "@featurevisor/expressions";
 import type { ExpandedExpression, ExpressionOptions } from "@featurevisor/expressions";
 
 import type { ConditionLocation } from "../config";
-import { visitConditionLocations, type ConditionPath } from "./conditionLocations";
 
 export type ExpressionEntityType = "segment" | "feature" | "variable" | "schema";
 

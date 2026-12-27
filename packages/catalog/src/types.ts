@@ -416,4 +416,6 @@ export interface EntityDetail<T = Record<string, unknown>> {
    * keyed "type:key", with the chain from the selected entity that pulled each one in.
    */
   contentPulledIn?: Record<string, EntityReference[]>;
+  /** While it is edited: the entity is newer than all the rest here and than the index */
+  draft?: boolean;
 }

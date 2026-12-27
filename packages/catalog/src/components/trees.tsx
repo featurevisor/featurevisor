@@ -5,6 +5,7 @@ import { treeToExpression } from "@featurevisor/expressions";
 import type { Conditions } from "@featurevisor/types";
 
 import { useConditionView, type ConditionView } from "../conditionView";
+import { Editable } from "../editable";
 import { useOptionalCatalog } from "../context/CatalogContext";
 import {
   conditionsOf,
@@ -264,11 +265,13 @@ export function RootConditionsBox(props: {
       <h3 className="section-title">Root conditions</h3>
       <p className="mt-0.5 text-ui leading-5 text-muted">{props.children}</p>
       <div className="mt-3">
-        <ConditionBody
-          node={props.node}
-          conditions={conditionsOf(props.node)}
-          setKey={props.setKey}
-        />
+        <Editable kind="conditions" at={["conditions"]} bare>
+          <ConditionBody
+            node={props.node}
+            conditions={conditionsOf(props.node)}
+            setKey={props.setKey}
+          />
+        </Editable>
       </div>
     </section>
   );

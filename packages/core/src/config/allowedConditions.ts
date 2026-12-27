@@ -1,14 +1,6 @@
-/** Every place a definition can have `conditions`, as named in `allowedConditions`. */
-export const CONDITION_LOCATIONS = [
-  "segments",
-  "features",
-  "rules",
-  "force",
-  "featureVariableOverrides",
-  "variables",
-  "variableOverrides",
-  "schemas",
-] as const;
+import { CONDITION_LOCATIONS, type ConditionLocation } from "@featurevisor/expressions";
+
+export { CONDITION_LOCATIONS, type ConditionLocation };
 
 /**
  * The kinds of condition leaf, named after the key authors write. `input` reads the value a
@@ -16,7 +8,6 @@ export const CONDITION_LOCATIONS = [
  */
 export const CONDITION_KINDS = ["attribute", "segment", "feature", "variable", "input"] as const;
 
-export type ConditionLocation = (typeof CONDITION_LOCATIONS)[number];
 export type ConditionKind = (typeof CONDITION_KINDS)[number];
 
 /** Kinds each location accepts. An omitted location accepts every kind. */

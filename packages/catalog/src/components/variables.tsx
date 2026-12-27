@@ -6,6 +6,7 @@ import { ColorSwatch } from "./colorSwatch";
 import { getEntityRoute } from "../entityTypes";
 import { Badge, EntityKey } from "./ui";
 import { Icon } from "./icons";
+import { Editable, useEditorial } from "../editable";
 
 export type SchemaLike = Record<string, unknown>;
 
@@ -486,6 +487,8 @@ function VariableDefinition(props: {
   readBy?: React.ReactNode;
 }) {
   const schema = props.schema;
+  const at = ["variablesSchema", props.name];
+  const isEditorial = useEditorial();
   const variableId = slugifyFragment(props.name);
   const schemaRef = isSchemaRef(schema);
   const type = typeof schema.type === "string" ? schema.type : undefined;
@@ -501,76 +504,96 @@ function VariableDefinition(props: {
   const defaultValue = "defaultValue" in schema ? schema.defaultValue : undefined;
 
   return (
-    <section
-      id={variableId}
-      className="grid scroll-mt-6 gap-x-8 gap-y-3 px-4 py-3.5 @3xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]"
-    >
-      <div className="min-w-0">
-        <header className="group flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-          <h2 className="min-w-0 font-mono text-ui font-medium leading-6 text-text">
-            <a
-              href={`#${variableId}`}
-              className="text-text no-underline hover:text-primary [overflow-wrap:anywhere]"
-            >
-              <EntityKey value={props.name} />
-            </a>
-          </h2>
-          {schemaRef ? (
-            <SchemaRefLink name={String(schema.schema)} setKey={props.setKey} />
-          ) : type ? (
-            <TypeBadge>{plainList || type}</TypeBadge>
-          ) : null}
-          {schema.deprecated === true && <Badge tone="warning">deprecated</Badge>}
-          <VariablePermalink targetId={variableId} />
-        </header>
-
-        {description && <p className="mt-0.5 text-ui leading-5 text-muted">{description}</p>}
-      </div>
-
-      <dl className="min-w-0 space-y-2 empty:hidden">
-        {"defaultValue" in schema && (
-          <VariableFact label="Default">
-            <VariableValueView value={defaultValue} />
-          </VariableFact>
-        )}
-
-        {props.setBy && (
-          <VariableFact label="Set by">
-            {props.setBy.length ? (
-              props.setBy.map((setter) => (
-                <Link
-                  key={`${setter.kind}:${setter.to}`}
-                  to={setter.to}
-                  className="rounded bg-raised px-1.5 py-0.5 text-xs leading-5 text-muted outline-none transition-colors hover:bg-accent-surface hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
+    <Editable kind="row" at={at} what="variable">
+      <section
+        id={variableId}
+        className="grid scroll-mt-6 gap-x-8 gap-y-3 px-4 py-3.5 @3xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]"
+      >
+        <div className="min-w-0">
+          <header className="group flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <h2 className="min-w-0 font-mono text-ui font-medium leading-6 text-text">
+              <Editable kind="name" at={at} what="variable">
+                <a
+                  href={`#${variableId}`}
+                  className="text-text no-underline hover:text-primary [overflow-wrap:anywhere]"
                 >
-                  {setter.kind} <span className="font-mono text-text">{setter.name}</span>
-                  {setter.detail && ` ${setter.detail}`}
-                </Link>
-              ))
-            ) : (
-              <span className="text-ui leading-6 text-muted">
-                nothing, so it is always the default
-              </span>
+                  <EntityKey value={props.name} />
+                </a>
+              </Editable>
+            </h2>
+            <Editable kind="type" at={at}>
+              {schemaRef ? (
+                <SchemaRefLink name={String(schema.schema)} setKey={props.setKey} />
+              ) : type ? (
+                <TypeBadge>{plainList || type}</TypeBadge>
+              ) : null}
+            </Editable>
+            {schema.deprecated === true && <Badge tone="warning">deprecated</Badge>}
+            <VariablePermalink targetId={variableId} />
+          </header>
+
+          {(description || isEditorial) && (
+            <p className="mt-0.5 text-ui leading-5 text-muted">
+              <Editable kind="text" at={[...at, "description"]} label="description">
+                {description}
+              </Editable>
+            </p>
+          )}
+        </div>
+
+        <dl className="min-w-0 space-y-2 empty:hidden">
+          {("defaultValue" in schema || isEditorial) && (
+            <VariableFact label="Default">
+              <Editable
+                kind="value"
+                at={[...at, "defaultValue"]}
+                label={`default of ${props.name}`}
+              >
+                <VariableValueView value={defaultValue} />
+              </Editable>
+            </VariableFact>
+          )}
+
+          {props.setBy && (
+            <VariableFact label="Set by">
+              {props.setBy.length ? (
+                props.setBy.map((setter) => (
+                  <Link
+                    key={`${setter.kind}:${setter.to}`}
+                    to={setter.to}
+                    className="rounded bg-raised px-1.5 py-0.5 text-xs leading-5 text-muted outline-none transition-colors hover:bg-accent-surface hover:text-primary focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    {setter.kind} <span className="font-mono text-text">{setter.name}</span>
+                    {setter.detail && ` ${setter.detail}`}
+                  </Link>
+                ))
+              ) : (
+                <span className="text-ui leading-6 text-muted">
+                  nothing, so it is always the default
+                </span>
+              )}
+            </VariableFact>
+          )}
+
+          {props.readBy && (
+            <VariableFact
+              label="Read by"
+              title="Their conditions or compositions read this variable, so changing its type or values changes them."
+            >
+              {props.readBy}
+            </VariableFact>
+          )}
+
+          <Editable kind="structure" at={at}>
+            {showStructure && (
+              <VariableFact label="Structure">
+                <SchemaTable schema={schema} setKey={props.setKey} />
+              </VariableFact>
             )}
-          </VariableFact>
-        )}
-
-        {props.readBy && (
-          <VariableFact
-            label="Read by"
-            title="Their conditions or compositions read this variable, so changing its type or values changes them."
-          >
-            {props.readBy}
-          </VariableFact>
-        )}
-
-        {showStructure && (
-          <VariableFact label="Structure">
-            <SchemaTable schema={schema} setKey={props.setKey} />
-          </VariableFact>
-        )}
-      </dl>
-    </section>
+          </Editable>
+        </dl>
+      </section>
+    </Editable>
   );
 }
 

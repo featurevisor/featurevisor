@@ -7,6 +7,7 @@ import { ConditionTree } from "./trees";
 import { slugifyFragment, VariablePermalink, VariableValueView } from "./variables";
 import { MutationView } from "./mutations";
 import { Icon } from "./icons";
+import { Editable, useEditorial, type Path } from "../editable";
 
 type VariationRecord = Record<string, unknown>;
 type VariableOverrideRecord = {
@@ -208,7 +209,13 @@ function VariationValue(props: { value: unknown }) {
   return <VariableValueView value={props.value} />;
 }
 
-export function VariableAssignment(props: { id: string; name: string; value: unknown }) {
+export function VariableAssignment(props: {
+  id: string;
+  name: string;
+  value: unknown;
+  /** Where the variables are that it is one of */
+  at: Path;
+}) {
   return (
     <div id={props.id} className="group @container scroll-mt-6 py-0.5">
       <div className="grid gap-x-4 @lg:grid-cols-[minmax(7rem,14rem)_minmax(0,1fr)]">
@@ -222,49 +229,72 @@ export function VariableAssignment(props: { id: string; name: string; value: unk
           <VariablePermalink targetId={props.id} />
         </div>
         <div className="min-w-0 text-xs leading-5">
-          <VariableValueView value={props.value} />
+          <Editable kind="value" at={[...props.at, props.name]} label={props.name}>
+            <VariableValueView value={props.value} />
+          </Editable>
         </div>
       </div>
     </div>
   );
 }
 
-function VariableOverrideEntry(props: { override: VariableOverrideRecord; setKey?: string }) {
+function VariableOverrideEntry(props: {
+  override: VariableOverrideRecord;
+  at: Path;
+  setKey?: string;
+}) {
   const hasConditions = props.override.conditions !== undefined;
   const usesMutation = props.override.mutate !== undefined;
 
   return (
-    <div className="space-y-2 border-l border-edge pl-4">
-      {props.override.key && (
-        <div className="leading-5">
-          <div className="flex min-w-0 items-baseline gap-2">
-            <TypeLabel>override</TypeLabel>
-            <span className="font-mono text-ui font-medium text-text [overflow-wrap:anywhere]">
-              <EntityKey value={props.override.key} />
-            </span>
-          </div>
-          {props.override.description && (
-            <p className="text-ui text-muted">{props.override.description}</p>
-          )}
-        </div>
-      )}
-      <div className="space-y-3">
-        {hasConditions && (
-          <div>
-            <div className="caption mb-1">Conditions</div>
-            <ConditionTree conditions={props.override.conditions as any} setKey={props.setKey} />
+    <Editable kind="row" at={props.at} what="variableOverride">
+      <div className="space-y-2 border-l border-edge pl-4">
+        {props.override.key && (
+          <div className="leading-5">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <TypeLabel>override</TypeLabel>
+              <span className="font-mono text-ui font-medium text-text [overflow-wrap:anywhere]">
+                <Editable kind="name" at={props.at} what="variableOverride">
+                  <EntityKey value={props.override.key} />
+                </Editable>
+              </span>
+            </div>
+            {props.override.description && (
+              <p className="text-ui text-muted">
+                <Editable kind="text" at={[...props.at, "description"]} label="description">
+                  {props.override.description}
+                </Editable>
+              </p>
+            )}
           </div>
         )}
-        <div>
-          <div className="caption mb-1">{usesMutation ? "Mutation" : "Value"}</div>
-          {usesMutation ? (
-            <MutationView value={props.override.mutate} />
-          ) : (
-            <VariableValueView value={props.override.value} />
+        <div className="space-y-3">
+          {hasConditions && (
+            <div>
+              <div className="caption mb-1">Conditions</div>
+              <Editable kind="conditions" at={[...props.at, "conditions"]} everyone>
+                <ConditionTree
+                  conditions={props.override.conditions as any}
+                  setKey={props.setKey}
+                />
+              </Editable>
+            </div>
           )}
+          <div>
+            <div className="caption mb-1">{usesMutation ? "Mutation" : "Value"}</div>
+            {usesMutation ? (
+              <Editable kind="mutation" at={[...props.at, "mutate"]}>
+                <MutationView value={props.override.mutate} />
+              </Editable>
+            ) : (
+              <Editable kind="value" at={[...props.at, "value"]} label="value">
+                <VariableValueView value={props.override.value} />
+              </Editable>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </Editable>
   );
 }
 
@@ -272,6 +302,8 @@ export function VariableOverrideGroup(props: {
   id: string;
   name: string;
   overrides: VariableOverrideRecord[];
+  /** Where its list of overrides is */
+  at: Path;
   setKey?: string;
 }) {
   return (
@@ -292,9 +324,11 @@ export function VariableOverrideGroup(props: {
           <VariableOverrideEntry
             key={override.key || index}
             override={override}
+            at={[...props.at, index]}
             setKey={props.setKey}
           />
         ))}
+        <Editable kind="add" at={props.at} what="variableOverride" />
       </div>
     </div>
   );
@@ -319,6 +353,7 @@ function VariationCard(props: {
   setKey?: string;
 }) {
   const variation = props.variation;
+  const at = ["variations", props.index];
   const colorClass = WEIGHT_COLORS[props.index % WEIGHT_COLORS.length];
   const variables = sortedRecordEntries(variation.variables as Record<string, unknown> | undefined);
   const variableOverrides = sortedRecordEntries(
@@ -346,6 +381,7 @@ function VariationCard(props: {
                   id={getVariationVariableId(props.variationSlug, name)}
                   name={name}
                   value={value}
+                  at={[...at, "variables"]}
                 />
               ))}
             </div>
@@ -368,6 +404,7 @@ function VariationCard(props: {
                   overrides={
                     Array.isArray(overrides) ? (overrides as VariableOverrideRecord[]) : []
                   }
+                  at={[...at, "variableOverrides", name]}
                   setKey={props.setKey}
                 />
               ))}
@@ -496,6 +533,7 @@ export function VariableValuesTable(props: {
   checkedBy?: Map<string, React.ReactNode>;
 }) {
   const location = useLocation();
+  const isEditorial = useEditorial();
   const names = Object.keys(props.variablesSchema).sort((left, right) => left.localeCompare(right));
   // A variable no variation touches has nothing to compare, so it is a name below the table
   const isSet = (name: string) =>
@@ -504,10 +542,10 @@ export function VariableValuesTable(props: {
         Object.keys((values as object) || {}).some((key) => rootVariableKey(key) === name),
       ),
     );
-  const compared = names.filter(isSet);
-  const untouched = names.filter((name) => !isSet(name));
+  const compared = names.filter((name) => isEditorial || isSet(name));
+  const untouched = names.filter((name) => !compared.includes(name));
   // What is said of the variations themselves, before and after what they set
-  const described = props.variations.some((variation) => getDescription(variation));
+  const described = props.variations.some((variation) => typeof variation.description === "string");
   const checked = props.variations.some((variation) =>
     props.checkedBy?.has(String(variation.value)),
   );
@@ -538,7 +576,13 @@ export function VariableValuesTable(props: {
                         aria-hidden="true"
                         className={`h-2 w-2 shrink-0 rounded-sm ${variationColor(index)}`}
                       />
-                      <span className="font-mono">{String(variation.value)}</span>
+                      <Editable kind="row" at={["variations", index]} what="variation">
+                        <span className="font-mono">
+                          <Editable kind="name" at={["variations", index]} what="variation">
+                            {String(variation.value)}
+                          </Editable>
+                        </span>
+                      </Editable>
                     </span>
                   </th>
                 ))}
@@ -551,7 +595,14 @@ export function VariableValuesTable(props: {
                   {compared.length > 0 && <td />}
                   {props.variations.map((variation, index) => (
                     <td key={index} className="px-3 py-2 align-top leading-5 text-muted last:pr-4">
-                      {getDescription(variation)}
+                      <Editable
+                        kind="text"
+                        at={["variations", index, "description"]}
+                        label="description"
+                        offer
+                      >
+                        {getDescription(variation)}
+                      </Editable>
                     </td>
                   ))}
                 </tr>
@@ -564,11 +615,18 @@ export function VariableValuesTable(props: {
                       {name}
                     </td>
                     <td className="px-3 py-2 first:pl-4 last:pr-4 align-top text-muted">
-                      {schema && hasOwn(schema, "defaultValue") ? (
-                        <CompactValue value={schema.defaultValue} />
-                      ) : (
-                        <span className="text-faint">none</span>
-                      )}
+                      <Editable
+                        kind="value"
+                        at={["variablesSchema", name, "defaultValue"]}
+                        label={`default of ${name}`}
+                        cell
+                      >
+                        {schema && hasOwn(schema, "defaultValue") ? (
+                          <CompactValue value={schema.defaultValue} />
+                        ) : (
+                          <span className="text-faint">none</span>
+                        )}
+                      </Editable>
                     </td>
                     {props.variations.map((variation, index) => {
                       const slug = getVariationSlug(variation);
@@ -587,25 +645,32 @@ export function VariableValuesTable(props: {
                           id={inCard ? undefined : getVariationVariableId(slug, name)}
                           className="scroll-mt-20 px-3 py-2 align-top last:pr-4 target:bg-accent-surface"
                         >
-                          {hasOwn(own, name) && !inCard ? (
-                            <CompactValue value={own![name]} />
-                          ) : hasOwn(own, name) ? (
-                            <Link
-                              to={anchor(getVariationVariableId(slug, name))}
-                              className="text-text underline-offset-2 hover:text-primary hover:underline"
-                            >
+                          <Editable
+                            kind="value"
+                            at={["variations", index, "variables", mutation ?? name]}
+                            label={`${name} of ${String(variation.value)}`}
+                            cell
+                          >
+                            {hasOwn(own, name) && !inCard ? (
                               <CompactValue value={own![name]} />
-                            </Link>
-                          ) : mutation ? (
-                            <Link
-                              to={anchor(getVariationVariableId(slug, mutation))}
-                              className="text-xs text-text underline-offset-2 hover:text-primary hover:underline"
-                            >
-                              mutated
-                            </Link>
-                          ) : (
-                            <span className="text-xs text-faint">default</span>
-                          )}
+                            ) : hasOwn(own, name) ? (
+                              <Link
+                                to={anchor(getVariationVariableId(slug, name))}
+                                className="text-text underline-offset-2 hover:text-primary hover:underline"
+                              >
+                                <CompactValue value={own![name]} />
+                              </Link>
+                            ) : mutation ? (
+                              <Link
+                                to={anchor(getVariationVariableId(slug, mutation))}
+                                className="text-xs text-text underline-offset-2 hover:text-primary hover:underline"
+                              >
+                                mutated
+                              </Link>
+                            ) : (
+                              <span className="text-xs leading-5 text-faint">default</span>
+                            )}
+                          </Editable>
                           {Array.isArray(overrides) && overrides.length > 0 && (
                             <Link
                               to={anchor(getVariationOverrideId(slug, name))}
@@ -681,23 +746,34 @@ export function variationColor(index: number) {
 
 /** Stacked allocation bar for variation weights. */
 export function AllocationBar(props: {
-  items: Array<{ label: React.ReactNode; weight: number; muted?: boolean }>;
+  items: Array<{
+    label: React.ReactNode;
+    weight: number;
+    /** The weight in words, unless as a percentage */
+    shown?: React.ReactNode;
+    muted?: boolean;
+  }>;
+  /** On top of the bar */
+  children?: React.ReactNode;
 }) {
   const total = props.items.reduce((sum, item) => sum + Math.max(0, item.weight), 0);
 
   return (
     <div className="space-y-2.5">
       {/* A share of people, so in ticks as every rollout is, though of whatever number fits */}
-      <div aria-hidden="true" className="ticks !w-full flex h-3 [--tick-gap:2px] [--tick:3px]">
-        {props.items.map((item, index) =>
-          item.weight > 0 ? (
-            <div
-              key={index}
-              className={item.muted ? "bg-slate-300" : variationColor(index)}
-              style={{ width: `${total > 0 ? (item.weight / total) * 100 : 0}%` }}
-            />
-          ) : null,
-        )}
+      <div className="relative">
+        <div aria-hidden="true" className="ticks !w-full flex h-3 [--tick-gap:2px] [--tick:3px]">
+          {props.items.map((item, index) =>
+            item.weight > 0 ? (
+              <div
+                key={index}
+                className={item.muted ? "bg-slate-300" : variationColor(index)}
+                style={{ width: `${total > 0 ? (item.weight / total) * 100 : 0}%` }}
+              />
+            ) : null,
+          )}
+        </div>
+        {props.children}
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-ui">
         {props.items.map((item, index) => (
@@ -708,7 +784,7 @@ export function AllocationBar(props: {
               }`}
             />
             <span className="text-text">{item.label}</span>
-            <span className="tabular-nums text-muted">{item.weight}%</span>
+            <span className="tabular-nums text-muted">{item.shown ?? `${item.weight}%`}</span>
           </li>
         ))}
       </ul>
@@ -723,6 +799,7 @@ function OutcomeLabel(props: { children: React.ReactNode }) {
 /** What a matching rule or force entry does: enabled state, variation and variation weights */
 export function RuleOutcome(props: {
   row: Record<string, unknown>;
+  at: Path;
   className?: string;
   /**
    * Rules only. A matching rule enables the feature unless it says otherwise, and takes its
@@ -758,9 +835,11 @@ export function RuleOutcome(props: {
               <>
                 <dt className="text-faint">Enabled</dt>
                 <dd className="font-mono text-text">
-                  <span className={disabled ? "text-muted" : "text-success"}>
-                    {disabled ? "false" : "true"}
-                  </span>
+                  <Editable kind="enabled" at={props.at}>
+                    <span className={disabled ? "text-muted" : "text-success"}>
+                      {disabled ? "false" : "true"}
+                    </span>
+                  </Editable>
                   {!hasEnabled && (
                     <span className="ml-2 whitespace-nowrap font-sans text-xs text-faint">
                       by default
@@ -773,7 +852,9 @@ export function RuleOutcome(props: {
               <>
                 <dt className="text-faint">Variation</dt>
                 <dd className="font-mono text-text [overflow-wrap:anywhere]">
-                  {String(row.variation)}
+                  <Editable kind="variation" at={props.at}>
+                    {String(row.variation)}
+                  </Editable>
                 </dd>
               </>
             )}
@@ -793,12 +874,14 @@ export function RuleOutcome(props: {
         {weights.length > 0 && (
           <div>
             <OutcomeLabel>Variation weights</OutcomeLabel>
-            <AllocationBar
-              items={weights.map(([variation, weight]) => ({
-                label: <span className="font-mono text-xs">{variation}</span>,
-                weight: Number(weight) || 0,
-              }))}
-            />
+            <Editable kind="weights" at={[...props.at, "variationWeights"]}>
+              <AllocationBar
+                items={weights.map(([variation, weight]) => ({
+                  label: <span className="font-mono text-xs">{variation}</span>,
+                  weight: Number(weight) || 0,
+                }))}
+              />
+            </Editable>
           </div>
         )}
       </div>
@@ -809,6 +892,7 @@ export function RuleOutcome(props: {
 /** The variables a matching rule or force entry sets, and those it overrides under conditions */
 export function RuleValues(props: {
   row: Record<string, unknown>;
+  at: Path;
   idPrefix: string;
   setKey?: string;
   className?: string;
@@ -833,6 +917,7 @@ export function RuleValues(props: {
                 id={`${props.idPrefix}-variables-${slugifyFragment(name)}`}
                 name={name}
                 value={value}
+                at={[...props.at, "variables"]}
               />
             ))}
           </div>
@@ -848,6 +933,7 @@ export function RuleValues(props: {
                 id={`${props.idPrefix}-overrides-${slugifyFragment(name)}`}
                 name={name}
                 overrides={Array.isArray(overrides) ? (overrides as VariableOverrideRecord[]) : []}
+                at={[...props.at, "variableOverrides", name]}
                 setKey={props.setKey}
               />
             ))}

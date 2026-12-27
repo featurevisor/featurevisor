@@ -23,12 +23,15 @@ import type {
   Variation,
 } from "@featurevisor/types";
 
-import { containsExpression, getComparisonReads } from "@featurevisor/expressions";
+import {
+  containsExpression,
+  getComparisonReads,
+  visitConditionLocations,
+} from "@featurevisor/expressions";
 import type { CustomParser } from "@featurevisor/parsers";
 
 import type { ProjectConfig } from "../config";
 import { Datasource } from "../datasource";
-import { visitConditionLocations } from "../datasource/conditionLocations";
 import { restoreConditionExpressions } from "../datasource/expressions";
 import { lintProject, type LintErrorItem } from "../linter";
 import {

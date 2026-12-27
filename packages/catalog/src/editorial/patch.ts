@@ -1,0 +1,159 @@
+import type { PatchOperation } from "@featurevisor/types";
+
+import { equal, identityOf, isObject, type Value } from "./values";
+
+/**
+ * What it takes to get from one value to another, as the JSON Patch that instructions take. Items
+ * of a list are named by what identifies them, so a patch says "the percentage of the rule
+ * everyone", and still says it when someone else has put a rule before it.
+ */
+export function createPatch(before: unknown, after: unknown): PatchOperation[] {
+  const operations: PatchOperation[] = [];
+
+  /** `property` holds the value, or the list the value is in, as variations are named by value */
+  function visit(from: unknown, to: unknown, tokens: string[], property?: string) {
+    if (equal(from, to)) return;
+    if (isObject(from) && isObject(to)) visitObject(from, to, tokens);
+    else if (Array.isArray(from) && Array.isArray(to)) visitList(from, to, tokens, property);
+    else replace(tokens, to);
+  }
+
+  function replace(tokens: string[], value: unknown) {
+    operations.push({ op: "replace", path: toPointer(tokens), value });
+  }
+
+  /** `name` is the property that names the item it is, which goes last as the others need it */
+  function visitObject(from: Value, to: Value, tokens: string[], name?: string) {
+    const keys = Object.keys(to);
+    const moved = new Set<string>();
+    for (const key of Object.keys(from)) {
+      if (key in to) continue;
+      // The same under another name was renamed, such as a variable or its value in a rule. Two
+      // switches have the same value for no such reason.
+      const next =
+        typeof from[key] === "boolean"
+          ? undefined
+          : keys.find((each) => !(each in from) && !moved.has(each) && equal(to[each], from[key]));
+      if (next) moved.add(next);
+      operations.push(
+        next
+          ? { op: "move", from: toPointer([...tokens, key]), path: toPointer([...tokens, next]) }
+          : { op: "remove", path: toPointer([...tokens, key]) },
+      );
+    }
+    for (const key of name ? [...keys.filter((each) => each !== name), name] : keys) {
+      if (moved.has(key)) continue;
+      if (key in from) visit(from[key], to[key], [...tokens, key], key);
+      else operations.push({ op: "add", path: toPointer([...tokens, key]), value: to[key] });
+    }
+  }
+
+  function visitList(from: unknown[], to: unknown[], tokens: string[], property?: string) {
+    const fromNames = getNames(from, property);
+    const toNames = getNames(to, property);
+    if (fromNames && toNames) {
+      visitNamed(from, fromNames, to, toNames, tokens);
+    } else if (from.length === to.length && from.every(isObject) && to.every(isObject)) {
+      from.forEach((item, index) => visit(item, to[index], [...tokens, String(index)]));
+    } else {
+      replace(tokens, to);
+    }
+  }
+
+  function visitNamed(
+    from: unknown[],
+    fromNames: string[],
+    to: unknown[],
+    toNames: string[],
+    tokens: string[],
+  ) {
+    const renamed = findRenamed(from, fromNames, to, toNames);
+    // What the list has so far, by the names the items end up with
+    const current: string[] = [];
+
+    from.forEach((item, index) => {
+      const at = [...tokens, `@${fromNames[index]}`];
+      const name = renamed.get(fromNames[index]) ?? fromNames[index];
+      const next = to[toNames.indexOf(name)];
+      if (next === undefined) {
+        operations.push({ op: "remove", path: toPointer(at) });
+        return;
+      }
+      if (isObject(item) && isObject(next) && name !== fromNames[index]) {
+        visitObject(item, next, at, typeof next.key === "string" ? "key" : "value");
+      } else {
+        visit(item, next, at);
+      }
+      current.push(name);
+    });
+
+    toNames.forEach((name, index) => {
+      if (current[index] === name) return;
+      if (!current.includes(name)) {
+        const position = index === current.length ? "-" : String(index);
+        operations.push({ op: "add", path: toPointer([...tokens, position]), value: to[index] });
+        current.splice(index, 0, name);
+        return;
+      }
+      // When the next one is right, the one here moved down, which is one move rather than many
+      const down = current[index + 1] === name;
+      const moved = down ? current[index] : name;
+      const target = down ? Math.min(toNames.indexOf(moved), current.length - 1) : index;
+      operations.push({
+        op: "move",
+        from: toPointer([...tokens, `@${moved}`]),
+        path: toPointer([...tokens, String(target)]),
+      });
+      current.splice(current.indexOf(moved), 1);
+      current.splice(target, 0, moved);
+    });
+  }
+
+  visit(before, after, []);
+  return operations;
+}
+
+/** The name of each item, when every one has a name of its own and none reads as a sentence */
+function getNames(items: unknown[], property?: string): string[] | undefined {
+  const names = items.map((item) => identityOf(item, property));
+  return names.every((name) => name !== undefined && !/\s/.test(name)) &&
+    new Set(names).size === names.length
+    ? (names as string[])
+    : undefined;
+}
+
+/** Items under a new name: the one that says the same as before, or took the same place */
+function findRenamed(from: unknown[], fromNames: string[], to: unknown[], toNames: string[]) {
+  const renamed = new Map<string, string>();
+  const isNew = (index: number) =>
+    isObject(to[index]) &&
+    !fromNames.includes(toNames[index]) &&
+    ![...renamed.values()].includes(toNames[index]);
+
+  from.forEach((item, index) => {
+    if (!isObject(item) || toNames.includes(fromNames[index])) return;
+    const same = to.findIndex(
+      (candidate, position) => isNew(position) && equal(withoutName(candidate), withoutName(item)),
+    );
+    const position = same === -1 && from.length === to.length ? index : same;
+    if (position !== -1 && isNew(position)) renamed.set(fromNames[index], toNames[position]);
+  });
+  return renamed;
+}
+
+function withoutName(item: unknown) {
+  const { key, ...rest } = item as Value;
+  return key === undefined ? { ...rest, value: undefined } : rest;
+}
+
+export function toPointer(tokens: readonly string[]) {
+  return tokens.map((token) => `/${token.replace(/~/g, "~0").replace(/\//g, "~1")}`).join("");
+}
+
+/** The parts of a pointer, such as one a problem comes with */
+export function fromPointer(pointer: string): string[] {
+  return pointer
+    .split("/")
+    .slice(1)
+    .map((token) => token.replace(/~1/g, "/").replace(/~0/g, "~"));
+}

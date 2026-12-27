@@ -2,7 +2,8 @@ import * as React from "react";
 import type { ComposeReference, Test } from "@featurevisor/types";
 import { Link } from "react-router-dom";
 
-import { entityLabels, getBasePath, getEntityRoute } from "../../entityTypes";
+import { entityLabels, entityTypeToPath, getBasePath, getEntityRoute } from "../../entityTypes";
+import { Editable, useEditorial } from "../../editable";
 import type { CatalogEntityType, EntityDetail } from "../../types";
 import { useCatalog } from "../../context/CatalogContext";
 import { useCatalogIndex } from "../../useCatalogIndex";
@@ -61,6 +62,7 @@ import { DefaultValue, ValuesOverview } from "./values";
 export function OverviewTab() {
   const { detail, setKey } = useEntityDetail();
   const { manifest } = useCatalog();
+  const isEditorial = useEditorial();
 
   if (detail.type === "test") {
     const test = detail.report
@@ -75,7 +77,9 @@ export function OverviewTab() {
       facts={
         <>
           {detail.type === "target" && <TargetSelection entity={entity} setKey={setKey} />}
-          <EntityOverviewMeta detail={detail} entity={entity} setKey={setKey} />
+          <Editable kind="facts">
+            <EntityOverviewMeta detail={detail} entity={entity} setKey={setKey} />
+          </Editable>
           <DeadlinesSection metadata={entity.metadata} archived={entity.archived === true} />
         </>
       }
@@ -84,24 +88,27 @@ export function OverviewTab() {
         entity.conditions !== undefined && (
           <OverviewSection title="Root conditions">
             <p className="mb-2 text-sm text-muted">{describeRootGate(detail.type, entity)}</p>
-            <ConditionTree conditions={entity.conditions as any} setKey={setKey} />
+            <Editable kind="conditions" at={["conditions"]}>
+              <ConditionTree conditions={entity.conditions as any} setKey={setKey} />
+            </Editable>
             {detail.type === "variable" && entity.compose !== undefined && (
               <div className="mt-3">
                 <p className="mb-1.5 text-sm text-muted">Returned when they are not met:</p>
-                <CompositionDisabledValue
-                  value={
-                    Object.prototype.hasOwnProperty.call(entity, "disabledValue")
-                      ? entity.disabledValue
-                      : null
-                  }
-                />
+                {"disabledValue" in entity ? (
+                  <CompositionDisabledValue value={entity.disabledValue} />
+                ) : (
+                  <code className="font-mono text-sm text-text">null</code>
+                )}
               </div>
             )}
           </OverviewSection>
         )}
 
-      {!getLead(entity.description) && (
-        <DescriptionField value={entity.description} showTopDivider={false} />
+      {/* Where there is none, the page's title has a way to write one */}
+      {!getLead(entity.description) && (Boolean(entity.description) || !isEditorial) && (
+        <Editable kind="text" at={["description"]} label="description" block>
+          <DescriptionField value={entity.description} showTopDivider={false} />
+        </Editable>
       )}
 
       {detail.type === "feature" && (
@@ -117,7 +124,9 @@ export function OverviewTab() {
 
       {detail.type === "segment" && (
         <OverviewSection title="Conditions">
-          <ConditionTree conditions={entity.conditions as any} setKey={setKey} />
+          <Editable kind="conditions" at={["conditions"]} everyone>
+            <ConditionTree conditions={entity.conditions as any} setKey={setKey} />
+          </Editable>
         </OverviewSection>
       )}
 
@@ -140,17 +149,15 @@ export function OverviewTab() {
       ) : (
         detail.type === "schema" && (
           <>
-            <SchemaOverview schema={entity} setKey={setKey} />
+            <Editable kind="structure" at={[]}>
+              <SchemaOverview schema={entity} setKey={setKey} />
+            </Editable>
             <SchemaExample schema={entity} setKey={setKey} />
           </>
         )
       )}
 
-      {detail.type === "attribute" && hasSchemaTableRows(entity as SchemaLike) && (
-        <OverviewSection title="Structure">
-          <SchemaTable schema={entity as SchemaLike} setKey={setKey} />
-        </OverviewSection>
-      )}
+      {detail.type === "attribute" && <Structure entity={entity} setKey={setKey} />}
 
       {detail.type === "attribute" && (
         <AttributeConditionValues
@@ -190,17 +197,28 @@ export function OverviewTab() {
           <DefaultValue detail={detail} />
           {"disabledValue" in entity && (
             <OverviewSection title="Disabled value">
-              <VariableValueView value={entity.disabledValue} />
+              <Editable kind="value" at={["disabledValue"]} label="disabled value">
+                <VariableValueView value={entity.disabledValue} />
+              </Editable>
             </OverviewSection>
           )}
-          {hasSchemaTableRows(entity as SchemaLike) && (
-            <OverviewSection title="Structure">
-              <SchemaTable schema={entity as SchemaLike} setKey={setKey} />
-            </OverviewSection>
-          )}
+          <Structure entity={entity} setKey={setKey} />
         </>
       )}
     </OverviewColumns>
+  );
+}
+
+/** What the values of an attribute or a variable look like, where its type does not say it all */
+function Structure(props: { entity: Record<string, unknown>; setKey?: string }) {
+  return (
+    <Editable kind="structure" at={[]}>
+      {hasSchemaTableRows(props.entity as SchemaLike) && (
+        <OverviewSection title="Structure">
+          <SchemaTable schema={props.entity as SchemaLike} setKey={props.setKey} />
+        </OverviewSection>
+      )}
+    </Editable>
   );
 }
 
@@ -264,10 +282,14 @@ function describeRootGate(type: string, entity: Record<string, unknown>) {
 }
 
 function CompositionDisabledValue(props: { value: unknown }) {
-  return props.value === null ? (
-    <code className="font-mono text-sm text-text">null</code>
-  ) : (
-    <VariableValueView value={props.value} />
+  return (
+    <Editable kind="value" at={["disabledValue"]} label="disabled value">
+      {props.value === null ? (
+        <code className="font-mono text-sm text-text">null</code>
+      ) : (
+        <VariableValueView value={props.value} />
+      )}
+    </Editable>
   );
 }
 
@@ -290,12 +312,14 @@ export function CompositionTable(props: {
           <p className="mb-3 text-sm text-muted">{DECODED_JSON_DESCRIPTION}</p>
         )}
         <OverviewMetaRow label="Source">
-          <Link
-            to={getEntityRoute("variable", props.compose, props.setKey)}
-            className="font-mono text-xs text-primary hover:underline"
-          >
-            <EntityKey value={props.compose} />
-          </Link>
+          <Editable kind="composition">
+            <Link
+              to={getEntityRoute("variable", props.compose, props.setKey)}
+              className="font-mono text-xs text-primary hover:underline"
+            >
+              <EntityKey value={props.compose} />
+            </Link>
+          </Editable>
         </OverviewMetaRow>
       </OverviewSection>
     );
@@ -308,63 +332,65 @@ export function CompositionTable(props: {
           : "Each property contains its source value."}{" "}
         False and null values do not gate other members.
       </p>
-      <div className="card overflow-x-auto">
-        <table className="w-full text-left text-ui [overflow-wrap:anywhere]">
-          <thead className="caption border-b border-border">
-            <tr>
-              <th className="w-1/3 py-2 pl-4 pr-3 font-normal">Property</th>
-              <th className="px-3 py-2 font-normal">Source</th>
-              <th className="py-2 pl-3 pr-4 text-right font-normal">Kind</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {Object.entries(props.compose)
-              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-              .map(([alias, source]) => {
-                const feature = source.feature !== undefined;
-                const key = feature ? source.feature! : source.variable!;
-                const kind = !feature
-                  ? props.composedSourceAliases?.includes(alias)
-                    ? "Composed variable"
-                    : "Global variable"
-                  : source.variable !== undefined
-                    ? "Feature variable"
-                    : source.variation
-                      ? "Variation"
-                      : "Flag";
-                return (
-                  <tr key={alias}>
-                    <td className="py-2 pl-4 pr-3 align-top font-mono text-xs leading-5 text-text">
-                      <EntityKey value={alias} />
-                    </td>
-                    <td className="px-3 py-2 align-top font-mono text-xs leading-5">
-                      <Link
-                        className="text-primary hover:underline"
-                        to={
-                          getEntityRoute(feature ? "feature" : "variable", key, props.setKey) +
-                          (feature && source.variable !== undefined
-                            ? `/variables#${slugifyFragment(source.variable)}`
-                            : "")
-                        }
-                      >
-                        {key}
-                        {feature && source.variable !== undefined && (
-                          <>
-                            {" "}
-                            / <EntityKey value={source.variable} />
-                          </>
-                        )}
-                      </Link>
-                    </td>
-                    <td className="whitespace-nowrap py-2 pl-3 pr-4 text-right align-top text-muted">
-                      {kind}
-                    </td>
-                  </tr>
-                );
-              })}
-          </tbody>
-        </table>
-      </div>
+      <Editable kind="composition">
+        <div className="card overflow-x-auto">
+          <table className="w-full text-left text-ui [overflow-wrap:anywhere]">
+            <thead className="caption border-b border-border">
+              <tr>
+                <th className="w-1/3 py-2 pl-4 pr-3 font-normal">Property</th>
+                <th className="px-3 py-2 font-normal">Source</th>
+                <th className="py-2 pl-3 pr-4 text-right font-normal">Kind</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {Object.entries(props.compose)
+                .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+                .map(([alias, source]) => {
+                  const feature = source.feature !== undefined;
+                  const key = feature ? source.feature! : source.variable!;
+                  const kind = !feature
+                    ? props.composedSourceAliases?.includes(alias)
+                      ? "Composed variable"
+                      : "Global variable"
+                    : source.variable !== undefined
+                      ? "Feature variable"
+                      : source.variation
+                        ? "Variation"
+                        : "Flag";
+                  return (
+                    <tr key={alias}>
+                      <td className="py-2 pl-4 pr-3 align-top font-mono text-xs leading-5 text-text">
+                        <EntityKey value={alias} />
+                      </td>
+                      <td className="px-3 py-2 align-top font-mono text-xs leading-5">
+                        <Link
+                          className="text-primary hover:underline"
+                          to={
+                            getEntityRoute(feature ? "feature" : "variable", key, props.setKey) +
+                            (feature && source.variable !== undefined
+                              ? `/variables#${slugifyFragment(source.variable)}`
+                              : "")
+                          }
+                        >
+                          {key}
+                          {feature && source.variable !== undefined && (
+                            <>
+                              {" "}
+                              / <EntityKey value={source.variable} />
+                            </>
+                          )}
+                        </Link>
+                      </td>
+                      <td className="whitespace-nowrap py-2 pl-3 pr-4 text-right align-top text-muted">
+                        {kind}
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
+        </div>
+      </Editable>
     </OverviewSection>
   );
 }
@@ -386,12 +412,14 @@ function FeatureVariations(props: { variations: unknown }) {
       }
     >
       <div className="card p-4">
-        <AllocationBar
-          items={variations.map((variation) => ({
-            label: <span className="font-mono text-xs">{String(variation.value)}</span>,
-            weight: Number(variation.weight) || 0,
-          }))}
-        />
+        <Editable kind="weights" at={["variations"]}>
+          <AllocationBar
+            items={variations.map((variation) => ({
+              label: <span className="font-mono text-xs">{String(variation.value)}</span>,
+              weight: Number(variation.weight) || 0,
+            }))}
+          />
+        </Editable>
       </div>
     </OverviewSection>
   );
@@ -507,40 +535,42 @@ function TargetSelection(props: { entity: Record<string, unknown>; setKey?: stri
 
   return (
     <OverviewSection title="Selection">
-      {!selects && <p className="mb-2 text-ui text-muted">Every feature and variable</p>}
-      <OverviewMetaPanel>
-        <TargetTags entity={entity} setKey={setKey} />
-        {(["include", "exclude"] as const).map((action) => {
-          const listed = patterns(action);
-          return listed.length === 0 ? null : (
-            <OverviewMetaRow key={action} label={action === "include" ? "Includes" : "Excludes"}>
-              {listed.map(({ type, value }) => (
-                <TargetPatternChips key={type} type={type} value={value} setKey={setKey} />
-              ))}
+      <Editable kind="selection">
+        {!selects && <p className="mb-2 text-ui text-muted">Every feature and variable</p>}
+        <OverviewMetaPanel>
+          <TargetTags entity={entity} setKey={setKey} />
+          {(["include", "exclude"] as const).map((action) => {
+            const listed = patterns(action);
+            return listed.length === 0 ? null : (
+              <OverviewMetaRow key={action} label={action === "include" ? "Includes" : "Excludes"}>
+                {listed.map(({ type, value }) => (
+                  <TargetPatternChips key={type} type={type} value={value} setKey={setKey} />
+                ))}
+              </OverviewMetaRow>
+            );
+          })}
+          {entity.includeAnnotations === false && (
+            <OverviewMetaRow label="Annotations">
+              <span className="text-muted">left out of its schemas</span>
             </OverviewMetaRow>
-          );
-        })}
-        {entity.includeAnnotations === false && (
-          <OverviewMetaRow label="Annotations">
-            <span className="text-muted">left out of its schemas</span>
-          </OverviewMetaRow>
-        )}
-        {engines !== undefined && (
-          <OverviewMetaRow label="Engines">
-            <OverviewChip>{`featurevisor ${String(engines)}`}</OverviewChip>
-          </OverviewMetaRow>
-        )}
-        {entity.schemaVersion !== undefined ? (
-          <OverviewMetaRow label="Schema version">
-            <OverviewChip>{String(entity.schemaVersion)}</OverviewChip>
-            {entity.schemaVersion === "2" ? (
-              <span className="text-xs text-muted">
-                Converted for <code>@featurevisor/sdk</code> v3
-              </span>
-            ) : null}
-          </OverviewMetaRow>
-        ) : null}
-      </OverviewMetaPanel>
+          )}
+          {engines !== undefined && (
+            <OverviewMetaRow label="Engines">
+              <OverviewChip>{`featurevisor ${String(engines)}`}</OverviewChip>
+            </OverviewMetaRow>
+          )}
+          {entity.schemaVersion !== undefined ? (
+            <OverviewMetaRow label="Schema version">
+              <OverviewChip>{String(entity.schemaVersion)}</OverviewChip>
+              {entity.schemaVersion === "2" ? (
+                <span className="text-xs text-muted">
+                  Converted for <code>@featurevisor/sdk</code> v3
+                </span>
+              ) : null}
+            </OverviewMetaRow>
+          ) : null}
+        </OverviewMetaPanel>
+      </Editable>
     </OverviewSection>
   );
 }
@@ -877,17 +907,40 @@ function EntityOverviewMeta(props: {
   setKey?: string;
 }) {
   const { detail, entity, setKey } = props;
+  const isEditorial = useEditorial();
   const dependencies = useEntityDependencies(detail, setKey);
   const tags = asStringArray(entity.tags);
   const targets = detail.relationships?.targets;
   const hasStatus =
     entity.archived === true || entity.deprecated === true || entity.promotable === false;
   const owners = getOwners(entity.metadata);
-  const ownerRow = owners.length ? (
-    <OverviewMetaRow label={owners.length === 1 ? "Owner" : "Owners"}>
-      <OwnerChips owners={owners} type={detail.type} setKey={setKey} />
-    </OverviewMetaRow>
-  ) : null;
+  const ownerRow =
+    owners.length || isEditorial ? (
+      <Editable kind="fact" name="owner" label="Owner">
+        {owners.length > 0 && (
+          <OverviewMetaRow label={owners.length === 1 ? "Owner" : "Owners"}>
+            <OwnerChips owners={owners} type={detail.type} setKey={setKey} />
+          </OverviewMetaRow>
+        )}
+      </Editable>
+    ) : null;
+  const tagsRow =
+    tags?.length || isEditorial ? (
+      <Editable kind="fact" name="tags" label="Tags">
+        {tags && tags.length > 0 && (
+          <OverviewMetaRow label="Tags">
+            {tags.map((tag) => (
+              <TagChip
+                key={tag}
+                tag={tag}
+                list={entityTypeToPath[detail.type] as "features" | "variables" | "schemas"}
+                setKey={setKey}
+              />
+            ))}
+          </OverviewMetaRow>
+        )}
+      </Editable>
+    ) : null;
   // The rest of the metadata closes the panel, below a rule
   const metadataEntries = getMetadataEntries(entity.metadata);
   const metadata = metadataEntries.length ? <MetadataFields entries={metadataEntries} /> : null;
@@ -911,17 +964,13 @@ function EntityOverviewMeta(props: {
         )}
         {ownerRow}
         {showBucketBy && (
-          <OverviewMetaRow label="Bucket by">
-            <BucketByDisplay value={entity.bucketBy} setKey={setKey} />
-          </OverviewMetaRow>
+          <Editable kind="fact" name="bucketBy" label="Bucket by">
+            <OverviewMetaRow label="Bucket by">
+              <BucketByDisplay value={entity.bucketBy} setKey={setKey} />
+            </OverviewMetaRow>
+          </Editable>
         )}
-        {tags?.length ? (
-          <OverviewMetaRow label="Tags">
-            {tags.map((tag) => (
-              <TagChip key={tag} tag={tag} list="features" setKey={setKey} />
-            ))}
-          </OverviewMetaRow>
-        ) : null}
+        {tagsRow}
         {targets?.length ? (
           <OverviewMetaRow label="Targets">
             <LinkedEntityChips type="target" values={targets} setKey={setKey} />
@@ -966,24 +1015,28 @@ function EntityOverviewMeta(props: {
         {ownerRow}
         {hasType ? (
           <OverviewMetaRow label="Type">
-            <OverviewChip>{typeLabel}</OverviewChip>
-            {entity.compose !== undefined && <Badge>composed</Badge>}
+            {entity.compose !== undefined ? (
+              <>
+                <OverviewChip>{typeLabel}</OverviewChip>
+                <Badge>composed</Badge>
+              </>
+            ) : (
+              <Editable kind="type" at={[]}>
+                <OverviewChip>{typeLabel}</OverviewChip>
+              </Editable>
+            )}
           </OverviewMetaRow>
         ) : null}
         {schemaKey ? (
-          <OverviewMetaRow label="Schema">
-            <OverviewChipLink to={getEntityRoute("schema", schemaKey, setKey)}>
-              {schemaKey}
-            </OverviewChipLink>
-          </OverviewMetaRow>
+          <Editable kind="fact" name="schema" label="Schema">
+            <OverviewMetaRow label="Schema">
+              <OverviewChipLink to={getEntityRoute("schema", schemaKey, setKey)}>
+                {schemaKey}
+              </OverviewChipLink>
+            </OverviewMetaRow>
+          </Editable>
         ) : null}
-        {tags?.length ? (
-          <OverviewMetaRow label="Tags">
-            {tags.map((tag) => (
-              <TagChip key={tag} tag={tag} list="variables" setKey={setKey} />
-            ))}
-          </OverviewMetaRow>
-        ) : null}
+        {tagsRow}
         {targets?.length ? (
           <OverviewMetaRow label="Targets">
             <LinkedEntityChips type="target" values={targets} setKey={setKey} />
@@ -1007,7 +1060,6 @@ function EntityOverviewMeta(props: {
     detail.type === "segment" || detail.type === "attribute" || detail.type === "schema";
   // Segments come along with what uses them, and a schema reaches an application through its Targets.
   const listedTargets = detail.type === "segment" || detail.type === "schema" ? targets : undefined;
-  const schemaTags = detail.type === "schema" ? tags : undefined;
 
   if (!hasStatus && !ownerRow && !showType && !hasUsage && !metadata) {
     return null;
@@ -1023,16 +1075,12 @@ function EntityOverviewMeta(props: {
       {ownerRow}
       {showType && (
         <OverviewMetaRow label="Type">
-          <OverviewChip>{entity.type ? String(entity.type) : "oneOf"}</OverviewChip>
+          <Editable kind="type" at={[]}>
+            <OverviewChip>{entity.type ? String(entity.type) : "oneOf"}</OverviewChip>
+          </Editable>
         </OverviewMetaRow>
       )}
-      {schemaTags?.length ? (
-        <OverviewMetaRow label="Tags">
-          {schemaTags.map((tag) => (
-            <TagChip key={tag} tag={tag} list="schemas" setKey={setKey} />
-          ))}
-        </OverviewMetaRow>
-      ) : null}
+      {detail.type === "schema" && tagsRow}
       {listedTargets?.length ? (
         <OverviewMetaRow label="Targets">
           <LinkedEntityChips type="target" values={listedTargets} setKey={setKey} />

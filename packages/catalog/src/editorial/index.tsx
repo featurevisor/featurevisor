@@ -1,0 +1,84 @@
+import * as React from "react";
+
+import { useRevision } from "../context/CatalogContext";
+import type { Editorial } from "../editable";
+import "./editorial.css";
+import { AssertionControl, EmbedControl, SelectionControl } from "./records";
+import { CompositionControl } from "./composition";
+import { ConditionsControl } from "./conditions";
+import { CreateControl, CreateDialog, getCreateCommands } from "./create";
+import { DeadlineControl, FactControl, FactsControl } from "./facts";
+import { ActionsControl, KeyControl } from "./header";
+import { EnabledControl, VariationControl, WeightsControl } from "./outcome";
+import { PercentageControl } from "./rollout";
+import { QueryControl, useQueryDraft } from "./query";
+import { AddControl, EnvironmentControl, RowControl } from "./rows";
+import { SaveBar } from "./SaveBar";
+import { SourceControl } from "./source";
+import { ConfigProvider, drafts, ShownDefinition, useDraft } from "./state";
+import { StructureControl } from "./structure";
+import { NameControl, TextControl } from "./texts";
+import { Unsaved } from "./Unsaved";
+import { MutationControl, TypeControl, ValueControl } from "./variables";
+
+/** Around everything: the project's settings, and drafts that follow what others change */
+function Provider(props: { children: React.ReactNode }) {
+  const revision = useRevision();
+  React.useEffect(() => drafts.refresh(), [revision]);
+
+  React.useEffect(() => {
+    // Another window of the same Catalog saved something, or changed what is to be saved
+    window.addEventListener("storage", drafts.restore);
+    return () => window.removeEventListener("storage", drafts.restore);
+  }, []);
+
+  return <ConfigProvider>{props.children}</ConfigProvider>;
+}
+
+function Page(props: { children?: React.ReactNode }) {
+  return (
+    <div className="flex min-h-[calc(100vh-7.25rem)] flex-col">
+      <div className="flex-1">{props.children}</div>
+      <SaveBar />
+      <CreateDialog />
+    </div>
+  );
+}
+
+export const editorial: Editorial = {
+  Provider,
+  useDraft,
+  useQueryDraft,
+  getCommands: getCreateCommands,
+  controls: {
+    page: Page,
+    definition: ShownDefinition,
+    unsaved: Unsaved,
+    create: CreateControl,
+    key: KeyControl,
+    actions: ActionsControl,
+    source: SourceControl,
+    facts: FactsControl,
+    fact: FactControl,
+    deadline: DeadlineControl,
+    environment: EnvironmentControl,
+    text: TextControl,
+    name: NameControl,
+    row: RowControl,
+    add: AddControl,
+    conditions: ConditionsControl,
+    percentage: PercentageControl,
+    enabled: EnabledControl,
+    variation: VariationControl,
+    weights: WeightsControl,
+    value: ValueControl,
+    mutation: MutationControl,
+    type: TypeControl,
+    structure: StructureControl,
+    assertion: AssertionControl,
+    selection: SelectionControl,
+    embed: EmbedControl,
+    composition: CompositionControl,
+    query: QueryControl,
+  },
+};

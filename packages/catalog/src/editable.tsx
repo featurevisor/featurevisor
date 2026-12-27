@@ -1,0 +1,163 @@
+import * as React from "react";
+
+import type { Command } from "./components/search";
+import type { CatalogEntityType, EntityDetail } from "./types";
+
+/** Where something stands in a definition, such as `["rules", "production", 0, "percentage"]` */
+export type Path = readonly (string | number)[];
+
+/** What stands in a list that has more to do with it than changing what it says */
+export type Listed =
+  | "rule"
+  | "force"
+  | "override"
+  | "variation"
+  | "variable"
+  | "variableOverride"
+  | "assertion"
+  | "mutation"
+  | "issue";
+
+/** What a definition says about itself, a row each beside what it does */
+export type Fact = "owner" | "tags" | "bucketBy" | "type" | "schema";
+
+/**
+ * Every place where editing joins the pages, with what it is told there. A place says what it
+ * shows and where that is written. What changes it is only known to `editorial/`.
+ */
+export interface Places {
+  /** Around the page that is open, for what floats over it */
+  page: object;
+  /** Around everything a definition's page shows, or a spec of its own on that page */
+  definition: { detail: EntityDetail; setKey?: string };
+  /** In the sidebar, for definitions with something left to save */
+  unsaved: { setKey?: string };
+  /** After a list of definitions' other actions, for one more of them */
+  create: { type: CatalogEntityType; setKey?: string; subject?: { type: string; key: string } };
+
+  /** A definition's own key */
+  key: object;
+  /** After what can be done with a definition anyway */
+  actions: object;
+  /** Its file, as it is written */
+  source: object;
+  /** Around the facts, for one that is not there yet */
+  facts: object;
+  fact: { name: Fact; label: string };
+  /** Around its deadlines, and around one of them */
+  deadline: { at: Path };
+  /** After the environments of a list, for all of the list in the one that is chosen */
+  environment: { at: Path };
+
+  /** Words, such as a description. Where there are none, `offer` is a way to write some. */
+  text: { at: Path; label: string; offer?: boolean; block?: boolean };
+  /** What one of a list is called there */
+  name: { at: Path; what: Listed };
+  /** Around one of a list, for its place in it and all that is to be done with it */
+  row: { at: Path; what: Listed };
+  /** Where a list ends, for one more */
+  add: { at: Path; what: Listed; first?: boolean };
+
+  /** Who something is for. With `everyone`, that is what having no condition means. */
+  conditions: { at: Path; everyone?: boolean; bare?: boolean; label?: string };
+  /** A rule's share of the users it matches */
+  percentage: { at: Path; size?: "sm" | "md"; name?: string };
+  /** What a rule or a force entry gives, by the place of that rule or entry */
+  enabled: { at: Path };
+  variation: { at: Path };
+  /** How variations split people: a feature's own, or those of a rule */
+  weights: { at: Path };
+  /** What a variable is, or is set to. In a `cell` there is only room for a short one. */
+  value: { at: Path; label: string; cell?: boolean };
+  /** The changes made to a value, rather than one in its place */
+  mutation: { at: Path };
+  /** What kind of values something takes, and all that it asks of them */
+  type: { at: Path };
+  structure: { at: Path };
+  /** One situation of a spec and what is expected of it, by the place of its assertion */
+  assertion: { at: Path };
+  /** What a target selects, and whom its datafiles are for */
+  selection: object;
+  /** Which schema each environment uses, for a schema that says so instead of rules */
+  embed: object;
+  /** What a variable is made of, for one that takes its value from others */
+  composition: object;
+  /** On the Query page, by the key of the saved query that is open there, if one is */
+  query: { saved?: string; text: string; setKey?: string };
+}
+
+/**
+ * What `featurevisor catalog --editorial` adds. All of it is in `editorial/`, which a page loads
+ * only from that command's server. Any other Catalog comes without the code, and shows what is
+ * inside each place as it is.
+ */
+export interface Editorial {
+  Provider: React.ComponentType<{ children: React.ReactNode }>;
+  /** What the palette can do besides */
+  getCommands: (setKey?: string) => Command[];
+  controls: { [Kind in keyof Places]: React.ComponentType<Places[Kind] & Children> };
+  /** A definition as its file has it now, with what the reader changed and has not saved */
+  useDraft: (
+    detail: EntityDetail | null,
+    address: { type?: CatalogEntityType; key?: string; setKey?: string },
+  ) => EntityDetail | null;
+  /** The same for a saved query, and what keeps more that is typed over it */
+  useQueryDraft: (
+    key: string | null,
+    setKey?: string,
+  ) => { text: string; change: (text: string) => void } | undefined;
+}
+
+interface Children {
+  children?: React.ReactNode;
+}
+
+const EditorialContext = React.createContext<Editorial | undefined>(undefined);
+
+export function EditorialProvider(props: { editorial?: Editorial; children: React.ReactNode }) {
+  const { editorial, children } = props;
+  if (!editorial) return children;
+  return (
+    <EditorialContext.Provider value={editorial}>
+      <editorial.Provider>{children}</editorial.Provider>
+    </EditorialContext.Provider>
+  );
+}
+
+/** Whether definitions can be changed here, for what is shown only then */
+export function useEditorial() {
+  return React.useContext(EditorialContext) !== undefined;
+}
+
+/** Commands that only editing has, for the palette */
+export function useEditorialCommands(setKey?: string): Command[] {
+  return React.useContext(EditorialContext)?.getCommands(setKey) ?? [];
+}
+
+/** What is inside, or what changes it in its place. With nothing inside it is there only to edit. */
+export function Editable<Kind extends keyof Places>(
+  props: { kind: Kind } & Places[Kind] & Children,
+) {
+  const editorial = React.useContext(EditorialContext);
+  if (!editorial) return props.children;
+  const { kind, ...place } = props;
+  const Control = editorial.controls[kind] as React.ComponentType<object>;
+  return <Control {...place} />;
+}
+
+/** Around what belongs to another definition, which is shown here and changed on its own page */
+export function AsItIs(props: { children: React.ReactNode }) {
+  return <EditorialContext.Provider value={undefined}>{props.children}</EditorialContext.Provider>;
+}
+
+const asItIs: Editorial["useDraft"] = (detail) => detail;
+
+/** The definition a page shows, which is a draft of it while it is edited */
+export const useDraft: Editorial["useDraft"] = (detail, address) =>
+  (React.useContext(EditorialContext)?.useDraft ?? asItIs)(detail, address);
+
+const onlyRuns: Editorial["useQueryDraft"] = () => undefined;
+
+/** The saved query that is open on the Query page, where what is typed there can be kept */
+export const useQueryDraft: Editorial["useQueryDraft"] = (key, setKey) =>
+  (React.useContext(EditorialContext)?.useQueryDraft ?? onlyRuns)(key, setKey);

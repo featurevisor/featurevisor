@@ -5,10 +5,11 @@ import {
   expandConditions,
   print,
   type ExpressionOptions,
+  visitConditionLocations,
+  type ConditionPath,
 } from "@featurevisor/expressions";
 import type { Conditions } from "@featurevisor/types";
 
-import { visitConditionLocations, type ConditionPath } from "../datasource/conditionLocations";
 import { simplestConditions } from "../rewrite/conditions";
 
 /**

@@ -2253,6 +2253,150 @@ async function runQueryEditor() {
   }
 }
 
+/** The Catalog of `catalog --editorial`, as the CLI serves it, with a project of files to write */
+async function runEditorial() {
+  const directory = join(temporary, "editorial");
+  const file = (...names) => join(directory, ...names);
+  const read = (...names) => readFileSync(file(...names), "utf8");
+  const written = [
+    "description: The way to pay # with a comment that stays",
+    "tags:",
+    "  - web",
+    "",
+    "bucketBy: userId",
+    "",
+    "rules:",
+    "  - key: everyone",
+    '    conditions: "*"',
+    "    percentage: 10",
+    "",
+  ].join("\n");
+  for (const name of ["attributes", "features", "targets"]) {
+    mkdirSync(file(name), { recursive: true });
+  }
+  writeFileSync(file("featurevisor.config.js"), "module.exports = { tags: ['web'] };\n");
+  writeFileSync(file("attributes", "userId.yml"), "type: string\ndescription: Who it is\n");
+  writeFileSync(file("targets", "web.yml"), "description: For the web\ntag: web\n");
+  writeFileSync(file("features", "checkout.yml"), written);
+
+  const cli = join(import.meta.dirname, "../packages/cli/bin.js");
+  const port = await reservePort();
+  const origin = "http://127.0.0.1:" + port;
+  const running = spawn(process.execPath, [cli, "catalog", "--editorial", "--port=" + port], {
+    cwd: directory,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  for (const stream of [running.stdout, running.stderr]) {
+    stream.on("data", (chunk) => (output += chunk));
+  }
+  const has = (text) => "document.body.innerText.includes(" + json(text) + ")";
+  const type = (text) => cdp.send("Input.insertText", { text });
+  const named = (label) => "[aria-label=" + json(label) + "]";
+  // Named with its keys, which differ by platform, and unlike what saves or opens a query
+  const saveButton =
+    "[...document.querySelectorAll('button')].find(el => /^Save\\b(?! query)/.test(el.innerText))";
+  const save = "Boolean(" + saveButton + ")";
+  try {
+    await until(() => {
+      assert.equal(running.exitCode, null, output);
+      return fetch(origin + "/data/manifest.json").then(
+        ({ ok }) => ok,
+        () => false,
+      );
+    }, "The editorial Catalog starts");
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
+
+    // A change shows at once, and is only written once it is saved
+    await click(named("Edit description"));
+    await waitFor("document.activeElement.tagName === 'TEXTAREA'");
+    await evaluate("document.activeElement.select()");
+    await type("One page to pay");
+    await waitFor(save, "There is something to save");
+    assert.equal(read("features", "checkout.yml"), written);
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved features/checkout.yml"));
+    assert.equal(
+      read("features", "checkout.yml"),
+      written.replace("The way to pay", "One page to pay"),
+    );
+    await waitFor("!" + save);
+    await clickText("button", "Undo");
+    await until(() => read("features", "checkout.yml") === written, "The file is as it was");
+    await waitFor("document.querySelector('main').innerText.includes('The way to pay')");
+
+    // What was not saved is still there after loading again, on top of what others wrote
+    await click(named("Edit description"));
+    await waitFor("document.activeElement.tagName === 'TEXTAREA'");
+    await evaluate("document.activeElement.select()");
+    await type("Not saved yet");
+    await waitFor(save);
+    await reload();
+    await waitFor(has("Not saved yet") + " && " + save, "Drafts outlive the page");
+    writeFileSync(file("features", "checkout.yml"), written.replace("10", "35"));
+    await waitFor(has("35%") + " && " + has("Not saved yet"), "Both changes show");
+    await clickText("button", "Cancel");
+    await waitFor("!" + save + " && " + has("The way to pay"));
+
+    // A definition of its own, from nothing to gone
+    await cdp.send("Page.navigate", { url: origin + "/features" });
+    await clickText("button", "New feature");
+    await waitFor("Boolean(document.activeElement.closest('[role=dialog]'))");
+    await type("giftWrap");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'Description'", "Enter goes on");
+    await press("Enter");
+    await waitFor(has("It needs a description."), "It says what is missing");
+    await type("Wrapped as a gift");
+    await press("Enter");
+    await waitFor("location.pathname === '/features/giftWrap'", "It opens once it is there");
+    assert.match(read("features", "giftWrap.yml"), /bucketBy: userId/);
+    await click(named("More for this feature"));
+    await clickText("[role=menuitem]", "Delete");
+    await until(() => !existsSync(file("features", "giftWrap.yml")), "Its file is gone");
+    await clickText("button", "Undo");
+    await until(() => existsSync(file("features", "giftWrap.yml")), "Its file is back");
+
+    // A query that was typed can be kept, and is then typed over like anything else
+    await cdp.send("Page.navigate", { url: origin + "/query" });
+    await clickText("button", "Save query");
+    await waitFor("Boolean(document.activeElement.closest('[role=dialog]'))");
+    await type("everything");
+    await press("Enter");
+    await type("All there is");
+    await press("Enter");
+    await waitFor("location.hash === '#key=everything'", "It opens by its key");
+    const saved = read("queries", "everything.yml");
+    assert.match(saved, /query: \|\n {2}FROM features/);
+    const editor = "document.querySelector('[aria-label=\"FQL query\"]')";
+    await waitFor("Boolean(" + editor + ")");
+    await evaluate(editor + ".focus(); " + editor + ".setSelectionRange(1e4, 1e4)");
+    await type(" LIMIT 1");
+    await waitFor(save);
+    assert.equal(await evaluate("location.hash"), "#key=everything");
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved queries/everything.yml"));
+    assert.equal(read("queries", "everything.yml"), saved.trimEnd() + " LIMIT 1\n");
+    assert.deepEqual(await evaluate("window.__errors"), []);
+  } catch (error) {
+    throw new Error(error.message + "\n" + output, { cause: error });
+  } finally {
+    await cdp.send("Page.navigate", { url: "about:blank" });
+    if (running.exitCode === null) {
+      const closed = once(running, "exit");
+      running.kill("SIGINT");
+      await closed;
+    }
+  }
+
+  // Exported into the same directory, it has nothing left to edit with
+  const exported = spawnSync(process.execPath, [cli, "catalog", "export"], { cwd: directory });
+  assert.equal(exported.status, 0, String(exported.stderr));
+  assert.equal(existsSync(file("catalog", "editorial")), false);
+  assert.doesNotMatch(read("catalog", "index.html"), /editorial/);
+  console.log("PASS editing, saving, undo and an export that is only for reading");
+}
+
 async function main() {
   try {
     const browser = [
@@ -2309,7 +2453,8 @@ async function main() {
     // Capture the browser API boundary without touching the user's operating system clipboard.
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
       source:
-        "Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.__copiedCatalogKey = value; } } });",
+        "Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.__copiedCatalogKey = value; } } });" +
+        "window.__errors = []; addEventListener('error', ({ message }) => window.__errors.push(message));",
     });
     let count = 0;
     for (const base of ["/", "/internal/catalog/"]) {
@@ -2335,11 +2480,12 @@ async function main() {
     await runInteractions();
     await runPointer();
     await runQueryEditor();
+    await runEditorial();
     assert.deepEqual([...outside], [], "Every request stays with the Catalog");
     console.log(
       "Catalog isolated Chrome suite passed: " +
         count +
-        " deployment/project combinations, live reload in both routers, keyboard interactions and the Query editor.",
+        " deployment/project combinations, live reload in both routers, keyboard interactions, the Query editor and editing.",
     );
   } catch (error) {
     console.error(error);

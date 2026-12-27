@@ -16,9 +16,25 @@ Catalog is included with the CLI. Run it from a Featurevisor project:
 npx featurevisor catalog
 ```
 
+With `--editorial`, definitions can be changed there too, on your own machine:
+
+```bash
+npx featurevisor catalog --editorial
+```
+
 This package contains the UI assets used by the CLI. See the guide for static exports and hosting.
 
 See the [documentation](https://featurevisor.com/docs/catalog/).
+
+## Development
+
+`npm run dev` in this package serves the UI from its sources, with the data of
+an example project or of the one that `--project=<path>` names. Add
+`--editorial` to change that project from it.
+
+What edits is in `src/editorial`, and joins the pages through
+`src/editable.tsx` alone. The build keeps it apart in `dist/editorial`, which
+only the server of `catalog --editorial` serves.
 
 ## Browser checks
 
@@ -39,7 +55,8 @@ reading or changing the system clipboard.
 Coverage includes root and nested deployment paths, browser and hash routing,
 static hosting, Sets with and without environments, slash keys, test and scenario
 matrix permalinks, the clipboard, filters, browser history, Git history pages
-and live prefix changes without copying assets again.
+and live prefix changes without copying assets again. It also edits a project
+of its own with `catalog --editorial`, and reads the files that come of it.
 
 ## License
 

@@ -187,6 +187,7 @@ Every CLI command is local and safe to run without asking, `fmt` included, excep
 | `npx featurevisor generate-code --language typescript --out-dir ./src`                    | Typed bindings for applications                                      |
 | `npx featurevisor build --no-state-files`                                                 | Build datafiles without touching state                               |
 | `npx featurevisor catalog`                                                                | Browsable read-only project UI with live reload                      |
+| `npx featurevisor catalog --editorial`                                                    | The same UI, where the user can change definitions too               |
 | `npx featurevisor query "<FQL>" --json`                                                   | A question across the project, answered as a table                   |
 
 **Prefer the CLI to reading YAML by hand** for questions such as "what uses segment X?" or "why is this feature off for me?". Its `--json` output is authoritative and parseable. Repeatable `--target=<target>` options evaluate, test or list against specific target datafiles. Full reference: [cli.md](references/cli.md). Question playbook: [querying.md](references/querying.md).
@@ -309,6 +310,8 @@ Run `npx featurevisor evaluate --feature=<key> --context='{…}' --explain` rath
 ### Visual review with the Catalog
 
 `npx featurevisor catalog` serves a read-only UI of the whole project at `http://127.0.0.1:3000` and reloads on every saved change. For sessions with several changes, or users who prefer not to read YAML, start it once in the background and open the URL in your browser tool if you have one, or give it to the user. Use `--port=<n>` if 3000 is taken.
+
+With `--editorial` the user can change anything where it is shown and save it to the project's files, on this machine only. Offer it to a user who wants to make some of the changes themselves. Both of you work on the same files: read a definition again before you edit it, since they may have saved a change, and what you write shows on their page at once, beside anything they have not saved yet.
 
 ### Questions across the project
 

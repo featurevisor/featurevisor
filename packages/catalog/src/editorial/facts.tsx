@@ -1,0 +1,389 @@
+import * as React from "react";
+
+import { Icon } from "../components/icons";
+import { OverviewMetaRow } from "../components/ui";
+import type { Fact, Places } from "../editable";
+import { getDeadlineLabel, getOwners } from "../metadata";
+import type { CatalogEntityType, CatalogIndex, EntitySummary } from "../types";
+import { useCatalog } from "../context/CatalogContext";
+import { useCatalogIndex } from "../useCatalogIndex";
+import { EditIcon } from "./icons";
+import {
+  ADD_CLASS,
+  ActionMenu,
+  ChangeMark,
+  ICON_BUTTON_CLASS,
+  Picker,
+  Problems,
+  WITH_ROW_CLASS,
+  type Action,
+  type Option,
+} from "./parts";
+import { openAt, useChange, useConfig, useField, useRead, useShown } from "./state";
+import { getFreeName, NameInput } from "./texts";
+import { isObject, omit, type Value } from "./values";
+import { DateInput } from "./valueInputs";
+
+/** Which of its facts is being given for the first time */
+const AddingContext = React.createContext<{ adding?: Fact; stop: () => void }>({
+  stop: () => undefined,
+});
+
+/** Facts each kind of definition can have, besides those it always has */
+const TAGGED: CatalogEntityType[] = ["feature", "variable", "schema"];
+
+const DAY = 24 * 60 * 60 * 1000;
+/** Far enough from now to plan with, in the morning of a day */
+const inDays = (days: number) =>
+  `${new Date(Date.now() + days * DAY).toISOString().slice(0, 10)}T09:00:00Z`;
+
+/** Around what a definition says of itself, for whatever it does not say yet */
+export function FactsControl(props: { children?: React.ReactNode }) {
+  const { detail } = useShown();
+  const { manifest } = useCatalog();
+  const change = useChange();
+  const read = useRead();
+  // Redrawn with each change, as it offers what is not there yet
+  const { value: entity } = useField<Value>([]);
+  const [adding, setAdding] = React.useState<Fact>();
+  const [isNaming, setNaming] = React.useState(false);
+  const context = React.useMemo(() => ({ adding, stop: () => setAdding(undefined) }), [adding]);
+  if (!entity) return props.children;
+
+  const metadata = (isObject(entity.metadata) ? entity.metadata : {}) as Value;
+  const deadlines = (isObject(metadata.deadlines) ? metadata.deadlines : {}) as Value;
+  const types = Object.entries(manifest.projectConfig.deadlineTypes || {}).filter(
+    ([type]) => !(type in deadlines),
+  );
+  const addDeadline = (type: string) => {
+    change(["metadata", "deadlines", type], () => ({ by: inDays(30) }));
+    openAt(["metadata", "deadlines", type, "by"]);
+  };
+  const isGated = detail.type === "feature" || detail.type === "variable";
+
+  const actions: Array<Action | false> = [
+    getOwners(metadata).length === 0 && { label: "Owner", run: () => setAdding("owner") },
+    TAGGED.includes(detail.type) &&
+      !(entity.tags as unknown[] | undefined)?.length && {
+        label: "Tags",
+        run: () => setAdding("tags"),
+      },
+    types.length > 0
+      ? {
+          label: "Deadline",
+          actions: types.map(([type, { description }]) => ({
+            label: getDeadlineLabel(type),
+            detail: description,
+            run: () => addDeadline(type),
+          })),
+        }
+      : !manifest.projectConfig.deadlineTypes && {
+          label: "Deadline",
+          run: () => addDeadline(getFreeName("review", Object.keys(deadlines))),
+        },
+    isGated &&
+      entity.conditions === undefined && {
+        label: "Root conditions",
+        detail:
+          detail.type === "feature"
+            ? "Without which nobody gets it, whatever its rules say"
+            : "Without which none of its overrides are looked at",
+        run: () => {
+          change(["conditions"], () => "*");
+          openAt(["conditions"]);
+        },
+      },
+    detail.type === "variable" &&
+      entity.disabledValue === undefined &&
+      entity.conditions !== undefined && {
+        label: "Disabled value",
+        detail: "For whoever does not meet its root conditions",
+        run: () => {
+          change(["disabledValue"], () => read(["defaultValue"]) ?? {});
+          openAt(["disabledValue"]);
+        },
+      },
+    detail.type !== "test" && { label: "Metadata", run: () => setNaming(true) },
+  ];
+
+  return (
+    <AddingContext.Provider value={context}>
+      <div>
+        {props.children}
+        {isNaming ? (
+          <span className="mt-2 flex pl-1 font-mono text-xs leading-6 text-text">
+            <NameInput
+              label="Name of the metadata"
+              value=""
+              taken={["owner", "deadlines", ...Object.keys(metadata)]}
+              onDone={(name) => {
+                setNaming(false);
+                if (!name) return;
+                change(["metadata", name], () => "");
+                openAt(["metadata", name]);
+              }}
+            />
+          </span>
+        ) : (
+          <ActionMenu label="Add a fact" actions={actions} className={`-ml-1.5 mt-2 ${ADD_CLASS}`}>
+            <Icon name="plus" className="h-3.5 w-3.5" />
+            Add
+          </ActionMenu>
+        )}
+      </div>
+    </AddingContext.Provider>
+  );
+}
+
+const AT: Record<Exclude<Fact, "type">, string[]> = {
+  owner: ["metadata", "owner"],
+  tags: ["tags"],
+  bucketBy: ["bucketBy"],
+  schema: ["schema"],
+};
+
+const ANY = "\u0000any";
+
+/** Everything any definition of these kinds says of something, most said first */
+function collect(
+  index: CatalogIndex | null,
+  types: CatalogEntityType[],
+  pick: (entity: EntitySummary) => string[] | undefined,
+): Option[] {
+  const counts = new Map<string, number>();
+  for (const type of types) {
+    for (const entity of index?.entities[type] || []) {
+      for (const each of pick(entity) || []) counts.set(each, (counts.get(each) || 0) + 1);
+    }
+  }
+  return [...counts]
+    .sort(([left, a], [right, b]) => b - a || left.localeCompare(right))
+    .map(([value, count]) => ({
+      value,
+      detail: `${count} definition${count === 1 ? "" : "s"}`,
+    }));
+}
+
+/** What a fact says, as the names in it, and how it is written with others in their place */
+const VALUES: Record<
+  Exclude<Fact, "type">,
+  { read: (value: unknown) => string[]; write: (names: string[], before: unknown) => unknown }
+> = {
+  tags: {
+    read: (value) => (Array.isArray(value) ? value.map(String) : []),
+    write: (names) => (names.length > 0 ? names : undefined),
+  },
+  owner: {
+    read: (value) => getOwners({ owner: value }),
+    write: (names, before) =>
+      names.length === 0
+        ? undefined
+        : names.length === 1 && !Array.isArray(before)
+          ? names[0]
+          : names,
+  },
+  bucketBy: {
+    read: (value) =>
+      isObject(value)
+        ? (value.or as unknown[]).map(String)
+        : Array.isArray(value)
+          ? value.map(String)
+          : value
+            ? [String(value)]
+            : [],
+    write: (names, before) =>
+      isObject(before) && names.length > 1
+        ? { or: names }
+        : names.length === 1
+          ? names[0]
+          : names.length === 0
+            ? before
+            : names,
+  },
+  schema: {
+    read: (value) => (value ? [String(value)] : []),
+    write: (names) => names[names.length - 1],
+  },
+};
+
+/** A fact as it is read, with a list to choose from at the end of its line */
+export function FactControl({ name, label, children }: Places["fact"] & React.PropsWithChildren) {
+  const { setKey } = useShown();
+  const { index } = useCatalogIndex(setKey);
+  const config = useConfig();
+  const { adding, stop } = React.useContext(AddingContext);
+  const isAdding = adding === name;
+  const at = name === "type" ? ["type"] : AT[name];
+  const field = useField(at);
+  React.useEffect(() => {
+    if (children && isAdding) stop();
+  });
+  if (name === "type" || (!children && !isAdding)) return children;
+
+  const { read, write } = VALUES[name];
+  const names = read(field.value);
+  const isAny = isObject(field.value);
+  const options: Option[] =
+    name === "tags"
+      ? getTagOptions(
+          config?.tags || [],
+          collect(index, TAGGED, ({ tags }) => tags),
+        )
+      : name === "owner"
+        ? collect(
+            index,
+            Object.keys(index?.entities || {}) as CatalogEntityType[],
+            ({ owners }) => owners,
+          )
+        : name === "bucketBy"
+          ? [
+              ...(names.length > 1
+                ? [
+                    {
+                      value: ANY,
+                      label: isAny ? "all of them together" : "the first one there is",
+                      detail: isAny ? "a bucket for each combination" : "of these, in their order",
+                    },
+                  ]
+                : []),
+              ...(index?.entities.attribute || [])
+                .filter(({ archived }) => !archived)
+                .map(({ key, description }) => ({ value: key, detail: description })),
+            ]
+          : (index?.entities.schema || []).map(({ key, description }) => ({
+              value: key,
+              detail: description,
+            }));
+
+  function toggle(chosen: string) {
+    if (chosen === ANY) return field.set(isAny ? names : { or: names });
+    const next =
+      name !== "schema" && names.includes(chosen)
+        ? names.filter((each) => each !== chosen)
+        : [...names, chosen];
+    field.set(write(next, field.value));
+  }
+
+  return (
+    <div className="group/row relative">
+      <ChangeMark
+        field={field}
+        was={read(field.original).join(isObject(field.original) ? " or " : ", ")}
+      />
+      {children || (
+        <OverviewMetaRow label={label}>
+          <span className="text-faint">choose</span>
+        </OverviewMetaRow>
+      )}
+      <Picker
+        key={String(isAdding)}
+        label={PROMPTS[name]}
+        tip={`Edit ${label.toLowerCase()}`}
+        align="right"
+        several={name !== "schema"}
+        initiallyOpen={isAdding}
+        options={options}
+        chosen={names}
+        onChoose={toggle}
+        create={
+          name === "owner"
+            ? (typed) => `Add ${typed}`
+            : name === "bucketBy"
+              ? (typed) => `Use ${typed}`
+              : undefined
+        }
+        className={`!absolute right-0 top-0 bg-surface ${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}`}
+      >
+        <EditIcon name="pencil" className="h-3.5 w-3.5" />
+      </Picker>
+      <Problems field={field} />
+    </div>
+  );
+}
+
+const PROMPTS: Record<Exclude<Fact, "type">, string> = {
+  tags: "Find a tag",
+  owner: "Whose is it?",
+  bucketBy: "Which attributes tell people apart?",
+  schema: "Which schema says what it is?",
+};
+
+/** The tags a project has, which its configuration lists, and none besides */
+function getTagOptions(tags: string[], used: Option[]): Option[] {
+  const usage = new Map(used.map((option) => [option.value, option]));
+  return [
+    ...used.filter(({ value }) => tags.includes(value)),
+    ...tags.filter((tag) => !usage.has(tag)).map((value) => ({ value })),
+  ];
+}
+
+/** A deadline, with its date and whether it was met a press away */
+export function DeadlineControl({ at, children }: Places["deadline"] & React.PropsWithChildren) {
+  const field = useField<Value>(at);
+  const by = useField<string>([...at, "by"]);
+  const [isDating, setDating] = React.useState(false);
+  const deadline = field.value || {};
+  const isDone = Boolean(deadline.done);
+  const description = useField<string>([...at, "description"]);
+  const [isDescribing, setDescribing] = React.useState(false);
+  React.useEffect(() => {
+    if (field.added) setDating(true);
+  }, [field.added]);
+
+  return (
+    <div className="group/row relative">
+      <ChangeMark field={field} className="!left-0" />
+      {children}
+      {isDating && (
+        <p className="flex items-center gap-2 px-4 pb-3 text-xs text-muted">
+          Due
+          <DateInput
+            label="When it is due"
+            value={by.value}
+            onChange={(next) => by.set(next, "date")}
+          />
+        </p>
+      )}
+      {isDescribing && (
+        <textarea
+          autoFocus
+          rows={3}
+          aria-label="Description of the deadline"
+          value={description.value ?? ""}
+          onChange={(event) => description.set(event.target.value || undefined, "text")}
+          onBlur={() => setDescribing(false)}
+          className="mx-4 mb-3 block w-[calc(100%-2rem)] resize-none rounded-md bg-surface p-2 text-ui leading-5 text-text outline-none ring-1 ring-accent max-sm:text-base"
+        />
+      )}
+      <div className="absolute bottom-2 right-2 rounded-md bg-elevated">
+        <ActionMenu
+          label="More for this deadline"
+          align="right"
+          className={`${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}`}
+          actions={[
+            {
+              label: isDone ? "Not done yet" : "Mark as done",
+              run: () =>
+                field.update((now) =>
+                  isDone
+                    ? omit(now || {}, "done")
+                    : { ...now, done: `${new Date().toISOString().slice(0, 19)}Z` },
+                ),
+            },
+            {
+              label: isDating ? "Done with the date" : "Change the date",
+              run: () => setDating(!isDating),
+            },
+            { label: "Describe it", run: () => setDescribing(true) },
+            {
+              label: "Delete",
+              tone: "danger",
+              run: () => field.set(undefined),
+            },
+          ]}
+        />
+      </div>
+      <Problems field={field} />
+    </div>
+  );
+}

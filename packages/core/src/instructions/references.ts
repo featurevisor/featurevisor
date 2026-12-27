@@ -2,10 +2,14 @@ import { isDeepStrictEqual } from "node:util";
 
 import type { EntityType } from "@featurevisor/types";
 import { fqlReferences, type FqlProject } from "@featurevisor/catalog";
-import { compile, containsExpression, expandConditions } from "@featurevisor/expressions";
+import {
+  compile,
+  containsExpression,
+  expandConditions,
+  visitConditionLocations,
+} from "@featurevisor/expressions";
 import type { ExpressionOptions } from "@featurevisor/expressions";
 
-import { visitConditionLocations } from "../datasource/conditionLocations";
 import { collectReferences, type ReferringEntityType } from "../linter/definitionReferences";
 import { conditionsAsExpressions } from "../rewrite/conditions";
 import {

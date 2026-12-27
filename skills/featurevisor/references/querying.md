@@ -176,6 +176,8 @@ It serves `http://127.0.0.1:3000` in watch mode, reloading on every saved change
 2. Open the URL in your browser tool if you have one, otherwise give it to the user.
 3. Every edit you save appears there, so the user reviews changes visually instead of reading YAML diffs.
 
+Start it with `--editorial` when the user wants to change definitions there as well ([cli.md](cli.md#catalog)).
+
 The Catalog's sidebar also links its **Query** page, in beta, which answers questions across the whole project as tables written in FQL: rollouts in progress, what differs between environments, what one person or several get, who owns what, and more. A query lives in its link, so you can hand the user a link to the answer. Read [catalog-query.md](catalog-query.md) before writing FQL.
 
 Its search accepts qualifiers such as `tag:web`, `in:production`, `with:variations`, `variable:colour`, `without:tests` and `archived:false`. `uses:netherlands` finds what depends on `netherlands`, directly or not, and `usedby:chatFileUpload` finds what `chatFileUpload` depends on. A schema's page shows its fields with their titles, choices and messages, the targets that deliver it, its mutations by environment and its issues on tabs of their own, and its specs. `npx featurevisor catalog export` builds a static site for hosting, and `--test-report=<file>` shows results from `npx featurevisor test --json` output saved to a file.

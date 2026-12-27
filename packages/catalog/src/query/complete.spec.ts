@@ -1,4 +1,5 @@
-import { completeFql, expectsMore, matchLabel, type CompletionSource } from "./complete";
+import { matchLabel } from "../completion";
+import { completeFql, expectsMore, type CompletionSource } from "./complete";
 import { PROPERTIES } from "./report";
 
 const project: CompletionSource = {

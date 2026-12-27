@@ -1,0 +1,288 @@
+import type { ComposeReference, Operator } from "@featurevisor/types";
+
+import type { Definition } from "./client";
+import { equal, isObject, type Value } from "./values";
+
+/** A schema as definitions have them: an attribute, a variable or a part of either */
+export type Schema = Value;
+
+/** Another definition as it is now, or undefined until it is here */
+export type Read = (kind: Definition["kind"], key: string) => Value | undefined;
+
+/** What a value is, as far as choosing what to compare or type it with goes */
+export type ValueKind =
+  | "string"
+  | "semver"
+  | "date"
+  | "number"
+  | "boolean"
+  | "array"
+  | "object"
+  /** Text that is JSON, as variables of that type have it */
+  | "json"
+  /** A value of any kind, typed as JSON */
+  | "any";
+
+/** What nothing describes any further, with what there is to begin with */
+export const anything = (first: unknown): Schema => ({ type: "any", first });
+
+/** Schemas may refer to one another, though never in a circle that lint lets through */
+const MOST_REFERENCES = 10;
+
+/** What a source of a composed variable is, which has text that is JSON read already */
+function getSourceSchema(source: unknown, read: Read): Schema | undefined {
+  const { feature, variable, variation } = (isObject(source) ? source : {}) as ComposeReference;
+  let schema: unknown = { type: "boolean" };
+  if (feature === undefined) schema = variable && read("variable", variable);
+  else if (variable !== undefined || variation) {
+    const { variablesSchema, variations } = read("feature", feature) || {};
+    schema = variation
+      ? { enum: Array.isArray(variations) ? variations.map((each) => String(each.value)) : [] }
+      : isObject(variablesSchema) && variablesSchema[variable!];
+  }
+  return isObject(schema) && schema.type !== "json" ? schema : undefined;
+}
+
+function getComposedSchema(compose: unknown, read: Read): Schema | undefined {
+  if (!isObject(compose)) return getSourceSchema({ variable: compose }, read);
+  const names = Object.keys(compose);
+  return {
+    type: "object",
+    properties: Object.fromEntries(
+      names.map((name) => [name, getSourceSchema(compose[name], read) || {}]),
+    ),
+    required: names,
+  };
+}
+
+/** The schema itself, where one only refers to a reusable one, or to what it is made of */
+export function resolveSchema(schema: Schema | undefined, read: Read): Schema | undefined {
+  let current = schema;
+  for (let count = 0; count < MOST_REFERENCES && current; count++) {
+    if (current.compose !== undefined) {
+      current = getComposedSchema(current.compose, read);
+      continue;
+    }
+    if (typeof current.schema !== "string") return current;
+    const { schema: key, ...own } = current;
+    const referred = read("schema", key);
+    if (!referred) return undefined;
+    current = { ...referred, ...own };
+  }
+  return current;
+}
+
+export function getValueKind(schema: Schema | undefined): ValueKind | undefined {
+  if (!schema) return undefined;
+  if (schema.format === "semver" || schema.type === "semver") return "semver";
+  if (schema.format === "date" || schema.format === "date-time" || schema.type === "date")
+    return "date";
+  switch (schema.type) {
+    case "string":
+    case "boolean":
+    case "number":
+    case "array":
+    case "object":
+    case "json":
+    case "any":
+      return schema.type;
+    case "integer":
+    case "double":
+      return "number";
+  }
+  const [choice] = getChoices(schema) || [];
+  const type = typeof choice;
+  return type === "string" || type === "number" || type === "boolean" ? type : undefined;
+}
+
+/** The only values a schema takes, where it names them */
+export function getChoices(schema: Schema | undefined): unknown[] | undefined {
+  if (!schema) return undefined;
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) return schema.enum;
+  if (schema.const !== undefined) return [schema.const];
+  const { oneOf } = schema;
+  return Array.isArray(oneOf) && oneOf.every((each) => isObject(each) && each.const !== undefined)
+    ? oneOf.map((each) => each.const)
+    : undefined;
+}
+
+/** The schema of a property, by its path such as `["address", "country"]` */
+export function getPropertySchema(
+  schema: Schema | undefined,
+  path: string[],
+  read: Read,
+): Schema | undefined {
+  let current = resolveSchema(schema, read);
+  for (const key of path) {
+    const properties = current?.properties;
+    const next = isObject(properties) ? properties[key] : undefined;
+    const other = isObject(current?.additionalProperties)
+      ? current.additionalProperties
+      : undefined;
+    current = resolveSchema(isObject(next) ? next : other, read);
+  }
+  return current;
+}
+
+/** Every property a value of this schema may have, those of its objects as `address.country` */
+export function listProperties(schema: Schema | undefined, read: Read, depth = 3): string[] {
+  const properties = resolveSchema(schema, read)?.properties;
+  if (!isObject(properties) || depth === 0) return [];
+  return Object.keys(properties).flatMap((key) => {
+    const nested = listProperties(properties[key] as Schema, read, depth - 1);
+    return nested.length > 0 ? nested.map((rest) => `${key}.${rest}`) : [key];
+  });
+}
+
+/** A value to start from, with no more in it than the schema asks for */
+export function getFirstValue(schema: Schema | undefined, read: Read, depth = 4): unknown {
+  const resolved = resolveSchema(schema, read);
+  const choices = getChoices(resolved);
+  if (choices) return choices[0];
+  switch (getValueKind(resolved)) {
+    case "boolean":
+      return false;
+    case "number":
+      return typeof resolved?.minimum === "number" ? resolved.minimum : 0;
+    case "array":
+      return [];
+    case "any":
+      return resolved?.first;
+    case "json":
+      return "{}";
+    case "object": {
+      const required = Array.isArray(resolved?.required) ? resolved.required.map(String) : [];
+      const properties = isObject(resolved?.properties) ? resolved.properties : {};
+      return Object.fromEntries(
+        (depth > 0 ? required : []).map((key) => [
+          key,
+          getFirstValue(properties[key] as Schema, read, depth - 1),
+        ]),
+      );
+    }
+    default:
+      return "";
+  }
+}
+
+/** A value with whatever its schema asks for and it does not have yet, and nothing else changed */
+export function completeValue(value: unknown, schema: Schema | undefined, read: Read): unknown {
+  const resolved = resolveSchema(schema, read);
+  if (!isObject(value) || !isObject(resolved?.properties)) return value;
+  const properties = resolved.properties as Record<string, Schema>;
+  const required = Array.isArray(resolved.required) ? resolved.required.map(String) : [];
+  const next: Value = {};
+  for (const key of Object.keys(value))
+    next[key] = completeValue(value[key], properties[key], read);
+  for (const key of required) {
+    if (!(key in next) && key in properties) next[key] = getFirstValue(properties[key], read);
+  }
+  return next;
+}
+
+const PRESENCE: Operator[] = ["exists", "notExists", "isNull", "notNull"];
+const EMPTINESS: Operator[] = ["empty", "notEmpty"];
+const MEMBERSHIP: Operator[] = ["in", "notIn"];
+const SEMVER: Operator[] = [
+  "semverEquals",
+  "semverNotEquals",
+  "semverGreaterThan",
+  "semverGreaterThanOrEquals",
+  "semverLessThan",
+  "semverLessThanOrEquals",
+];
+const NUMERIC: Operator[] = ["greaterThan", "greaterThanOrEquals", "lessThan", "lessThanOrEquals"];
+const TEXT: Operator[] = [
+  "contains",
+  "notContains",
+  "startsWith",
+  "endsWith",
+  "matches",
+  "notMatches",
+];
+
+/** The operators lint lets a value be compared with, the likeliest first */
+const OPERATORS: Record<ValueKind, Operator[]> = {
+  string: ["equals", "notEquals", ...MEMBERSHIP, ...TEXT, ...PRESENCE, ...EMPTINESS],
+  semver: [...SEMVER, ...PRESENCE, ...EMPTINESS],
+  date: ["before", "after", ...PRESENCE, ...EMPTINESS],
+  number: ["equals", "notEquals", ...NUMERIC, ...MEMBERSHIP, ...PRESENCE],
+  boolean: ["equals", "notEquals", ...PRESENCE],
+  array: ["includes", "notIncludes", "includesAny", "notIncludesAny", ...EMPTINESS, ...PRESENCE],
+  object: [...PRESENCE, ...EMPTINESS],
+  json: [...PRESENCE, ...EMPTINESS],
+  any: [...PRESENCE, ...EMPTINESS],
+};
+
+/** What each says, for whoever does not know it by its name */
+export const OPERATOR_HINTS: Record<Operator, string> = {
+  equals: "is the same",
+  notEquals: "is another",
+  exists: "is there",
+  notExists: "is not there",
+  isNull: "is null",
+  notNull: "is not null",
+  empty: "has nothing in it",
+  notEmpty: "has something in it",
+  greaterThan: "more than",
+  greaterThanOrEquals: "at least",
+  lessThan: "less than",
+  lessThanOrEquals: "at most",
+  contains: "has the text",
+  notContains: "lacks the text",
+  startsWith: "starts with",
+  endsWith: "ends with",
+  semverEquals: "is the version",
+  semverNotEquals: "is another version",
+  semverGreaterThan: "a later version",
+  semverGreaterThanOrEquals: "that version or later",
+  semverLessThan: "an earlier version",
+  semverLessThanOrEquals: "that version or earlier",
+  before: "earlier than a date",
+  after: "later than a date",
+  includes: "has the item",
+  notIncludes: "lacks the item",
+  includesAny: "has any of a list",
+  notIncludesAny: "has none of a list",
+  matches: "fits a pattern",
+  notMatches: "does not fit a pattern",
+  in: "one of a list",
+  notIn: "none of a list",
+};
+
+export function getOperators(kind: ValueKind | undefined, disallowed: string[] = []): Operator[] {
+  const operators = kind ? OPERATORS[kind] : (Object.keys(OPERATOR_HINTS) as Operator[]);
+  return operators.filter((operator) => !disallowed.includes(operator));
+}
+
+export const takesNothing = (operator: string) =>
+  [...PRESENCE, ...EMPTINESS].includes(operator as Operator);
+export const takesList = (operator: string) =>
+  [...MEMBERSHIP, "includesAny", "notIncludesAny"].includes(operator);
+export const takesPattern = (operator: string) => ["matches", "notMatches"].includes(operator);
+
+/** What the value beside an operator has to be, for a subject of this schema */
+export function getOperandSchema(
+  schema: Schema | undefined,
+  operator: string,
+  read: Read,
+): Schema | undefined {
+  if (takesPattern(operator)) return { type: "string" };
+  const kind = getValueKind(schema);
+  const isPart = ["contains", "notContains", "startsWith", "endsWith"].includes(operator);
+  if (isPart) return { type: "string" };
+  if (kind !== "array") return schema;
+  return resolveSchema(isObject(schema?.items) ? schema.items : { type: "string" }, read);
+}
+
+/** What is left of a value once it is compared with another operator, or with another subject */
+export function adaptOperand(value: unknown, from: string, to: string): unknown {
+  if (takesNothing(to) || value === undefined) return undefined;
+  if (takesPattern(from) !== takesPattern(to)) return undefined;
+  if (takesList(to)) return Array.isArray(value) ? value : [value];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export function isChoice(choices: unknown[] | undefined, value: unknown) {
+  return Boolean(choices?.some((choice) => equal(choice, value)));
+}

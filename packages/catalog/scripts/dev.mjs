@@ -134,7 +134,8 @@ function watchProjectTree(rootDirectoryPath, onChange) {
   return () => clearInterval(poller);
 }
 
-for (const workspace of ["@featurevisor/catalog", "@featurevisor/core", "@featurevisor/cli"]) {
+const packages = ["@featurevisor/catalog", "@featurevisor/core", "@featurevisor/cli"];
+for (const workspace of process.argv.slice(2).includes("--no-build") ? [] : packages) {
   const buildResult = spawnSync("npm", ["run", "build", "--workspace", workspace], {
     cwd: repoRoot,
     stdio: "inherit",
@@ -144,6 +145,43 @@ for (const workspace of ["@featurevisor/catalog", "@featurevisor/core", "@featur
   if (buildResult.status !== 0) {
     process.exit(buildResult.status || 1);
   }
+}
+
+const openBrowser = !process.argv.slice(2).includes("--no-open");
+
+function startVite(env) {
+  return spawn(
+    "npx",
+    ["vite", "--host", "127.0.0.1", "--port", port, ...(openBrowser ? ["--open"] : [])],
+    { cwd: packageRoot, stdio: "inherit", env: { ...process.env, ...env } },
+  );
+}
+
+// The CLI's own server has the data and runs the instructions, and Vite has the app, so that both
+// a change to the project and one to the app show in the open page.
+if (process.argv.slice(2).includes("--editorial")) {
+  const backendPort = String(Number(port) + 1000);
+  const backend = spawn(
+    "node",
+    [
+      path.join(repoRoot, "packages/cli/bin.js"),
+      "catalog",
+      "--editorial",
+      `--port=${backendPort}`,
+      ...(testReport ? [`--test-report=${path.resolve(process.cwd(), testReport)}`] : []),
+    ],
+    { cwd: project, stdio: "inherit", env: process.env },
+  );
+  const vite = startVite({ CATALOG_BACKEND: `http://127.0.0.1:${backendPort}` });
+  const stop = (code) => {
+    backend.kill();
+    vite.kill();
+    process.exit(code || 0);
+  };
+  backend.on("close", stop);
+  vite.on("close", stop);
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stop(0));
+  await new Promise(() => {});
 }
 
 const exportResult = spawnSync("node", getExportArgs(), {
@@ -206,19 +244,7 @@ function scheduleCatalogExport(changedPath) {
 
 const stopWatchingProject = watchProjectTree(project, scheduleCatalogExport);
 
-const openBrowser = !process.argv.slice(2).includes("--no-open");
-const vite = spawn(
-  "npx",
-  ["vite", "--host", "127.0.0.1", "--port", port, ...(openBrowser ? ["--open"] : [])],
-  {
-    cwd: packageRoot,
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      CATALOG_PUBLIC_DIR: publicDir,
-    },
-  },
-);
+const vite = startVite({ CATALOG_PUBLIC_DIR: publicDir });
 
 vite.on("close", (code) => {
   stopWatchingProject();

@@ -14,6 +14,7 @@ import { Badge, EntityKey, OverviewSection } from "../../components/ui";
 import { Icon } from "../../components/icons";
 import { useSummaryLookup } from "../../components/dependencies";
 import { useCatalog } from "../../context/CatalogContext";
+import { Editable } from "../../editable";
 import { getInheritedFrom, withInheritedEntries } from "../../environmentInheritance";
 import { getAbsence, type Absence } from "../../environmentSets";
 import { compareEnvironments } from "../../environmentOrder";
@@ -50,7 +51,7 @@ export function useRollouts(detail: EntityDetail, setKey?: string) {
   return (environment: string | undefined, rules: RuleRow[]): Rollout => {
     const position = environment ? (environments?.indexOf(environment) ?? -1) : 0;
     return (
-      summary?.rollouts?.[position] ||
+      (!detail.draft && summary?.rollouts?.[position]) ||
       readRollout(rules, (detail.entity as { conditions?: unknown }).conditions !== undefined)
     );
   };
@@ -192,12 +193,23 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
                         </span>
                         <RuleWho rule={rule} index={index} />
                         <span className="col-start-2 row-start-1 flex h-6 items-center gap-2 @md:col-start-3">
-                          <Ticks everyone={rule.percentage || 0} />
-                          <span
-                            className={`w-9 pt-px text-xs tabular-nums ${rule.percentage ? "text-text" : "text-faint"}`}
+                          <Editable
+                            kind="percentage"
+                            at={[
+                              ...(environment ? ["rules", environment] : ["rules"]),
+                              index,
+                              "percentage",
+                            ]}
+                            name={rule.key}
+                            size="sm"
                           >
-                            {formatPercentage(rule.percentage || 0)}
-                          </span>
+                            <Ticks everyone={rule.percentage || 0} />
+                            <span
+                              className={`w-9 pt-px text-xs tabular-nums ${rule.percentage ? "text-text" : "text-faint"}`}
+                            >
+                              {formatPercentage(rule.percentage || 0)}
+                            </span>
+                          </Editable>
                         </span>
                       </li>
                     ))}

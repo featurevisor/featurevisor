@@ -1,0 +1,751 @@
+import * as React from "react";
+import { createPortal } from "react-dom";
+
+import { Icon, KindIcon, type Kind } from "../components/icons";
+import { MENU_ITEM_CLASS } from "../components/menu";
+import { usePresence } from "../components/presence";
+import { BUTTON_CLASS, SEARCH_INPUT } from "../components/ui";
+import { getLastKey } from "../platform";
+import { EditIcon } from "./icons";
+import type { Field } from "./state";
+
+const GAP = 6;
+const MARGIN = 8;
+/** As long as `pop-out` takes */
+const LEAVE = 90;
+
+/**
+ * Whether a press was elsewhere. What a part opens in a layer of its own still belongs to it, which
+ * React knows and the document does not, so the part says what it saw before the document asks.
+ */
+export function usePressElsewhere(active: boolean, onPress: () => void) {
+  const inside = React.useRef(false);
+  const latest = React.useRef(onPress);
+  React.useEffect(() => {
+    latest.current = onPress;
+  });
+
+  React.useEffect(() => {
+    if (!active) return;
+    inside.current = false;
+    function onPointerDown() {
+      if (!inside.current) latest.current();
+      inside.current = false;
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [active]);
+
+  return () => {
+    inside.current = true;
+  };
+}
+
+/**
+ * What a control opens beside itself, in a layer over the page, since the cards and tables it opens
+ * in cut off what hangs out of them. Below its anchor, or above where there is more room.
+ */
+export function Floating(props: {
+  open: boolean;
+  onClose: (restoreFocus: boolean) => void;
+  anchor: React.RefObject<HTMLElement | null>;
+  align?: "left" | "right";
+  role?: string;
+  label: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const { open, onClose, anchor, align = "left" } = props;
+  const ref = React.useRef<HTMLDivElement | null>(null);
+  const { present, leaving } = usePresence(open, LEAVE);
+  const instant = React.useMemo(() => open && getLastKey() !== undefined, [open]);
+  const held = React.useRef(props.children);
+  if (open) held.current = props.children;
+
+  React.useLayoutEffect(() => {
+    const layer = ref.current;
+    if (!open || !layer) return;
+    function place() {
+      const from = anchor.current?.getBoundingClientRect();
+      if (!from || !layer) return;
+      const { clientWidth, clientHeight } = document.documentElement;
+      const below = clientHeight - from.bottom - GAP - MARGIN;
+      const above = from.top - GAP - MARGIN;
+      layer.style.maxHeight = "";
+      const up = layer.offsetHeight > below && above > below;
+      layer.style.maxHeight = `${Math.max(up ? above : below, 120)}px`;
+      const wanted = align === "right" ? from.right - layer.offsetWidth : from.left;
+      const left = Math.max(MARGIN, Math.min(wanted, clientWidth - layer.offsetWidth - MARGIN));
+      layer.style.left = `${Math.round(left)}px`;
+      layer.style.top = `${Math.round(up ? from.top - GAP - layer.offsetHeight : from.bottom + GAP)}px`;
+      layer.style.transformOrigin = `${align} ${up ? "bottom" : "top"}`;
+    }
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(layer);
+    document.addEventListener("scroll", place, { passive: true, capture: true });
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("scroll", place, { capture: true });
+      window.removeEventListener("resize", place);
+    };
+  }, [open, anchor, align]);
+
+  const noteInside = usePressElsewhere(open, () => onClose(false));
+  React.useEffect(() => {
+    if (!open) return;
+    // Its own button closes it by itself, rather than closing and opening it again
+    const button = anchor.current;
+    button?.addEventListener("pointerdown", noteInside);
+    return () => button?.removeEventListener("pointerdown", noteInside);
+  });
+
+  if (!present) return null;
+
+  return createPortal(
+    <div
+      ref={ref}
+      role={leaving ? "presentation" : props.role || "dialog"}
+      aria-label={props.label}
+      inert={leaving}
+      onPointerDownCapture={noteInside}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        // Only this layer, and not what it was opened from
+        event.stopPropagation();
+        onClose(true);
+      }}
+      className={`fixed left-0 top-0 z-[60] flex flex-col overflow-hidden rounded-lg bg-elevated text-text shadow-pop ${
+        leaving ? "pop-out" : instant ? "" : "pop-in"
+      } ${props.className || ""}`}
+    >
+      {held.current}
+    </div>,
+    document.body,
+  );
+}
+
+/** A button and the layer it opens */
+export function useFloating(initiallyOpen = false) {
+  const [open, setOpen] = React.useState(initiallyOpen);
+  const anchor = React.useRef<HTMLButtonElement | null>(null);
+  const onClose = React.useCallback((restoreFocus: boolean) => {
+    setOpen(false);
+    if (restoreFocus) anchor.current?.focus();
+  }, []);
+  return {
+    open,
+    setOpen,
+    layer: { open, onClose, anchor },
+    button: {
+      ref: anchor,
+      type: "button" as const,
+      "aria-haspopup": "dialog" as const,
+      "aria-expanded": open,
+      onClick: () => setOpen((now) => !now),
+    },
+  };
+}
+
+/** Something to do from a menu */
+export interface Action {
+  label: string;
+  /** A second line, or the reason it cannot be done */
+  detail?: string;
+  icon?: React.ReactNode;
+  tone?: "danger";
+  disabled?: boolean;
+  run?: () => void;
+  /** More to choose from, which take the menu's place */
+  actions?: Action[];
+}
+
+/** A menu of things to do, from the button that opens it */
+export function ActionMenu(props: {
+  label: string;
+  actions: Array<Action | false | undefined>;
+  align?: "left" | "right";
+  className?: string;
+  children?: React.ReactNode;
+}) {
+  const floating = useFloating();
+  const [inner, setInner] = React.useState<Action>();
+  const listRef = React.useRef<HTMLDivElement | null>(null);
+  const { open } = floating;
+  const actions = (inner?.actions || props.actions).filter(Boolean) as Action[];
+
+  React.useEffect(() => {
+    if (!open) setInner(undefined);
+  }, [open]);
+  React.useEffect(() => {
+    if (open)
+      listRef.current?.querySelector<HTMLElement>("[role=menuitem]:not(:disabled)")?.focus();
+  }, [open, inner]);
+
+  return (
+    <>
+      <button
+        {...floating.button}
+        aria-haspopup="menu"
+        aria-label={props.label}
+        data-tip={props.children ? undefined : props.label}
+        className={props.className || ICON_BUTTON_CLASS}
+      >
+        {props.children || <EditIcon name="more" />}
+      </button>
+      <Floating
+        {...floating.layer}
+        role="menu"
+        label={props.label}
+        align={props.align}
+        className="min-w-44 max-w-80"
+      >
+        <div
+          ref={listRef}
+          className="overflow-y-auto p-1"
+          onKeyDown={(event) => {
+            const items = [
+              ...event.currentTarget.querySelectorAll<HTMLElement>(
+                "[role=menuitem]:not(:disabled)",
+              ),
+            ];
+            const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+            if (!step) return;
+            event.preventDefault();
+            const now = items.indexOf(document.activeElement as HTMLElement);
+            items[(now + step + items.length) % items.length]?.focus();
+          }}
+        >
+          {actions.map((action) => (
+            <button
+              key={action.label}
+              type="button"
+              role="menuitem"
+              disabled={action.disabled}
+              onClick={() => {
+                if (action.actions) return setInner(action);
+                floating.layer.onClose(true);
+                action.run?.();
+              }}
+              className={`${MENU_ITEM_CLASS} disabled:pointer-events-none disabled:opacity-60 ${
+                action.tone === "danger" ? "hover:!text-danger focus:!text-danger" : ""
+              }`}
+            >
+              {action.icon && <span className="flex shrink-0 text-faint">{action.icon}</span>}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{action.label}</span>
+                {action.detail && (
+                  <span className="block whitespace-normal text-xs leading-4 text-faint">
+                    {action.detail}
+                  </span>
+                )}
+              </span>
+              {action.actions && <Icon name="chevronRight" className="h-3.5 w-3.5 text-faint" />}
+            </button>
+          ))}
+        </div>
+      </Floating>
+    </>
+  );
+}
+
+/** As high as a line of text, also where a finger needs more to press, which reaches past it */
+export const ICON_BUTTON_CLASS =
+  "relative inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-faint outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent aria-expanded:bg-raised aria-expanded:text-text disabled:pointer-events-none disabled:opacity-40 pointer-coarse:w-9 pointer-coarse:before:absolute pointer-coarse:before:-inset-y-2 pointer-coarse:before:inset-x-0";
+
+/** Shows with its row, by pointer or keyboard, and always where there is no pointer to bring near */
+export const WITH_ROW_CLASS =
+  "transition-opacity pointer-fine:opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 aria-expanded:opacity-100 focus-visible:opacity-100";
+
+export const ADD_CLASS =
+  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-faint outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent aria-expanded:bg-raised aria-expanded:text-text pointer-coarse:h-10";
+
+/** Adds one more of something, quiet at the end of what there is, or plain where there is none */
+export function AddButton(
+  props: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+    ref?: React.Ref<HTMLButtonElement>;
+    first?: boolean;
+  },
+) {
+  const { className = "", first, children, ...rest } = props;
+  return (
+    <button type="button" {...rest} className={`${first ? BUTTON_CLASS : ADD_CLASS} ${className}`}>
+      <Icon name="plus" className="h-3.5 w-3.5" />
+      {children}
+    </button>
+  );
+}
+
+export interface Option {
+  value: string;
+  label?: string;
+  /** What tells it from others alike, such as a type or a description */
+  detail?: string;
+  kind?: Kind;
+}
+
+/** How many options a list draws. Whoever looks for one of the rest types a letter of it. */
+const MOST_OPTIONS = 80;
+
+/** A searchable list to choose from, by name. With `create`, what was typed can be chosen too. */
+export function OptionList(props: {
+  label: string;
+  options: Option[];
+  chosen?: string[];
+  onChoose: (value: string) => void;
+  create?: (typed: string) => string | undefined;
+  /** What to say when there is nothing to choose from */
+  empty?: string;
+}) {
+  const id = React.useId();
+  const [typed, setTyped] = React.useState("");
+  const [position, setPosition] = React.useState(0);
+  const listRef = React.useRef<HTMLDivElement | null>(null);
+  const { options, chosen = [] } = props;
+
+  const found = React.useMemo(() => {
+    const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = options.filter((option) => {
+      const text = `${option.label ?? option.value} ${option.value} ${option.detail || ""}`;
+      return words.every((word) => text.toLowerCase().includes(word));
+    });
+    // What starts with it before what only has it somewhere
+    const starts = (option: Option) =>
+      (option.label ?? option.value).toLowerCase().startsWith(words[0]) ? 0 : 1;
+    return words.length > 0 ? matches.sort((a, b) => starts(a) - starts(b)) : matches;
+  }, [options, typed]);
+  const made = typed.trim() && !options.some(({ value }) => value === typed.trim());
+  const create = made ? props.create?.(typed.trim()) : undefined;
+  const shown = found.slice(0, MOST_OPTIONS);
+  const count = shown.length + (create ? 1 : 0);
+  const active = Math.min(position, count - 1);
+
+  React.useEffect(() => {
+    listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+
+  const choose = (index: number) => {
+    const value = index < shown.length ? shown[index]?.value : create && typed.trim();
+    if (value === undefined) return;
+    props.onChoose(value);
+    setTyped("");
+  };
+  const optionProps = (index: number) => ({
+    id: `${id}-${index}`,
+    role: "option",
+    "data-active": index === active,
+    tabIndex: -1,
+    onPointerMove: () => setPosition(index),
+    onClick: () => choose(index),
+    className: `flex w-full cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 text-left text-ui leading-5 pointer-coarse:py-2.5 ${
+      index === active ? "bg-raised text-text" : "text-muted"
+    }`,
+  });
+
+  return (
+    <>
+      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 text-faint">
+        <Icon name="search" className="h-3.5 w-3.5" />
+        <input
+          autoFocus
+          role="combobox"
+          aria-label={props.label}
+          aria-expanded
+          aria-controls={id}
+          aria-activedescendant={count > 0 ? `${id}-${active}` : undefined}
+          value={typed}
+          placeholder={props.label}
+          onChange={(event) => {
+            setTyped(event.target.value);
+            setPosition(0);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              const step = event.key === "ArrowDown" ? 1 : -1;
+              setPosition((active + step + count) % Math.max(count, 1));
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              choose(active);
+            }
+          }}
+          {...SEARCH_INPUT}
+          className="h-9 w-full min-w-0 bg-transparent text-ui text-text outline-none placeholder:text-faint max-sm:text-base"
+        />
+      </div>
+      <div
+        ref={listRef}
+        id={id}
+        role="listbox"
+        aria-label={props.label}
+        className="max-h-72 overflow-y-auto overscroll-contain p-1"
+      >
+        {shown.map((option, index) => {
+          const isChosen = chosen.includes(option.value);
+          return (
+            <div key={option.value} aria-selected={isChosen} {...optionProps(index)}>
+              {option.kind && <KindIcon kind={option.kind} className="h-3.5 w-3.5 text-faint" />}
+              {/* What it says of itself gives way to its name, down to nothing */}
+              <span className="max-w-full shrink-0 truncate font-mono text-xs leading-5">
+                {option.label ?? option.value}
+              </span>
+              {option.detail && (
+                <span className="min-w-0 truncate text-xs text-faint">{option.detail}</span>
+              )}
+              {isChosen && <Icon name="check" className="ml-auto h-3.5 w-3.5 text-accent" />}
+            </div>
+          );
+        })}
+        {create && (
+          <div aria-selected={false} {...optionProps(shown.length)}>
+            <Icon name="plus" className="h-3.5 w-3.5 text-faint" />
+            {create}
+          </div>
+        )}
+        {count === 0 && (
+          <p className="px-2 py-5 text-center text-ui text-muted">
+            {options.length === 0 ? props.empty || "Nothing to choose from" : "Nothing matches"}
+          </p>
+        )}
+        {found.length > shown.length && (
+          <p className="px-2 py-1.5 text-xs text-faint">
+            {found.length - shown.length} more. Type to find them.
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** A button that opens a list to choose from. With `several` it stays open for the next one. */
+export function Picker(
+  props: React.ComponentProps<typeof OptionList> & {
+    className?: string;
+    align?: "left" | "right";
+    several?: boolean;
+    tip?: string;
+    /** Opens as it comes, for what is chosen next anyway */
+    initiallyOpen?: boolean;
+    children: React.ReactNode;
+  },
+) {
+  const { className, align, several, tip, initiallyOpen, children, onChoose, ...list } = props;
+  const floating = useFloating(initiallyOpen);
+  return (
+    <>
+      <button
+        {...floating.button}
+        // An icon is named by its tip, and words by themselves, with what is asked besides
+        aria-label={tip}
+        aria-description={tip ? undefined : list.label}
+        data-tip={tip}
+        className={className}
+      >
+        {children}
+      </button>
+      <Floating {...floating.layer} label={list.label} align={align} className="w-80">
+        <OptionList
+          {...list}
+          onChoose={(value) => {
+            if (!several) floating.layer.onClose(true);
+            onChoose(value);
+          }}
+        />
+      </Floating>
+    </>
+  );
+}
+
+/** What reads as text on the page and takes typing, as wide or as tall as what is in it */
+export function TypedText(props: {
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  placeholder?: string;
+  /** Lines can be started, and Enter does so */
+  multiline?: boolean;
+  /** Enter, or Escape, which has put back what was there */
+  onDone?: (kept: boolean) => void;
+  onBlur?: () => void;
+  /** At its end or as far into it as it says. With `all`, typing takes the place of what is there. */
+  autoFocus?: boolean | number | "all";
+  invalid?: boolean;
+  inputMode?: "decimal";
+  className?: string;
+}) {
+  const { value, multiline } = props;
+  const [first] = React.useState(value);
+  const ref = React.useRef<HTMLTextAreaElement | null>(null);
+
+  React.useLayoutEffect(() => {
+    const field = ref.current;
+    const { autoFocus = false } = props;
+    if (autoFocus === false || !field) return;
+    field.focus();
+    if (autoFocus === "all") return field.select();
+    const caret = autoFocus === true ? field.value.length : autoFocus;
+    field.setSelectionRange(caret, caret);
+    // Only as it opens
+  }, []);
+
+  return (
+    <span
+      className={`inline-grid min-w-0 max-w-full [&>*]:[grid-area:1/1] ${props.className || ""}`}
+    >
+      {/* Takes the room the text needs, which a field by itself does not */}
+      <span
+        aria-hidden="true"
+        className="invisible min-w-[1ch] whitespace-pre-wrap [overflow-wrap:anywhere]"
+      >
+        {(value || props.placeholder || "") + "\u200b"}
+      </span>
+      <textarea
+        ref={ref}
+        rows={1}
+        // As narrow as a field can be, since what is above gives it its width
+        cols={1}
+        value={value}
+        aria-label={props.label}
+        aria-invalid={props.invalid || undefined}
+        placeholder={props.placeholder}
+        inputMode={props.inputMode}
+        onChange={(event) =>
+          props.onChange(
+            multiline ? event.target.value : event.target.value.replace(/\s*\n\s*/g, " "),
+          )
+        }
+        onBlur={props.onBlur}
+        onKeyDown={(event) => {
+          const { nativeEvent } = event;
+          if (nativeEvent.isComposing) return;
+          if (event.key === "Enter" && (!multiline || event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            if (props.onDone) props.onDone(true);
+            else event.currentTarget.blur();
+          } else if (event.key === "Escape") {
+            event.stopPropagation();
+            if (value !== first) props.onChange(first);
+            if (props.onDone) props.onDone(false);
+            else event.currentTarget.blur();
+          }
+        }}
+        {...(multiline ? { "data-1p-ignore": "" } : SEARCH_INPUT)}
+        className="block h-full w-full resize-none overflow-hidden whitespace-pre-wrap bg-transparent text-inherit outline-none [font:inherit] [letter-spacing:inherit] placeholder:text-faint [overflow-wrap:anywhere]"
+      />
+    </span>
+  );
+}
+
+/**
+ * A number that can be typed over, or moved with the arrow keys. What is no number stays in the
+ * field for as long as it is typed, and never reaches the definition.
+ */
+export function NumberText(props: {
+  label: string;
+  value: number | undefined;
+  onChange: (value: number) => void;
+  parse: (typed: string) => number | undefined;
+  onStep?: (value: number, step: number) => number;
+  suffix?: string;
+  autoFocus?: boolean | number | "all";
+  className?: string;
+}) {
+  const { value, parse } = props;
+  const [typed, setTyped] = React.useState<string>();
+  const parsed = typed === undefined ? value : parse(typed);
+
+  return (
+    // Its suffix and its edges lead to the field as well
+    <label
+      onFocus={(event) => (event.target as EventTarget as HTMLTextAreaElement).select?.()}
+      onKeyDown={(event) => {
+        const step = { ArrowUp: 1, ArrowDown: -1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        setTyped(undefined);
+        const size = step * (event.shiftKey ? 10 : 1);
+        const from = parsed ?? value ?? 0;
+        props.onChange(props.onStep ? props.onStep(from, size) : from + size);
+      }}
+      className={`${INLINE_FIELD_CLASS} shrink-0 tabular-nums ${
+        typed !== undefined && parsed === undefined ? "focus-within:!ring-danger" : ""
+      } ${props.className || ""}`}
+    >
+      <TypedText
+        className="shrink-0"
+        label={props.label}
+        inputMode="decimal"
+        value={typed ?? (value === undefined ? "" : String(value))}
+        placeholder="0"
+        autoFocus={props.autoFocus}
+        invalid={typed !== undefined && parsed === undefined}
+        onChange={(text) => {
+          setTyped(text);
+          const next = parse(text);
+          if (next !== undefined) props.onChange(next);
+        }}
+        onBlur={() => setTyped(undefined)}
+      />
+      {props.suffix}
+    </label>
+  );
+}
+
+/**
+ * Something typed over where it stands: as the text around it, until it is pointed at or in use.
+ * Its margins take back the room its edges need, so it is that much wider than what it stands in.
+ */
+export const INLINE_FIELD_CLASS =
+  "-mx-1 inline-flex min-w-0 max-w-[calc(100%+0.5rem)] cursor-text rounded px-1 transition-colors hover:bg-raised focus-within:bg-surface focus-within:ring-1 focus-within:ring-accent";
+
+/** The same for what is chosen from a list */
+export const INLINE_BUTTON_CLASS =
+  "-mx-1 inline-flex min-w-0 max-w-[calc(100%+0.5rem)] cursor-pointer items-center gap-1 rounded px-1 text-left outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent aria-expanded:bg-raised";
+
+/** Around whatever is being typed into, so that a field looks the same everywhere */
+export const FIELD_CLASS =
+  "rounded-md bg-surface ring-1 ring-edge transition-shadow focus-within:ring-accent";
+
+/** Inside something that is new as a whole, which its own mark says for all that is in it */
+export const NewContext = React.createContext(false);
+
+/**
+ * The mark on what is changed, in the margin as an editor has it: sky for a change, rose for a
+ * problem. What the file has is a hover away.
+ */
+export function ChangeMark(props: {
+  field: Pick<Field, "changed" | "added" | "problems">;
+  /** What was there before, in words */
+  was?: string;
+  className?: string;
+}) {
+  const { changed, added, problems } = props.field;
+  const isInNew = React.useContext(NewContext);
+  if ((!changed || isInNew) && problems.length === 0) return null;
+  const isWrong = problems.length > 0;
+  return (
+    <span
+      data-tip={
+        isWrong ? problems[0].message : added ? "New" : props.was ? `Was ${props.was}` : "Changed"
+      }
+      data-problem={isWrong || undefined}
+      className={`absolute -left-3 inset-y-0 flex w-2.5 items-stretch py-0.5 ${props.className || ""}`}
+    >
+      <span className={`w-0.5 rounded-full ${isWrong ? "bg-danger" : "bg-accent"}`} />
+      <span className="sr-only">{isWrong ? "Problem" : "Changed"}</span>
+    </span>
+  );
+}
+
+/** What is wrong, right under what it is about */
+export function Problems(props: { field: Pick<Field, "problems"> }) {
+  if (props.field.problems.length === 0) return null;
+  return (
+    <ul className="mt-1 space-y-0.5 text-xs leading-4 text-danger" role="alert">
+      {props.field.problems.map((issue, index) => (
+        <li key={index} className="[overflow-wrap:anywhere]">
+          {issue.message}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Something that is read far more often than changed, such as conditions. It looks as it always
+ * does, a press anywhere but on a link opens what changes it in its place, and a press elsewhere
+ * or Escape closes that again. What was changed is already kept.
+ */
+export function EditArea(props: {
+  label: string;
+  field: Pick<Field, "changed" | "added" | "problems">;
+  /** What reads it, or nothing where there is nothing yet */
+  children?: React.ReactNode;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  editor: () => React.ReactNode;
+  /** Shows where to press besides, as what reads it may be links for the most part */
+  hasPencil?: boolean;
+  className?: string;
+}) {
+  const { open, setOpen } = props;
+  const buttonRef = React.useRef<HTMLButtonElement | null>(null);
+  const editorRef = React.useRef<HTMLDivElement | null>(null);
+  const close = () => setOpen(false);
+  const noteInside = usePressElsewhere(open, close);
+  // Whoever opened it from the keyboard goes on in it, unless a part of it asked for that itself
+  const byKeyboard = React.useRef(false);
+  const openedAt = React.useRef(0);
+  React.useEffect(() => {
+    openedAt.current = Date.now();
+    const editor = editorRef.current;
+    if (!open || !byKeyboard.current || !editor) return;
+    byKeyboard.current = false;
+    if (editor.contains(document.activeElement)) return;
+    editor.querySelector<HTMLElement>("button, input, textarea, [tabindex='0']")?.focus();
+  }, [open]);
+
+  if (open) {
+    return (
+      <div
+        ref={editorRef}
+        role="group"
+        aria-label={props.label}
+        onPointerDownCapture={noteInside}
+        onClickCapture={(event) => {
+          // The second half of a double click is not for what came to be under the pointer
+          if (event.detail > 1 && Date.now() - openedAt.current < 500) event.stopPropagation();
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.stopPropagation();
+          close();
+          requestAnimationFrame(() => buttonRef.current?.focus());
+        }}
+        className={`relative ${props.className || ""}`}
+      >
+        <ChangeMark field={props.field} />
+        {props.editor()}
+        <Problems field={props.field} />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`group/area relative cursor-text rounded-md outline-offset-4 transition-colors ${props.className || ""}`}
+      onClick={(event) => {
+        // Reading goes on: links lead, buttons act, and a selection is to be copied
+        if ((event.target as Element).closest("a, button")) return;
+        if (window.getSelection()?.isCollapsed === false) return;
+        setOpen(true);
+      }}
+    >
+      <ChangeMark field={props.field} />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-1.5 rounded-md bg-raised/50 opacity-0 transition-opacity group-hover/area:opacity-100"
+      />
+      <div className="relative">{props.children}</div>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-label={props.label}
+        onClick={(event) => {
+          byKeyboard.current = event.detail === 0;
+          setOpen(true);
+        }}
+        // The whole area is there to be pressed, so mostly this is for whoever comes by keyboard
+        className={`absolute right-0 top-0 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded bg-raised opacity-0 outline-none transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent ${
+          props.hasPencil
+            ? "text-muted hover:text-text pointer-fine:group-hover/area:opacity-100"
+            : "pointer-events-none text-text"
+        }`}
+      >
+        <EditIcon name="pencil" className="h-3.5 w-3.5" />
+      </button>
+      <Problems field={props.field} />
+    </div>
+  );
+}

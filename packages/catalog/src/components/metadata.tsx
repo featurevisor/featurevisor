@@ -18,6 +18,7 @@ import {
   type ProjectDeadline,
 } from "../metadata";
 import type { CatalogEntityType } from "../types";
+import { Editable } from "../editable";
 import {
   Badge,
   EntityChip,
@@ -255,7 +256,13 @@ function MetadataRow(props: { name: string; value: unknown; depth: number }) {
         {props.name}
       </dt>
       <dd className="flex min-h-6 min-w-0 flex-wrap items-center gap-1 text-ui leading-5">
-        <MetadataValue value={props.value} depth={props.depth} />
+        {props.depth === 0 ? (
+          <Editable kind="value" at={["metadata", props.name]} label={props.name}>
+            <MetadataValue value={props.value} depth={0} />
+          </Editable>
+        ) : (
+          <MetadataValue value={props.value} depth={props.depth} />
+        )}
       </dd>
     </div>
   );
@@ -309,7 +316,7 @@ export function DeadlineItem(props: {
   const fields = "fields" in deadline ? deadline.fields : [];
 
   return (
-    <li className="px-4 py-3">
+    <div className="px-4 py-3">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <span className={`text-ui font-medium leading-6 ${done ? "text-muted" : "text-text"}`}>
           {getDeadlineLabel(deadline.type)}
@@ -344,7 +351,7 @@ export function DeadlineItem(props: {
           ))}
         </dl>
       )}
-    </li>
+    </div>
   );
 }
 
@@ -362,13 +369,16 @@ export function DeadlineList(props: {
   return (
     <ul className="card divide-y divide-border overflow-hidden">
       {sorted.map(({ deadline }) => (
-        <DeadlineItem
-          key={deadline.type}
-          deadline={deadline}
-          clock={props.clock}
-          typeDescription={props.types?.[deadline.type]?.description}
-          archived={props.archived}
-        />
+        <li key={deadline.type}>
+          <Editable kind="deadline" at={["metadata", "deadlines", deadline.type]}>
+            <DeadlineItem
+              deadline={deadline}
+              clock={props.clock}
+              typeDescription={props.types?.[deadline.type]?.description}
+              archived={props.archived}
+            />
+          </Editable>
+        </li>
       ))}
     </ul>
   );

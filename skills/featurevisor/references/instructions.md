@@ -174,7 +174,7 @@ stream.onmessage = ({ data }) => {
 
 The first event, one for each Set, has the project's `hash` and an empty `changes`. The hash covers the settings too, so a client that lost its connection reads the project again only when the hash is another. Later events list what was created, updated or deleted, as in `{ "feature": "checkout", "change": "update", "hash": "9f2c1a7b3e5d4c60" }`, and have `config: true` when the configuration changed or can no longer be loaded, so describe the project again. A Set that is added or removed is an event too. A rename is a deletion and a creation. A change sent by the client itself comes back with the `hash` its response gave, so it can be told apart. By the time an event arrives, the project has been checked again.
 
-Browsers let a page use it from the same address only, so serve the page and the instructions together. `createInstructionsHandler` mounts them at a path of any Node server:
+Browsers let a page use it from the same address only, so serve the page and the instructions together. `npx featurevisor catalog --editorial` does so, with instructions at `/instructions` beside the Catalog. `createInstructionsHandler` mounts them at a path of any Node server:
 
 ```js
 const http = require("node:http");

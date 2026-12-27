@@ -1,0 +1,457 @@
+import * as React from "react";
+
+import { Icon } from "../components/icons";
+import { OverviewSection } from "../components/ui";
+import type { Places } from "../editable";
+import {
+  ADD_CLASS,
+  ActionMenu,
+  AddButton,
+  EditArea,
+  INLINE_BUTTON_CLASS,
+  Picker,
+  TypedText,
+  INLINE_FIELD_CLASS,
+} from "./parts";
+import { FORMATS, getRuleSchema, listRules } from "./rules";
+import { completeValue, getValueKind, type Read, type Schema } from "./schemas";
+import { useField, useOpened, useReader, useShown } from "./state";
+import { NameInput } from "./texts";
+import { TypePicker } from "./variables";
+import { isObject, omit } from "./values";
+import { RemoveButton, ValueInput } from "./valueInputs";
+
+/** What a schema's page has other places for */
+const SAID_ELSEWHERE = ["description", "tags", "metadata", "mutations", "issues"];
+
+/** What values look like, beyond their type: their choices, their limits and their properties */
+export function StructureControl({ at, children }: Places["structure"] & React.PropsWithChildren) {
+  const { detail, setKey } = useShown();
+  const field = useField<Schema>(at);
+  const read = useReader(field.definition.set);
+  const ofForms = detail.type === "schema";
+  const [open, setOpen] = React.useState(false);
+  useOpened([...at, "structure"], () => setOpen(true));
+  const schema = field.value;
+  const isAtRoot = at.length === 0;
+
+  if (!schema || (!children && !open && !isAtRoot)) return null;
+  if (!children && !open) {
+    // Only an object without properties and the like has nothing to show and all to say
+    return listRules(schema).could.every(({ ofForms }) => ofForms) &&
+      getValueKind(schema) !== "object" ? null : (
+      <AddButton className="-ml-1.5" onClick={() => setOpen(true)}>
+        {getValueKind(schema) === "object" ? "Add properties" : "Limit its values"}
+      </AddButton>
+    );
+  }
+  const editor = (
+    <div className="well space-y-1.5 px-4 py-3">
+      {ofForms && (
+        <Line label="Type">
+          <TypePicker
+            schema={schema}
+            onChange={field.set}
+            read={read}
+            setKey={setKey}
+            className={`${INLINE_BUTTON_CLASS} font-mono text-xs leading-6 text-text`}
+          >
+            {describeType(schema)}
+            <Icon name="chevronDown" className="h-3 w-3 text-faint" />
+          </TypePicker>
+        </Line>
+      )}
+      <SchemaEditor
+        schema={schema}
+        root={schema}
+        ofForms={ofForms}
+        onChange={(next) => {
+          // Its own values keep up with what they have to have
+          const kept = { ...next };
+          for (const key of ["defaultValue", "disabledValue"]) {
+            if (key in next) kept[key] = completeValue(next[key], next, read);
+          }
+          field.set(kept, "structure");
+        }}
+        read={read}
+        setKey={setKey}
+      />
+    </div>
+  );
+  // At the end of a line, where what is shown brings a line of its own
+  const problems = ofForms
+    ? field.problems.filter(({ path = "" }) => !SAID_ELSEWHERE.includes(path.split("/")[1]))
+    : [];
+  const shown = { changed: false, added: false, problems };
+  return (
+    <EditArea
+      label="Edit its structure"
+      field={shown}
+      open={open}
+      setOpen={setOpen}
+      editor={() =>
+        isAtRoot ? (
+          <OverviewSection title="Structure">{editor}</OverviewSection>
+        ) : (
+          <div className="flex flex-col gap-x-4 gap-y-1 sm:flex-row sm:items-baseline">
+            <span className="caption w-20 shrink-0 leading-6">Structure</span>
+            <div className="min-w-0 flex-1">{editor}</div>
+          </div>
+        )
+      }
+    >
+      {children}
+    </EditArea>
+  );
+}
+
+interface EditorProps {
+  schema: Schema;
+  /** All of it, whose words for annotations go for every part */
+  root: Schema;
+  /** A schema of the project, which says more than a type does, as forms go by it */
+  ofForms: boolean;
+  onChange: (schema: Schema) => void;
+  read: Read;
+  setKey?: string;
+}
+
+/** Everything a schema asks for, a line each, with the properties of objects one inside another */
+export function SchemaEditor(props: EditorProps) {
+  const { schema, onChange, read, root, ofForms } = props;
+  const [added, setAdded] = React.useState<string>();
+  const { has, could } = listRules(schema);
+  const offered = could.filter((rule) => ofForms || !rule.ofForms);
+  const set = (key: string, value: unknown) =>
+    onChange(value === undefined ? omit(schema, key) : { ...schema, [key]: value });
+  const items = isObject(schema.items) ? (schema.items as Schema) : undefined;
+
+  return (
+    <div className="min-w-0 space-y-1.5 text-ui">
+      {items && (
+        <div>
+          <Line label="Items">
+            <TypePicker
+              schema={items}
+              onChange={(next) => set("items", next)}
+              read={read}
+              setKey={props.setKey}
+              className={`${INLINE_BUTTON_CLASS} font-mono text-xs leading-6 text-text`}
+            >
+              {describeType(items)}
+              <Icon name="chevronDown" className="h-3 w-3 text-faint" />
+            </TypePicker>
+          </Line>
+          <Nested {...props} of={items} onChange={(next) => set("items", next)} />
+        </div>
+      )}
+      {schema.type === "object" && <Properties {...props} />}
+      {has.map(({ key, label }) => (
+        <Line key={key} label={label} onRemove={() => set(key, undefined)}>
+          <RuleInput
+            name={key}
+            label={label}
+            schema={schema}
+            root={root}
+            onChange={(value) => set(key, value)}
+            read={read}
+            autoFocus={added === key}
+          />
+        </Line>
+      ))}
+      {offered.length > 0 && (
+        <ActionMenu
+          label="Say more of its values"
+          className={`-ml-1.5 ${ADD_CLASS}`}
+          actions={offered.map(({ key, label, initial }) => ({
+            label,
+            run: () => {
+              setAdded(key);
+              set(key, initial);
+            },
+          }))}
+        >
+          <Icon name="plus" className="h-3.5 w-3.5" />
+          {ofForms
+            ? "Add a rule or a text"
+            : schema.type === "array"
+              ? "Limit how many"
+              : "Limit its values"}
+        </ActionMenu>
+      )}
+    </div>
+  );
+}
+
+function Line(props: { label: string; onRemove?: () => void; children: React.ReactNode }) {
+  return (
+    <div className="group/row flex min-h-6 min-w-0 items-center gap-4">
+      <span className="caption w-20 shrink-0 self-start leading-6">{props.label}</span>
+      <span className="flex min-w-0 flex-1 items-center">{props.children}</span>
+      {props.onRemove && (
+        <RemoveButton
+          className="self-start"
+          label={`Remove “${props.label.toLowerCase()}”`}
+          onClick={props.onRemove}
+        />
+      )}
+    </div>
+  );
+}
+
+function RuleInput(props: {
+  name: string;
+  label: string;
+  schema: Schema;
+  root: Schema;
+  onChange: (value: unknown) => void;
+  read: Read;
+  autoFocus: boolean;
+}) {
+  const { name, label, schema, onChange, autoFocus } = props;
+  const value = schema[name];
+  if (name === "format") {
+    return (
+      <Picker
+        label="Which format?"
+        options={FORMATS}
+        chosen={[String(value)]}
+        onChoose={onChange}
+        initiallyOpen={autoFocus}
+        className={`${INLINE_BUTTON_CLASS} font-mono text-xs leading-6 text-text`}
+      >
+        {String(value)}
+        <Icon name="chevronDown" className="h-3 w-3 text-faint" />
+      </Picker>
+    );
+  }
+  if (name === "pattern" && typeof value === "string") {
+    return (
+      <span className={INLINE_FIELD_CLASS}>
+        <TypedText
+          label={label}
+          value={value}
+          placeholder="^[a-z]+$"
+          onChange={onChange}
+          autoFocus={autoFocus}
+          className="font-mono text-xs leading-6 text-text"
+        />
+      </span>
+    );
+  }
+  return (
+    <ValueInput
+      isPart
+      label={label}
+      schema={getRuleSchema(name, schema, props.root, props.read)}
+      value={value}
+      onChange={onChange}
+      read={props.read}
+      autoFocus={autoFocus ? "all" : undefined}
+    />
+  );
+}
+
+const describeType = (schema: Schema) =>
+  typeof schema.schema === "string" ? schema.schema : String(schema.type ?? "one of several");
+
+/** What a property or an item has to say beyond its type, once there is any of it */
+function Nested(props: EditorProps & { of: Schema }) {
+  const { of, ofForms } = props;
+  if (!canSayMore(of, ofForms)) return null;
+  return (
+    <div className="ml-1 mt-1 border-l border-edge pl-4">
+      <SchemaEditor {...props} schema={of} />
+    </div>
+  );
+}
+
+/** Whether there is more to say of something than its type */
+const canSayMore = (schema: Schema, ofForms: boolean) =>
+  ofForms ||
+  (typeof schema.schema !== "string" && Boolean(schema.type) && schema.type !== "boolean");
+
+function Properties(props: EditorProps) {
+  const { schema, onChange, read, ofForms } = props;
+  const properties = (isObject(schema.properties) ? schema.properties : {}) as Record<
+    string,
+    Schema
+  >;
+  const names = Object.keys(properties);
+  const required = Array.isArray(schema.required) ? schema.required.map(String) : [];
+  const [opened, setOpened] = React.useState<string>();
+  const [naming, setNaming] = React.useState<string>();
+  const [isAdding, setAdding] = React.useState(false);
+  const [added, setAdded] = React.useState<string>();
+
+  const setRequired = (next: string[]) =>
+    next.length > 0 ? { required: next } : { required: undefined };
+  const put = (change: Partial<Schema>) =>
+    onChange(
+      Object.fromEntries(
+        Object.entries({ ...schema, ...change }).filter(([, value]) => value !== undefined),
+      ),
+    );
+  const setProperty = (name: string, next: Schema) =>
+    put({ properties: { ...properties, [name]: next } });
+
+  return (
+    <div className="min-w-0 space-y-1">
+      {names.map((name) => {
+        const property = properties[name];
+        const isRequired = required.includes(name);
+        const isOpen = opened === name;
+        return (
+          <div key={name} className="min-w-0">
+            <div className="group/row flex min-h-6 min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
+              <span className="min-w-0 font-mono text-xs leading-6 text-text">
+                {naming === name ? (
+                  <NameInput
+                    label="Name of the property"
+                    value={name}
+                    taken={names}
+                    onDone={(next) => {
+                      setNaming(undefined);
+                      if (!next) return;
+                      put({
+                        properties: Object.fromEntries(
+                          names.map((each) => [each === name ? next : each, properties[each]]),
+                        ),
+                        ...setRequired(required.map((each) => (each === name ? next : each))),
+                      });
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    aria-label={`Rename ${name}`}
+                    onClick={() => setNaming(name)}
+                    className={INLINE_BUTTON_CLASS}
+                  >
+                    {name}
+                  </button>
+                )}
+              </span>
+              <TypePicker
+                initiallyOpen={added === name}
+                schema={property}
+                onChange={(next) => setProperty(name, next)}
+                read={read}
+                setKey={props.setKey}
+                className={`${INLINE_BUTTON_CLASS} font-mono text-xs leading-6 text-muted`}
+              >
+                {describeType(property)}
+              </TypePicker>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isRequired}
+                aria-label={`${name} is required`}
+                onClick={() =>
+                  put(
+                    setRequired(
+                      isRequired ? required.filter((each) => each !== name) : [...required, name],
+                    ),
+                  )
+                }
+                className={`${INLINE_BUTTON_CLASS} text-xs leading-6 text-faint`}
+              >
+                {isRequired ? "required" : "optional"}
+              </button>
+              {property.description !== undefined && (
+                <span className={`${INLINE_FIELD_CLASS} text-xs leading-6 text-muted`}>
+                  <TypedText
+                    label={`Description of ${name}`}
+                    value={String(property.description)}
+                    placeholder="description"
+                    autoFocus={property.description === ""}
+                    onChange={(text) => setProperty(name, { ...property, description: text })}
+                    onBlur={() => {
+                      if (!property.description) setProperty(name, omit(property, "description"));
+                    }}
+                  />
+                </span>
+              )}
+              {ofForms && listRules(property).has.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-label={`What ${name} can be`}
+                  onClick={() => setOpened(isOpen ? undefined : name)}
+                  className={`${INLINE_BUTTON_CLASS} text-xs leading-6 text-faint`}
+                >
+                  <span className="min-w-0 truncate">{summarize(property)}</span>
+                  <Icon
+                    name="chevronDown"
+                    className={`h-3 w-3 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+              )}
+              <span className="ml-auto flex">
+                <ActionMenu
+                  label={`More for ${name}`}
+                  align="right"
+                  actions={[
+                    canSayMore(property, ofForms) && {
+                      label: isOpen ? "Done with its values" : "Say what it can be",
+                      run: () => setOpened(isOpen ? undefined : name),
+                    },
+                    property.description === undefined && {
+                      label: "Add a description",
+                      run: () => setProperty(name, { ...property, description: "" }),
+                    },
+                    {
+                      label: "Delete",
+                      tone: "danger",
+                      run: () =>
+                        put({
+                          properties: omit(properties, name),
+                          ...setRequired(required.filter((each) => each !== name)),
+                        }),
+                    },
+                  ]}
+                />
+              </span>
+            </div>
+            {(isOpen || (!ofForms && saysMore(property))) && (
+              <Nested {...props} of={property} onChange={(next) => setProperty(name, next)} />
+            )}
+          </div>
+        );
+      })}
+      {isAdding ? (
+        <span className="ml-1 font-mono text-xs leading-7 text-text">
+          <NameInput
+            label="Name of the property"
+            value=""
+            taken={names}
+            onDone={(name) => {
+              setAdding(false);
+              if (!name) return;
+              setAdded(name);
+              setProperty(name, { type: "string" });
+            }}
+          />
+        </span>
+      ) : (
+        <AddButton className="-ml-1.5" onClick={() => setAdding(true)}>
+          Add a property
+        </AddButton>
+      )}
+    </div>
+  );
+}
+
+/** What there is to a property, by its title, or else by the names of its rules */
+function summarize(schema: Schema) {
+  const annotations = isObject(schema.annotations) ? schema.annotations : {};
+  if (typeof annotations.title === "string" && annotations.title) return annotations.title;
+  return listRules(schema)
+    .has.map(({ label }) => label.toLowerCase())
+    .join(", ");
+}
+
+/** Whether a property has more to it than a name and a type */
+function saysMore(schema: Schema) {
+  return schema.type === "object" || schema.type === "array" || listRules(schema).has.length > 0;
+}

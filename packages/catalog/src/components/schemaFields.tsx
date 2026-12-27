@@ -11,6 +11,7 @@ import {
   walkSchemaNodes,
 } from "./schemaNodes";
 import { OverviewSection } from "./ui";
+import { Editable, useEditorial } from "../editable";
 import { getEntityRoute } from "../entityTypes";
 import {
   getEmbeddedByEnvironment,
@@ -1039,18 +1040,21 @@ export function SchemaEmbedOverview(props: {
   setKey?: string;
 }) {
   const { schema, embedded, environments, inherit, setKey } = props;
+  const isEditorial = useEditorial();
   const entries = getEmbeddedByEnvironment(schema.embed, environments, inherit);
   const groups = groupEmbeddedByKey(entries);
   const inherited = entries.filter((entry) => entry.inheritedFrom && entry.key);
   return (
     <>
       <OverviewSection title="Embeds">
-        <p className="text-sm text-muted">
-          The schema each environment embeds is copied into this one when its datafiles are built,
-          so applications validate against this key in every environment.
-          {inherited.length > 0 &&
-            ` ${listed(inherited.map((entry) => `${entry.environment} inherits its entry from ${entry.inheritedFrom}`))}.`}
-        </p>
+        <Editable kind="embed">
+          <p className="text-sm text-muted">
+            The schema each environment embeds is copied into this one when its datafiles are built,
+            so applications validate against this key in every environment.
+            {inherited.length > 0 &&
+              ` ${listed(inherited.map((entry) => `${entry.environment} inherits its entry from ${entry.inheritedFrom}`))}.`}
+          </p>
+        </Editable>
       </OverviewSection>
       {groups.map(({ key, environments: where }) => {
         const route = getEntityRoute("schema", key, setKey);
@@ -1068,7 +1072,11 @@ export function SchemaEmbedOverview(props: {
                 <SchemaOverview schema={embedded[key]} setKey={setKey} />
               </RuleLinkBaseContext.Provider>
             ) : (
-              <p className="text-sm text-muted">This schema could not be read.</p>
+              <p className="text-sm text-muted">
+                {isEditorial
+                  ? "Its rules show here once this is saved."
+                  : "This schema could not be read."}
+              </p>
             )}
           </section>
         );

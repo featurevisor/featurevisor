@@ -1,0 +1,22 @@
+import { Drawn } from "../components/icons";
+import { REGULAR } from "../components/iconSets/regular";
+import { ring } from "../components/iconSets/shapes";
+
+/** What only editing needs, on the grid of the Catalog's own icons and as heavy */
+const DRAWINGS = {
+  grip: [6, 10].flatMap((x) => [4, 8, 12].map((y) => ring(x, y, 0.5))).join(""),
+  more: [3.5, 8, 12.5].map((x) => ring(x, 8, 0.5)).join(""),
+  pencil: "M10.5 3.5l2 2-7 7-2.75.75.75-2.75z",
+  trash: "M3 4.5h10M6.25 4.5V3h3.5v1.5M4.25 4.5l.5 8.5h6.5l.5-8.5",
+  undo: "M5.5 3.5L3 6l2.5 2.5M3 6h6.5a3.25 3.25 0 0 1 0 6.5H6.5",
+};
+
+export function EditIcon(props: { name: keyof typeof DRAWINGS; className?: string }) {
+  return (
+    <Drawn
+      drawing={[DRAWINGS[props.name]]}
+      set={REGULAR}
+      className={props.className || "h-4 w-4"}
+    />
+  );
+}

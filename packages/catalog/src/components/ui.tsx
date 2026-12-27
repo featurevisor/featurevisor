@@ -435,7 +435,7 @@ export function EmptyState(props: {
         </p>
       )}
       {props.action && (
-        <div className="mt-5 flex flex-wrap justify-center gap-2">{props.action}</div>
+        <div className="mt-5 flex flex-wrap justify-center gap-2 empty:hidden">{props.action}</div>
       )}
     </div>
   );

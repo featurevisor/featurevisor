@@ -1,0 +1,30 @@
+/*
+ * The bar rises from the edge it sits at, and leaves in half the time. Saved with the keyboard, it
+ * comes and goes at once: see `usePresence`.
+ */
+.save-bar {
+  transition:
+    transform 160ms ease-out,
+    opacity 160ms ease-out;
+
+  @starting-style {
+    transform: translateY(0.75rem);
+    opacity: 0;
+  }
+
+  &[data-open="true"] {
+    transition-duration: 240ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  &[data-open="false"] {
+    transform: translateY(0.5rem);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .save-bar {
+    transition: none;
+  }
+}

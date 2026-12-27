@@ -2,6 +2,7 @@ import * as React from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { CatalogProvider } from "./context/CatalogContext";
+import { Editable, EditorialProvider, type Editorial } from "./editable";
 import { prefetchEntityDetail } from "./api";
 import { decodeRouteSegment, encodeRouteSegment, parseEntityPathname } from "./entityTypes";
 import { onDemand, useOnDemand, type OnDemand } from "./onDemand";
@@ -52,6 +53,7 @@ const SchemaIssuesTab = lazyPage(detail, "SchemaIssuesTab");
 const TestsTab = lazyPage(detail, "TestsTab");
 const UsageTab = lazyPage(detail, "UsageTab");
 const HistoryTab = lazyPage(detail, "HistoryTab");
+const SourceTab = lazyPage(detail, "SourceTab");
 
 function EntityRoutes(props: { prefix?: string } = {}) {
   const prefix = props.prefix || "";
@@ -75,6 +77,7 @@ function EntityRoutes(props: { prefix?: string } = {}) {
       <Route path="usage" element={<UsageTab />} />
       <Route path="contents" element={<UsageTab />} />
       <Route path="history" element={<HistoryTab />} />
+      <Route path="source" element={<SourceTab />} />
       {/* Unknown tabs go to the entity overview. React Router resolves relative paths in
           a splat route from the full URL, so ".." (not ".") leaves the unknown segment. */}
       <Route path="*" element={<Navigate to=".." replace />} />
@@ -178,16 +181,26 @@ function useHeadStart() {
   }, [first]);
 }
 
-export function App(props: { manifest: CatalogManifest; live?: boolean; stopped?: boolean }) {
+export function App(props: {
+  manifest: CatalogManifest;
+  live?: boolean;
+  stopped?: boolean;
+  /** Only from the server of `catalog --editorial` */
+  editorial?: Editorial;
+}) {
   useHeadStart();
 
   return (
     <CatalogProvider manifest={props.manifest} live={props.live} stopped={props.stopped}>
-      <AppShell>
-        <PageErrorBoundary>
-          <PageRoutes manifest={props.manifest} />
-        </PageErrorBoundary>
-      </AppShell>
+      <EditorialProvider editorial={props.editorial}>
+        <AppShell>
+          <Editable kind="page">
+            <PageErrorBoundary>
+              <PageRoutes manifest={props.manifest} />
+            </PageErrorBoundary>
+          </Editable>
+        </AppShell>
+      </EditorialProvider>
     </CatalogProvider>
   );
 }

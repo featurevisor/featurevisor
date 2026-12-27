@@ -10,6 +10,7 @@ import {
 } from "../../components/trees";
 import { isNode, mutateEntries, walkSchemaNodes } from "../../components/schemaNodes";
 import type { Node } from "../../components/schemaNodes";
+import { AsItIs, Editable, type Path } from "../../editable";
 import { MutationEntry } from "../../components/mutations";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import { getEntityRoute } from "../../entityTypes";
@@ -72,6 +73,8 @@ function EmbeddedSchemaLine(props: {
 interface EntryNode {
   path: string;
   node: Node;
+  /** Where the file writes it */
+  at: Path;
 }
 
 /** How many entries a list holds, those nested under them included. */
@@ -95,9 +98,9 @@ function countEntries(entries: unknown, nested: "mutations" | "issues"): number 
 /** Every node with mutations or issues, the root first, in the order the file writes them. */
 export function getSchemaEntryNodes(schema: unknown): EntryNode[] {
   const found: EntryNode[] = [];
-  walkSchemaNodes(schema, (node, _fieldPath, path) => {
+  walkSchemaNodes(schema, (node, _fieldPath, path, at) => {
     if (countEntries(node.mutations, "mutations") > 0 || countEntries(node.issues, "issues") > 0)
-      found.push({ path, node });
+      found.push({ path, node, at });
   });
   return found;
 }
@@ -195,26 +198,35 @@ function Where(props: { path: string }) {
 function EntryCard(props: {
   id: string;
   title: string;
+  what: "mutation" | "issue";
+  at: Path;
   path: string;
   description?: unknown;
   children: React.ReactNode;
 }) {
+  const { at, what } = props;
   return (
-    <section id={props.id} className="card group @container p-4">
-      <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h3 className="font-mono text-ui font-medium leading-6 text-text">
-          <EntityKey value={props.title} />
-        </h3>
-        <RulePermalink targetId={props.id} />
-        <Where path={props.path} />
-      </div>
-      {typeof props.description === "string" && props.description && (
-        <div className="mb-3">
-          <MarkdownContent value={props.description} quiet />
+    <Editable kind="row" at={at} what={what}>
+      <section id={props.id} className="card group @container p-4">
+        <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 className="font-mono text-ui font-medium leading-6 text-text">
+            <Editable kind="name" at={at} what={what}>
+              <EntityKey value={props.title} />
+            </Editable>
+          </h3>
+          <RulePermalink targetId={props.id} />
+          <Where path={props.path} />
         </div>
-      )}
-      <div className="space-y-2.5">{props.children}</div>
-    </section>
+        <Editable kind="text" at={[...at, "description"]} label="description" block>
+          {typeof props.description === "string" && props.description && (
+            <div className="mb-3">
+              <MarkdownContent value={props.description} quiet />
+            </div>
+          )}
+        </Editable>
+        <div className="space-y-2.5">{props.children}</div>
+      </section>
+    </Editable>
   );
 }
 
@@ -245,95 +257,170 @@ function entryKey(record: Node, index: number): string {
   return typeof record.key === "string" ? record.key : `#${index + 1}`;
 }
 
+interface EntryProps {
+  entry: unknown;
+  /** Where the file writes it */
+  at: Path;
+  path: string;
+  index: number;
+  setKey: SetKey;
+}
+
 /** The entries nested under a card, each checked once it matches. */
-function NestedEntries(props: {
-  entries: unknown;
-  render: (child: unknown, index: number) => React.ReactNode;
-}) {
-  if (!Array.isArray(props.entries) || props.entries.length === 0) return null;
+function NestedEntries(props: Omit<EntryProps, "entry" | "index"> & { entries: unknown }) {
+  const { entries, at } = props;
+  if (!Array.isArray(entries) || entries.length === 0) return null;
   return (
     <div className="pt-1">
       <h4 className="caption mb-2">Then, when these also match</h4>
-      <div className="space-y-4 border-l border-edge pl-4 [&>.card]:border-0 [&>.card]:p-0">
-        {props.entries.map(props.render)}
+      <div className="space-y-4 border-l border-edge pl-4 [&_.card]:border-0 [&_.card]:p-0">
+        <EntryList list={entries} {...props} />
+        <Editable kind="add" at={at} what={whatIn(at)} />
       </div>
     </div>
   );
 }
 
+/** Every list there is on a tab: the root's in the environment shown, then those of its parts */
+function getEntryLists(schema: Node, what: "mutations" | "issues", rootAt: Path, root: unknown[]) {
+  return [
+    ...(root.length > 0 ? [{ path: "", at: rootAt, list: root }] : []),
+    ...getSchemaEntryNodes(schema).flatMap(({ path, node, at }) => {
+      const list = node[what];
+      return Array.isArray(list) ? [{ path, at: [...at, what], list }] : [];
+    }),
+  ];
+}
+
+/** The lists of a tab one after another, each with a place for one more of its own */
+function EntryLists(props: {
+  lists: ReturnType<typeof getEntryLists>;
+  rootAt: Path;
+  /** They are another schema's, which has a page of its own to change them on */
+  embeds: boolean;
+  setKey: SetKey;
+}) {
+  const { lists, rootAt, embeds, setKey } = props;
+  const all = lists.some(({ path }) => path === "")
+    ? lists
+    : [...lists, { path: "", at: rootAt, list: [] }];
+  const shown = all.map(({ path, at, list }) => (
+    <div key={at.join("/")} className="space-y-4 empty:hidden">
+      <EntryList list={list} at={at} path={path} setKey={setKey} />
+      <Editable kind="add" at={at} what={whatIn(at)} />
+    </div>
+  ));
+  return embeds ? <AsItIs>{shown}</AsItIs> : shown;
+}
+
+/** Which of the two a list is of, by what the file calls it */
+const whatIn = (at: Path) => (at.includes("issues") ? "issue" : "mutation");
+
+/** One list of mutations or issues, in the order they are checked */
+function EntryList(props: Omit<EntryProps, "entry" | "index"> & { list: unknown[] }) {
+  const { list, at, path, setKey } = props;
+  const Card = whatIn(at) === "issue" ? IssueCard : MutationCard;
+  return list.map((entry, index) => (
+    <Card
+      key={`${path}:${index}`}
+      entry={entry}
+      at={[...at, index]}
+      path={path}
+      index={index}
+      setKey={setKey}
+    />
+  ));
+}
+
+/** What an entry waits for, which is about the value that is validated rather than about people */
+function EntryConditions(props: { conditions: unknown; at: Path; setKey?: string }) {
+  const { conditions, at, setKey } = props;
+  return (
+    <Editable kind="conditions" at={[...at, "conditions"]} everyone>
+      {conditions === undefined || conditions === "*" ? (
+        <span className="leading-6 text-text">Always</span>
+      ) : (
+        <ConditionTree conditions={conditions as never} setKey={setKey} />
+      )}
+    </Editable>
+  );
+}
+
 /** A mutation's card, with the mutations nested under it inside, each checked once it matches. */
-function MutationCard(props: { mutation: unknown; path: string; index: number; setKey: SetKey }) {
-  const record = isNode(props.mutation) ? props.mutation : {};
+function MutationCard(props: EntryProps) {
+  const { at, path, setKey } = props;
+  const record = isNode(props.entry) ? props.entry : {};
   const key = entryKey(record, props.index);
   return (
     <EntryCard
-      id={`mutation-${slugifyFragment(`${props.path} ${key}`)}`}
+      id={`mutation-${slugifyFragment(`${path} ${key}`)}`}
       title={key}
-      path={props.path}
+      what="mutation"
+      at={at}
+      path={path}
       description={record.description}
     >
       <Labelled label="When">
-        <ConditionTree conditions={record.conditions as never} setKey={props.setKey} />
+        <EntryConditions conditions={record.conditions} at={at} setKey={setKey} />
       </Labelled>
       {record.mutate !== undefined && (
         <Labelled label="Changes">
-          <Changes mutate={record.mutate} />
+          <Editable kind="mutation" at={[...at, "mutate"]}>
+            <Changes mutate={record.mutate} />
+          </Editable>
         </Labelled>
       )}
       <NestedEntries
         entries={record.mutations}
-        render={(child, index) => (
-          <MutationCard
-            key={index}
-            mutation={child}
-            path={props.path}
-            index={index}
-            setKey={props.setKey}
-          />
-        )}
+        at={[...at, "mutations"]}
+        path={path}
+        setKey={setKey}
       />
     </EntryCard>
   );
 }
 
 /** An issue entry's card, with the entries nested under it inside, each checked once it matches. */
-function IssueCard(props: { issue: unknown; path: string; index: number; setKey: SetKey }) {
-  const record = isNode(props.issue) ? props.issue : {};
+function IssueCard(props: EntryProps) {
+  const { at, path, setKey } = props;
+  const record = isNode(props.entry) ? props.entry : {};
   const key = entryKey(record, props.index);
+  const reports = typeof record.message === "string";
   return (
     <EntryCard
-      id={`issue-${slugifyFragment(`${props.path} ${key}`)}`}
+      id={`issue-${slugifyFragment(`${path} ${key}`)}`}
       title={key}
-      path={props.path}
+      what="issue"
+      at={at}
+      path={path}
       description={record.description}
     >
-      <Labelled label={typeof record.message === "string" ? "Reported when" : "When"}>
-        <ConditionTree conditions={record.conditions as never} setKey={props.setKey} />
+      <Labelled label={reports ? "Reported when" : "When"}>
+        <EntryConditions conditions={record.conditions} at={at} setKey={setKey} />
       </Labelled>
-      {typeof record.message === "string" && (
+      {reports && (
         <>
           <Labelled label="Reported on">
-            <code className="font-mono text-xs text-text">
-              {typeof record.path === "string" ? record.path : "the object itself"}
-            </code>
+            <Editable kind="value" at={[...at, "path"]} label="field it is reported on" cell>
+              <code className="font-mono text-xs text-text">
+                {typeof record.path === "string" ? record.path : "the object itself"}
+              </code>
+            </Editable>
           </Labelled>
           <Labelled label="Message">
-            <p className="leading-5 text-text">{record.message}</p>
+            <Editable kind="text" at={[...at, "message"]} label="message">
+              <p className="leading-5 text-text">
+                {record.message === "" ? (
+                  <span className="text-faint">none yet</span>
+                ) : (
+                  String(record.message)
+                )}
+              </p>
+            </Editable>
           </Labelled>
         </>
       )}
-      <NestedEntries
-        entries={record.issues}
-        render={(child, index) => (
-          <IssueCard
-            key={index}
-            issue={child}
-            path={props.path}
-            index={index}
-            setKey={props.setKey}
-          />
-        )}
-      />
+      <NestedEntries entries={record.issues} at={[...at, "issues"]} path={path} setKey={setKey} />
     </EntryCard>
   );
 }
@@ -365,21 +452,16 @@ export function SchemaMutationsTab() {
   const byEnvironment = isNode(schema.mutations) ? schema.mutations : undefined;
   const { listFrom, list: rootList } = rootListFor(byEnvironment, selected, inherit);
 
-  const mutations = [
-    ...rootList.map((mutation) => ({ path: "", mutation })),
-    ...getSchemaEntryNodes(schema).flatMap(({ path, node }) =>
-      (Array.isArray(node.mutations) ? node.mutations : []).map((mutation) => ({
-        path,
-        mutation,
-      })),
-    ),
-  ];
+  const rootAt = byEnvironment && selected ? ["mutations", selected] : ["mutations"];
+  const lists = getEntryLists(schema, "mutations", rootAt, rootList);
+  const count = lists.reduce((sum, { list }) => sum + list.length, 0);
 
-  if (!embeds && !byEnvironment && mutations.length === 0) {
+  if (!embeds && !byEnvironment && count === 0) {
     return (
       <EmptyState
         title="No mutations"
         description="This schema’s rules are the same in every environment and for every value."
+        action={<Editable kind="add" at={rootAt} what="mutation" first />}
       />
     );
   }
@@ -387,7 +469,7 @@ export function SchemaMutationsTab() {
   return (
     <SharedConditionView.Provider value>
       <section className="space-y-4">
-        <ListIntro switchable={mutations.length > 0}>
+        <ListIntro switchable={count > 0}>
           Every mutation whose conditions match changes the schema’s rules, in order, when a value
           is validated. Those that always apply, before any others, are applied when the datafile is
           built.
@@ -412,7 +494,7 @@ export function SchemaMutationsTab() {
               <EmbeddedSchemaLine
                 embedded={embedded}
                 what="mutations"
-                empty={mutations.length === 0}
+                empty={count === 0}
                 setKey={setKey}
               />
             )}
@@ -426,15 +508,7 @@ export function SchemaMutationsTab() {
             )}
           </>
         )}
-        {mutations.map(({ path, mutation }, index) => (
-          <MutationCard
-            key={`${path}:${index}`}
-            mutation={mutation}
-            path={path}
-            index={index}
-            setKey={setKey}
-          />
-        ))}
+        <EntryLists lists={lists} rootAt={rootAt} embeds={embeds} setKey={setKey} />
       </section>
     </SharedConditionView.Provider>
   );
@@ -466,18 +540,16 @@ export function SchemaIssuesTab() {
   const schema = embeds ? embedded?.schema || {} : root;
   const byEnvironment = isNode(schema.issues) ? schema.issues : undefined;
   const { listFrom, list: rootList } = rootListFor(byEnvironment, selected, inherit);
-  const issues = [
-    ...rootList.map((issue) => ({ path: "", issue })),
-    ...getSchemaEntryNodes(schema).flatMap(({ path, node }) =>
-      (Array.isArray(node.issues) ? node.issues : []).map((issue) => ({ path, issue })),
-    ),
-  ];
+  const rootAt = byEnvironment && selected ? ["issues", selected] : ["issues"];
+  const lists = getEntryLists(schema, "issues", rootAt, rootList);
+  const count = lists.reduce((sum, { list }) => sum + list.length, 0);
 
-  if (!embeds && !byEnvironment && issues.length === 0) {
+  if (!embeds && !byEnvironment && count === 0) {
     return (
       <EmptyState
         title="No issues"
         description="Nothing checks this schema’s fields against each other."
+        action={<Editable kind="add" at={rootAt} what="issue" first />}
       />
     );
   }
@@ -485,7 +557,7 @@ export function SchemaIssuesTab() {
   return (
     <SharedConditionView.Provider value>
       <section className="space-y-4">
-        <ListIntro switchable={issues.length > 0}>
+        <ListIntro switchable={count > 0}>
           Each issue is reported when its conditions match, after the object’s own rules, so its
           conditions say when a value fails.
         </ListIntro>
@@ -509,7 +581,7 @@ export function SchemaIssuesTab() {
               <EmbeddedSchemaLine
                 embedded={embedded}
                 what="issues"
-                empty={issues.length === 0}
+                empty={count === 0}
                 setKey={setKey}
               />
             )}
@@ -523,15 +595,7 @@ export function SchemaIssuesTab() {
             )}
           </>
         )}
-        {issues.map(({ path, issue }, index) => (
-          <IssueCard
-            key={`${path}:${index}`}
-            issue={issue}
-            path={path}
-            index={index}
-            setKey={setKey}
-          />
-        ))}
+        <EntryLists lists={lists} rootAt={rootAt} embeds={embeds} setKey={setKey} />
       </section>
     </SharedConditionView.Provider>
   );

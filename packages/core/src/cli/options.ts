@@ -83,6 +83,7 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     outDir: { type: "string", description: "Catalog output directory" },
     branch: { type: "string", description: "branch for Catalog source and edit links" },
     port: { type: "number", alias: "p", description: "server port" },
+    editorial: { type: "boolean", description: "change definitions from the Catalog" },
     assets: { type: "boolean", description: "copy Catalog UI assets" },
     noAssets: { type: "boolean", description: "skip copying Catalog UI assets" },
     hashRouter: { type: "boolean", description: "use hash based browser routes" },

@@ -1,0 +1,176 @@
+import { applyPatch } from "../../../core/src/instructions/patch";
+import { createPatch } from "./patch";
+
+const rule = (key: string, percentage = 0, extra = {}) => ({
+  key,
+  conditions: "*",
+  percentage,
+  ...extra,
+});
+
+/** The patch, once Core has shown that it gets from one to the other */
+function patch(before: unknown, after: unknown) {
+  const operations = createPatch(before, after);
+  expect(applyPatch(before, operations)).toEqual(after);
+  return operations;
+}
+
+describe("createPatch", () => {
+  test("says nothing where nothing changed, whatever the order of properties", () => {
+    expect(patch({ a: 1, b: { c: [1, 2] } }, { b: { c: [1, 2] }, a: 1 })).toEqual([]);
+  });
+
+  test("names a rule by its key", () => {
+    const before = { rules: { production: [rule("spain", 100), rule("everyone", 10)] } };
+    const after = { rules: { production: [rule("spain", 100), rule("everyone", 25)] } };
+
+    expect(patch(before, after)).toEqual([
+      { op: "replace", path: "/rules/production/@everyone/percentage", value: 25 },
+    ]);
+  });
+
+  test("names a variation by its value", () => {
+    const before = {
+      variations: [
+        { value: "control", weight: 50 },
+        { value: "new", weight: 50 },
+      ],
+    };
+    const after = {
+      variations: [
+        { value: "control", weight: 40 },
+        { value: "new", weight: 60 },
+      ],
+    };
+
+    expect(patch(before, after).map(({ path }) => path)).toEqual([
+      "/variations/@control/weight",
+      "/variations/@new/weight",
+    ]);
+  });
+
+  test("renames a variable with one move", () => {
+    const before = { variablesSchema: { message: { type: "string" }, size: { type: "string" } } };
+    const after = { variablesSchema: { text: { type: "string" }, size: { type: "string" } } };
+
+    expect(patch(before, after)).toEqual([
+      { op: "move", from: "/variablesSchema/message", path: "/variablesSchema/text" },
+    ]);
+    expect(patch({ deprecated: true }, { archived: true })).toHaveLength(2);
+  });
+
+  test("moves a rule once, up or down", () => {
+    const list = ["a", "b", "c", "d"].map((key) => rule(key));
+    const [a, b, c, d] = list;
+
+    expect(patch(list, [b, c, d, a])).toEqual([{ op: "move", from: "/@a", path: "/3" }]);
+    expect(patch(list, [d, a, b, c])).toEqual([{ op: "move", from: "/@d", path: "/0" }]);
+    expect(patch(list, [b, a, c, d])).toHaveLength(1);
+  });
+
+  test("adds a rule where it goes, and at the end by saying so", () => {
+    const [a, b, c] = ["a", "b", "c"].map((key) => rule(key));
+
+    expect(patch([a, c], [a, b, c])).toEqual([{ op: "add", path: "/1", value: b }]);
+    expect(patch([a, b], [a, b, c])).toEqual([{ op: "add", path: "/-", value: c }]);
+  });
+
+  test("renames a rule in place, after what else changed in it", () => {
+    const before = [rule("beta", 10), rule("everyone", 0)];
+    const after = [rule("testers", 20), rule("everyone", 0)];
+
+    expect(patch(before, after)).toEqual([
+      { op: "replace", path: "/@beta/percentage", value: 20 },
+      { op: "replace", path: "/@beta/key", value: "testers" },
+    ]);
+  });
+
+  test("still sees a new name when a rule is added as well", () => {
+    const before = [rule("beta", 10), rule("everyone", 0)];
+    const after = [rule("new", 5), rule("testers", 10), rule("everyone", 0)];
+
+    expect(patch(before, after)).toEqual([
+      { op: "replace", path: "/@beta/key", value: "testers" },
+      { op: "add", path: "/0", value: rule("new", 5) },
+    ]);
+  });
+
+  test("names strings by themselves", () => {
+    expect(patch({ tags: ["web", "ios"] }, { tags: ["web", "android"] })).toEqual([
+      { op: "remove", path: "/tags/@ios" },
+      { op: "add", path: "/tags/-", value: "android" },
+    ]);
+  });
+
+  test("goes by position where items have no names", () => {
+    const before = [
+      { attribute: "country", value: "nl" },
+      { attribute: "age", value: 18 },
+    ];
+    const after = [
+      { attribute: "country", value: "be" },
+      { attribute: "age", value: 18 },
+    ];
+
+    expect(patch(before, after)).toEqual([{ op: "replace", path: "/0/value", value: "be" }]);
+  });
+
+  test("replaces a list that names cannot tell apart", () => {
+    expect(patch([rule("a"), rule("a", 5)], [rule("a", 5)])).toEqual([
+      { op: "replace", path: "", value: [rule("a", 5)] },
+    ]);
+    expect(patch({ in: [1, 2, 3] }, { in: [1, 3] })).toEqual([
+      { op: "replace", path: "/in", value: [1, 3] },
+    ]);
+    // An expression in a list of conditions is a text rather than a name
+    expect(patch(["country == 'nl'", "vip"], ["vip"])).toHaveLength(1);
+  });
+
+  test("escapes names", () => {
+    const before = { "a/b": 1, list: [rule("~x"), rule("@y")] };
+    const after = { "a/b": 2, list: [rule("~x", 1), rule("@y", 1)] };
+
+    expect(patch(before, after).map(({ path }) => path)).toEqual([
+      "/a~1b",
+      "/list/@~0x/percentage",
+      "/list/@@y/percentage",
+    ]);
+  });
+
+  test("gets from anything to anything", () => {
+    // The same every time, so that a failure can be looked at
+    let seed = 7;
+    const random = (below: number) => {
+      seed = (seed * 16807) % 2147483647;
+      return seed % below;
+    };
+    const names = ["a", "b", "c", "d", "e", "f"];
+    const list = (depth: number) =>
+      names
+        .filter(() => random(2))
+        .sort(() => random(3) - 1)
+        .map((name) => ({ key: name, percentage: random(3), nested: value(depth - 1) }));
+    const value = (depth: number): unknown => {
+      const kinds = depth > 0 ? 6 : 3;
+      switch (random(kinds)) {
+        case 0:
+          return random(3);
+        case 1:
+          return names[random(6)];
+        case 2:
+          return names.filter(() => random(2));
+        case 3:
+          return list(depth);
+        case 4:
+          return {
+            variations: names.slice(random(6)).map((name) => ({ value: name, x: random(2) })),
+          };
+        default:
+          return Object.fromEntries(names.slice(random(6)).map((name) => [name, value(depth - 1)]));
+      }
+    };
+
+    for (let round = 0; round < 3000; round++) patch({ root: value(3) }, { root: value(3) });
+    for (let round = 0; round < 3000; round++) patch(list(2), list(2));
+  });
+});

@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import * as fs from "fs";
 import http from "http";
 import * as path from "path";
@@ -10,7 +11,30 @@ export interface CatalogServerSettings {
   liveReload?: boolean;
   /** Hold requests for the manifest until `show` says which one, rather than read the last one */
   waiting?: boolean;
+  /** Serve pages that can change the project */
+  editorial?: CatalogEditorialSettings;
 }
+
+/**
+ * What editing needs from the server. None of it is ever in the output directory, so a Catalog
+ * that is exported cannot edit. Plain values only, as they are handed to a thread.
+ */
+export interface CatalogEditorialSettings {
+  rootDirectoryPath: string;
+  /** The module that has `createInstructionsHandler`, which the Catalog cannot import itself */
+  instructionsHandlerPath: string;
+  /** Where the package keeps the code of the editing pages */
+  assetsDirectoryPath: string;
+}
+
+/** What Core's handler is, as far as a server needs to know */
+type InstructionsHandler = ((
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+) => Promise<void>) & { close: () => Promise<void> };
+
+/** Where the editing code is, in the package and in the address alike */
+export const EDITORIAL_DIRECTORY = "editorial";
 
 /** A Catalog kept in memory, for the time until the output directory has a newer one */
 export interface CatalogShown {
@@ -63,27 +87,35 @@ function getCatalogLiveReloadClientScript() {
 (() => {
   const base = document.querySelector('meta[name="featurevisor-catalog-base"]');
   const oldBase = base ? base.getAttribute("content") : "/";
-  const source = new EventSource(oldBase + "__featurevisor_catalog_reload");
+  let source;
   const tell = (name) =>
     window.dispatchEvent(new CustomEvent("featurevisor-catalog:" + name, { cancelable: true }));
-  source.onopen = () => tell("connect");
-  source.addEventListener("reload", (event) => {
-    const nextBase = event.data;
-    const { pathname, search, hash } = window.location;
-    if (/^\\/(?:[A-Za-z0-9_-]+\\/)*$/.test(nextBase) && nextBase !== oldBase) {
-      window.location.assign(nextBase + pathname.slice(oldBase.length) + search + hash);
-    } else if (tell("refresh") && document.readyState === "complete") {
-      window.location.reload();
-    }
-  });
-  source.onerror = () => {
-    source.close();
-    tell("disconnect");
-    // What is on screen stays until the server is back
-    const wait = () =>
-      setTimeout(() => fetch(oldBase, { cache: "no-store" }).then(() => window.location.reload(), wait), 1000);
-    wait();
+  const listen = () => {
+    source = new EventSource(oldBase + "__featurevisor_catalog_reload");
+    source.onopen = () => tell("connect");
+    source.addEventListener("reload", (event) => {
+      const nextBase = event.data;
+      const { pathname, search, hash } = window.location;
+      if (/^\\/(?:[A-Za-z0-9_-]+\\/)*$/.test(nextBase) && nextBase !== oldBase) {
+        window.location.assign(nextBase + pathname.slice(oldBase.length) + search + hash);
+      } else if (tell("refresh") && document.readyState === "complete") {
+        window.location.reload();
+      }
+    });
+    source.onerror = () => {
+      source.close();
+      tell("disconnect");
+      // What is on screen stays until the server is back
+      const wait = () =>
+        setTimeout(() => fetch(oldBase, { cache: "no-store" }).then(() => window.location.reload(), wait), 1000);
+      wait();
+    };
   };
+  listen();
+  // A page that was left is kept for going back to it, along with its connection, and a browser
+  // has only a few of those for one server
+  window.addEventListener("pagehide", () => source.close());
+  window.addEventListener("pageshow", (event) => event.persisted && listen());
 })();
 </script>`;
 }
@@ -96,6 +128,18 @@ function injectCatalogLiveReloadClient(html: string) {
   }
 
   return `${html}${script}`;
+}
+
+/**
+ * Tells the page that it can edit, and which project, since another one may have been served from
+ * the same address and left unsaved changes in the browser.
+ */
+function markEditorial(html: string, { rootDirectoryPath }: CatalogEditorialSettings) {
+  const id = createHash("sha256").update(rootDirectoryPath).digest("hex").slice(0, 12);
+  return html.replace(
+    /<head\b[^>]*>/i,
+    (head) => `${head}<meta name="featurevisor-catalog-editorial" content="${id}">`,
+  );
 }
 
 export function isPathWithinDirectory(directoryPath: string, candidatePath: string) {
@@ -193,13 +237,20 @@ export async function startCatalogServer(
   settings: CatalogServerSettings,
   onError: (error: Error) => void,
 ): Promise<CatalogServerHandle> {
-  const { port, liveReload } = settings;
+  const { port, liveReload, editorial } = settings;
   let { outputDirectoryPath, basePath, waiting } = settings;
   let shown: CatalogShown | undefined;
   // Kept once shown, since a page may still be reading them when the next manifest is out
   let blocks: Map<string, string> | undefined;
   let release: Array<() => void> = [];
   const liveReloadClients = new Set<http.ServerResponse>();
+  let instructions: InstructionsHandler | undefined;
+
+  /** The page as this server serves it, which the file in the output directory knows nothing of */
+  function toPage(html: string) {
+    const page = editorial ? markEditorial(html, editorial) : html;
+    return liveReload ? injectCatalogLiveReloadClient(page) : page;
+  }
 
   function triggerReload() {
     liveReloadClients.forEach((client) => {
@@ -253,6 +304,11 @@ export async function startCatalogServer(
       return;
     }
 
+    if (instructions && requestedUrl === "/instructions") {
+      void instructions(request, response);
+      return;
+    }
+
     if (requestedUrl === "/data/manifest.json") {
       if (waiting) await new Promise<void>((resolve) => release.push(resolve));
       if (shown) {
@@ -274,7 +330,11 @@ export async function startCatalogServer(
       return;
     }
 
-    const resolution = await resolveCatalogRequestPath(outputDirectoryPath, requestUrl);
+    const directoryPath =
+      editorial && requestedUrl.startsWith(`/${EDITORIAL_DIRECTORY}/`)
+        ? editorial.assetsDirectoryPath
+        : outputDirectoryPath;
+    const resolution = await resolveCatalogRequestPath(directoryPath, requestUrl);
     if (resolution.status !== "ok") {
       response.writeHead(resolution.status === "invalid" ? 400 : 404, {
         "Content-Type": "text/plain",
@@ -291,9 +351,9 @@ export async function startCatalogServer(
 
     fs.readFile(safeFilePath, (error, content) => {
       if (!error) {
-        if (liveReload && path.basename(safeFilePath) === "index.html") {
+        if (path.basename(safeFilePath) === "index.html") {
           response.writeHead(200, { "Content-Type": "text/html" });
-          response.end(injectCatalogLiveReloadClient(content.toString("utf8")));
+          response.end(toPage(content.toString("utf8")));
           return;
         }
 
@@ -305,6 +365,7 @@ export async function startCatalogServer(
       if (
         requestedPath.startsWith("/assets/") ||
         requestedPath.startsWith("/data/") ||
+        requestedPath.startsWith(`/${EDITORIAL_DIRECTORY}/`) ||
         requestedPath === "/favicon.ico"
       ) {
         response.setHeader("Cache-Control", "no-cache");
@@ -329,11 +390,7 @@ export async function startCatalogServer(
             }
 
             response.writeHead(200, { "Content-Type": "text/html" });
-            response.end(
-              liveReload
-                ? injectCatalogLiveReloadClient(indexContent.toString("utf8"))
-                : indexContent,
-            );
+            response.end(toPage(indexContent.toString("utf8")));
           });
         },
         () => {
@@ -367,6 +424,13 @@ export async function startCatalogServer(
     }
   });
 
+  // Not before, as it reads the project, for nothing when the port is taken
+  if (editorial) {
+    instructions = require(editorial.instructionsHandlerPath).createInstructionsHandler({
+      rootDirectoryPath: editorial.rootDirectoryPath,
+    });
+  }
+
   let closing: Promise<void> | undefined;
   return {
     close: () => {
@@ -375,7 +439,7 @@ export async function startCatalogServer(
       release = [];
       for (const client of liveReloadClients) client.end();
       liveReloadClients.clear();
-      closing = new Promise<void>((resolve, reject) => {
+      const closed = new Promise<void>((resolve, reject) => {
         server.close((error) => {
           if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") {
             reject(error);
@@ -387,6 +451,7 @@ export async function startCatalogServer(
         // Closing the Catalog also releases browser preconnections and unfinished requests.
         server.closeAllConnections?.();
       });
+      closing = Promise.all([closed, instructions?.close()]).then(() => undefined);
       return closing;
     },
     setOutputDirectoryPath: (nextOutputDirectoryPath: string) => {

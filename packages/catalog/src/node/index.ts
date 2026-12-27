@@ -47,6 +47,7 @@ import {
 import { getCatalogInputWatchPaths, watchCatalogInputs } from "./watch";
 import {
   canServeFromThread,
+  EDITORIAL_DIRECTORY,
   isPathWithinDirectory,
   startCatalogServer,
   startCatalogServerThread,
@@ -152,6 +153,11 @@ export interface CatalogRuntime {
   reloadCatalogProject?: (
     rootDirectoryPath: string,
   ) => Promise<{ projectConfig: any; datasource: any }>;
+  /**
+   * The path of the module with `createInstructionsHandler`, which `--editorial` changes the project
+   * with. A path, since the server that answers with it runs in a thread of its own.
+   */
+  instructionsHandlerPath?: string;
   /** Apply one authored global override to a value, using the builder's own semantics. */
   resolveOverrideValue?: (variable: any, override: any, baseValue: any) => any;
   /**
@@ -231,6 +237,8 @@ export interface CatalogServeOptions {
   thread?: boolean;
   /** Listen before there is an export, and hold the manifest until the handle's `show` */
   waiting?: boolean;
+  /** Let pages change the project, on this machine alone */
+  editorial?: boolean;
 }
 
 interface CatalogHistoryIndex {
@@ -3431,7 +3439,7 @@ async function buildSetCatalog(
   return { index, datasource: sources[0].datasource };
 }
 
-async function copyCatalogAssets(outputDirectoryPath: string) {
+function getCatalogAssetsPath() {
   const catalogPackagePath = path.dirname(require.resolve("@featurevisor/catalog/package.json"));
   const catalogDistPath = path.join(catalogPackagePath, "dist");
 
@@ -3441,7 +3449,18 @@ async function copyCatalogAssets(outputDirectoryPath: string) {
     );
   }
 
-  await fs.promises.cp(catalogDistPath, outputDirectoryPath, { recursive: true });
+  return catalogDistPath;
+}
+
+/** All of the app but the code that edits, which only the server of `--editorial` has */
+async function copyCatalogAssets(outputDirectoryPath: string) {
+  const catalogDistPath = getCatalogAssetsPath();
+  const editorialPath = path.join(catalogDistPath, EDITORIAL_DIRECTORY);
+
+  await fs.promises.cp(catalogDistPath, outputDirectoryPath, {
+    recursive: true,
+    filter: (source) => source !== editorialPath,
+  });
 }
 
 async function setCatalogBasePath(outputDirectoryPath: string, basePath?: string) {
@@ -4113,6 +4132,10 @@ export async function serveCatalog(
     });
   }
 
+  if (options.editorial && !runtime.instructionsHandlerPath) {
+    throw new Error("This version of the CLI cannot edit from the Catalog.");
+  }
+
   const port = Number(options.port ?? 3000);
   const basePath = projectConfig.catalogBasePath || "/";
   const start =
@@ -4124,6 +4147,13 @@ export async function serveCatalog(
       basePath,
       liveReload: options.liveReload,
       waiting: options.waiting,
+      editorial: options.editorial
+        ? {
+            rootDirectoryPath,
+            instructionsHandlerPath: runtime.instructionsHandlerPath!,
+            assetsDirectoryPath: getCatalogAssetsPath(),
+          }
+        : undefined,
     },
     (error) => {
       console.error(`Unable to serve catalog on http://127.0.0.1:${port}/`);
@@ -4132,6 +4162,7 @@ export async function serveCatalog(
     },
   );
   console.log(`Catalog running at http://127.0.0.1:${port}${basePath}`);
+  if (options.editorial) console.log("Editing is on. Saving a change writes this project's files.");
   return handle;
 }
 
@@ -4315,6 +4346,7 @@ export async function startCatalogDevMode(
     liveReload: true,
     thread: true,
     waiting: true,
+    editorial: parsed.editorial === true,
   });
   /** The server would otherwise keep a process alive that has nothing left to do */
   const orClose = async <T>(run: () => T | Promise<T>) => {
@@ -4604,6 +4636,13 @@ export function createCatalogPlugin(
       const allowedSubcommands = ["export", "serve"];
       const browserRouter = !(parsed.hashRouter || parsed["hash-router"]);
 
+      if (parsed.editorial && parsed.subcommand) {
+        console.log(
+          "`--editorial` goes with `catalog` alone. An exported Catalog is only for reading.",
+        );
+        return false;
+      }
+
       if (!parsed.subcommand) {
         await startCatalogDevMode(
           runtime,
@@ -4649,6 +4688,10 @@ export function createCatalogPlugin(
       {
         command: "catalog",
         description: "Generate and serve the static Catalog locally",
+      },
+      {
+        command: "catalog --editorial",
+        description: "Change definitions from the Catalog, on this machine only",
       },
       {
         command: "catalog export",

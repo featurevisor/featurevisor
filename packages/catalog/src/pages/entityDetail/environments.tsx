@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import type { EntityDetail } from "../../types";
 import { BUTTON_CLASS } from "../../components/ui";
 import { SelectMenu } from "../../components/menu";
+import { useEditorial } from "../../editable";
 import { compareEnvironments } from "../../environmentOrder";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import {
@@ -16,19 +17,15 @@ export function useInheritEnvironments() {
   return useOptionalCatalog()?.manifest.projectConfig.inheritEnvironments;
 }
 
-export function getEnvironmentItems(
-  detail: EntityDetail,
-  tab: "rules" | "force" | "overrides",
-  inherit?: InheritEnvironments,
-) {
-  const entity = detail.entity as Record<string, any>;
-  const value = withInherited(entity[tab], inherit);
+/** The environments a list is written for, or all there are where one more can be written */
+export function useEnvironmentItems(detail: EntityDetail, tab: "rules" | "force" | "overrides") {
+  const inherit = useInheritEnvironments();
+  const isEditorial = useEditorial();
+  const value = withInherited((detail.entity as Record<string, any>)[tab], inherit);
 
-  if (!value || Array.isArray(value)) {
-    return [];
-  }
-
-  return Object.keys(value).sort(compareEnvironments(detail.environments));
+  if (Array.isArray(value)) return [];
+  if (isEditorial && detail.environments?.length) return detail.environments;
+  return Object.keys(value || {}).sort(compareEnvironments(detail.environments));
 }
 
 /**
@@ -48,6 +45,7 @@ export function InheritanceNotice(props: {
   const parent = environment ? inherit?.[environment]?.from : undefined;
   const entry = environment ? (authored as Record<string, unknown> | undefined)?.[environment] : [];
   const emptied = !from && parent && Array.isArray(entry) && entry.length === 0;
+  const isEditorial = useEditorial();
   if (!from && !emptied) return null;
 
   const link = (
@@ -59,8 +57,17 @@ export function InheritanceNotice(props: {
     <p className="text-sm text-muted">
       {from ? (
         <>
-          Inherited from {link}. Add <code className="font-mono text-xs">{environment}</code> to{" "}
-          {props.list} to give it its own.
+          Inherited from {link}.{" "}
+          {isEditorial ? (
+            <>
+              A change here gives <code className="font-mono text-xs">{environment}</code> its own.
+            </>
+          ) : (
+            <>
+              Add <code className="font-mono text-xs">{environment}</code> to {props.list} to give
+              it its own.
+            </>
+          )}
         </>
       ) : (
         <>
@@ -151,6 +158,8 @@ export function EnvironmentPills(props: {
   onCompare?: (value?: [string, string]) => void;
   /** Beside each name, such as its rollout or how many entries it has */
   detailOf?: (environment: string) => React.ReactNode;
+  /** After them, about the one that is selected */
+  children?: React.ReactNode;
 }) {
   if (props.environments.length === 0) {
     return null;
@@ -179,6 +188,7 @@ export function EnvironmentPills(props: {
             </Link>
           );
         })}
+      {!props.compared && props.children}
       {props.compared && (
         <div className="flex flex-wrap items-center gap-2">
           {[0, 1].map((position) => (

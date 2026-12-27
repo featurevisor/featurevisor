@@ -14,6 +14,7 @@ import {
   getEntityRoute,
 } from "../entityTypes";
 import { useCatalog } from "../context/CatalogContext";
+import { Editable, useEditorialCommands } from "../editable";
 import { GlobalSearch, type Command } from "./search";
 import { KeyboardShortcuts } from "./shortcuts";
 import { ScrollRestoration } from "./scrollRestoration";
@@ -443,6 +444,7 @@ function SidebarContent(props: { setKey?: string; collapsed: boolean }) {
       {/* It scrolls down only, which leaves a sideways swipe to the drawer around it */}
       <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto px-3 pb-6 pt-3 [scrollbar-width:thin]">
         <SidebarNav setKey={props.setKey} collapsed={props.collapsed} />
+        {showRecent && <Editable kind="unsaved" setKey={props.setKey} />}
         {showRecent && <RecentlyViewed setKey={props.setKey} />}
       </div>
       <div className="border-t border-border p-3">
@@ -843,8 +845,10 @@ export function AppShell(props: { children: React.ReactNode }) {
   }, []);
   const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
   const navigate = useNavigate();
+  const editorialCommands = useEditorialCommands(setKey);
   // The palette lists these only while it is open, so they need no memo of their own
   const commands: Command[] = [
+    ...editorialCommands,
     ...(manifest.sets && setKey && manifest.setKeys.length > 1
       ? [{ label: "Show all sets", icon: "arrowRight" as const, run: () => navigate("/") }]
       : []),
