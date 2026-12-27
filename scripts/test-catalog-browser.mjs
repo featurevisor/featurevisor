@@ -3123,6 +3123,7 @@ async function runEditorial() {
     // An override that changes a part is read as what it comes to, and changed there as well
     await cdp.send("Page.navigate", { url: origin + "/variables/methods/overrides" });
     await waitFor("Boolean(document.querySelector('[aria-label^=\"Show all of\"]'))");
+    await waitFor(has("Add an override"), "Its file is read, and until then nothing opens");
     await click("[aria-label^='Show all of']");
     await pressText(0, "Credit card");
     await waitFor("document.activeElement.value === 'Credit card'");
