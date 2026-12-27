@@ -61,6 +61,7 @@ function execute(projectDirectoryPath, args, options = {}) {
       NO_COLOR: "1",
       // Deadlines count days in the reader's timezone, so every run reads them as CI does
       TZ: options.timeZone || "UTC",
+      ...options.env,
     },
     timeout: 120_000,
     ...(options.input !== undefined ? { input: options.input } : {}),
@@ -1092,6 +1093,52 @@ async function testInstructionsServer() {
   } finally {
     for (const { child } of servers) child.kill("SIGKILL");
   }
+}
+
+/** What a command loads and leaves behind decides how fast it starts, whatever the machine */
+function testStartup(projectDirectoryPath) {
+  const recorder = join(temporaryDirectoryPath, "loaded.cjs");
+  writeFileSync(
+    recorder,
+    `process.on("exit", () => console.error("loaded " + JSON.stringify(Object.keys(require.cache))));`,
+  );
+  const loadedBy = (...args) => {
+    const result = execute(projectDirectoryPath, args, {
+      env: { NODE_OPTIONS: `--require=${JSON.stringify(recorder)}` },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const files = JSON.parse(/^loaded (.*)$/m.exec(result.stderr)[1]);
+    return files.map((file) => file.replaceAll("\\", "/"));
+  };
+  const commands = [["config"], ["info"], ["list", "--features"], ["lint"], ["test"], ["build"]];
+  for (const args of commands) {
+    const instructions = loadedBy(...args).filter((file) =>
+      file.includes("/core/lib/instructions/"),
+    );
+    assert.deepEqual(instructions, [], `${formatCommand(args)} loads instructions`);
+  }
+  const heavy =
+    /\/node_modules\/zod\/|\/catalog\/lib\/|\/core\/lib\/builder\/|\/(lint|test)Project\.js$/;
+  assert.deepEqual(
+    loadedBy("config").filter((file) => heavy.test(file)),
+    [],
+  );
+  pass("featurevisor loads only what the command it runs needs");
+
+  for (const CI of ["", "true"]) {
+    const directory = mkdtempSync(join(temporaryDirectoryPath, "startup-"));
+    execute(projectDirectoryPath, ["config"], {
+      env: {
+        CI,
+        TMPDIR: directory,
+        TEMP: directory,
+        TMP: directory,
+        NODE_COMPILE_CACHE: undefined,
+      },
+    });
+    assert.equal(existsSync(join(directory, "node-compile-cache")), CI === "");
+  }
+  pass("featurevisor keeps compiled code between runs, except in CI");
 }
 
 function testStandardProject(projectDirectoryPath) {
@@ -2609,6 +2656,7 @@ try {
   mkdirSync(join(standardProject, "generated-datafiles"), { recursive: true });
   mkdirSync(join(setProject, "generated-datafiles"), { recursive: true });
 
+  testStartup(standardProject);
   testStandardProject(standardProject);
   testDateContexts(standardProject);
   testVariableDiagnostics(standardProject);
