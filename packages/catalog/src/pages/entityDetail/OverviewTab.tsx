@@ -25,11 +25,11 @@ import { SchemaEmbedOverview, SchemaOverview } from "../../components/schemaFiel
 import { AllowedValues, getTypeName } from "../../components/schemaRules";
 import {
   SchemaTable,
-  VariableValueView,
   getStructure,
   slugifyFragment,
   usesSchemaStructureTable,
 } from "../../components/variables";
+import { ValueParts, ValueView } from "../../components/value";
 import { AllocationBar } from "../../components/variations";
 import { DECODED_JSON_DESCRIPTION, formatVariableType } from "../../components/valueFormat";
 import { EntityTests } from "../../components/tests";
@@ -45,7 +45,7 @@ import {
   useSummaryLookup,
 } from "../../components/dependencies";
 import type { EntityDependencies } from "../../dependencyIndex";
-import { FormattedValue, asStringArray, getEnvironmentMap, useEntityDetail } from "./shared";
+import { asStringArray, getEnvironmentMap, useEntityDetail } from "./shared";
 import {
   DeadlineList,
   MetadataFields,
@@ -194,11 +194,11 @@ export function OverviewTab() {
 
       {detail.type === "variable" && entity.compose === undefined && (
         <>
-          <DefaultValue detail={detail} />
+          <DefaultValue key={detail.key} detail={detail} />
           {"disabledValue" in entity && (
             <OverviewSection title="Disabled value">
               <Editable kind="value" at={["disabledValue"]} label="disabled value">
-                <VariableValueView value={entity.disabledValue} />
+                <ValueView value={entity.disabledValue} />
               </Editable>
             </OverviewSection>
           )}
@@ -292,7 +292,7 @@ function CompositionDisabledValue(props: { value: unknown }) {
       {props.value === null ? (
         <code className="font-mono text-sm text-text">null</code>
       ) : (
-        <VariableValueView value={props.value} />
+        <ValueView value={props.value} />
       )}
     </Editable>
   );
@@ -666,7 +666,7 @@ function TargetDefinition(props: {
           <p className="mb-2 text-ui text-muted">
             Known when the datafile is built, so conditions on it are settled then.
           </p>
-          <VariableValueView value={entity.context} />
+          <ValueView value={entity.context} />
         </OverviewSection>
       ) : null}
     </>
@@ -802,9 +802,7 @@ function BucketByDisplay(props: { value: unknown; setKey?: string }) {
 
   return (
     <OverviewChip>
-      <span className="font-mono text-xs">
-        <FormattedValue value={value} />
-      </span>
+      <ValueParts value={value} />
     </OverviewChip>
   );
 }

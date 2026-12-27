@@ -15,7 +15,6 @@ import { Badge, EmptyState, EntityKey, LabelValueBadge, MarkdownContent, getLead
 import { entityLabels, getEntityRoute } from "../entityTypes";
 import { TestReferences } from "./testNavigation";
 import { CheckSentence, getCheckLogic } from "./checkSentence";
-import { ColorSwatch } from "./colorSwatch";
 import { formatFieldPath } from "./valueFormat";
 import type { CatalogEntityType, EntityDetail, TestReportResult } from "../types";
 import {
@@ -36,6 +35,7 @@ import {
   type TestCheckPathPart,
 } from "../testModel";
 import { Icon } from "./icons";
+import { ValueParts } from "./value";
 
 function getAssertionElementId(permalink: string) {
   return `assertion-${encodeURIComponent(permalink)}`;
@@ -45,69 +45,12 @@ function hasValue(value: unknown) {
   return value !== undefined;
 }
 
+/** What a test gives or expects, where nothing at all is not the same as null */
 function ValueDisplay(props: { value: unknown }) {
-  const presence = getTestValuePresence(props.value);
-
-  if (presence === "missing") {
-    return <span className="text-faint">not set</span>;
-  }
-
-  if (presence === "null") {
-    return <span className="font-mono text-xs [overflow-wrap:anywhere]">null</span>;
-  }
-
-  if (typeof props.value === "boolean") {
-    return (
-      <span className={`font-mono text-xs ${props.value ? "text-success" : "text-muted"}`}>
-        {props.value ? "true" : "false"}
-      </span>
-    );
-  }
-
-  if (Array.isArray(props.value)) {
-    if (props.value.length === 0) {
-      return <span className="text-faint">empty</span>;
-    }
-
-    return (
-      <div className="flex flex-wrap gap-1">
-        {props.value.map((value, index) => (
-          <span key={index} className="rounded bg-raised px-1.5 leading-6">
-            <ValueDisplay value={value} />
-          </span>
-        ))}
-      </div>
-    );
-  }
-
-  if (typeof props.value === "object") {
-    const entries = Object.entries(props.value as Record<string, unknown>);
-    if (entries.length === 0) {
-      return <span className="text-faint">empty</span>;
-    }
-
-    return (
-      // One column for every key, as wide as the longest, so a value stays near its key
-      <dl className="grid grid-cols-[fit-content(9rem)_minmax(0,1fr)] gap-x-4 gap-y-0.5 sm:grid-cols-[fit-content(14rem)_minmax(0,1fr)] sm:gap-x-6">
-        {entries.map(([key, value]) => (
-          <React.Fragment key={key}>
-            <dt className="font-mono text-xs leading-6 text-faint [overflow-wrap:anywhere]">
-              {key}
-            </dt>
-            <dd className="min-w-0 text-xs leading-6 [overflow-wrap:anywhere]">
-              <ValueDisplay value={value} />
-            </dd>
-          </React.Fragment>
-        ))}
-      </dl>
-    );
-  }
-
-  return (
-    <span className="font-mono text-xs [overflow-wrap:anywhere]">
-      <ColorSwatch value={props.value} />
-      {String(props.value)}
-    </span>
+  return getTestValuePresence(props.value) === "missing" ? (
+    <span className="text-faint">not set</span>
+  ) : (
+    <ValueParts value={props.value} />
   );
 }
 
@@ -1046,7 +989,7 @@ function TestSpec(props: TestSpecProps) {
         </header>
 
         {open && (
-          <div id={bodyId} className="space-y-4 px-4 pb-4 pl-[2.375rem] pt-1">
+          <div id={bodyId} className="space-y-4 px-4 pb-4 pt-1 @md:pl-[2.375rem]">
             {result && !result.passed && (
               <TestFailures errors={result.errors} current={report?.verification === "current"} />
             )}

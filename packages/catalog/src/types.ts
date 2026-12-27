@@ -76,6 +76,8 @@ export interface EntitySummary {
   hasVariations?: boolean;
   hasVariables?: boolean;
   variableType?: string;
+  /** Variables only: the default value told in short, for `readPieces` */
+  defaultValue?: string[];
   isComposed?: boolean;
   hasTests?: boolean;
   testKind?: "feature" | "segment" | "variable" | "scenario";

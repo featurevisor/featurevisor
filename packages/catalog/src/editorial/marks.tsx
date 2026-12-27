@@ -56,7 +56,8 @@ export function ChangeMark(props: {
   const isWrong = problems.length > 0;
   const isMarked = changed && !isInNew;
   const isSaved = useJustSaved(isMarked, savedAt);
-  const className = `group/mark absolute -left-3 inset-y-0 flex w-2.5 items-stretch py-0.5 ${props.className || ""}`;
+  // Over the column that stays in view in a table, which covers the margin as well
+  const className = `group/mark absolute -left-3 inset-y-0 z-[2] flex w-2.5 items-stretch py-0.5 ${props.className || ""}`;
 
   if (isWrong) {
     return (

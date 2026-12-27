@@ -10,6 +10,7 @@ jest.mock("../useCatalogIndex", () => ({
 }));
 
 import { CatalogProvider } from "../context/CatalogContext";
+import { getShown, writePieces } from "../components/valuePieces";
 import { ListPage, getListEntities, getFilterChips } from "./ListPage";
 import { OverviewPage } from "./HomePage";
 import { getHistoryMatcher } from "./HistoryPage";
@@ -95,6 +96,22 @@ describe("Catalog index views", () => {
     expect(
       getFilterChips(mockIndex as CatalogIndex, "variables").map((chip) => chip.token),
     ).not.toContain("with:composition");
+  });
+
+  it("tells the default of each variable in short, where any has one", () => {
+    const tell = (value: unknown) => writePieces(getShown(value));
+    withIndex({
+      variable: [
+        { key: "maintenance", variableType: "boolean", defaultValue: tell(false) },
+        { key: "hero", variableType: "object", defaultValue: tell({ title: "Hello", columns: 2 }) },
+        { key: "screen", variableType: "object", isComposed: true },
+      ],
+    });
+    const text = textContent(render("/variables"));
+    expect(text).toContain("Default: false");
+    expect(text).toContain("Default: title Hello, columns 2");
+    withIndex({ variable: [{ key: "screen", variableType: "object", isComposed: true }] });
+    expect(textContent(render("/variables"))).not.toContain("Default");
   });
 
   it("shows attribute formats beside their type and filters by either", () => {

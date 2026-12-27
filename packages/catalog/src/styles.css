@@ -165,6 +165,36 @@
 }
 
 /*
+ * What the lines of a table go by, in view as the others scroll past behind it. It covers the
+ * margin before it as well, and they fade as they get to it.
+ */
+[data-pinned] .first-column {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: linear-gradient(to left, transparent, var(--mv-color-elevated) 1.5rem);
+  box-shadow: -1rem 0 0 var(--mv-color-elevated);
+}
+
+/* With hardly room for a second one beside it, it goes by as well */
+@container (width < 16rem) {
+  [data-pinned] .first-column {
+    position: static;
+    background: none;
+    box-shadow: none;
+  }
+}
+
+/* Where the margin is that of its lines, rather than of what they are scrolled in */
+[data-pinned][data-outer] .first-column {
+  left: 1rem;
+
+  .card & {
+    left: 0;
+  }
+}
+
+/*
  * Twenty ticks, one for every twentieth of the users: see `Ticks`. The mask cuts them out of
  * whatever fills the element, so a fill of whole steps always ends between two ticks.
  */

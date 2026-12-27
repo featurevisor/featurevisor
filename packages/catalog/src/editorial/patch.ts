@@ -29,20 +29,29 @@ export function createPatch(before: unknown, after: unknown): PatchOperation[] {
   function visitObject(from: Value, to: Value, tokens: string[], name?: string) {
     const keys = Object.keys(to);
     const moved = new Set<string>();
-    for (const key of Object.keys(from)) {
+    for (const [index, key] of Object.keys(from).entries()) {
       if (key in to) continue;
+      const isNew = (each: string) => !(each in from) && !moved.has(each);
       // The same under another name was renamed, such as a variable or its value in a rule. Two
-      // switches have the same value for no such reason.
-      const next =
-        typeof from[key] === "boolean"
+      // switches have the same value for no such reason, unless they are places in a value.
+      const same =
+        typeof from[key] === "boolean" && !/[.[]/.test(key)
           ? undefined
-          : keys.find((each) => !(each in from) && !moved.has(each) && equal(to[each], from[key]));
-      if (next) moved.add(next);
-      operations.push(
-        next
-          ? { op: "move", from: toPointer([...tokens, key]), path: toPointer([...tokens, next]) }
-          : { op: "remove", path: toPointer([...tokens, key]) },
-      );
+          : keys.find((each) => isNew(each) && equal(to[each], from[key]));
+      const inPlace = keys[index];
+      const next =
+        same ??
+        (inPlace !== undefined && isNew(inPlace) && isAlike(from[key], to[inPlace])
+          ? inPlace
+          : undefined);
+      if (next === undefined) {
+        operations.push({ op: "remove", path: toPointer([...tokens, key]) });
+        continue;
+      }
+      moved.add(next);
+      const at = [...tokens, next];
+      operations.push({ op: "move", from: toPointer([...tokens, key]), path: toPointer(at) });
+      visit(from[key], to[next], at, next);
     }
     for (const key of name ? [...keys.filter((each) => each !== name), name] : keys) {
       if (moved.has(key)) continue;
@@ -115,6 +124,10 @@ export function createPatch(before: unknown, after: unknown): PatchOperation[] {
   visit(before, after, []);
   return operations;
 }
+
+/** Whether two objects say something of the same, as one that was renamed and then changed does */
+const isAlike = (from: unknown, to: unknown) =>
+  isObject(from) && isObject(to) && Object.keys(from).some((key) => key in to);
 
 /** Whether the keys that stay are in the order they were, with those that are new after them */
 function keepsOrder(from: Value, to: Value) {

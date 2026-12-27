@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 
 import { Icon, KindIcon } from "../components/icons";
 import type { Command } from "../components/search";
+import { keepTabWithin } from "../components/tabOrder";
 import { BUTTON_CLASS, DIALOG_CLASS, OVERLAY_CLASS } from "../components/ui";
 import { useCatalog } from "../context/CatalogContext";
 import type { Places } from "../editable";
@@ -29,9 +30,10 @@ import {
 } from "./shapes";
 import { drafts, openAt, useConfig, useReader, useTargets } from "./state";
 import { goesByTags, isSelectable, selects } from "./targets";
-import { getTypeName, TypePicker } from "./variables";
+import { getItems, getTypeName, isBlank, TypePicker } from "./variables";
 import { omit, type Value } from "./values";
-import { PlainList, ValueInput } from "./valueInputs";
+import { ValueInput } from "./valueEditor";
+import { PlainList } from "./valueInputs";
 import { getWanted, openCreate, subscribe, type Wanted } from "./wanted";
 
 export const CREATABLE: CatalogEntityType[] = [
@@ -127,12 +129,17 @@ function getStart(
   }
 }
 
+function tellType(schema: Schema): string {
+  const items = getItems(schema);
+  if (items) return `${tellType(items)}[]`;
+  return schema.oneOf ? "one of several" : getTypeName(schema);
+}
+
 const getDefault = (schema: Schema, read: Read) =>
   schema.defaultValue ?? getFirstValue(schema, read);
 
 /** One of others takes theirs, and an object has none to say before its properties */
-const hasDefault = ({ compose, type, properties }: Schema) =>
-  compose === undefined && (type !== "object" || Object.keys(properties || {}).length > 0);
+const hasDefault = (schema: Schema) => schema.compose === undefined && !isBlank(schema);
 
 /** Everyone who owns something, most of it first */
 function getOwnersOf(index: Project["index"]): string[] {
@@ -203,6 +210,15 @@ function Dialog(props: Wanted & { onClose: () => void }) {
   const noteInside = usePressElsewhere(true, onClose);
   const formRef = React.useRef<HTMLFormElement | null>(null);
   const passed = React.useRef(new Set<Element>());
+
+  // The keyboard goes back to what opened it, where that is still there
+  const [opener] = React.useState(() => document.activeElement as HTMLElement | null);
+  React.useEffect(
+    () => () => {
+      if (document.activeElement === document.body) opener?.focus();
+    },
+    [opener],
+  );
 
   const project = { index, config, read };
   const isScenario = type === "test" && asked.subject === SCENARIO;
@@ -298,8 +314,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     }
     onClose();
     // One that is of everyone until it says who it is of, or has no parts yet, has that said first
-    const isUnsaid =
-      type === "segment" ? !start?.isWhole : Boolean(value.oneOf) || value.type === "object";
+    const isUnsaid = type === "segment" ? !start?.isWhole : Boolean(value.oneOf) || isBlank(value);
     const isStaying = Boolean(props.onCreated) && !isUnsaid;
     // Whatever was unsaved of one that had this name before is not about this one
     drafts.forget(definition);
@@ -318,7 +333,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     if (type === "segment" && isUnsaid) openAt(["conditions"], asked.subject);
     if (type === "test") openAt(isScenario ? [] : ["assertions", 0]);
     // Neither of these says anything until more is said of it
-    if (value.type === "object") openAt(["structure"], "properties");
+    if (isBlank(value)) openAt(["structure"], "properties");
     if (value.oneOf) openAt(["structure"]);
     navigate(getRoute(type, name, setKey));
   }
@@ -397,6 +412,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
         onPointerDownCapture={noteInside}
         onKeyDown={(event) => {
           if (event.key === "Escape") onClose();
+          keepTabWithin(event, formRef.current);
           if (event.key === "Enter" && (isMac() ? event.metaKey : event.ctrlKey)) {
             event.preventDefault();
             void create();
@@ -495,7 +511,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
                 withComposed={type === "variable"}
                 className={`${CHOICE_CLASS} text-text`}
               >
-                {asked.schema.oneOf ? "one of several" : getTypeName(asked.schema)}
+                {tellType(asked.schema)}
                 <Icon name="chevronDown" className="h-3 w-3 text-faint" />
               </TypePicker>
             </Ask>

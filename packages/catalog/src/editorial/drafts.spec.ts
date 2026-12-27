@@ -815,6 +815,82 @@ describe("a draft that is only right with another one", () => {
   });
 });
 
+describe("what follows another definition", () => {
+  const hero = { kind: "schema", key: "hero" } as Definition;
+  const [banner, promo] = ["banner", "promo"].map(
+    (key) => ({ kind: "variable", key }) as Definition,
+  );
+  const rename = (value: Value) => ({ ...value, name: "heading" });
+
+  async function openThree() {
+    const opened = await open({
+      "schema:hero": { name: "title" },
+      "variable:banner": { name: "title" },
+      "variable:promo": { name: "title" },
+      "attribute:plan": { type: "string" },
+    });
+    const { project, drafts } = opened;
+    drafts.watch(hero);
+    drafts.watch({ kind: "attribute", key: "plan" });
+    await settle();
+    // Here each is looked at in its turn, and the schema comes last
+    project.lint = (id, value, get) =>
+      id === "schema:hero" && get("variable:promo").name !== value.name
+        ? "A variable has another name"
+        : value.type === "broken"
+          ? "There is no such type"
+          : undefined;
+    const drafted = () => drafts.getDrafted().map(({ definition }) => definition.key);
+    return { ...opened, drafted };
+  }
+
+  test("is changed, taken back and brought back in one step with it", async () => {
+    const { drafts, drafted } = await openThree();
+    drafts.change(hero, rename);
+    await drafts.follow(hero, [banner, promo], rename);
+    expect(drafted()).toEqual(["hero", "banner", "promo"]);
+    drafts.undo([hero]);
+    expect(drafted()).toEqual([]);
+    drafts.redo([hero]);
+    expect(drafted()).toEqual(["hero", "banner", "promo"]);
+    // From the page of one of them as well
+    drafts.undo([promo]);
+    expect(drafted()).toEqual([]);
+  });
+
+  test("is saved with it, whatever else is unsaved, and wrong", async () => {
+    const { drafts, project, drafted } = await openThree();
+    drafts.change({ kind: "attribute", key: "plan" }, (value) => ({ ...value, type: "broken" }));
+    drafts.change(hero, rename);
+    await drafts.follow(hero, [banner, promo], rename);
+    await settle();
+    expect(drafts.get(hero)!.check).toMatchObject({ problems: [], needs: [banner, promo] });
+    expect(await drafts.save([hero])).toBe(true);
+    expect(project.read("variable:promo")).toEqual({ name: "heading" });
+    expect(drafted()).toEqual(["plan"]);
+  });
+
+  test("is discarded with it, unless something else was changed in it", async () => {
+    const { drafts, drafted } = await openThree();
+    drafts.change(hero, rename);
+    await drafts.follow(hero, [banner, promo], rename);
+    drafts.change(promo, (value) => ({ ...value, note: "Mine" }));
+    drafts.cancel([hero]);
+    expect(drafted()).toEqual(["promo"]);
+    await drafts.getNotice()!.undo!();
+    expect(drafted().sort()).toEqual(["banner", "hero", "promo"]);
+  });
+
+  test("stays as it is where that was taken back before it was read", async () => {
+    const { drafts, drafted } = await openThree();
+    drafts.change(hero, rename);
+    const following = drafts.follow(hero, [banner], rename);
+    drafts.undo([hero]);
+    await following;
+    expect(drafted()).toEqual([]);
+  });
+});
+
 describe("a definition and its specs", () => {
   test("are looked at as one, and told apart", async () => {
     const { drafts, project } = await open({

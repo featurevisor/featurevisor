@@ -7,8 +7,8 @@ import type { Schema } from "./schemas";
 import { getEmbedSchema, getTargetSchema, joinTags, type Project } from "./shapes";
 import { useConfig, useField, useOpened, useReader, useShown } from "./state";
 import { getAssertionSchema } from "./testShapes";
-import { equal, isObject, omit, type Value } from "./values";
-import { ValueInput } from "./valueInputs";
+import { equal, isObject, omit, stepOf, type Value } from "./values";
+import { ValueInput } from "./valueEditor";
 
 /** One assertion of a spec, as it is read until it is pressed, and then with all it says */
 export function AssertionControl({ at, children }: Places["assertion"] & React.PropsWithChildren) {
@@ -105,7 +105,7 @@ function RecordArea(props: {
           label={label.replace(/^Edit /, "")}
           schema={props.getSchema({ index, config, read }, value)}
           value={omit(value, ...without)}
-          onChange={(next) => put(settle(next as Value), "value")}
+          onChange={(next) => put(settle(next as Value), stepOf(omit(value, ...without), next))}
           read={read}
         />
       )}

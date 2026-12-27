@@ -15,6 +15,17 @@ const EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
 
 const isStill = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
+/** How far to the side a row is taken before it goes in the one above it, or out of what it is in */
+const ASIDE = 24;
+/** How far in that is */
+const STEP = 14;
+
+/** Into the one before it once it is at `to`, with 1, or out of what it is in, with -1 */
+export interface Shift {
+  can: (from: number, to: number, by: number) => boolean;
+  run: (from: number, to: number, by: number) => void;
+}
+
 /** How items look when they are lifted: rows of one card, cards themselves, or what has no ground */
 type Look = "rows" | "cards" | "loose";
 
@@ -92,9 +103,10 @@ function startDrag(
     layout: Layout;
     look: Look;
     onMove: (from: number, to: number) => void;
+    getShift: () => Shift | undefined;
   },
 ) {
-  const { row, layout, look, onMove } = options;
+  const { row, layout, look, onMove, getShift } = options;
   const parent = row.parentElement!;
   const handle = event.currentTarget;
   const rows = getRows(parent);
@@ -119,6 +131,7 @@ function startDrag(
   let pointer = { x: event.clientX, y: event.clientY };
   let isLifted = false;
   let to = index;
+  let aside = 0;
   let frame = 0;
 
   function lift() {
@@ -151,6 +164,9 @@ function startDrag(
           }
         : { left: own.left + by.x, top: own.top + by.y };
     to = findNearest(places, index, at, layout, spacing, box.width);
+    aside = Math.abs(by.x) < ASIDE ? 0 : Math.sign(by.x);
+    if (!getShift()?.can(index, to, aside)) aside = 0;
+    if (aside) at.left = own.left + aside * STEP;
     const slots = arrange(places, moveItem(order, index, to), layout, spacing, box.width);
     rows.forEach((each, position) => {
       const { left, top } = position === index ? at : slots[position];
@@ -184,7 +200,13 @@ function startDrag(
     addEventListener("click", swallow, { capture: true, once: true });
     setTimeout(() => removeEventListener("click", swallow, { capture: true }));
     // Leaving a field to take this one along may have taken an item out, and moved all after it
-    const isMoved = isKept && to !== index && getRows(parent).length >= rows.length;
+    const isThere = isKept && getRows(parent).length >= rows.length;
+    if (isThere && aside) {
+      settle(parent);
+      flushSync(() => getShift()?.run(index, to, aside));
+      return;
+    }
+    const isMoved = isThere && to !== index;
     glide(
       parent,
       isMoved ? moveItem(order, index, to) : order,
@@ -221,15 +243,17 @@ export function useSortable(options: {
   /** What is moved, in a word or by its name */
   label: string;
   onMove: (from: number, to: number) => void;
+  /** Where items hold others like themselves */
+  shift?: Shift;
   layout?: Layout;
   look?: Look;
 }) {
-  const { label, layout = "rows", look = layout === "words" ? "loose" : "rows" } = options;
+  const { label, shift, layout = "rows", look = layout === "words" ? "loose" : "rows" } = options;
   const ref = React.useRef<HTMLElement | null>(null);
   // By the time an item is let go, the list may have more in it than when it was taken
-  const onMove = React.useRef(options.onMove);
+  const latest = React.useRef(options);
   React.useEffect(() => {
-    onMove.current = options.onMove;
+    latest.current = options;
   });
 
   function step(by: number) {
@@ -253,27 +277,50 @@ export function useSortable(options: {
     announce(`${label}, ${to + 1} of ${rows.length}`);
   }
 
+  function stepAside(by: number) {
+    const row = ref.current;
+    const parent = row?.parentElement;
+    if (!row || !parent || !shift) return;
+    const rows = getRows(parent);
+    const from = rows.indexOf(row);
+    if (!shift.can(from, from, by)) return;
+    const holder = by > 0 ? rows[from - 1] : parent.closest("[data-sort]");
+    flushSync(() => shift.run(from, from, by));
+    const group = holder?.querySelector(":scope > [role=rowgroup]");
+    const moved = by > 0 ? group && getRows(group).pop() : holder?.nextElementSibling;
+    moved?.querySelector<HTMLElement>("[data-grip]")?.focus({ preventScroll: true });
+    moved?.scrollIntoView({ block: "nearest" });
+    announce(`${label}, ${by > 0 ? "now inside the one before it" : "now after what it was in"}`);
+  }
+
   function onKeyDown(event: React.KeyboardEvent) {
     const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
     const target = event.target as Element;
     // Anywhere in it with Alt, and by its grip without
     if (!by || !(event.altKey || target.closest("[data-grip]"))) return;
-    if (layout === "rows" && /Left|Right/.test(event.key)) return;
-    if (target.closest("textarea, input")) return;
+    const isAside = layout === "rows" && /Left|Right/.test(event.key);
+    if ((isAside && !shift) || target.closest("textarea, input")) return;
     event.preventDefault();
     event.stopPropagation();
-    step(by);
+    if (isAside) stepAside(by);
+    else step(by);
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLElement>) {
     const row = ref.current;
     if (event.button !== 0 || !row?.parentElement) return;
-    startDrag(event, { row, layout, look, onMove: (from, to) => onMove.current(from, to) });
+    startDrag(event, {
+      row,
+      layout,
+      look,
+      onMove: (from, to) => latest.current.onMove(from, to),
+      getShift: () => latest.current.shift,
+    });
   }
 
   return {
     item: { ref: ref as React.RefObject<never>, "data-sort": "", onKeyDown },
-    grip: { label: `Move ${label}`, onPointerDown },
+    grip: { label: `Move ${label}`, keys: shift ? "↑ ↓ ← →" : "↑ ↓", onPointerDown },
   };
 }
 
@@ -330,7 +377,7 @@ type GripProps = ReturnType<typeof useSortable>["grip"];
  * beside its first line. It is there once its row is pointed at.
  */
 export function Grip(props: GripProps & { className?: string; dotsClassName?: string }) {
-  const { label, onPointerDown, className = "left-0", dotsClassName = "" } = props;
+  const { label, keys, onPointerDown, className = "left-0", dotsClassName = "" } = props;
   return (
     <button
       type="button"
@@ -338,7 +385,7 @@ export function Grip(props: GripProps & { className?: string; dotsClassName?: st
       aria-label={label}
       aria-description="Drag it, or press the arrow keys"
       data-tip="Drag to move"
-      data-tip-keys="↑ ↓"
+      data-tip-keys={keys}
       onPointerDown={onPointerDown}
       className={`group/grip absolute inset-y-0 flex w-4 cursor-grab touch-none select-none text-faint outline-none transition-[opacity,color] hover:text-text focus-visible:text-text active:cursor-grabbing ${className}`}
     >

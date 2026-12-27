@@ -125,7 +125,7 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
       {...sortable.item}
       data-row=""
       // Where its buttons are always there, what a rule does is said beside them, not beneath
-      className={`group/row relative ${what === "rule" || what === "force" ? "pointer-coarse:@2xl:[&_dl]:pr-18" : ""}`}
+      className={`group/row relative ${what === "rule" || what === "force" ? "pointer-coarse:@2xl:[&_dl]:pr-18" : what === "override" ? "[--menu:1.25rem]" : ""}`}
     >
       <RowMarks
         at={at}
@@ -482,7 +482,7 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
     );
   }
   return (
-    <div data-row="" className="group/row relative">
+    <div data-row="" className="group/row relative [--menu:1.25rem]">
       <VariableMarks at={at} field={field} className="!-left-3.5" />
       <NewContext.Provider value={field.added}>{props.children}</NewContext.Provider>
       <div className={`absolute right-2 top-3.5 flex ${OVER_ROW_CLASS}`}>{menu}</div>

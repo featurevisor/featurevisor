@@ -391,7 +391,7 @@ describe("catalog test presentation", () => {
     );
 
     expect(html.match(/>Checks<\/h4>/g)).toHaveLength(2);
-    expect(html.match(/>checks<\/dt>/g)).toHaveLength(2);
+    expect(html.match(/>checks<\/span>/g)).toHaveLength(2);
     expect(html).toContain("root context checks");
     expect(html).toContain("child context checks");
     expect(scenarioTest.assertions[0]).toHaveProperty("checks");

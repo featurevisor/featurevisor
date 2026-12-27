@@ -1,10 +1,14 @@
+import * as React from "react";
 import { Link } from "react-router-dom";
 
 import { Editable } from "../../editable";
-import { CompactValue, fitsCell } from "../../components/compactValue";
+import { CompactValue, DifferenceLines } from "../../components/compactValue";
+import { fitsCell } from "../../components/valuePieces";
+import { getMutationEntries } from "../../components/mutationPath";
+import { useMissing } from "../../components/mutations";
 import { EntityKey, OverviewSection } from "../../components/ui";
-import { VariableValueView } from "../../components/variables";
-import { rootVariableKey } from "../../components/variations";
+import { ValueView } from "../../components/value";
+import { getDifferences, readMutation, type Difference } from "../../components/valueShape";
 import {
   getInheritedFrom,
   type InheritEnvironments,
@@ -130,7 +134,7 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
                       name={<EntityKey value={String(row.key || `#${index + 1}`)} />}
                       who={who(row, index)}
                     >
-                      <OverrideValue row={row} />
+                      <OverrideValue row={row} defaultValue={definition.defaultValue} />
                     </Row>
                   ))}
                   {rows.length > OVERRIDE_LIMIT && (
@@ -161,19 +165,25 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
   );
 }
 
-/** A variable's default in full, unless "Who gets what" above it has it whole already */
+/**
+ * A variable's default in full, unless "Who gets what" above it has it whole already. Once it is
+ * there it stays, as it may be what is being changed that made it that short.
+ */
 export function DefaultValue(props: { detail: EntityDetail }) {
   const inherit = useInheritEnvironments();
   const { defaultValue } = props.detail.entity as { defaultValue?: unknown };
-  const isShown =
+  const isSaid =
     defaultValue !== undefined &&
     fitsCell(defaultValue) &&
     getValueLists(props.detail, inherit).some(({ rows }) => reachesDefault(rows));
 
-  return isShown ? null : (
+  const [isApart, setApart] = React.useState(!isSaid);
+  if (!isSaid && !isApart) setApart(true);
+
+  return isSaid && !isApart ? null : (
     <OverviewSection title="Default value">
       <Editable kind="value" at={["defaultValue"]} label="default value">
-        <VariableValueView value={defaultValue} />
+        <ValueView value={defaultValue} />
       </Editable>
     </OverviewSection>
   );
@@ -192,27 +202,46 @@ function Row(props: { name: React.ReactNode; who?: string; children: React.React
   );
 }
 
-function OverrideValue(props: { row: OverrideRow }) {
+/** More of them than this are better read in the override itself */
+const DIFFERENCE_LIMIT = 3;
+
+/** What an override makes of the default, rather than all of what it leaves as it is */
+function getOverrideDifferences(
+  row: OverrideRow,
+  defaultValue: unknown,
+  getMissing: (path: string) => string | undefined,
+): Difference[] | undefined {
+  if (row.mutate !== undefined) {
+    return getMutationEntries(row.mutate).map(([key, value]) => ({
+      ...readMutation(key, value),
+      missing: getMissing(key),
+    }));
+  }
+  const differences = getDifferences(row.value, defaultValue);
+  const [first] = differences;
+  // One that has nothing in common with it is a value of its own
+  return !first || (first.path.length === 0 && "value" in first) ? undefined : differences;
+}
+
+function OverrideValue(props: { row: OverrideRow; defaultValue: unknown }) {
   const { row } = props;
+  const getMissing = useMissing();
   const nested = row.overrides?.length || 0;
-  const changed =
-    row.mutate && typeof row.mutate === "object"
-      ? [...new Set(Object.keys(row.mutate).map(rootVariableKey))]
-      : [];
+  const hasOwn = row.value !== undefined || row.mutate !== undefined;
+  const differences = hasOwn
+    ? getOverrideDifferences(row, props.defaultValue, getMissing)
+    : undefined;
 
   return (
     <>
-      {row.value !== undefined ? (
-        <CompactValue value={row.value} />
-      ) : row.mutate !== undefined ? (
-        <>
-          <span className="text-muted">changes</span>{" "}
-          <span className="font-mono text-xs">{changed.join(", ") || "it"}</span>
-        </>
-      ) : null}
+      {differences ? (
+        <DifferenceLines differences={differences} most={DIFFERENCE_LIMIT} />
+      ) : (
+        hasOwn && <CompactValue value={row.value} />
+      )}
       {nested > 0 && (
         <span className="text-muted">
-          {row.value !== undefined || row.mutate !== undefined ? ", then " : ""}
+          {hasOwn ? (differences ? "then " : ", then ") : ""}
           {nested} nested {nested === 1 ? "override" : "overrides"}
         </span>
       )}

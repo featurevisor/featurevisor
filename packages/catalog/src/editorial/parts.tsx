@@ -1,9 +1,10 @@
 import * as React from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 import { Icon, KindIcon, type Kind } from "../components/icons";
 import { MENU_ITEM_CLASS, moveInMenu } from "../components/menu";
 import { usePresence } from "../components/presence";
+import { isLeaving } from "../components/tabOrder";
 import { BUTTON_CLASS, Message, SEARCH_INPUT } from "../components/ui";
 import { getLastKey } from "../platform";
 import { EditIcon } from "./icons";
@@ -125,6 +126,12 @@ export function Floating(props: {
     };
   }, [open, anchor, align, isSteady]);
 
+  // Unless something in it asks for the keyboard, it has it itself, so that Escape is for it
+  React.useEffect(() => {
+    const layer = ref.current;
+    if (open && !layer?.contains(document.activeElement)) layer?.focus({ preventScroll: true });
+  }, [open]);
+
   const noteInside = usePressElsewhere(open, () => onClose(false));
   React.useEffect(() => {
     if (!open) return;
@@ -142,14 +149,20 @@ export function Floating(props: {
       role={leaving ? "presentation" : props.role || "dialog"}
       aria-label={props.label}
       inert={leaving}
+      tabIndex={-1}
       onPointerDownCapture={noteInside}
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        // Only this layer, and not what it was opened from
-        event.stopPropagation();
-        onClose(true);
+        if (event.key === "Escape") {
+          // Only this layer, and not what it was opened from
+          event.stopPropagation();
+          onClose(true);
+        } else if (isLeaving(event, ref.current)) {
+          // Back to its button, or on to what comes after that, as the page has them
+          if (event.shiftKey) event.preventDefault();
+          onClose(true);
+        }
       }}
-      className={`fixed left-0 top-0 z-[60] flex flex-col overflow-hidden rounded-lg bg-elevated text-text shadow-pop ${
+      className={`fixed left-0 top-0 z-[60] flex flex-col overflow-hidden rounded-lg bg-elevated text-text shadow-pop outline-none ${
         leaving ? "pop-out" : instant ? "" : "pop-in"
       } ${props.className || ""}`}
     >
@@ -201,7 +214,10 @@ export function ActionMenu(props: {
   align?: "left" | "right";
   className?: string;
   children?: React.ReactNode;
+  /** Its icon is all there is of it */
+  isIcon?: boolean;
 }) {
+  const hasWords = Boolean(props.children) && !props.isIcon;
   const floating = useFloating();
   const [inner, setInner] = React.useState<Action>();
   const listRef = React.useRef<HTMLDivElement | null>(null);
@@ -243,9 +259,9 @@ export function ActionMenu(props: {
           floating.setOpen(true);
         }}
         // Named by its words where it has some, as a picker is
-        aria-label={props.children ? undefined : props.label}
-        aria-description={props.children ? props.label : undefined}
-        data-tip={props.children ? undefined : props.label}
+        aria-label={hasWords ? undefined : props.label}
+        aria-description={hasWords ? props.label : undefined}
+        data-tip={hasWords ? undefined : props.label}
         className={props.className || ICON_BUTTON_CLASS}
       >
         {props.children || <EditIcon name="more" />}
@@ -415,6 +431,7 @@ export function OptionList(props: {
     if (value === undefined) return;
     props.onChoose(value);
     setTyped("");
+    if (shown[index]?.isMode) setPosition(0);
   };
   const optionProps = (index: number) => ({
     id: `${id}-${index}`,
@@ -752,6 +769,64 @@ export const INLINE_FIELD_CLASS =
 export const INLINE_BUTTON_CLASS =
   "-mx-1 inline-flex min-w-0 max-w-[calc(100%+0.5rem)] cursor-pointer items-center gap-1 rounded px-1 text-left outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent aria-expanded:bg-raised";
 
+/** An icon that opens something, which is named by its tip, is there to add to a value */
+const SAYS_VALUE =
+  "textarea, input:not([type=color]), [role=switch], [aria-haspopup]:not(.with-part, [data-tip])";
+const CONTROL = `${SAYS_VALUE}, [data-set]`;
+
+/** The first thing in an element that can be typed in, chosen from or pressed */
+export function focusFirst(element: Element | null | undefined, isWhole = true) {
+  const control = element?.querySelector<HTMLElement>(CONTROL);
+  control?.focus();
+  if (isWhole) (control as HTMLTextAreaElement | undefined)?.select?.();
+  return control;
+}
+
+/** The first value there is in it, before its names and what arranges it */
+const findFirst = (element: Element) =>
+  element.querySelector<HTMLElement>(SAYS_VALUE) ??
+  element.querySelector<HTMLElement>(
+    "button:not([data-put-back]):not([data-grip]), input, textarea, [tabindex='0']",
+  );
+
+/** The text that was pressed, and how far into it */
+function getPressed(x: number, y: number) {
+  const caret = document.caretPositionFromPoint?.(x, y);
+  const range = caret ? undefined : document.caretRangeFromPoint?.(x, y);
+  const node = caret?.offsetNode ?? range?.startContainer;
+  if (node?.nodeType !== Node.TEXT_NODE) return undefined;
+  return { text: node.textContent ?? "", offset: caret?.offset ?? range?.startOffset ?? 0 };
+}
+
+/**
+ * Opens what changes something, and goes on in whatever of it stands where it was pressed. This is
+ * for what looks the same open as it did, so that a part of it is one press away and not two.
+ */
+export function openInPlace(event: React.MouseEvent, open: () => void) {
+  const { clientX: x, clientY: y, currentTarget } = event;
+  const pressed = getPressed(x, y);
+  const { parentElement } = currentTarget;
+  flushSync(open);
+  let element = document.elementFromPoint(x, y);
+  // Beside it is as good, such as on the name of a value
+  while (element && !element.matches(CONTROL) && !element.querySelector(CONTROL)) {
+    element = element.parentElement;
+  }
+  if (!element || !parentElement?.contains(element)) return;
+  const control = element.matches(CONTROL)
+    ? (element as HTMLElement)
+    : element.querySelector<HTMLElement>(CONTROL)!;
+  control.focus({ preventScroll: true });
+  if (control instanceof HTMLTextAreaElement) {
+    const { length } = control.value;
+    const caret = pressed?.text === control.value ? pressed.offset : length;
+    control.setSelectionRange(caret, caret);
+  } else if (pressed?.text.trim() && control.getAttribute("aria-haspopup")) {
+    // What it says was pressed, rather than its name or an empty place
+    if (control.textContent?.includes(pressed.text.trim())) control.click();
+  }
+}
+
 /** Around whatever is being typed into, so that a field looks the same everywhere */
 export const FIELD_CLASS =
   "rounded-md bg-surface ring-1 ring-edge transition-shadow focus-within:ring-accent";
@@ -759,11 +834,13 @@ export const FIELD_CLASS =
 /** What is wrong, right under what it is about */
 export function Problems(props: { field: Pick<Field, "problems"> }) {
   if (props.field.problems.length === 0) return null;
+  // One for every item that has it says no more than one does
+  const messages = [...new Set(props.field.problems.map(({ message }) => message))];
   return (
     <ul className="mt-1 space-y-0.5 text-xs leading-4 text-danger" role="alert">
-      {props.field.problems.map((issue, index) => (
-        <li key={index} className="[overflow-wrap:anywhere]">
-          <Message>{issue.message}</Message>
+      {messages.map((message) => (
+        <li key={message} className="[overflow-wrap:anywhere]">
+          <Message>{message}</Message>
         </li>
       ))}
     </ul>
@@ -807,9 +884,7 @@ export function EditArea(props: {
     if (!open || !(byKeyboard.current || autoFocus) || !editor) return;
     byKeyboard.current = false;
     if (editor.contains(document.activeElement)) return;
-    editor
-      .querySelector<HTMLElement>("button:not([data-put-back]), input, textarea, [tabindex='0']")
-      ?.focus();
+    findFirst(editor)?.focus();
   }, [open, autoFocus]);
 
   if (open) {

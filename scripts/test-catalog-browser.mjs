@@ -646,7 +646,7 @@ async function runCase({ base, hash, sets, environments }, index) {
       "Catalog logos load",
     );
     await click("button[aria-label=" + json("Copy " + featureKey) + "]");
-    await waitFor("document.body.innerText.includes('Entity key copied')");
+    await waitFor("document.body.innerText.includes(" + json("Copied " + featureKey) + ")");
     assert.equal(await evaluate("window.__copiedCatalogKey"), featureKey);
 
     await clickText("main a", "Tests");
@@ -758,7 +758,10 @@ async function runCase({ base, hash, sets, environments }, index) {
       const measurements = await evaluate(`(() => {
         return [...document.querySelectorAll('[data-mutation-value]')].map(value => {
           const path = value.previousElementSibling;
-          const p = path.getBoundingClientRect();
+          // The words themselves, as their box may have the space beside them in it
+          const words = document.createRange();
+          words.selectNodeContents(path);
+          const p = words.getBoundingClientRect();
           const v = (value.firstElementChild || value).getBoundingClientRect();
           return { path: path.textContent, value: value.textContent,
             horizontalGap: v.left - p.right, verticalGap: v.top - p.bottom };
@@ -2431,6 +2434,24 @@ async function runEditorial() {
     await waitFor(json([first, "everyone"]) + ".every((name, at) => " + names + "[at] === name)");
     assert.equal(await evaluate("document.activeElement.ariaLabel"), "Move " + first);
 
+    // A field that closes leaves the keyboard with what took its place
+    await evaluate("document.querySelector('" + named("Rename everyone") + "').focus()");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'Name of this rule'");
+    await press("Escape");
+    await waitFor("document.activeElement.ariaLabel === 'Rename everyone'", "It is not lost");
+
+    // and Tab out of what opened over the page closes it, to go on from its button
+    const inLayer = "Boolean(document.activeElement.closest('body > [role=dialog]'))";
+    await evaluate(
+      "[...document.querySelectorAll('button')].find(el => el.innerText === 'Add a rule').focus()",
+    );
+    await press("Enter");
+    await waitFor(inLayer);
+    for (let stop = 0; stop < 8 && (await evaluate(inLayer)); stop++) await press("Tab");
+    await waitFor("!document.querySelector('body > [role=dialog]')", "It does not stay open");
+    assert.equal(await evaluate("document.activeElement === document.body"), false);
+
     // One that is deleted leaves a mark where it was, and the keyboard with what is left
     const menuItem = (label) =>
       "[...document.querySelectorAll('[role=menuitem]')].find(el => el.innerText.startsWith('" +
@@ -2657,6 +2678,7 @@ async function runEditorial() {
     await press("Enter");
     await waitFor("document.activeElement.ariaLabel === 'What tells its people apart?'");
     await type("country");
+    await waitFor("document.querySelector('[role=option]')?.innerText.startsWith('country')");
     await press("Enter");
     await waitFor("document.activeElement.innerText === 'Create'");
     await press("Enter");
@@ -2708,8 +2730,21 @@ async function runEditorial() {
 
     // A definition of its own, from nothing to gone
     await cdp.send("Page.navigate", { url: origin + "/features" });
-    await clickText("button", "New feature");
-    await waitFor("Boolean(document.activeElement.closest('[role=dialog]'))");
+    await waitFor(has("New feature"));
+    const opener =
+      "[...document.querySelectorAll('button')].find(el => el.innerText === 'New feature')";
+    await evaluate(opener + ".focus()");
+    await press("Enter");
+    const inDialog = "Boolean(document.activeElement.closest('[role=dialog]'))";
+    await waitFor(inDialog);
+    for (let stop = 0; stop < 8; stop++) {
+      await press("Tab");
+      assert.ok(await evaluate(inDialog), "Tab goes around within it");
+    }
+    await press("Escape");
+    await waitFor("document.activeElement === " + opener, "It goes back to what opened it");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'Key'");
     await type("giftWrap");
     await press("Enter");
     await waitFor("document.activeElement.ariaLabel === 'Description'", "Enter goes on");
@@ -2782,6 +2817,114 @@ async function runEditorial() {
     );
     writeFileSync(file("attributes", "userId.yml"), "type: string\ndescription: Who it is\n");
     bucketed("userId");
+
+    // A list of objects is changed in the table it is read in, right where it is pressed
+    const methods = [
+      "description: Ways to pay",
+      "tags:",
+      "  - web",
+      "",
+      "type: array",
+      "items:",
+      "  type: object",
+      "  properties:",
+      "    key:",
+      "      type: string",
+      "    label:",
+      "      type: string",
+      "    fee:",
+      "      type: number",
+      "",
+      "defaultValue:",
+      "  - key: card",
+      "    label: Credit card",
+      "    fee: 0",
+      "  - key: paypal",
+      "    label: PayPal",
+      "    fee: 0.35",
+      "",
+      "overrides:",
+      "  - key: dutch",
+      "    conditions:",
+      "      attribute: country",
+      "      operator: equals",
+      "      value: nl",
+      "    mutate:",
+      '      "[key=paypal].fee": 0',
+      "",
+    ].join("\n");
+    mkdirSync(file("variables"), { recursive: true });
+    writeFileSync(file("variables", "methods.yml"), methods);
+    await cdp.send("Page.navigate", { url: origin + "/variables/methods" });
+    await waitFor("Boolean(document.querySelector('" + named("Edit default value") + "'))");
+    const pressText = async (table, text) => {
+      const point = await evaluate(
+        "(() => { const cells = [...document.querySelectorAll('[role=table]')][" +
+          table +
+          "].querySelectorAll('[role=cell]');" +
+          " const range = document.createRange();" +
+          " range.selectNodeContents([...cells].find(el => el.innerText.trim() === " +
+          json(text) +
+          ")); const box = range.getBoundingClientRect();" +
+          " return { x: box.x + 4, y: box.y + box.height / 2 }; })()",
+      );
+      await mouse("mousePressed", point, "left");
+      await mouse("mouseReleased", point, "left");
+    };
+    await pressText(0, "PayPal");
+    await waitFor("document.activeElement.value === 'PayPal'", "It goes on where it was pressed");
+    await evaluate("document.activeElement.select()");
+    await type("Pay later");
+    await waitFor(save);
+
+    // What an item goes by is followed by the overrides that name it
+    await evaluate(
+      "document.querySelector('" +
+        named("default value 2 › key") +
+        "').focus();" +
+        " document.activeElement.select()",
+    );
+    await type("invoice");
+
+    // and what a property is called by every value there is of it
+    await press("Enter");
+    await pressText(1, "fee");
+    await click(named("Rename fee"));
+    await waitFor("document.activeElement.value === 'fee'");
+    await evaluate("document.activeElement.select()");
+    await type("cost");
+    await press("Enter");
+    await waitFor("document.querySelector('[role=table]').innerText.includes('cost')");
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved variables/methods.yml"));
+    const renamed = methods
+      .replaceAll("fee", "cost")
+      .replaceAll("paypal", "invoice")
+      .replace("PayPal", "Pay later");
+    assert.equal(read("variables", "methods.yml"), renamed);
+
+    // Of a schema that is shared, those are in other files, which are saved with it
+    const shared = renamed.replace(/items:\n[^]*?\n\n/, "items:\n  schema: method\n\n");
+    const [, method] = /items:\n([^]*?\n)\n/.exec(renamed);
+    mkdirSync(file("schemas"), { recursive: true });
+    writeFileSync(file("schemas", "method.yml"), method.replace(/^ {2}/gm, ""));
+    writeFileSync(file("variables", "methods.yml"), shared);
+    await cdp.send("Page.navigate", { url: origin + "/schemas/method" });
+    await waitFor(has("1 variable"), "It says who goes by it");
+    await click(named("Edit its structure"));
+    await waitFor("Boolean(document.querySelector('" + named("Rename cost") + "'))");
+    await click(named("Rename cost"));
+    await waitFor("document.activeElement.value === 'cost'");
+    await evaluate("document.activeElement.select()");
+    await type("price");
+    await press("Enter");
+    await waitFor(has("Save both"));
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved 2 files"));
+    assert.equal(read("variables", "methods.yml"), shared.replaceAll("cost", "price"));
+    assert.match(read("schemas", "method.yml"), /^ {2}price:$/m);
+    rmSync(file("variables"), { recursive: true });
+    rmSync(file("schemas"), { recursive: true });
 
     // A query that was typed can be kept, and is then typed over like anything else
     await cdp.send("Page.navigate", { url: origin + "/query" });
@@ -2927,6 +3070,8 @@ async function main() {
       const timeout = setTimeout(() => chrome.kill("SIGKILL"), 5000);
       await exited;
       clearTimeout(timeout);
+      // An updater that Chrome may have started goes on without it, and would hold this open
+      chrome.stderr.destroy();
     }
     await server?.close();
     rmSync(temporary, { recursive: true, force: true });

@@ -113,8 +113,8 @@ export function TooltipLayer() {
 
     function show(next: HTMLElement, instant: boolean, x?: number) {
       const text = next.dataset.tip;
-      // Its menu is open, so what it does is on screen
-      if (!text || !next.isConnected || next.matches('[aria-haspopup][aria-expanded="true"]')) {
+      // What it opens is open, so what it does or is in full is on screen
+      if (!text || !next.isConnected || next.closest('[aria-haspopup][aria-expanded="true"]')) {
         return;
       }
       if (next.hasAttribute("data-tip-cut") && !isCut(next)) return;

@@ -2,9 +2,11 @@ import * as React from "react";
 import type { InstructionIssue } from "@featurevisor/types";
 import { Link } from "react-router-dom";
 import { Icon } from "../components/icons";
+import { EditIcon } from "./icons";
 import { usePresence } from "../components/presence";
 import { BUTTON_CLASS, Message, toPlainMessage } from "../components/ui";
 import { useCatalog } from "../context/CatalogContext";
+import { joinWords } from "../environmentSets";
 import { isMac } from "../platform";
 import { definitionOf, idOf, type Definition } from "./client";
 import { useOffer } from "./commands";
@@ -201,6 +203,7 @@ export function SaveBar() {
       <section
         ref={barRef}
         aria-label="Unsaved changes"
+        data-apart=""
         data-open={!leaving}
         onPointerDownCapture={noteInside}
         onKeyDown={(event) => {
@@ -265,6 +268,16 @@ export function SaveBar() {
                 )
               )}
               <span className="ml-auto flex items-center gap-1.5 pl-4">
+                {/* With a keyboard it is a key away, and one button less to read */}
+                <button
+                  type="button"
+                  aria-label="Undo"
+                  disabled={saving}
+                  onClick={() => drafts.undo(getOpened())}
+                  className="flex h-8 w-9 cursor-pointer items-center justify-center rounded-md text-muted outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent pointer-fine:hidden"
+                >
+                  <EditIcon name="undo" className="h-4 w-4" />
+                </button>
                 <button
                   type="button"
                   disabled={saving}
@@ -280,7 +293,7 @@ export function SaveBar() {
                     firstProblem
                       ? "Nothing is written while there is a problem"
                       : needed.length > 0
-                        ? `With ${needed.map(({ key }) => key).join(", ")}, which it goes by`
+                        ? `Only right along with ${joinWords(needed.map(({ key }) => key))}`
                         : undefined
                   }
                   onClick={() => void save(definitions)}
@@ -564,7 +577,7 @@ function Others(props: {
               </Link>
               <span className="text-faint">
                 {definition.kind}, {plural(countChanges(entry), "change")}
-                {needed.has(idOf(definition)) && ", saved along with this one, which goes by it"}
+                {needed.has(idOf(definition)) && ", saved along with this one"}
               </span>
               {problem && <span className="basis-full text-danger">{problem}</span>}
             </li>

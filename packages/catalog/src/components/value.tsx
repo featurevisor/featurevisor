@@ -1,0 +1,445 @@
+import * as React from "react";
+
+import { formatDateTime } from "../dates";
+import { createViewChoice } from "../viewChoice";
+import { ColorSwatch } from "./colorSwatch";
+import { CopyButton } from "./copyButton";
+import { Icon } from "./icons";
+import { JsonText } from "./json";
+import { getShape, isEntries, needsQuotes, readJson, type Entries, type Shape } from "./valueShape";
+
+/*
+ * Every value of the Catalog is drawn here, and where it can be changed, by `editorial/valueInputs`
+ * on the same lines: what is pressed is changed where it stands. What both go by is exported.
+ */
+
+/** As a reader chose to see values with parts: laid out, or as the JSON an application gets */
+export type ValueLook = "parts" | "json";
+
+export const useValueLook = createViewChoice<ValueLook>(["parts", "json"], () => ({
+  storageKey: "featurevisor-catalog:values",
+  first: "parts",
+}));
+
+/** Names on the left, as wide as the widest needs, and every value on one line beside them */
+export const ROWS_CLASS =
+  "grid min-w-0 grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-6 pr-7 text-xs leading-6 @max-md:gap-x-4 @max-3xs:pr-0";
+/** On the last two columns of a grid, whatever it has before them */
+export const ROW_CLASS =
+  "relative col-span-2 -col-end-1 grid min-w-0 grid-cols-subgrid items-baseline";
+export const NAME_CLASS = "min-w-0 font-mono text-muted [overflow-wrap:anywhere]";
+/** Beside its name, or below it for as long as what has many parts would have little room there */
+export const WIDE_CLASS = "min-w-0 @max-2xl:[grid-column:-3/-1] @max-2xl:pl-3";
+/**
+ * With room for hardly one of the two, such as in half of a comparison on a phone, a value is below
+ * its name whatever it is
+ */
+export const TIGHT_NAME_CLASS = "@max-3xs:[grid-column:-3/-1]";
+export const TIGHT_CLASS = "min-w-0 @max-3xs:[grid-column:-3/-1] @max-3xs:pl-3";
+export const ITEMS_CLASS =
+  "grid min-w-0 grid-cols-[auto_fit-content(40%)_minmax(0,1fr)] pr-14 text-xs leading-6";
+export const ITEM_CLASS =
+  "relative col-span-full grid min-w-0 grid-cols-subgrid items-baseline border-t border-border py-2 first:border-t-0 first:pt-0 last:pb-0";
+/** Where changes go is often longer than what they put there */
+export const CHANGES_CLASS =
+  "grid min-w-0 grid-cols-[fit-content(60%)_minmax(0,1fr)] gap-x-6 pr-7 text-xs leading-6 @max-3xs:pr-0";
+export const NUMBERED_CHANGES_CLASS =
+  "grid min-w-0 grid-cols-[auto_fit-content(60%)_minmax(0,1fr)] pr-7 text-xs leading-6 @max-3xs:pr-0";
+export const NUMBER_CLASS = "w-7 text-faint tabular-nums";
+const TABLE_CLASS = "grid max-w-none text-xs leading-6";
+/** Its lines go from edge to edge where the table is all there is in a box */
+const OUTER_ROW_CLASS = "[[data-outer]_&]:px-4 [.card_&]:!px-0";
+export const TABLE_ROW_CLASS = `relative col-span-full grid grid-cols-subgrid items-baseline border-t border-border py-1.5 ${OUTER_ROW_CLASS}`;
+export const TABLE_HEAD_CLASS = `col-span-full grid grid-cols-subgrid items-baseline pb-1.5 font-mono text-muted [[data-outer]_&]:pt-2 [.card_&]:!pt-0 ${OUTER_ROW_CLASS}`;
+export const WORD_CLASS =
+  "relative my-0.5 inline-flex max-w-full rounded bg-raised px-1.5 font-mono text-xs leading-5 text-text";
+
+/** How far a name stands in, for being a part of a part */
+export const getStep = (depth: number) => ({ paddingLeft: `${depth * 0.875}rem` });
+
+/** Where something is in a value, which goes on to another line after one of its parts */
+export const PathText = (props: { path: string }) =>
+  props.path.split(/(?<=[.\]:])/).map((part, index) => (
+    <React.Fragment key={index}>
+      {index > 0 && <wbr />}
+      {part}
+    </React.Fragment>
+  ));
+
+/** What each column of a table may take: no more than it needs, and text of any length some of it */
+export function getColumnWidths(columns: string[], rows: Entries[], first?: string): string {
+  const widths = columns.map((column) => {
+    const longest = Math.max(
+      column.length,
+      ...rows.map((row) => {
+        const value = row[column];
+        return typeof value === "string" ? value.length : JSON.stringify(value)?.length || 0;
+      }),
+    );
+    return longest > 28 ? "minmax(12rem, max-content)" : "max-content";
+  });
+  // What is left goes to none of them, so that a line is read without a gap in it. Some of it is
+  // there always, for what can be done with a line where it can be changed.
+  return [...(first ? [first] : []), ...widths, "minmax(4.5rem, 1fr)"].join(" ");
+}
+
+export const isNumeric = (rows: Entries[], column: string) =>
+  rows.some((row) => typeof row[column] === "number") &&
+  rows.every((row) => row[column] === undefined || typeof row[column] === "number");
+
+const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
+
+/** Text, a number and the like, as an application gets it */
+export function PlainValue(props: { value: unknown; isQuiet?: boolean }) {
+  const { value, isQuiet } = props;
+  const isBare = typeof value === "string" && !needsQuotes(value);
+  const isTime = isBare && TIME.test(value);
+  // Among many of them, what is on stands out from what is not
+  const isFaint = value === null || value === "" || (isQuiet && value === false);
+  return (
+    <span
+      data-tip={isTime ? `${formatDateTime(value)}, where you are` : undefined}
+      className={`font-mono whitespace-pre-wrap [overflow-wrap:anywhere] ${isFaint ? "text-faint" : "text-text"}`}
+    >
+      <ColorSwatch value={value} />
+      {isBare ? value : JSON.stringify(value)}
+    </span>
+  );
+}
+
+function Nothing(props: { value: unknown }) {
+  return (
+    <span className="text-faint" data-tip={JSON.stringify(props.value)}>
+      empty
+    </span>
+  );
+}
+
+/** Whether the values of a list are read one below another, being sentences rather than words */
+export const areLines = (items: unknown[]) =>
+  items.some((item) => typeof item === "string" && (item.length > 40 || item.includes("\n")));
+
+export const getWordsClass = (items: unknown[]) =>
+  `flex min-w-0 max-w-full gap-x-1 ${areLines(items) ? "flex-col items-start" : "flex-wrap items-center"}`;
+
+function Words(props: { items: unknown[] }) {
+  const [shown, more] = useMost(props.items, 100);
+  return (
+    <ul className={getWordsClass(shown)}>
+      {shown.map((item, index) => (
+        <li key={index} className={WORD_CLASS}>
+          <PlainValue value={item} />
+        </li>
+      ))}
+      {more && <li>{more}</li>}
+    </ul>
+  );
+}
+
+/** The first of very many, as a page of thousands would take long to draw and longer to read */
+export function useMost<Item>(items: Item[], most: number): [Item[], React.ReactNode] {
+  const [isWhole, setWhole] = React.useState(false);
+  if (isWhole || items.length <= most * 1.5) return [items, undefined];
+  return [
+    items.slice(0, most),
+    <button
+      type="button"
+      onClick={() => setWhole(true)}
+      className="cursor-pointer rounded font-sans text-ui leading-6 text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+    >
+      All {items.length.toLocaleString()}
+    </button>,
+  ];
+}
+
+/** A value with everything in it, with no box of its own */
+export function ValueParts(props: {
+  value: unknown;
+  /** All there is in its box */
+  isOuter?: boolean;
+  /** Among many of its kind */
+  isQuiet?: boolean;
+}) {
+  const { value } = props;
+  const shape = getShape(value);
+  switch (shape.kind) {
+    case "plain":
+      return <PlainValue value={value} isQuiet={props.isQuiet} />;
+    case "empty":
+      return <Nothing value={value} />;
+    case "words":
+      return <Words items={value as unknown[]} />;
+    case "rows":
+      return (
+        <div className={ROWS_CLASS}>
+          <Rows value={value as Entries} depth={0} />
+        </div>
+      );
+    case "table":
+      return <Table value={value} shape={shape} isOuter={props.isOuter} />;
+    case "items":
+      return <Items items={value as unknown[]} />;
+  }
+}
+
+/** The properties of an object, with those of the objects in it below them and further in */
+function Rows(props: { value: Entries; depth: number }) {
+  const { value, depth } = props;
+  const [keys, more] = useMost(Object.keys(value), 200);
+  return (
+    <>
+      {keys.map((key) => {
+        const { kind } = getShape(value[key]);
+        const isWide = kind === "table" || kind === "items";
+        return (
+          <React.Fragment key={key}>
+            <div className={ROW_CLASS}>
+              <span className={`${NAME_CLASS} ${TIGHT_NAME_CLASS}`} style={getStep(depth)}>
+                {key}
+              </span>
+              {kind !== "rows" && (
+                <div className={isWide ? `py-1 ${WIDE_CLASS}` : TIGHT_CLASS}>
+                  <ValueParts value={value[key]} />
+                </div>
+              )}
+            </div>
+            {kind === "rows" && <Rows value={value[key] as Entries} depth={depth + 1} />}
+          </React.Fragment>
+        );
+      })}
+      {more && <div className={ROW_CLASS}>{more}</div>}
+    </>
+  );
+}
+
+function Items(props: { items: unknown[] }) {
+  const [items, more] = useMost(props.items, 50);
+  return (
+    <ol className={ITEMS_CLASS}>
+      {items.map((item, index) => (
+        <li key={index} className={ITEM_CLASS}>
+          <span className={NUMBER_CLASS}>{index + 1}</span>
+          {getShape(item).kind === "rows" ? (
+            <ItemRows>
+              <Rows value={item as Entries} depth={0} />
+            </ItemRows>
+          ) : (
+            <div className="col-span-2 min-w-0">
+              <ValueParts value={item} />
+            </div>
+          )}
+        </li>
+      ))}
+      {more && <li className="col-span-full pt-1">{more}</li>}
+    </ol>
+  );
+}
+
+/** Rows beside the number of the item they are in, with their values on the same line in each */
+export const ItemRows = (props: { children: React.ReactNode }) => (
+  <div className="col-span-2 grid min-w-0 grid-cols-subgrid gap-x-6">{props.children}</div>
+);
+
+type TableShape = Extract<Shape, { kind: "table" }>;
+
+/** Everything a table of a tree has, however deep, for the widths of its columns */
+export function listNested(items: Entries[], nest: string | undefined): Entries[] {
+  return items.flatMap((item) => {
+    const inner = nest === undefined ? undefined : item[nest];
+    return Array.isArray(inner) ? [item, ...listNested(inner.filter(isEntries), nest)] : [item];
+  });
+}
+
+/** Scrolls by itself where it is wider than there is room, with some around it for what stands out */
+export function TableFrame(props: {
+  template: string;
+  /** Has the first column stay where it is as the others go by: see `isBrief` */
+  isPinned?: boolean;
+  /** All there is in its box, rather than a part of what is */
+  isOuter?: boolean;
+  label?: string;
+  /** How wide it is, where that is not what its lines need */
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      data-outer={props.isOuter || undefined}
+      data-pinned={props.isPinned || undefined}
+      className={`-mx-4 scroll-pl-36 overflow-x-auto [overflow-y:clip] ${
+        props.isOuter ? "-my-3 [.card_&]:my-0 [.card_&]:px-4" : "px-4"
+      }`}
+    >
+      <div
+        role="table"
+        aria-label={props.label}
+        className={`${TABLE_CLASS} ${props.className ?? "w-max min-w-full"}`}
+        style={{ gridTemplateColumns: props.template }}
+      >
+        {props.children}
+      </div>
+    </div>
+  );
+}
+
+const CELL = "min-w-0 pr-8";
+
+export const getCellClass = (isNumber: boolean, isFirst = false) =>
+  `${CELL} ${isNumber ? "text-right" : ""} ${isFirst ? "first-column" : ""}`;
+
+/** Whether what a line goes by leaves room beside it on a phone, for the rest to go by there */
+export const isBrief = (names: unknown[]) =>
+  names.every((name) => name === undefined || String(name).length <= 18);
+
+function Table(props: { value: unknown; shape: TableShape; isOuter?: boolean }) {
+  const { shape } = props;
+  const { columns, names, nest } = shape;
+  const all = (names ? Object.values(props.value as Entries) : props.value) as Entries[];
+  const [rows, more] = useMost(all, 50);
+  const everything = listNested(all, nest);
+  const numeric = columns.map((column) => isNumeric(everything, column));
+
+  const draw = (items: Entries[], depth: number): React.ReactNode =>
+    items.map((row, index) => (
+      <React.Fragment key={index}>
+        <div role="row" className={TABLE_ROW_CLASS}>
+          {names && (
+            <span role="rowheader" className={`${getCellClass(false, true)} font-mono text-muted`}>
+              {names[index]}
+            </span>
+          )}
+          {columns.map((column, position) => (
+            <span
+              key={column}
+              role="cell"
+              className={getCellClass(numeric[position], !names && position === 0)}
+              style={position === 0 && depth > 0 ? getStep(depth) : undefined}
+            >
+              {column in row && <ValueParts value={row[column]} isQuiet />}
+            </span>
+          ))}
+        </div>
+        {nest !== undefined && Array.isArray(row[nest]) && draw(row[nest] as Entries[], depth + 1)}
+      </React.Fragment>
+    ));
+
+  return (
+    <TableFrame
+      template={getColumnWidths(columns, everything, names && "max-content")}
+      isPinned={isBrief(names ?? everything.map((row) => row[columns[0]]))}
+      isOuter={props.isOuter}
+    >
+      <div role="row" className={TABLE_HEAD_CLASS}>
+        {names && (
+          <span role="columnheader" aria-label="Name" className={getCellClass(false, true)} />
+        )}
+        {columns.map((column, position) => (
+          <span
+            key={column}
+            role="columnheader"
+            className={getCellClass(numeric[position], !names && position === 0)}
+          >
+            {column}
+          </span>
+        ))}
+      </div>
+      {draw(rows, 0)}
+      {more && <div className="col-span-full border-t border-border pt-1">{more}</div>}
+    </TableFrame>
+  );
+}
+
+/** What stands in the corner of a value once it is pointed at, and at its end on a touch screen */
+export const CORNER_CLASS =
+  "z-10 flex gap-px rounded bg-elevated transition-opacity focus-within:opacity-100 pointer-coarse:mt-2 pointer-fine:opacity-0 pointer-fine:group-hover/value:opacity-100 pointer-coarse:justify-end pointer-fine:absolute pointer-fine:right-[calc(0.5rem+var(--corner,0rem))] pointer-fine:top-2 [.card_&]:pointer-fine:right-[calc(var(--menu,0rem)+var(--corner,0rem))] [.card_&]:pointer-fine:top-0";
+const CORNER_BUTTON_CLASS =
+  "inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-faint outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:h-9 pointer-coarse:w-9";
+
+/** Shows every value as JSON or laid out, and copies this one */
+export function ValueCorner(props: {
+  value: unknown;
+  isKept?: boolean;
+  children?: React.ReactNode;
+}) {
+  const { value } = props;
+  const [look, choose] = useValueLook();
+  const isJson = look === "json";
+  const kept = isJson || props.isKept ? "!opacity-100" : "";
+  return (
+    <div className={CORNER_CLASS}>
+      <CopyButton
+        what="as JSON"
+        getText={() => (typeof value === "string" ? value : JSON.stringify(value, null, 2))}
+        className={CORNER_BUTTON_CLASS}
+      />
+      <button
+        type="button"
+        aria-pressed={isJson}
+        aria-label="Show values as JSON"
+        data-tip={isJson ? "Show it laid out" : "Show as JSON"}
+        onClick={(event) => choose(isJson ? "parts" : "json", event.currentTarget)}
+        className={`${CORNER_BUTTON_CLASS} ${kept} ${isJson ? "bg-raised !text-text" : ""}`}
+      >
+        <Icon name="code" className="h-3.5 w-3.5" />
+      </button>
+      {props.children}
+    </div>
+  );
+}
+
+/** Around a value with parts, whether it is read or changed */
+export const VALUE_FRAME_CLASS = "group/value well @container relative w-full min-w-0 px-4 py-3";
+
+const WRITTEN_CLASS =
+  "whitespace-pre-wrap font-mono text-xs leading-5 text-text [overflow-wrap:anywhere]";
+
+/** A value in full: text and what has parts in a box of its own, and anything else as it is */
+export function ValueView(props: { value: unknown }) {
+  const [look] = useValueLook();
+  const text = props.value;
+  const value = readJson(text) ?? text;
+
+  if (value === undefined || value === null) return <span className="text-muted">none</span>;
+  if (value === "") {
+    return (
+      <span className="inline-flex items-center gap-2">
+        <code className="font-mono text-xs text-text">""</code>
+        <span className="text-xs text-muted">empty string</span>
+      </span>
+    );
+  }
+  if (typeof value === "string") {
+    return (
+      <pre className={`well w-full px-4 py-3 ${WRITTEN_CLASS}`}>
+        <code>
+          <ColorSwatch value={value} />
+          {value}
+        </code>
+      </pre>
+    );
+  }
+  const { kind } = getShape(value);
+  if (kind === "plain") {
+    return <code className="font-mono text-xs leading-6 text-text">{String(value)}</code>;
+  }
+  if (kind === "empty") {
+    return (
+      <span className="text-xs leading-6">
+        <Nothing value={value} />
+      </span>
+    );
+  }
+  const hasLooks = kind !== "words" || typeof text === "string";
+  return (
+    <div className={VALUE_FRAME_CLASS}>
+      {hasLooks && look === "json" ? (
+        <pre className={WRITTEN_CLASS}>
+          <code>{typeof text === "string" ? text : <JsonText value={value} />}</code>
+        </pre>
+      ) : (
+        <ValueParts value={value} isOuter />
+      )}
+      {hasLooks && <ValueCorner value={text} />}
+    </div>
+  );
+}

@@ -522,10 +522,10 @@ describe("a schema's structure on its Overview", () => {
 
     const filled = table({ type: "string", maxLength: 20, description: "In full" });
     expect(filled).toContain(
-      "Path Type Allowed Description name string up to 20 characters In full",
+      "Name Type Allowed Description name string up to 20 characters In full",
     );
     expect(filled).not.toContain("Annotations");
-    expect(table({ type: "string" })).toMatch(/^Path Type name string/);
+    expect(table({ type: "string" })).toMatch(/^Name Type name string/);
   });
 
   test("a variable's table leaves out no property, however it is said", () => {
@@ -557,14 +557,14 @@ describe("a schema's structure on its Overview", () => {
       ),
     );
 
-    expect(rows).toMatch(/^any other keys too Path/);
-    expect(rows).toContain("address required object Where it goes");
-    expect(rows).toContain("address.city string or null");
+    expect(rows).toMatch(/^any other keys too Name/);
+    expect(rows).toContain("address object required Where it goes");
+    expect(rows).toContain("city string or null");
     expect(rows).toContain("extra object any keys, holding text, numbers, booleans or null");
     expect(rows).toContain("id one of string up to 8 characters integer");
     expect(rows).toContain("size choice s m");
     expect(rows).toContain("links object[] up to 3 items");
-    expect(rows).toContain("links[].url string");
+    expect(rows).toContain("url string");
     expect(rows).toContain("tags string[] new sale");
   });
 

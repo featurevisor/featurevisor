@@ -361,7 +361,7 @@ test("composed environment comparison shows variable selectors without evaluated
     undefined,
     "/overrides/staging?compare=staging,production",
   );
-  for (const text of ["eligible", "policy", "Mutations", "Continue", "Not in production"])
+  for (const text of ["eligible", "policy", "Mutation", "Continue", "Not in production"])
     expect(html).toContain(text);
   expect(html).not.toMatch(/default value|Accumulation when|Resulting value/i);
 });

@@ -12,6 +12,7 @@ import { ENVIRONMENT_FIELDS } from "../environmentSets";
 import type { CatalogEntityType, CatalogManifest, EntityDetail } from "../types";
 import { execute, idOf, type Definition } from "./client";
 import { createDrafts, type Drafts, type Entry } from "./drafts";
+import { followNames } from "./follow";
 import { merge } from "./merge";
 import { fromPointer } from "./patch";
 import type { Read } from "./schemas";
@@ -404,7 +405,11 @@ export function useChange(): ChangeAt {
     const { definition, path } = locateAt(at);
     drafts.change(
       definition,
-      (whole) => changeAt(withOwnEntry(whole, path, inherit), path, change, true) as Value,
+      (whole) =>
+        followNames(
+          whole,
+          changeAt(withOwnEntry(whole, path, inherit), path, change, true) as Value,
+        ),
       step && `${path.join("/")} ${step}`,
     );
   };

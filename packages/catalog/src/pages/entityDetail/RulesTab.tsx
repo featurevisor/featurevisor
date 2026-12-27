@@ -10,10 +10,10 @@ import {
   Notice,
 } from "../../components/ui";
 import { ConditionTree, RootConditionsBox, SharedConditionView } from "../../components/trees";
+import { ValueParts } from "../../components/value";
 import { RuleOutcome, RuleValues } from "../../components/variations";
 import { parseEntityConditions, type ConditionNode } from "../../components/conditionExpression";
 import {
-  FormattedValue,
   RulePermalink,
   isEveryoneSelector,
   slugifyFragment,
@@ -465,7 +465,7 @@ function ExposeNotice(props: { expose: unknown; environment?: string }) {
     );
   } else {
     title = "Exposure";
-    body = <FormattedValue value={props.expose} />;
+    body = <ValueParts value={props.expose} />;
   }
 
   return (

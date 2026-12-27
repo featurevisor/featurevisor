@@ -1,9 +1,10 @@
 import * as React from "react";
 
 import { EmptyState, EntityKey } from "../../components/ui";
-import { CompactValue, fitsCell } from "../../components/compactValue";
+import { CompactValue } from "../../components/compactValue";
+import { fitsCell } from "../../components/valuePieces";
 import { MutationView } from "../../components/mutations";
-import { VariableValueView } from "../../components/variables";
+import { ValueView } from "../../components/value";
 import { useConditionLine } from "../../components/trees";
 import { formatPercentage, Ticks } from "../../components/rollout";
 import { getInheritedFrom, type InheritEnvironments } from "../../environmentInheritance";
@@ -53,7 +54,7 @@ function Value(props: { value: unknown }) {
   return fitsCell(props.value) ? (
     <CompactValue value={props.value} />
   ) : (
-    <VariableValueView value={props.value} />
+    <ValueView value={props.value} />
   );
 }
 
@@ -128,7 +129,7 @@ function getProperties(row: Row, kind: Kind, other: Row | undefined): Property[]
 
   if (row.value !== undefined) add("value", "Value", row.value, <Value value={row.value} />);
   if (row.mutate !== undefined)
-    add("mutate", "Mutations", row.mutate, <MutationView value={row.mutate} />);
+    add("mutate", "Mutation", row.mutate, <MutationView value={row.mutate} />);
   for (const [name, overrides] of Object.entries(asRecord(row.variableOverrides)))
     if (Array.isArray(overrides))
       overrides.forEach((override, index) => {
@@ -143,7 +144,11 @@ function getProperties(row: Row, kind: Kind, other: Row | undefined): Property[]
             <div>
               <Conditions value={conditions ?? segments} />
             </div>
-            {mutate !== undefined ? <MutationView value={mutate} /> : <Value value={value} />}
+            {mutate !== undefined ? (
+              <MutationView value={mutate} variable={name} />
+            ) : (
+              <Value value={value} />
+            )}
           </div>,
         );
       });
@@ -175,7 +180,8 @@ export function pairKeys(left: string[], right: string[]) {
 function Side(props: { differs: boolean; children: React.ReactNode }) {
   return (
     <div
-      className={`-mx-1.5 -my-0.5 w-fit max-w-[calc(100%+0.75rem)] rounded px-1.5 py-0.5 text-ui leading-5 [overflow-wrap:anywhere] ${
+      // As wide as what it says, except for a box, which takes the width it is given
+      className={`-mx-1.5 -my-0.5 w-fit max-w-[calc(100%+0.75rem)] rounded px-1.5 py-0.5 text-ui leading-5 [overflow-wrap:anywhere] has-[.well,ol]:w-auto has-[.well,ol]:@container ${
         props.differs ? "bg-accent/10 text-text" : "text-muted"
       }`}
     >
@@ -315,7 +321,7 @@ export function EnvironmentComparison(props: {
                 <tr>
                   <th
                     scope="rowgroup"
-                    className={`${CELL_CLASS} font-mono text-ui font-medium leading-5 text-text [overflow-wrap:anywhere]`}
+                    className={`${CELL_CLASS} font-mono text-ui font-medium leading-5 text-text [overflow-wrap:anywhere] max-sm:pr-1`}
                   >
                     {key}
                     {ids.length === 0 && both && (

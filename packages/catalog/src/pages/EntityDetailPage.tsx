@@ -34,7 +34,9 @@ import {
   getSummaryDeadlines,
 } from "../metadata";
 import { EnvironmentDot, describeEnvironmentStatus } from "../components/EnvironmentDot";
-import { Icon, KindIcon } from "../components/icons";
+import { CopyButton } from "../components/copyButton";
+import { ChangesOf } from "../components/mutations";
+import { KindIcon } from "../components/icons";
 import { useCatalog, useRevision } from "../context/CatalogContext";
 import { Editable, useDraft, useEditorial, useIsEditorial } from "../editable";
 import { queryHref } from "../query/link";
@@ -62,99 +64,18 @@ export { UsageTab } from "./entityDetail/UsageTab";
 export { TestsTab } from "./entityDetail/TestsTab";
 export { HistoryTab } from "./entityDetail/HistoryTab";
 
-async function copyText(value: string) {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(value);
-      return;
-    } catch {
-      // Fall through for browsers that expose the API but deny access in the current context.
-    }
-  }
-
-  const textarea = document.createElement("textarea");
-  textarea.value = value;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.select();
-
-  let copied = false;
-
-  try {
-    copied = document.execCommand("copy");
-  } finally {
-    document.body.removeChild(textarea);
-  }
-
-  if (!copied) {
-    throw new Error("Could not copy entity key");
-  }
-}
-
 function CopyEntityKeyButton(props: { entityKey: string }) {
-  const [status, setStatus] = React.useState<"idle" | "copied" | "error">("idle");
-  const resetTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  React.useEffect(() => {
-    return () => {
-      if (resetTimer.current) {
-        clearTimeout(resetTimer.current);
-      }
-    };
-  }, []);
-
-  async function handleCopy() {
-    if (resetTimer.current) {
-      clearTimeout(resetTimer.current);
-    }
-
-    try {
-      await copyText(props.entityKey);
-      setStatus("copied");
-    } catch {
-      setStatus("error");
-    }
-
-    resetTimer.current = setTimeout(() => {
-      setStatus("idle");
-      resetTimer.current = null;
-    }, 2000);
-  }
-
-  const label =
-    status === "copied"
-      ? `Copied ${props.entityKey}`
-      : status === "error"
-        ? `Could not copy ${props.entityKey}`
-        : `Copy ${props.entityKey}`;
-
   return (
-    <>
-      <button
-        type="button"
-        aria-label={label}
-        data-tip={label}
-        onClick={handleCopy}
-        className={[
-          "inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint outline-none transition-[color,background-color,opacity]",
-          "opacity-100 md:opacity-0 md:group-hover:opacity-100",
-          "hover:bg-raised hover:text-text",
-          "focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent",
-          status === "copied"
-            ? "bg-emerald-50 text-emerald-700 !opacity-100"
-            : status === "error"
-              ? "bg-rose-50 text-rose-700 !opacity-100"
-              : "",
-        ].join(" ")}
-      >
-        <Icon name={status === "copied" ? "check" : "copy"} className="h-3.5 w-3.5" />
-      </button>
-      <span className="sr-only" aria-live="polite">
-        {status === "copied" ? "Entity key copied" : status === "error" ? "Copy failed" : ""}
-      </span>
-    </>
+    <CopyButton
+      what={props.entityKey}
+      getText={() => props.entityKey}
+      className={[
+        "inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint outline-none transition-[color,background-color,opacity]",
+        "opacity-100 md:opacity-0 md:group-hover:opacity-100",
+        "hover:bg-raised hover:text-text",
+        "focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent",
+      ].join(" ")}
+    />
   );
 }
 
@@ -615,7 +536,9 @@ function EntityDetailView() {
         search={shownIn ? `?${new URLSearchParams({ [ENVIRONMENT_PARAM]: shownIn })}` : undefined}
       />
       <div className="page-x py-6">
-        <Outlet context={{ detail, setKey }} />
+        <ChangesOf definition={type === "feature" || type === "variable" ? entity : undefined}>
+          <Outlet context={{ detail, setKey }} />
+        </ChangesOf>
       </div>
     </Editable>
   );

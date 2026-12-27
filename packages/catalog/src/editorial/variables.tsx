@@ -1,21 +1,33 @@
 import * as React from "react";
 
-import { CompactValue, fitsCell } from "../components/compactValue";
+import { fitsCell } from "../components/valuePieces";
 import { Icon } from "../components/icons";
+import { Missing, useMissing } from "../components/mutations";
 import { TypeBadge } from "../components/schemaRules";
+import {
+  CHANGES_CLASS,
+  NAME_CLASS,
+  NUMBER_CLASS,
+  NUMBERED_CHANGES_CLASS,
+  PathText,
+  PlainValue,
+  WIDE_CLASS,
+} from "../components/value";
+import { getShape } from "../components/valueShape";
 import type { Path, Places } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
+import { moveItem } from "./arrange";
+import type { Definition } from "./client";
 import { EditIcon } from "./icons";
 import { ChangeMark } from "./marks";
 import {
   ADD_CLASS,
   EditArea,
-  Floating,
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
+  openInPlace,
   Picker,
   Problems,
-  useFloating,
   WITH_ROW_CLASS,
   type Option,
 } from "./parts";
@@ -23,14 +35,15 @@ import { getRoot } from "./references";
 import {
   getChoices,
   getFirstValue,
-  getPropertySchema,
   getValueKind,
   resolveSchema,
   type Read,
   type Schema,
 } from "./schemas";
 import { getMutatedRuleSchema, listInputs, listRulePaths } from "./rules";
+import { Grip, useSortable } from "./sortable";
 import {
+  drafts,
   openAt,
   useConfig,
   useField,
@@ -39,27 +52,16 @@ import {
   useRead,
   useReader,
   useShown,
+  valueOf,
   type Field,
 } from "./state";
+import { getFirstChange, getMutatedSchema, listPlaces } from "./places";
+import { carryInto } from "./carry";
+import { changeSchema, inItems, toItem, toItemOf, toType, withType, type Reshape } from "./reshape";
 import { NameInput, Rest, getOffset } from "./texts";
-import { changeAt, isObject, omit } from "./values";
-import { RemoveButton, ValueInput } from "./valueInputs";
-
-/** Where a mutation goes in a value: `a.b[0].c:append` changes the `c` of an item in `b` of `a` */
-function getMutatedSchema(schema: Schema | undefined, key: string, read: Read): Schema | undefined {
-  const [path, operation] = key.split(":");
-  const parts = path.split(/\.|(?=\[)/).filter(Boolean);
-  let current = resolveSchema(schema, read);
-  for (const part of parts) {
-    current = part.startsWith("[")
-      ? resolveSchema(current?.items as Schema | undefined, read)
-      : getPropertySchema(current, [part], read);
-  }
-  // One item, or one more property, is what these take
-  return operation && operation !== "remove" && current?.items
-    ? resolveSchema(current.items as Schema, read)
-    : current;
-}
+import { changeAt, equal, isObject, stepOf, type Value } from "./values";
+import { LargeValue, useAdder, ValueFrame, ValueInput } from "./valueEditor";
+import { RemoveButton } from "./valueInputs";
 
 /** The schema of whatever stands at a place, going by what it is a value of */
 export function useSchemaAt(at: Path): { schema: Schema | undefined; read: Read } {
@@ -118,7 +120,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
   // One that was only just set has something in it to type over
   const [open, setOpen] = React.useState<boolean | number | "all">(false);
   useOpened(at, () => setOpen("all"));
-  const change = (value: unknown) => field.set(value, "value");
+  const change = (value: unknown) => field.set(value, stepOf(field.value, value));
   const resolved = resolveSchema(schema, read);
   const kind = getValueKind(resolved);
   const isLarge =
@@ -132,12 +134,11 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
   if (/:remove$/.test(String(at[at.length - 1]))) return props.children;
   const remove = canRemove && (
     <RemoveButton
-      label={cell ? "Back to the default" : `Remove ${label}`}
+      label={cell ? `Back to the default for ${label}` : `Remove ${label}`}
+      tip={cell ? "Back to the default" : undefined}
       onClick={() => field.set(undefined)}
     />
   );
-  // In the corner of a box rather than beside it, which stays as wide as the others
-  const removeInside = canRemove && <span className="absolute right-1.5 top-1.5">{remove}</span>;
   const input = (
     <ValueInput
       label={label}
@@ -176,16 +177,14 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
             {props.children}
           </button>
         ) : isLarge || !fitsCell(field.value) ? (
-          <LargeCell label={label} value={field.value} initiallyOpen={Boolean(open)}>
-            <ValueInput
-              label={label}
-              schema={schema}
-              value={field.value}
-              onChange={change}
-              read={read}
-              block
-            />
-          </LargeCell>
+          <LargeValue
+            label={label}
+            schema={schema}
+            value={field.value}
+            onChange={change}
+            read={read}
+            initiallyOpen={Boolean(open)}
+          />
         ) : (
           input
         )}
@@ -240,54 +239,37 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
     );
   }
   return (
-    <div className="group/row relative w-full min-w-0">
+    // What takes it away is in the corner of its box, with what else there is
+    <div className={`group/row relative w-full min-w-0 ${remove ? "[--corner:1.5rem]" : ""}`}>
       <EditArea
         label={`Edit ${label}`}
         field={field}
         open={Boolean(open)}
         autoFocus={open === "all"}
-        setOpen={setOpen}
+        setOpen={(next, event) => {
+          if (next && event) openInPlace(event, () => setOpen(true));
+          else setOpen(next);
+        }}
         className="min-w-0"
-        editor={() =>
-          kind === "json" || (kind === "object" && !isObject(resolved?.properties)) ? (
-            input
-          ) : (
-            <div className="well px-4 py-3 text-xs">{input}</div>
-          )
-        }
+        editor={() => (
+          <ValueFrame
+            label={label}
+            schema={schema}
+            value={field.value}
+            onChange={change}
+            read={read}
+          />
+        )}
       >
         {field.value === undefined ? <span className="text-faint">none</span> : props.children}
       </EditArea>
-      {removeInside}
-    </div>
-  );
-}
-
-/** A value too large for its cell, as short as there is room for, and in full in a layer over it */
-function LargeCell(props: {
-  label: string;
-  value: unknown;
-  initiallyOpen: boolean;
-  children: React.ReactNode;
-}) {
-  const floating = useFloating(props.initiallyOpen);
-  return (
-    <>
-      <button {...floating.button} aria-label={props.label} className={INLINE_BUTTON_CLASS}>
-        {/* On lines as high as those around it, which it would not have as an item of its own */}
-        <span className="min-w-0">
-          <CompactValue value={props.value} />
+      {remove && (
+        // Beside its name where that is above it, as the first line of a table is taken from end to end
+        <span className="absolute right-2 top-2 flex items-center [.card_&]:right-[var(--menu,0rem)] [.card_&]:top-0 [.card_&]:@max-lg:!-top-5 [.card_&]:@max-lg:h-5">
+          {remove}
         </span>
-      </button>
-      <Floating
-        {...floating.layer}
-        label={props.label}
-        className="w-[28rem] max-w-[calc(100vw-1rem)]"
-      >
-        <p className="caption border-b border-border px-4 py-2 font-mono">{props.label}</p>
-        <div className="overflow-y-auto p-4">{props.children}</div>
-      </Floating>
-    </>
+      )}
+    </div>
   );
 }
 
@@ -297,7 +279,8 @@ const TYPES: Option[] = [
   { value: "integer", detail: "a whole number" },
   { value: "number", detail: "with decimals" },
   { value: "object", detail: "named properties" },
-  { value: "array", detail: "a list" },
+  // What each of its items is comes next, in the same list
+  { value: "array", detail: "a list", isMode: true },
   { value: "json", detail: "anything, kept as text" },
 ];
 
@@ -314,58 +297,18 @@ const COMPOSED: Option[] = [
   { value: "alias", detail: "what another variable comes to" },
 ];
 
-/** What is said of a value that is a variable's own, and not of one it takes from others */
-const OF_ITS_OWN = ["defaultValue", "useDefaultWhenDisabled"];
+/** Instead of what each item of a list is, for one that is none after all */
+const NO_LIST: Option = { value: "single", label: "not a list", detail: "only one of them" };
 
-/** What only says something of the type that is left */
-const OF_A_TYPE = [
-  "compose",
-  "type",
-  "schema",
-  "enum",
-  "const",
-  "oneOf",
-  "minimum",
-  "maximum",
-  "exclusiveMinimum",
-  "exclusiveMaximum",
-  "multipleOf",
-  "minLength",
-  "maxLength",
-  "pattern",
-  "format",
-  "items",
-  "minItems",
-  "maxItems",
-  "uniqueItems",
-  "properties",
-  "required",
-  "additionalProperties",
-];
+/** What a list has in it, where it is said in its own schema */
+export const getItems = (schema: Schema) =>
+  schema.type === "array" && isObject(schema.items) ? (schema.items as Schema) : undefined;
 
-/** The same schema for another type, with a default that is one of its values */
-export function withType(schema: Schema, chosen: string, read: Read): Schema {
-  if (chosen === "composed" || chosen === "alias") {
-    const compose = chosen === "alias" ? "" : {};
-    return { compose, ...omit(schema, ...OF_A_TYPE, ...OF_ITS_OWN) };
-  }
-  const isReference = chosen.startsWith("schema:");
-  const next: Schema = {
-    ...(isReference
-      ? { schema: chosen.slice("schema:".length) }
-      : chosen === "oneOf"
-        ? { oneOf: [{ type: schema.type ?? "string" }, { type: "integer" }] }
-        : { type: chosen }),
-    ...omit(schema, ...OF_A_TYPE),
-  };
-  if (chosen === "array") next.items = { type: "string" };
-  if (chosen === "object") next.properties = {};
-  for (const key of ["defaultValue", "disabledValue"]) {
-    const isMissing = key === "defaultValue" && schema.compose !== undefined;
-    if (key in schema || isMissing) next[key] = getFirstValue(next, read);
-  }
-  return next;
-}
+/** Whether it is an object, or a list of them, that has no properties yet to say anything with */
+export const isBlank = (schema: Schema) => {
+  const { type, properties } = getItems(schema) ?? schema;
+  return type === "object" && equal(properties, {});
+};
 
 /** What a type goes by in the list of them */
 export function getTypeName({ schema, type, compose, oneOf }: Schema) {
@@ -373,10 +316,16 @@ export function getTypeName({ schema, type, compose, oneOf }: Schema) {
   return String(schema ?? type ?? (oneOf ? "oneOf" : ""));
 }
 
-/** The type of something, or a schema of the project that says what it is */
+/**
+ * The type of something, or a schema of the project that says what it is. Of a list it is what each
+ * item is, as that is what there is left to say of one.
+ */
 export function TypePicker(props: {
   schema: Schema;
-  onChange: (schema: Schema) => void;
+  /** What its file says of it so far, which is so again once it is of that type again */
+  was?: Schema;
+  /** With what becomes of the values there are of it */
+  onChange: (schema: Schema, reshape: Reshape) => void;
   read: Read;
   setKey?: string;
   /** Attributes come from the application, which has no text to decode as JSON */
@@ -388,13 +337,17 @@ export function TypePicker(props: {
   className?: string;
   children: React.ReactNode;
 }) {
-  const { schema, withJson, withSchemas = true } = props;
+  const { withJson, withSchemas = true, read, onChange } = props;
   const { index } = useCatalogIndex(props.setKey);
+  const items = getItems(props.schema);
+  const schema = items ?? props.schema;
   const options = [
     ...(props.withAnything ? [ANYTHING] : []),
-    ...TYPES.filter(({ value }) => withJson || value !== "json"),
+    ...TYPES.filter(({ value }) =>
+      value === "json" ? withJson && !items : value !== "array" || !items,
+    ),
     SEVERAL,
-    ...(props.withComposed ? COMPOSED : []),
+    ...(items ? [NO_LIST] : props.withComposed ? COMPOSED : []),
     ...(withSchemas ? index?.entities.schema || [] : []).map(
       ({ key, description }): Option => ({
         value: `schema:${key}`,
@@ -408,12 +361,18 @@ export function TypePicker(props: {
     typeof schema.schema === "string" ? `schema:${schema.schema}` : getTypeName(schema);
   return (
     <Picker
-      label="What kind of value is it?"
+      label={items ? "What is each item?" : "What kind of value is it?"}
       options={options}
       chosen={[chosen]}
       initiallyOpen={props.initiallyOpen}
       onChoose={(next) => {
-        if (next !== chosen) props.onChange(withType(schema, next, props.read));
+        if (next === chosen) return;
+        if (next === NO_LIST.value) return onChange(toItem(props.schema), toItemOf(schema, read));
+        const was = props.was && items ? (getItems(props.was) ?? props.was) : props.was;
+        const changed = withType(schema, next, read, was);
+        const reshape = toType(changed, read);
+        if (items) onChange({ ...props.schema, items: changed }, inItems(reshape));
+        else onChange(changed, reshape);
       }}
       className={props.className || INLINE_BUTTON_CLASS}
     >
@@ -422,10 +381,41 @@ export function TypePicker(props: {
   );
 }
 
+/** Changes a schema along with every value there is of it, in its file and wherever it is named */
+export function useSchemaChange(at: Path, read: Read) {
+  const { detail, setKey } = useShown();
+  const file = useField<Value>([]);
+  const { index } = useCatalogIndex(setKey);
+  return (schema: Schema, reshape?: Reshape, step?: string) => {
+    file.update((now) => changeSchema(now, at, schema, reshape ?? KEEP, read), step);
+    if (detail.type !== "schema" || !reshape) return;
+    // What goes by it is elsewhere, and only right once it says the same
+    const { definition } = file;
+    const { set } = definition;
+    const { features = [], variables = [] } = detail.relationships || {};
+    const others = [
+      ...features.map((key): Definition => ({ kind: "feature", key, set })),
+      ...variables.map((key): Definition => ({ kind: "variable", key, set })),
+      // Through which some of them do
+      ...(index?.entities.schema || []).map(
+        ({ key }): Definition => ({ kind: "schema", key, set }),
+      ),
+    ].filter(({ kind, key }) => kind !== "schema" || key !== definition.key);
+    const now = (kind: Definition["kind"], key: string) => valueOf(drafts.get({ kind, key, set }));
+    void drafts.follow(definition, others, (value, { kind }) =>
+      kind === "schema" ? value : carryInto(value, definition.key, reshape, now),
+    );
+  };
+}
+
+/** For a value there is no more to do about than what its schema asks for by now */
+export const KEEP: Reshape = (part) => part;
+
 export function TypeControl({ at, children }: Places["type"] & React.PropsWithChildren) {
   const { detail, setKey } = useShown();
   const field = useField<Schema>(at);
   const read = useReader(field.definition.set);
+  const change = useSchemaChange(at, read);
   const [opened, setOpened] = React.useState(0);
   useOpened([...at, "type"], () => setOpened((now) => now + 1));
   const schema = field.value || {};
@@ -435,11 +425,12 @@ export function TypeControl({ at, children }: Places["type"] & React.PropsWithCh
       key={opened}
       initiallyOpen={opened > 0}
       schema={schema}
-      onChange={(next) => {
-        field.set(next);
+      was={field.original}
+      onChange={(next, reshape) => {
+        change(next, reshape);
         // Neither of these says anything until its properties do, or where it comes from
-        if (next.type === "object" || next.oneOf) {
-          openAt([...at, "structure"], next.type === "object" ? "properties" : undefined);
+        if (isBlank(next) || next.oneOf) {
+          openAt([...at, "structure"], isBlank(next) ? "properties" : undefined);
         }
         if (next.compose !== undefined) openAt(["compose"]);
       }}
@@ -495,7 +486,10 @@ export function MutationControl({ at, children }: Places["mutation"] & React.Pro
       label="Edit these changes"
       field={field}
       open={open || isEmpty}
-      setOpen={setOpen}
+      setOpen={(next, event) => {
+        if (next && event) openInPlace(event, () => setOpen(true));
+        else setOpen(next);
+      }}
       editor={() => (
         <ChangesEditor
           at={at}
@@ -530,69 +524,149 @@ function useChangeable(at: Path) {
       read,
       options: listRulePaths(schema, read),
       getSchema: (path: string) => getMutatedRuleSchema(schema, path, root, read),
+      getFirst: (path: string) =>
+        getFirstValue(getMutatedRuleSchema(schema, path, root, read), read),
     };
   }
   return {
     read,
-    options: listPaths(value.schema, read),
+    options: listPlaces(value.schema, value.schema?.defaultValue, read),
     getSchema: (path: string) => getMutatedSchema(value.schema, path, read),
+    getFirst: (path: string) => getFirstChange(value.schema, path, read),
   };
+}
+
+/** A change on the line that it is read on: see `MutationView` */
+function ChangeRow(props: {
+  path: string;
+  onRename: (path: string) => void;
+  /** Where their order may matter, which a hand can change */
+  number: number | undefined;
+  onMove: (from: number, to: number) => void;
+  onRemove: () => void;
+  schema: Schema | undefined;
+  value: unknown;
+  onChange: (value: unknown) => void;
+  read: Read;
+  autoFocus: boolean;
+  /** What it does not find, where that has it do nothing */
+  missing: string | undefined;
+}) {
+  const { path, number, value, onRemove, onRename, missing } = props;
+  const [isNaming, setNaming] = React.useState(false);
+  const { item, grip } = useSortable({ label: path, look: "loose", onMove: props.onMove });
+  const [adder, adderPlace] = useAdder();
+  const { kind } = getShape(value);
+  const isWide = kind === "table" || kind === "items" || kind === "rows";
+  return (
+    <li
+      {...item}
+      data-part="property"
+      className="relative col-span-full grid min-w-0 grid-cols-subgrid items-baseline"
+    >
+      {number !== undefined && (
+        <>
+          <Grip {...grip} className="-left-4" />
+          <span className={NUMBER_CLASS}>{number}.</span>
+        </>
+      )}
+      <span data-own="" className={`${NAME_CLASS} ${number === undefined ? "" : "pr-6"}`}>
+        {isNaming ? (
+          <span className="text-text">
+            <NameInput
+              label="Where the change goes"
+              value={path}
+              onDone={(name) => {
+                setNaming(false);
+                if (name) onRename(name);
+              }}
+            />
+          </span>
+        ) : (
+          <button
+            type="button"
+            data-set=""
+            aria-label={`Change ${path}`}
+            onClick={() => setNaming(true)}
+            className={`${INLINE_BUTTON_CLASS} [overflow-wrap:anywhere]`}
+          >
+            <span className="min-w-0">
+              <PathText path={path} />
+            </span>
+          </button>
+        )}
+        {isWide && adderPlace}
+      </span>
+      <div data-own="" className={isWide ? WIDE_CLASS : "flex min-w-0 items-start"}>
+        <div className="min-w-0">
+          {/:remove$/.test(path) ? (
+            // Where it is says all there is to it
+            <PlainValue value={value} isQuiet />
+          ) : (
+            <ValueInput
+              isPart
+              label={path}
+              schema={props.schema}
+              value={value}
+              onChange={props.onChange}
+              read={props.read}
+              adder={adder}
+              autoFocus={props.autoFocus}
+            />
+          )}
+          {missing && <Missing>{missing}</Missing>}
+        </div>
+        {!isWide && (
+          <RemoveButton ofPart label={`Remove ${path}`} onClick={onRemove} className="-mr-7 ml-1" />
+        )}
+      </div>
+      {isWide && (
+        <span data-own="" className="absolute right-0 top-0 [ol>li>&]:-right-7">
+          <RemoveButton ofPart label={`Remove ${path}`} onClick={onRemove} />
+        </span>
+      )}
+    </li>
+  );
 }
 
 function ChangesEditor(props: { at: Path; field: Field; changes: Change[] }) {
   const { at, field, changes } = props;
-  const { options, getSchema, read } = useChangeable(at);
+  const { options, getSchema, getFirst, read } = useChangeable(at);
+  const getMissing = useMissing();
+  const variable = at.includes("variableOverrides") ? String(at[at.length - 3]) : undefined;
   const ref = useReached<HTMLDivElement>(at, () => ":scope > button");
-  const [naming, setNaming] = React.useState<number>();
   const [added, setAdded] = React.useState<number>();
   const put = (next: Change[], step?: string) => field.set(writeChanges(next, field.value), step);
+  // A schema's changes are told apart by where they go, and none of them waits for another
+  const isUnordered = useShown().detail.type === "schema";
+  const hasNumbers = changes.length > 1 && !isUnordered;
 
   return (
-    <div ref={ref} className="space-y-1.5">
-      {changes.map(([key, value], index) => (
-        <div
-          key={index}
-          className="group/row grid min-w-0 items-start gap-x-4 gap-y-0.5 text-xs @lg:grid-cols-[minmax(7rem,14rem)_minmax(0,1fr)_1.5rem]"
-        >
-          {naming === index ? (
-            <span className="font-mono leading-6 text-text">
-              <NameInput
-                label="Where the change goes"
-                value={key}
-                onDone={(name) => {
-                  setNaming(undefined);
-                  if (name) put(changeAt(changes, [index, 0], () => name) as Change[]);
-                }}
-              />
-            </span>
-          ) : (
-            <button
-              type="button"
-              aria-label={`Change ${key}`}
-              onClick={() => setNaming(index)}
-              className={`${INLINE_BUTTON_CLASS} justify-self-start font-mono leading-6 text-muted [overflow-wrap:anywhere]`}
-            >
-              {key}
-            </button>
-          )}
-          <span className="flex min-h-6 min-w-0 items-center">
-            <ValueInput
-              label={key}
-              schema={getSchema(key)}
-              value={value}
-              onChange={(next) =>
-                put(changeAt(changes, [index, 1], () => next) as Change[], `change ${index}`)
-              }
-              read={read}
-              autoFocus={added === index}
-            />
-          </span>
-          <RemoveButton
-            label={`Remove ${key}`}
-            onClick={() => put(changes.filter((_, position) => position !== index))}
+    <div ref={ref}>
+      <ol className={`mb-1 empty:hidden ${hasNumbers ? NUMBERED_CHANGES_CLASS : CHANGES_CLASS}`}>
+        {changes.map(([key, value], index) => (
+          <ChangeRow
+            key={index}
+            path={key}
+            onRename={(name) => put(changeAt(changes, [index, 0], () => name) as Change[])}
+            number={hasNumbers ? index + 1 : undefined}
+            onMove={(from, to) => put(moveItem(changes, from, to))}
+            onRemove={() => put(changes.filter((_, position) => position !== index))}
+            schema={getSchema(key)}
+            value={value}
+            onChange={(next) => {
+              const step = stepOf(value, next);
+              put(
+                changeAt(changes, [index, 1], () => next) as Change[],
+                step && `change ${index} ${step}`,
+              );
+            }}
+            read={read}
+            autoFocus={added === index}
+            missing={getMissing(key, variable)}
           />
-        </div>
-      ))}
+        ))}
+      </ol>
       <Picker
         label="What changes?"
         options={options}
@@ -600,7 +674,7 @@ function ChangesEditor(props: { at: Path; field: Field; changes: Change[] }) {
         empty="Type where, such as labels.title"
         onChoose={(key) => {
           setAdded(changes.length);
-          put([...changes, [key, getFirstValue(getSchema(key), read)]]);
+          put([...changes, [key, getFirst(key)]]);
         }}
         className={`-ml-1.5 ${ADD_CLASS}`}
       >
@@ -608,30 +682,5 @@ function ChangesEditor(props: { at: Path; field: Field; changes: Change[] }) {
         Add a change
       </Picker>
     </div>
-  );
-}
-
-/** Where a value can be changed, with what can be done to a list as well as putting another there */
-function listPaths(schema: Schema | undefined, read: Read, prefix = "", depth = 3): Option[] {
-  const resolved = resolveSchema(schema, read);
-  if (!resolved || depth === 0) return [];
-  if (getValueKind(resolved) === "array") {
-    return [
-      { value: `${prefix}:append`, detail: "one more at the end" },
-      { value: `${prefix}:prepend`, detail: "one more at the start" },
-      { value: `${prefix}:appendUnique`, detail: "one more, unless it is there" },
-      { value: `${prefix}:removeValue`, detail: "without one of them" },
-    ];
-  }
-  if (!isObject(resolved.properties)) return [];
-  return Object.entries(resolved.properties as Record<string, Schema>).flatMap(
-    ([key, property]) => {
-      const path = prefix ? `${prefix}.${key}` : key;
-      const type = resolveSchema(property, read)?.type;
-      return [
-        { value: path, detail: typeof type === "string" ? type : undefined },
-        ...listPaths(property, read, path, depth - 1),
-      ];
-    },
   );
 }

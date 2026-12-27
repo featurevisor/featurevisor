@@ -35,6 +35,9 @@ import { useDocumentTitle } from "../useDocumentTitle";
 import { rememberListSearch } from "../listMemory";
 import { formatFullTimestamp, formatRelative } from "../dates";
 import { DECODED_JSON_DESCRIPTION, formatVariableType } from "../components/valueFormat";
+import { ColorSwatch } from "../components/colorSwatch";
+import { Pieces } from "../components/compactValue";
+import { readPieces } from "../components/valuePieces";
 import {
   getDeadlineClock,
   getDeadlineLabel,
@@ -815,6 +818,21 @@ const COLUMNS = {
       </code>
     ),
   },
+  defaultValue: {
+    label: "Default",
+    className: "hidden w-52 @4xl:block @7xl:w-72",
+    cell: (entity) => {
+      if (!entity.defaultValue) return null;
+      const pieces = readPieces(entity.defaultValue);
+      const text = pieces.map((piece) => piece.text).join("");
+      return (
+        <code className="font-mono text-xs text-text" data-tip={text} data-tip-cut="">
+          <ColorSwatch value={text} />
+          <Pieces pieces={pieces} />
+        </code>
+      );
+    },
+  },
   attributeType: {
     label: "Type",
     className: "hidden w-44 @xl:block",
@@ -851,7 +869,7 @@ const COLUMNS = {
   },
   requiredBy: {
     label: "Required by",
-    className: "hidden w-36 @4xl:block",
+    className: "hidden w-36 @5xl:block",
     cell: (entity) => formatDependentCounts(entity),
   },
   usedBy: {
@@ -871,7 +889,13 @@ const COLUMNS = {
 
 const TYPE_COLUMNS: Record<CatalogEntityType, ListColumn[]> = {
   feature: [COLUMNS.tags, COLUMNS.owner],
-  variable: [COLUMNS.variableType, COLUMNS.tags, COLUMNS.requiredBy, COLUMNS.owner],
+  variable: [
+    COLUMNS.variableType,
+    COLUMNS.defaultValue,
+    COLUMNS.tags,
+    COLUMNS.requiredBy,
+    COLUMNS.owner,
+  ],
   attribute: [COLUMNS.attributeType, COLUMNS.usedBy, COLUMNS.owner],
   segment: [COLUMNS.usedBy, COLUMNS.owner],
   target: [COLUMNS.owner],

@@ -158,6 +158,19 @@ export function findBranch(schema: Schema, value: unknown, read: Read): number {
   return Math.max(0, rates.indexOf(Math.max(...rates)));
 }
 
+/**
+ * An object that was just changed into another of several kinds, without what only the one it was
+ * has a place for, and with what the one it is asks for
+ */
+export function settleBranch(schema: Schema, before: unknown, after: unknown, read: Read): unknown {
+  const branches = getBranches(schema, read);
+  const [from, to] = [before, after].map((value) => findBranch(schema, value, read));
+  if (!branches || from === to || !isObject(before) || !isObject(after)) return after;
+  const [left, next] = [from, to].map((index) => (branches[index].properties || {}) as Value);
+  const others = Object.keys(left).filter((name) => !(name in next));
+  return completeValue(omit(after, ...others), branches[to], read);
+}
+
 /** The schema of a property, by its path such as `["address", "country"]` */
 export function getPropertySchema(
   schema: Schema | undefined,
@@ -218,18 +231,67 @@ export function getFirstValue(schema: Schema | undefined, read: Read, depth = 4)
   }
 }
 
+/** The first thing said of a new item, which has what all of the others have as well */
+export function getFirstItem(schema: Schema | undefined, items: unknown[], read: Read): unknown {
+  const resolved = resolveSchema(schema, read);
+  const first = getFirstValue(
+    schema ?? (isObject(items[0]) ? { type: "object" } : undefined),
+    read,
+  );
+  if (!isObject(first)) return first;
+  const properties = (isObject(resolved?.properties) ? resolved.properties : {}) as Record<
+    string,
+    Schema
+  >;
+  const isOpen = !isObject(resolved?.properties) || resolved.additionalProperties !== undefined;
+  const [example, ...others] = items.filter(isObject);
+  const shared = Object.keys(example || {}).filter(
+    (key) => (isOpen || key in properties) && others.every((item) => key in item),
+  );
+  const next: Value = {};
+  // In the order the others have them, or else in the order its schema does
+  for (const key of [...shared, ...Object.keys(first)]) {
+    if (key in next) continue;
+    next[key] =
+      first[key] ??
+      (key in properties ? getFirstValue(properties[key], read) : getBlank(example?.[key]));
+  }
+  const [any] = Object.keys(properties);
+  return Object.keys(next).length > 0 || any === undefined
+    ? next
+    : { [any]: getFirstValue(properties[any], read) };
+}
+
+/** Nothing yet, of the kind that another value is */
+function getBlank(value: unknown) {
+  if (Array.isArray(value)) return [];
+  if (isObject(value)) return {};
+  return { number: 0, boolean: false }[typeof value as string] ?? "";
+}
+
 /** A value with whatever its schema asks for and it does not have yet, and nothing else changed */
 export function completeValue(value: unknown, schema: Schema | undefined, read: Read): unknown {
   const resolved = resolveSchema(schema, read);
   // Nothing was said yet, so it is the first of what can be
   const choices = value === "" ? getChoices(resolved) : undefined;
   if (choices?.length && !choices.includes("")) return choices[0];
-  if (!isObject(value) || !isObject(resolved?.properties)) return value;
-  const properties = resolved.properties as Record<string, Schema>;
+  const { items, additionalProperties: others } = resolved || {};
+  if (Array.isArray(value) && isObject(items)) {
+    return value.map((item) => completeValue(item, items as Schema, read));
+  }
+  if (!isObject(value) || !resolved) return value;
+  const properties = (isObject(resolved.properties) ? resolved.properties : {}) as Record<
+    string,
+    Schema
+  >;
   const required = Array.isArray(resolved.required) ? resolved.required.map(String) : [];
   const next: Value = {};
   for (const key of Object.keys(value))
-    next[key] = completeValue(value[key], properties[key], read);
+    next[key] = completeValue(
+      value[key],
+      properties[key] ?? (isObject(others) ? (others as Schema) : undefined),
+      read,
+    );
   for (const key of required) {
     if (!(key in next) && key in properties) next[key] = getFirstValue(properties[key], read);
   }

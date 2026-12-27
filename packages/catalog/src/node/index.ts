@@ -38,6 +38,8 @@ import { getComparisonReads } from "@featurevisor/expressions";
 import { sortSetKeys } from "../entityTypes";
 import { swapSides } from "../comparisonSides";
 import { getTestReferences } from "../testReferences";
+import { getShown, writePieces } from "../components/valuePieces";
+import { readJson } from "../components/valueShape";
 import {
   NOT_IN_REPORT,
   countTestCases,
@@ -1480,6 +1482,12 @@ function getDefinitionSummary(
       attributeFormat: typeof entity.format === "string" ? entity.format : undefined,
     }),
   };
+}
+
+/** What a variable is unless an override says otherwise, as short as a line of a list has it */
+function tellDefault({ defaultValue }: Record<string, any>) {
+  if (defaultValue === undefined) return undefined;
+  return writePieces(getShown(readJson(defaultValue) ?? defaultValue));
 }
 
 /** What the definitions of environments other than the one shown say differently, for search */
@@ -3308,6 +3316,7 @@ async function buildSetCatalog(
                       : undefined,
           ...getDependentCounts(plan.type, key, relationships),
           usedByCount: getUsedByCount(plan.type, key, relationships),
+          defaultValue: plan.type === "variable" ? tellDefault(entity) : undefined,
           ...getDependencySummary(plan.type, key, dependencyGraph, maps, nodeExists),
           environments:
             getPresentEnvironments(id) ||

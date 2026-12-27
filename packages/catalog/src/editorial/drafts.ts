@@ -102,6 +102,10 @@ interface Asked {
 
 const isDrafted = ({ draft }: Entry) => draft !== undefined;
 
+/** Whether they were changed in one step: see `follow` */
+const isFollowed = (entry: Entry, other: Entry) =>
+  entry.past.some(({ order }) => other.past.some((step) => step.order === order));
+
 /** The same for an issue that is told twice */
 function sayIssue(issue: InstructionIssue) {
   const about = definitionOf(issue);
@@ -127,6 +131,18 @@ export interface Notice {
 
 /** Of `localStorage`, what drafts are kept with */
 export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/**
+ * Whether it is about what an override only takes over from the default as it changes another part
+ * of it, where the default itself is told to be wrong already
+ */
+function isTakenOver({ path, message }: InstructionIssue, all: InstructionIssue[]) {
+  const [, place] = /\/mutate(\/.*)$/.exec(path || "") || [];
+  return (
+    place !== undefined &&
+    all.some((other) => other.message === message && other.path?.endsWith(`/defaultValue${place}`))
+  );
+}
 
 /** How long after the last change it is looked at */
 const CHECK_DELAY = 250;
@@ -464,6 +480,7 @@ export function createDrafts(options: {
           ...toChanges([...needs, ...group]),
           ...group.map((entry) => readOf(entry.definition)),
           ...tested,
+          ...needs.flatMap((entry) => testOf(entry.definition)),
         ],
       });
     const isOld = ({ definition, draft }: Entry) => entries.get(idOf(definition))?.draft !== draft;
@@ -475,7 +492,12 @@ export function createDrafts(options: {
       const others = drafted.filter(
         (entry) => entry.definition.set === set && !entry.conflicts && !group.includes(entry),
       );
-      if (wrong.size > 0 && others.length > 0 && !group.some(isOld)) {
+      const followers = others.filter((other) => group.some((entry) => isFollowed(entry, other)));
+      if (wrong.size > 0 && followers.length > 0 && !group.some(isOld)) {
+        const withThem = await lookAt(followers);
+        if (getErrors(withThem).length === 0) [needs, response] = [followers, withThem];
+      }
+      if (wrong.size > 0 && needs.length === 0 && others.length > 0 && !group.some(isOld)) {
         // It may go by what is unsaved elsewhere. If so, it takes one of them, or else all.
         const together = await lookAt(others);
         const isRight = getErrors(together).length === 0;
@@ -541,7 +563,8 @@ export function createDrafts(options: {
   }
 
   /** What is wrong with one of a group. The first has what is about none of them besides. */
-  function sortIssues(issues: InstructionIssue[], definition: Definition, group: Entry[]) {
+  function sortIssues(all: InstructionIssue[], definition: Definition, group: Entry[]) {
+    const issues = all.filter((issue) => !isTakenOver(issue, all));
     const isFirst = group[0].definition === definition;
     const ids = group.map((entry) => ownId(entry.definition));
     const idAbout = (issue: InstructionIssue) => {
@@ -620,6 +643,38 @@ export function createDrafts(options: {
       rebase(definition);
     },
 
+    /**
+     * Changes others along with a definition, such as the values of a schema that changed, once
+     * they are read. It is one step with its last change, so that it is taken back with it.
+     */
+    async follow(
+      definition: Definition,
+      others: Definition[],
+      change: (value: Value, other: Definition) => Value,
+    ) {
+      const getSteps = () => entries.get(idOf(definition))?.past || [];
+      const order = getSteps().slice(-1)[0]?.order;
+      await Promise.all(
+        others.map((other) => entries.get(idOf(other))?.file || read(other).catch(() => undefined)),
+      );
+      // Taken back by now, so there is nothing to follow
+      if (order === undefined || !getSteps().some((step) => step.order === order)) return;
+      for (const other of others) {
+        const entry = entries.get(idOf(other));
+        if (!entry?.file) continue;
+        const from = getNow(entry);
+        const value = change(from.value, other);
+        if (equal(value, from.value)) continue;
+        const isSame = entry.past[entry.past.length - 1]?.order === order;
+        setDraft(
+          other,
+          { ...from, value },
+          isSame ? {} : { past: [...entry.past, { ...from, order }] },
+        );
+        rebase(other);
+      }
+    },
+
     /** Changes a definition's whole file, as text */
     type(definition: Definition, source: string) {
       const entry = entries.get(idOf(definition));
@@ -634,31 +689,34 @@ export function createDrafts(options: {
       setDraft(definition, draft, remember(entry, "text"));
     },
 
-    /** Takes back the last change on a page, whichever of its definitions it was made to */
+    /** Takes back the last change on a page, and what followed it elsewhere: see `follow` */
     undo(definitions: Definition[]) {
-      const related = getRelated(definitions);
       const orderOf = ({ past }: Entry) => past[past.length - 1]?.order ?? 0;
-      const entry = related.sort((left, right) => orderOf(right) - orderOf(left))[0];
-      const step = entry?.past[entry.past.length - 1];
-      if (!step || !entry.file) return;
-      setDraft(entry.definition, step, {
-        past: entry.past.slice(0, -1),
-        future: [{ ...getNow(entry), order: step.order }, ...entry.future],
-      });
-      rebase(entry.definition);
+      const order = Math.max(0, ...getRelated(definitions).map(orderOf));
+      for (const entry of [...entries.values()]) {
+        const step = entry.past[entry.past.length - 1];
+        if (!step || !entry.file || step.order !== order) continue;
+        setDraft(entry.definition, step, {
+          past: entry.past.slice(0, -1),
+          future: [{ ...getNow(entry), order }, ...entry.future],
+        });
+        rebase(entry.definition);
+      }
       lastStep = undefined;
     },
 
     redo(definitions: Definition[]) {
-      const related = getRelated(definitions).filter(({ future }) => future.length > 0);
-      const entry = related.sort((left, right) => left.future[0].order - right.future[0].order)[0];
-      const step = entry?.future[0];
-      if (!step || !entry.file) return;
-      setDraft(entry.definition, step, {
-        past: [...entry.past, { ...getNow(entry), order: step.order }],
-        future: entry.future.slice(1),
-      });
-      rebase(entry.definition);
+      const orders = getRelated(definitions).flatMap(({ future }) => future[0]?.order ?? []);
+      const order = Math.min(...orders);
+      for (const entry of [...entries.values()]) {
+        const step = entry.future[0];
+        if (!step || !entry.file || step.order !== order) continue;
+        setDraft(entry.definition, step, {
+          past: [...entry.past, { ...getNow(entry), order }],
+          future: entry.future.slice(1),
+        });
+        rebase(entry.definition);
+      }
       lastStep = undefined;
     },
 
@@ -680,7 +738,18 @@ export function createDrafts(options: {
 
     /** Leaves definitions as their files have them, which can be taken back as any change can */
     cancel(definitions: Definition[]) {
-      const left = definitions.filter((definition) => entries.get(idOf(definition))?.draft);
+      const own = definitions.filter((definition) => entries.get(idOf(definition))?.draft);
+      // What changed only as it followed one of these goes with it
+      const orders = own.flatMap((definition) =>
+        entries.get(idOf(definition))!.past.map(({ order }) => order),
+      );
+      const followed = drafted.filter(
+        ({ definition, past }) =>
+          !own.some((each) => idOf(each) === idOf(definition)) &&
+          past.length > 0 &&
+          past.every(({ order }) => orders.includes(order)),
+      );
+      const left = [...own, ...followed.map(({ definition }) => definition)];
       for (const definition of left) {
         setDraft(definition, undefined, remember(entries.get(idOf(definition))!));
         rebase(definition);

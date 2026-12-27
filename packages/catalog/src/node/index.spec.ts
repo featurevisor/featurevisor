@@ -2642,7 +2642,11 @@ describe("catalog export", () => {
       testSubject: "checkout",
       caseCount: 1,
     });
-    expect(index.entities.variable[0]).toMatchObject({ variableType: "object", hasTests: true });
+    expect(index.entities.variable[0]).toMatchObject({
+      variableType: "object",
+      defaultValue: expect.arrayContaining(["1email ", "0support@example.com"]),
+      hasTests: true,
+    });
     expect(index.entities.test[0].testPassed).toBeUndefined();
     // Features and variables are counted once each, directly or through segments, and
     // bucketBy counts as a read.

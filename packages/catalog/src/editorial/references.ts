@@ -33,15 +33,17 @@ export function renameKey(value: unknown, from: string, to: string | undefined):
 /** The variable that a key of a mutation starts at, such as `methods` of `methods[0].label` */
 export const getRoot = (key: string) => key.split(/[.:[]/)[0];
 
-/** What a feature sets a variable in: its variations, its rules and its force entries */
-function mapVariables(value: Value, from: string, to: string | undefined): Value {
+/** What a feature sets its variables in: its variations, its rules and its force entries */
+export function mapSets(
+  value: Value,
+  set: (field: "variables" | "variableOverrides", sets: Value) => Value,
+): Value {
   const change = (entry: Value) => {
     let next = entry;
-    for (const field of ["variables", "variableOverrides"]) {
-      if (entry[field] === undefined) continue;
-      const renamed = renameKey(entry[field], from, to) as Value;
-      next = { ...next, [field]: Object.keys(renamed).length > 0 ? renamed : undefined };
-      if (next[field] === undefined) delete next[field];
+    for (const field of ["variables", "variableOverrides"] as const) {
+      if (!isObject(entry[field])) continue;
+      const changed = set(field, entry[field]);
+      next = Object.keys(changed).length > 0 ? { ...next, [field]: changed } : omit(next, field);
     }
     return next;
   };
@@ -54,6 +56,9 @@ function mapVariables(value: Value, from: string, to: string | undefined): Value
   }
   return mapEntries(mapEntries(next, "rules", change), "force", change);
 }
+
+const mapVariables = (value: Value, from: string, to: string | undefined) =>
+  mapSets(value, (_, sets) => renameKey(sets, from, to) as Value);
 
 /** What a feature gives a variation in, by its value */
 function mapVariation(value: Value, from: string, to: string | undefined): Value {

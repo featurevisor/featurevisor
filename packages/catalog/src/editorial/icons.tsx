@@ -5,6 +5,7 @@ import { ring } from "../components/iconSets/shapes";
 /** What only editing needs, on the grid of the Catalog's own icons and as heavy */
 const DRAWINGS = {
   grip: [6, 10].flatMap((x) => [4, 8, 12].map((y) => ring(x, y, 0.5))).join(""),
+  nest: "M4 3v7h2.5M11 7.5v5M8.5 10h5",
   more: [3.5, 8, 12.5].map((x) => ring(x, 8, 0.5)).join(""),
   pencil: "M10.5 3.5l2 2-7 7-2.75.75.75-2.75z",
   trash: "M3 4.5h10M6.25 4.5V3h3.5v1.5M4.25 4.5l.5 8.5h6.5l.5-8.5",

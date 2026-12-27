@@ -155,11 +155,44 @@ body:has(.save-bar) .project-error {
     transition-property: color, background-color, opacity;
   }
 
-  [data-part="property"]:hover:not(:has([data-part="property"]:hover)) > .with-part,
-  [data-part="item"]:hover:not(:has([data-part="item"]:hover)) > [data-actions] .with-part,
+  [data-part]:hover:not(:has([data-part]:hover)) > [data-own] .with-part,
+  [data-own]:focus-within .with-part,
   [data-deep]:hover:not(:has([data-deep]:hover)) > * > [data-adder] > .with-part,
   .with-part:is(:focus-visible, [aria-expanded="true"]) {
     opacity: 1;
+  }
+
+  /* and what is about one cell of a line, with that cell */
+  .with-cell {
+    opacity: 0;
+    transition-property: color, background-color, opacity;
+  }
+
+  :is([data-cell], [data-part="property"]):hover > .with-cell,
+  [data-part="property"]:hover > * > * > .with-cell,
+  .with-cell:focus-visible {
+    opacity: 1;
+  }
+}
+
+/* Where there is nothing to point with, a dash beside each of them would read as a value */
+@media (pointer: coarse) {
+  [data-cell]:not(:focus-within) > .in-hand {
+    display: none;
+  }
+}
+
+/* Lines of a table are taken from the margin of its box, or of the card it is in */
+.in-table {
+  left: -1rem;
+  z-index: 2;
+
+  [data-outer] & {
+    left: 0;
+  }
+
+  .card [data-outer] & {
+    left: -1rem;
   }
 }
 

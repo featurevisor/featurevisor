@@ -76,65 +76,6 @@ export function useEntityDetail() {
   return useOutletContext<{ detail: EntityDetail; setKey?: string }>();
 }
 
-function formatScalar(value: unknown) {
-  if (value === undefined || value === null || value === "") {
-    return <span className="text-muted">n/a</span>;
-  }
-
-  if (typeof value === "boolean") {
-    return value ? "Yes" : "No";
-  }
-
-  return String(value);
-}
-
-export function FormattedValue(props: { value: unknown }) {
-  const value = props.value;
-
-  if (value === undefined || value === null || value === "") {
-    return <span className="text-muted">n/a</span>;
-  }
-
-  if (Array.isArray(value)) {
-    if (value.length === 0) {
-      return <span className="text-muted">empty</span>;
-    }
-
-    return (
-      <div className="flex flex-wrap gap-2">
-        {value.map((item, index) => (
-          <span key={index} className="rounded bg-raised px-1.5 py-0.5 text-xs leading-5">
-            <FormattedValue value={item} />
-          </span>
-        ))}
-      </div>
-    );
-  }
-
-  if (typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>);
-
-    if (entries.length === 0) {
-      return <span className="text-muted">empty</span>;
-    }
-
-    return (
-      <dl className="space-y-1">
-        {entries.map(([key, item]) => (
-          <div key={key} className="grid gap-x-4 sm:grid-cols-3">
-            <dt className="font-mono text-xs leading-5 text-muted">{key}</dt>
-            <dd className="min-w-0 sm:col-span-2">
-              <FormattedValue value={item} />
-            </dd>
-          </div>
-        ))}
-      </dl>
-    );
-  }
-
-  return <span>{formatScalar(value)}</span>;
-}
-
 export function getEnvironmentMap(value: unknown): Array<[string | undefined, unknown]> {
   if (Array.isArray(value)) return [[undefined, value]];
   if (value && typeof value === "object") return Object.entries(value);

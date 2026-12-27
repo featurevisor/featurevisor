@@ -1,11 +1,13 @@
 import * as React from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
-import { CompactValue, fitsCell } from "./compactValue";
+import { CompactValue } from "./compactValue";
+import { fitsCell } from "./valuePieces";
 import { Badge, EntityKey, TypeLabel } from "./ui";
 import { ConditionTree } from "./trees";
-import { slugifyFragment, VariablePermalink, VariableValueView } from "./variables";
-import { MutationView } from "./mutations";
+import { isBrief, ValueView } from "./value";
+import { slugifyFragment, VariablePermalink } from "./variables";
+import { Missing, MutationView, useMissingKey } from "./mutations";
 import { Icon } from "./icons";
 import { Editable, useEditorial, type Path } from "../editable";
 
@@ -206,7 +208,7 @@ function VariationValue(props: { value: unknown }) {
     );
   }
 
-  return <VariableValueView value={props.value} />;
+  return <ValueView value={props.value} />;
 }
 
 export function VariableAssignment(props: {
@@ -216,6 +218,7 @@ export function VariableAssignment(props: {
   /** Where the variables are that it is one of */
   at: Path;
 }) {
+  const missing = useMissingKey()(props.name);
   return (
     <div id={props.id} className="group @container scroll-mt-6 py-0.5">
       <div className="grid gap-x-4 @lg:grid-cols-[minmax(7rem,14rem)_minmax(0,1fr)]">
@@ -230,8 +233,9 @@ export function VariableAssignment(props: {
         </div>
         <div className="min-w-0 text-xs leading-5">
           <Editable kind="value" at={[...props.at, props.name]} label={props.name}>
-            <VariableValueView value={props.value} />
+            <ValueView value={props.value} />
           </Editable>
+          {missing && <Missing>{missing}</Missing>}
         </div>
       </div>
     </div>
@@ -284,11 +288,14 @@ function VariableOverrideEntry(props: {
             <div className="caption mb-1">{usesMutation ? "Mutation" : "Value"}</div>
             {usesMutation ? (
               <Editable kind="mutation" at={[...props.at, "mutate"]}>
-                <MutationView value={props.override.mutate} />
+                <MutationView
+                  value={props.override.mutate}
+                  variable={String(props.at[props.at.length - 2])}
+                />
               </Editable>
             ) : (
               <Editable kind="value" at={[...props.at, "value"]} label="value">
-                <VariableValueView value={props.override.value} />
+                <ValueView value={props.override.value} />
               </Editable>
             )}
           </div>
@@ -522,6 +529,9 @@ function getDescription(variation: VariationRecord) {
   return typeof variation.description === "string" ? variation.description.trim() : "";
 }
 
+/** In view as the variations scroll by, over the marks that their changes have */
+const NAME_COLUMN = "first-column !z-[3]";
+
 /**
  * Every variable against every variation, so "what does treatment get?" is one glance. A value
  * links to its place in the variation below, and defaults are muted.
@@ -568,11 +578,11 @@ export function VariableValuesTable(props: {
     <section>
       <h2 className="section-title mb-3">{names.length > 0 ? "What each sets" : "About each"}</h2>
       {hasTable && (
-        <div className="card overflow-x-auto">
+        <div data-pinned={isBrief(compared) || undefined} className="card overflow-x-auto">
           <table className="w-full text-ui">
             <thead className="caption border-b border-border text-left">
               <tr>
-                <th className="px-3 py-2 font-normal first:pl-4">
+                <th className={`px-3 py-2 font-normal first:pl-4 ${NAME_COLUMN}`}>
                   {compared.length > 0 ? "Variable" : <span className="sr-only">About</span>}
                 </th>
                 {/* Wide enough for a colour or a word, past which the table scrolls */}
@@ -605,7 +615,9 @@ export function VariableValuesTable(props: {
             <tbody className="divide-y divide-border">
               {described && (
                 <tr>
-                  <td className="py-2 pl-4 pr-3 align-top text-muted">Description</td>
+                  <td className={`py-2 pl-4 pr-3 align-top text-muted ${NAME_COLUMN}`}>
+                    Description
+                  </td>
                   {compared.length > 0 && <td />}
                   {props.variations.map((variation, index) => (
                     <td key={index} className="px-3 py-2 align-top leading-5 text-muted last:pr-4">
@@ -625,7 +637,9 @@ export function VariableValuesTable(props: {
                 const schema = props.variablesSchema[name] as Record<string, unknown> | undefined;
                 return (
                   <tr key={name}>
-                    <td className="px-3 py-2 first:pl-4 last:pr-4 align-top font-mono text-xs leading-5 text-text">
+                    <td
+                      className={`px-3 py-2 first:pl-4 last:pr-4 align-top font-mono text-xs leading-5 text-text ${NAME_COLUMN}`}
+                    >
                       {name}
                     </td>
                     <td className="px-3 py-2 first:pl-4 last:pr-4 align-top text-muted">
@@ -702,7 +716,7 @@ export function VariableValuesTable(props: {
               {checked && (
                 <tr>
                   <td
-                    className="py-2.5 pl-4 pr-3 align-top leading-6 text-muted"
+                    className={`py-2.5 pl-4 pr-3 align-top leading-6 text-muted ${NAME_COLUMN}`}
                     data-tip="Their conditions check for this variation, so renaming or removing it changes them."
                   >
                     Checked by

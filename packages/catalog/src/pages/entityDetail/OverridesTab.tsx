@@ -11,7 +11,7 @@ import {
 } from "../../components/ui";
 import { ConditionTree, RootConditionsBox, SharedConditionView } from "../../components/trees";
 import { parseEntityConditions, type ConditionNode } from "../../components/conditionExpression";
-import { VariableValueView } from "../../components/variables";
+import { ValueView } from "../../components/value";
 import { MutationView } from "../../components/mutations";
 import {
   RulePermalink,
@@ -117,7 +117,7 @@ function AccumulationPreview(props: {
           <details className="mt-1">
             <summary className="cursor-pointer text-xs text-primary">Show value</summary>
             <div className="mt-2">
-              <VariableValueView value={props.defaultValue} />
+              <ValueView value={props.defaultValue} />
             </div>
           </details>
         </li>
@@ -142,7 +142,7 @@ function AccumulationPreview(props: {
                   {index === lastApplied ? "Resulting value" : "Value after this step"}
                 </summary>
                 <div className="mt-2">
-                  <VariableValueView value={step.value} />
+                  <ValueView value={step.value} />
                 </div>
               </details>
             )}
@@ -324,7 +324,8 @@ function VariableOverrideRows(props: {
   );
 }
 
-const COLUMNS = "@2xl:grid-cols-[minmax(7.5rem,1fr)_minmax(0,2fr)_minmax(0,2fr)]";
+/** What it gives has the most room, as it may be a table, and conditions are mostly a few words */
+const COLUMNS = "@2xl:grid-cols-[minmax(7.5rem,1fr)_minmax(0,2fr)_minmax(0,3fr)]";
 
 /** One override's name, whom it is for and what they get, each in its column where there is room */
 function VariableOverrideSection(props: {
@@ -399,7 +400,7 @@ function VariableOverrideSection(props: {
               </Editable>
             ) : (
               <Editable kind="value" at={[...at, "value"]} label="value">
-                <VariableValueView value={override.value} />
+                <ValueView value={override.value} />
               </Editable>
             )}
           </OverrideBlock>

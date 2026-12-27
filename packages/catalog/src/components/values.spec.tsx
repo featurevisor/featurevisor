@@ -5,7 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import type { EntityDetail } from "../types";
 import { ValuesOverview } from "../pages/entityDetail/values";
 import { isColor } from "./colorSwatch";
-import { CompactValue, fitsCell } from "./compactValue";
+import { CompactValue } from "./compactValue";
+import { fitsCell } from "./valuePieces";
 import { getKeySuggestions } from "../pages/EntityDetailPage";
 import { JsonText } from "./json";
 import { getLead, getPlainLine, isPlainText } from "./ui";
@@ -26,10 +27,11 @@ describe("a value on one line", () => {
     expect(show("Pay securely")).toBe("Pay securely");
     expect(show("true")).toBe("&quot;true&quot;");
     expect(show(true)).toBe("true");
-    expect(show("a, b")).toBe("&quot;a, b&quot;");
-    expect(show({ amount: 50, currency: "USD" })).toBe("{ amount: 50, currency: USD }");
-    expect(show(["nl", "de"])).toBe("[nl, de]");
-    expect(show({})).toBe("{}");
+    expect(show("a, b")).toBe("a, b");
+    expect(show(["a, b", "c"])).toBe("[ &quot;a, b&quot; , c ]");
+    expect(show({ amount: 50, currency: "USD" })).toBe("amount 50 , currency USD");
+    expect(show(["nl", "de"])).toBe("[ nl , de ]");
+    expect(show({})).toBe("empty");
     expect(show(null)).toBe("null");
     expect(fitsCell({ amount: 50 })).toBe(true);
     expect(fitsCell("x".repeat(60))).toBe(false);
@@ -134,7 +136,7 @@ describe("who gets which value of a variable", () => {
     );
     const words = text(html);
     expect(words.indexOf("staging")).toBeLessThan(words.indexOf("production"));
-    expect(words).toContain("changes limits");
+    expect(words).toContain("limits.max 5");
     // Everyone in staging gets the override, so only production has anyone left for the default
     expect(words.match(/Default/g)).toHaveLength(1);
     expect(words).toContain("Default Everyone else 10");

@@ -26,8 +26,7 @@ import {
   type InheritEnvironments,
 } from "../environmentInheritance";
 import type { Node } from "./schemaNodes";
-import { slugifyFragment, usesSchemaStructureTable } from "./variables";
-import type { SchemaLike } from "./variables";
+import { getStructure, SchemaTable, slugifyFragment, usesSchemaStructureTable } from "./variables";
 
 function joinPath(first: string, second: string) {
   return first && second ? `${first}.${second}` : first || second;
@@ -722,7 +721,31 @@ export function SchemaValue(props: { schema: Node; setKey?: string }) {
   );
 }
 
-/** A schema on its Overview: as choices, as one value, or as fields, whichever reads it best. */
+/** What a form or its checks go by, which has no column in a table */
+const OF_FORMS = [
+  "annotations",
+  "messages",
+  "mutations",
+  "issues",
+  "annotationsSchema",
+  "optionSchema",
+  "dependentRequired",
+];
+
+/** Whether anything in a schema says more of its values than what they look like */
+function saysMore(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(saysMore);
+  if (!isNode(value)) return false;
+  return Object.entries(value).some(([key, part]) => {
+    if (key === "properties") return isNode(part) && Object.values(part).some(saysMore);
+    return OF_FORMS.includes(key) || saysMore(part);
+  });
+}
+
+/**
+ * A schema on its Overview: as choices, as one value, as a table where it has parts, or as fields
+ * where forms go by it. Whichever reads it best.
+ */
 export function SchemaOverview(props: { schema: Node; setKey?: string; title?: string }) {
   const { schema, setKey } = props;
   if (isChoiceList(schema))
@@ -733,7 +756,9 @@ export function SchemaOverview(props: { schema: Node; setKey?: string; title?: s
     );
   return (
     <OverviewSection title={props.title ?? "Structure"}>
-      {usesSchemaStructureTable(schema as SchemaLike) ? (
+      {getStructure(schema) === "parts" && !saysMore(schema) ? (
+        <SchemaTable schema={schema} setKey={setKey} />
+      ) : usesSchemaStructureTable(schema) ? (
         <SchemaFields schema={schema} setKey={setKey} />
       ) : (
         <SchemaValue schema={schema} setKey={setKey} />

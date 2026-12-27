@@ -59,6 +59,29 @@ describe("createPatch", () => {
     expect(patch({ deprecated: true }, { archived: true })).toHaveLength(2);
   });
 
+  test("renames each place of a mutation where it is", () => {
+    const before = { "[key=invoice].enabled": true, "[key=invoice].fee": 0 };
+    const after = { "[key=bill].enabled": true, "[key=bill].fee": 0 };
+
+    expect(patch(before, after).map(({ op }) => op)).toEqual(["move", "move"]);
+    expect(Object.keys(applyPatch(before, createPatch(before, after)) as object)).toEqual(
+      Object.keys(after),
+    );
+  });
+
+  test("renames what has another value as well in the place it had", () => {
+    const before = { nl: { price: 3, days: 1 }, de: { price: 4, days: 2 } };
+    const after = { netherlands: { price: 5, days: 1 }, de: { price: 4, days: 2 } };
+
+    expect(patch(before, after)).toEqual([
+      { op: "move", from: "/nl", path: "/netherlands" },
+      { op: "replace", path: "/netherlands/price", value: 5 },
+    ]);
+    expect(Object.keys(applyPatch(before, createPatch(before, after)) as object)).toEqual(
+      Object.keys(after),
+    );
+  });
+
   test("moves a rule once, up or down", () => {
     const list = ["a", "b", "c", "d"].map((key) => rule(key));
     const [a, b, c, d] = list;

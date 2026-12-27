@@ -1,6 +1,7 @@
 import { expandConditions, visitConditionLocations } from "@featurevisor/expressions";
 import type { Conditions } from "@featurevisor/types";
 
+import { isPlain, needsQuotes, readJson } from "../components/valueShape";
 import { getInheritedFrom, type InheritEnvironments } from "../environmentInheritance";
 
 /** A definition as its file has it, which JSON can write */
@@ -37,6 +38,30 @@ export function equal(left: unknown, right: unknown, name?: string): boolean {
         equal(left[key], right[key], key),
     )
   );
+}
+
+/**
+ * The step of undo that a change of a value belongs to: one for all that is typed into the same
+ * place, and one of its own for everything else, such as an item that was added or a switch.
+ */
+export function stepOf(before: unknown, after: unknown): string | undefined {
+  const typed = typedAt(readJson(before) ?? before, readJson(after) ?? after);
+  return typed && `type ${typed.join("/")}`;
+}
+
+/** Where the one plain value stands that is another now, if that is all there is to a change */
+function typedAt(before: unknown, after: unknown): string[] | undefined {
+  if (isPlain(before) && isPlain(after)) return typeof after === "boolean" ? undefined : [];
+  if (Array.isArray(before) !== Array.isArray(after) || isPlain(before) || isPlain(after)) {
+    return undefined;
+  }
+  const [from, to] = [before, after] as [Value, Value];
+  const keys = Object.keys(to);
+  const isSame = Object.keys(from).length === keys.length && keys.every((key) => key in from);
+  const changed = keys.filter((key) => !equal(from[key], to[key]));
+  const inner =
+    isSame && changed.length === 1 ? typedAt(from[changed[0]], to[changed[0]]) : undefined;
+  return inner && [changed[0], ...inner];
 }
 
 export function getAt(value: unknown, path: Path): unknown {
@@ -181,3 +206,18 @@ export function getCounterpart(value: unknown, other: unknown, path: Path): unkn
   }
   return counterpart;
 }
+
+/** What text says, read as a person would: `12` is a number, and `"12"` is text that says so */
+export function readLoose(text: string): unknown {
+  if (!needsQuotes(text) && !/^\s*["[{]/.test(text)) return text;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+export const writeLoose = (value: unknown): string =>
+  typeof value === "string" && (value === "" || !needsQuotes(value))
+    ? value
+    : (JSON.stringify(value) ?? "");

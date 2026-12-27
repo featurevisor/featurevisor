@@ -12,6 +12,7 @@ import {
   getValueKind,
   listProperties,
   resolveSchema,
+  settleBranch,
   shapeOf,
   type Read,
 } from "./schemas";
@@ -160,6 +161,18 @@ describe("a schema of several kinds of value", () => {
   test("starts as the first", () => {
     expect(getFirstValue(idOrLink, read)).toBe("");
     expect(getFirstValue(payment, read)).toEqual({ method: "card", token: "" });
+  });
+
+  test("leaves behind what only another of them has, and has what it asks for", () => {
+    const settle = (before: object, after: object) => settleBranch(payment, before, after, read);
+    const card = { reference: "a", method: "card", token: "x", note: "kept" };
+    expect(settle(card, { ...card, method: "bank" })).toEqual({
+      reference: "a",
+      method: "bank",
+      note: "kept",
+      iban: "",
+    });
+    expect(settle(card, { ...card, token: "y" })).toEqual({ ...card, token: "y" });
   });
 
   test("is only a choice where each takes one value", () => {

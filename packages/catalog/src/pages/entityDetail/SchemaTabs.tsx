@@ -11,8 +11,8 @@ import {
 import { isNode, mutateEntries, walkSchemaNodes } from "../../components/schemaNodes";
 import type { Node } from "../../components/schemaNodes";
 import { AsItIs, Editable, type Path } from "../../editable";
-import { MutationEntry } from "../../components/mutations";
-import { VariableValueView } from "../../components/variables";
+import { MutationView } from "../../components/mutations";
+import { ValueView } from "../../components/value";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import { getEntityRoute } from "../../entityTypes";
 import { getEmbeddedByEnvironment } from "../../environmentInheritance";
@@ -175,16 +175,10 @@ export function countSchemaIssues(schema: unknown, embedded?: Record<string, unk
 }
 
 function Changes(props: { mutate: unknown }) {
-  const changes = mutateEntries(props.mutate);
-  if (changes.length === 0) return <p className="text-muted">Changes nothing.</p>;
-  return (
-    <ul className="space-y-1.5">
-      {changes.map(([path, value], index) => (
-        <li key={index}>
-          <MutationEntry path={path} value={value} />
-        </li>
-      ))}
-    </ul>
+  return mutateEntries(props.mutate).length === 0 ? (
+    <p className="text-muted">Changes nothing.</p>
+  ) : (
+    <MutationView value={props.mutate} isUnordered />
   );
 }
 
@@ -422,7 +416,7 @@ function IssueCard(props: EntryProps) {
           {isNode(record.params) && (
             <Labelled label="With">
               <Editable kind="value" at={[...at, "params"]} label="values of its message">
-                <VariableValueView value={record.params} />
+                <ValueView value={record.params} />
               </Editable>
             </Labelled>
           )}

@@ -16,35 +16,62 @@ import { isObject, omit } from "./values";
 export interface Rule {
   key: string;
   label: string;
+  /** What stands before and after it in a sentence, as its page has it */
+  words?: [before: string, after?: string];
+  /** The only values it takes, in words */
+  options?: Array<{ value: string; label: string; detail?: string }>;
   /** What it starts as */
   initial: unknown;
   /** Only offered in a schema of the project, where forms go by it */
   ofForms?: boolean;
 }
 
-const CHOICES: Rule = { key: "enum", label: "Choices", initial: [] };
+export const FORMATS = [
+  { value: "date", label: "a date", detail: "such as 2027-01-31" },
+  { value: "date-time", label: "a timestamp", detail: "a moment, with its time zone" },
+  { value: "semver", label: "a version", detail: "such as 2.1.0" },
+];
+const BLANKS = [
+  { value: "absent", label: "missing", detail: "as if nothing was entered" },
+  { value: "value", label: "entered", detail: "as text with nothing in it" },
+];
+
+const CHOICES: Rule = { key: "enum", label: "Choices", words: [""], initial: [] };
 const RULES: Record<string, Rule[]> = {
   string: [
     CHOICES,
-    { key: "pattern", label: "Pattern", initial: "" },
-    { key: "minLength", label: "Shortest", initial: 1 },
-    { key: "maxLength", label: "Longest", initial: 100 },
-    { key: "format", label: "Format", initial: "date-time" },
-    { key: "trim", label: "Trimmed", initial: true, ofForms: true },
-    { key: "blank", label: "When blank", initial: "value", ofForms: true },
+    { key: "pattern", label: "Pattern", words: ["matches"], initial: "" },
+    { key: "minLength", label: "Shortest", words: ["at least", "characters"], initial: 1 },
+    { key: "maxLength", label: "Longest", words: ["up to", "characters"], initial: 100 },
+    { key: "format", label: "Format", words: [""], initial: "date-time", options: FORMATS },
+    {
+      key: "trim",
+      label: "Trimmed",
+      words: ["white space around it ignored"],
+      initial: true,
+      ofForms: true,
+    },
+    {
+      key: "blank",
+      label: "When blank",
+      words: ["empty counts as"],
+      initial: "value",
+      options: BLANKS,
+      ofForms: true,
+    },
   ],
   number: [
     CHOICES,
-    { key: "minimum", label: "At least", initial: 0 },
-    { key: "maximum", label: "At most", initial: 100 },
-    { key: "exclusiveMinimum", label: "More than", initial: 0 },
-    { key: "exclusiveMaximum", label: "Less than", initial: 100 },
-    { key: "multipleOf", label: "In steps of", initial: 1 },
+    { key: "minimum", label: "At least", words: ["at least"], initial: 0 },
+    { key: "maximum", label: "At most", words: ["at most"], initial: 100 },
+    { key: "exclusiveMinimum", label: "More than", words: ["above"], initial: 0 },
+    { key: "exclusiveMaximum", label: "Less than", words: ["below"], initial: 100 },
+    { key: "multipleOf", label: "In steps of", words: ["a multiple of"], initial: 1 },
   ],
   array: [
-    { key: "minItems", label: "At least", initial: 1 },
-    { key: "maxItems", label: "At most", initial: 10 },
-    { key: "uniqueItems", label: "No item twice", initial: true },
+    { key: "minItems", label: "Fewest items", words: ["at least", "items"], initial: 1 },
+    { key: "maxItems", label: "Most items", words: ["up to", "items"], initial: 10 },
+    { key: "uniqueItems", label: "No item twice", words: ["no item twice"], initial: true },
   ],
   boolean: [{ key: "const", label: "Always", initial: true, ofForms: true }],
   object: [
@@ -53,7 +80,13 @@ const RULES: Record<string, Rule[]> = {
   ],
 };
 const OF_ANY: Rule[] = [
-  { key: "excluded", label: "Left out", initial: true, ofForms: true },
+  {
+    key: "excluded",
+    label: "Left out",
+    words: ["left out until a mutation includes it"],
+    initial: true,
+    ofForms: true,
+  },
   { key: "annotations", label: "Annotations", initial: { title: "" }, ofForms: true },
   { key: "messages", label: "Messages", initial: {}, ofForms: true },
 ];
@@ -71,6 +104,22 @@ export const VOCABULARIES: Rule[] = [
   },
   { key: "optionSchema", label: "Choices follow", initial: { type: "object", properties: {} } },
 ];
+
+/** Two that are told as one where a value has both, such as `0 to 100` */
+const RANGES = [
+  ["minLength", "maxLength"],
+  ["minimum", "maximum"],
+  ["minItems", "maxItems"],
+];
+
+/** What stands before and after a rule that a schema has */
+export function getWords({ key, label, words }: Rule, schema: Schema): [string, string?] {
+  const range = RANGES.find((keys) => keys.includes(key));
+  const isRange = range?.every((each) => typeof schema[each] === "number");
+  if (isRange && key === range![0]) return [""];
+  if (isRange) return ["to", words?.[1]];
+  return words ?? [label[0].toLowerCase() + label.slice(1)];
+}
 
 /** Every rule there is for values of a schema's type, those it has and those it could */
 export function listRules(schema: Schema): { has: Rule[]; could: Rule[] } {
@@ -95,12 +144,6 @@ const list = (items: Schema, suggestions?: string[]): Schema => ({
   items,
   ...(suggestions ? { suggestions } : {}),
 });
-
-export const FORMATS = [
-  { value: "date", detail: "a day, such as 2027-01-31" },
-  { value: "date-time", detail: "a moment, with its time zone" },
-  { value: "semver", detail: "a version, such as 2.1.0" },
-];
 
 const propertiesOf = (schema: Schema | undefined) =>
   (isObject(schema?.properties) ? schema.properties : {}) as Record<string, Schema>;
@@ -134,7 +177,7 @@ export function getRuleSchema(
     case "format":
       return { type: "string", enum: FORMATS.map(({ value }) => value) };
     case "pattern":
-      return STRING;
+      return { ...STRING, placeholder: "^[a-z]+$" };
     case "const":
       return scalar;
     case "enum":

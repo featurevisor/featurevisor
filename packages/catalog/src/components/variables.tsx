@@ -1,12 +1,18 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { JsonText } from "./json";
-import { ColorSwatch } from "./colorSwatch";
 
 import { Badge, EntityKey } from "./ui";
 import { Icon } from "./icons";
 import { Editable, useEditorial } from "../editable";
 import { isNode, type Node } from "./schemaNodes";
+import {
+  getCellClass,
+  getStep,
+  TABLE_HEAD_CLASS,
+  TABLE_ROW_CLASS,
+  TableFrame,
+  ValueView,
+} from "./value";
 import {
   AllowedValues,
   isChoiceList,
@@ -31,34 +37,40 @@ export function usesSchemaStructureTable(schema: SchemaLike) {
   return type === "object" || type === "array";
 }
 
-/** One line of a structure: a property, or one of the forms a value can take, by its path */
+/** One line of a structure: a property, or one of the forms a value can take */
 interface SchemaRow {
-  path: string;
+  /** What a definition calls it, or in words what it is where that has no name */
+  name: string;
+  isNamed: boolean;
+  /** How many others it is a part of */
+  depth: number;
   node: Node;
   required: boolean;
 }
 
 /** Everything inside a value: its properties, any others it takes, its forms, and its items' own */
-function listParts(node: Node, path = ""): SchemaRow[] {
+function listParts(node: Node, depth = 0): SchemaRow[] {
   const details = nullableOf(node) || node;
   if (typeof details.schema === "string" || isChoiceList(details)) return [];
-  const list = (part: unknown, at: string, required = false): SchemaRow[] =>
-    isNode(part) ? [{ path: at, node: part, required }, ...listParts(part, at)] : [];
+  const list = (part: unknown, name: string, isNamed = false, required = false): SchemaRow[] =>
+    isNode(part)
+      ? [{ name, isNamed, depth, node: part, required }, ...listParts(part, depth + 1)]
+      : [];
   if (Array.isArray(details.oneOf)) {
     // Forms that are one value each are told in words, as the choices of a value are
     if (!details.oneOf.some((form) => isNode(form) && listParts(form).length > 0)) return [];
-    return details.oneOf.flatMap((form, index) =>
-      list(form, path ? `${path} (${index + 1})` : `form ${index + 1}`),
-    );
+    return details.oneOf.flatMap((form, index) => list(form, `form ${index + 1}`));
   }
-  if (isNode(details.items)) return listParts(details.items, `${path}[]`);
-  const at = (key: string) => (path ? `${path}.${key}` : key);
+  if (isNode(details.items)) {
+    // A list's own line has the type of its items, so only one without a line needs another
+    const parts = listParts(details.items, depth);
+    return depth === 0 && parts.length > 0 ? list(details.items, "each item") : parts;
+  }
   const required = Array.isArray(details.required) ? details.required : [];
+  const properties = Object.entries(isNode(details.properties) ? details.properties : {});
   return [
-    ...Object.entries(isNode(details.properties) ? details.properties : {}).flatMap(
-      ([key, property]) => list(property, at(key), required.includes(key)),
-    ),
-    ...list(details.additionalProperties, at("*")),
+    ...properties.flatMap(([key, property]) => list(property, key, true, required.includes(key))),
+    ...list(details.additionalProperties, properties.length > 0 ? "any other name" : "any name"),
   ];
 }
 
@@ -87,7 +99,65 @@ export function VariablePermalink(props: { targetId: string; label?: string }) {
   );
 }
 
-const CELL_CLASS = "px-3 py-2 first:pl-4 last:pr-4 [.card_&]:first:pl-0 [.card_&]:last:pr-0";
+/**
+ * What its columns take: no more than they need, and the last one all that is left. The editor has
+ * the same ones, so that whatever is pressed is changed where it stands.
+ */
+const getStructureTemplate = (hasRequired: boolean, hasDescriptions: boolean) =>
+  [
+    "fit-content(55%)",
+    "fit-content(14rem)",
+    ...(hasRequired ? ["max-content"] : []),
+    ...(hasDescriptions ? ["fit-content(45%)"] : []),
+    "minmax(0, 1fr)",
+  ].join(" ");
+
+/** The frame that a structure is read and changed in, with a name for every column it has */
+export function StructureFrame(props: {
+  hasRequired: boolean;
+  hasRules: boolean;
+  hasDescriptions: boolean;
+  children: React.ReactNode;
+}) {
+  const { hasRequired, hasRules, hasDescriptions } = props;
+  const cell = getCellClass(false);
+  return (
+    <TableFrame
+      isOuter
+      label="Structure"
+      template={getStructureTemplate(hasRequired, hasDescriptions)}
+      // Where that is more than there is room for, it scrolls rather than break words in two
+      className={`w-full ${hasDescriptions ? "min-w-[42rem]" : hasRules ? "min-w-[30rem]" : ""}`}
+    >
+      <div role="row" className={`${TABLE_HEAD_CLASS} caption !font-sans !leading-6`}>
+        <span role="columnheader" className={cell}>
+          Name
+        </span>
+        <span role="columnheader" className={cell}>
+          Type
+        </span>
+        {hasRequired && (
+          <span role="columnheader" className={cell}>
+            <span className="sr-only">Required</span>
+          </span>
+        )}
+        {/* With nothing in it, it only takes the room that is left */}
+        <span
+          role={hasRules ? "columnheader" : undefined}
+          className={`${cell} ${hasRules && hasDescriptions ? "min-w-28" : ""}`}
+        >
+          {hasRules && "Allowed"}
+        </span>
+        {hasDescriptions && (
+          <span role="columnheader" className="min-w-0">
+            Description
+          </span>
+        )}
+      </div>
+      {props.children}
+    </TableFrame>
+  );
+}
 
 /** The parts of a value, one line each, in the words a schema's own page has for them */
 export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
@@ -96,102 +166,69 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
 
   const { rules } = readNode(props.schema);
   // A column that would be empty in every row leaves its width to the others
+  const hasRequired = rows.some((row) => row.required);
   const hasRules = rows.some((row) => row.rules.length > 0 || row.choices || row.forms);
-  const hasDescription = rows.some((row) => row.description);
+  const hasDescriptions = rows.some((row) => row.description);
+  const cell = getCellClass(false);
 
   return (
-    <div className="well overflow-x-auto">
+    <div className={STRUCTURE_CLASS}>
       {rules.length > 0 && (
-        <div className="border-b border-border px-4 py-2.5 [.card_&]:px-0">
+        <div className="pb-2.5">
           <RuleList rules={rules} />
         </div>
       )}
-      <table className="w-full table-fixed text-ui leading-5">
-        <colgroup>
-          <col className="w-[28%]" />
-          <col className="w-[14%]" />
-          {hasRules && <col className="w-[30%]" />}
-          {hasDescription && <col className="w-[28%]" />}
-        </colgroup>
-        <thead className="align-baseline">
-          <tr className="caption border-b border-border text-left [.card_&]:[&>th]:pt-1">
-            <th className={CELL_CLASS}>Path</th>
-            <th className={CELL_CLASS}>Type</th>
-            {hasRules && <th className={CELL_CLASS}>Allowed</th>}
-            {hasDescription && <th className={CELL_CLASS}>Description</th>}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border align-baseline">
-          {rows.map((row, index) => (
-            <tr key={`${row.path}-${index}`}>
-              <td className={`${CELL_CLASS} [overflow-wrap:anywhere]`}>
-                <span className="font-mono text-xs text-text">{row.path}</span>
-                {row.required && <span className="ml-2 text-xs text-faint">required</span>}
-              </td>
-              <td className={`${CELL_CLASS} [overflow-wrap:anywhere]`}>
-                <TypeLabel node={row.node} setKey={props.setKey} />
-              </td>
-              {hasRules && (
-                <td className={CELL_CLASS}>
-                  <AllowedValues node={row.node} setKey={props.setKey} />
-                </td>
-              )}
-              {hasDescription && (
-                <td className={`${CELL_CLASS} text-muted [overflow-wrap:anywhere]`}>
-                  {row.description}
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <StructureFrame
+        hasRequired={hasRequired}
+        hasRules={hasRules}
+        hasDescriptions={hasDescriptions}
+      >
+        {rows.map((row, index) => (
+          <div key={index} role="row" className={TABLE_ROW_CLASS}>
+            <span role="cell" className={cell} style={getStep(row.depth)}>
+              <PartLabel name={row.name} isNamed={row.isNamed} />
+            </span>
+            <span role="cell" className={cell}>
+              <TypeLabel node={row.node} setKey={props.setKey} />
+            </span>
+            {hasRequired && (
+              <span role="cell" className={`${cell} text-faint`}>
+                {row.required && "required"}
+              </span>
+            )}
+            <span role="cell" className={cell}>
+              <AllowedValues node={row.node} setKey={props.setKey} />
+            </span>
+            {hasDescriptions && (
+              <span
+                role="cell"
+                className="min-w-0 pr-7 text-ui text-muted [overflow-wrap:anywhere]"
+              >
+                {row.description}
+              </span>
+            )}
+          </div>
+        ))}
+      </StructureFrame>
     </div>
   );
 }
 
-function DefaultValueCodeBlock(props: { children: React.ReactNode }) {
-  return (
-    <pre className="well px-4 py-3 overflow-x-auto font-mono text-xs leading-5 text-text [overflow-wrap:anywhere] whitespace-pre-wrap">
-      <code>{props.children}</code>
-    </pre>
-  );
-}
+/** The box that a structure is in */
+export const STRUCTURE_CLASS = "well min-w-0 px-4 py-3";
 
-export function VariableValueView(props: { value: unknown }) {
-  const value = props.value;
-
-  if (value === undefined || value === null) {
-    return <span className="text-muted">none</span>;
-  }
-
-  if (value === "") {
-    return (
-      <span className="inline-flex items-center gap-2">
-        <code className="font-mono text-xs text-text">""</code>
-        <span className="text-xs text-muted">empty string</span>
-      </span>
-    );
-  }
-
-  if (typeof value === "string") {
-    return (
-      <DefaultValueCodeBlock>
-        <ColorSwatch value={value} />
-        {value}
-      </DefaultValueCodeBlock>
-    );
-  }
-
-  if (typeof value === "object") {
-    return (
-      <DefaultValueCodeBlock>
-        <JsonText value={value} />
-      </DefaultValueCodeBlock>
-    );
-  }
-
-  return <code className="font-mono text-xs leading-5 text-text">{String(value)}</code>;
-}
+/** What a part is called, in the letters of a definition only where it has the name from there */
+export const PartLabel = (props: { name: string; isNamed: boolean }) => (
+  <span
+    className={
+      props.isNamed
+        ? "font-mono text-text [overflow-wrap:anywhere]"
+        : "font-sans text-ui text-muted"
+    }
+  >
+    {props.name}
+  </span>
+);
 
 /** One thing about a variable: what it is on the left, and beside it what it says */
 function VariableFact(props: { label: string; title?: string; children: React.ReactNode }) {
@@ -275,7 +312,7 @@ function VariableDefinition(props: {
                 at={[...at, "defaultValue"]}
                 label={`default of ${props.name}`}
               >
-                <VariableValueView value={defaultValue} />
+                <ValueView value={defaultValue} />
               </Editable>
             </VariableFact>
           )}
@@ -290,7 +327,7 @@ function VariableDefinition(props: {
                   at={[...at, "disabledValue"]}
                   label={`disabled value of ${props.name}`}
                 >
-                  <VariableValueView value={schema.disabledValue} />
+                  <ValueView value={schema.disabledValue} />
                 </Editable>
               )}
             </VariableFact>

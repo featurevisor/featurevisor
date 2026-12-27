@@ -72,7 +72,8 @@ import {
   type Field,
 } from "./state";
 import { equal, expandTree, isObject, omit, type Path, type Value } from "./values";
-import { PlainList, ValueInput } from "./valueInputs";
+import { ValueInput } from "./valueEditor";
+import { PlainList } from "./valueInputs";
 import { openCreate } from "./wanted";
 
 /** What every part of an editor needs to know of the project */

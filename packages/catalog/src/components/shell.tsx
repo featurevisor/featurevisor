@@ -20,9 +20,11 @@ import { ScrollRestoration } from "./scrollRestoration";
 import { Icon, KindIcon, type IconName, type Kind } from "./icons";
 import { MENU_ITEM_CLASS, Popover, SelectMenu, useMenu } from "./menu";
 import { usePresence } from "./presence";
+import { keepTabWithin } from "./tabOrder";
 import { TooltipLayer } from "./tooltip";
 import { getThemePreference, setThemePreference, type ThemePreference } from "../theme";
 import { useCatalogIndex } from "../useCatalogIndex";
+import { useKeptPlace } from "../keptPlace";
 import { recallListSearch } from "../listMemory";
 import { RecentlyViewed } from "./recent";
 import { formatDate, formatFullTimestamp, formatTime, formatTimeWithSeconds } from "../dates";
@@ -492,20 +494,8 @@ function SidebarDrawer(props: { setKey?: string; open: boolean; onClose: () => v
   if (!present) return null;
 
   function onKeyDown(event: React.KeyboardEvent) {
-    if (event.key === "Escape") {
-      onClose();
-      return;
-    }
-    if (event.key !== "Tab") return;
-    // Tab stays inside, as the page behind is covered
-    const items = [
-      ...(panelRef.current?.querySelectorAll<HTMLElement>("a[href], button, select") || []),
-    ];
-    const edge = event.shiftKey ? items[0] : items[items.length - 1];
-    if (document.activeElement === edge || (event.shiftKey && event.target === panelRef.current)) {
-      event.preventDefault();
-      (event.shiftKey ? items[items.length - 1] : items[0])?.focus();
-    }
+    if (event.key === "Escape") onClose();
+    else keepTabWithin(event, panelRef.current);
   }
 
   return (
@@ -786,6 +776,7 @@ export function AppShell(props: { children: React.ReactNode }) {
 
   // Choosing a page in the drawer shows it
   React.useEffect(() => setDrawerOpen(false), [location.pathname]);
+  useKeptPlace();
 
   function toggleSidebar() {
     setCollapsed(!collapsed);

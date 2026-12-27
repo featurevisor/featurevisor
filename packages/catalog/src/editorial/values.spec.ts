@@ -1,4 +1,40 @@
-import { changeAt, equal, expand, getAt, getCounterpart, withOwnEntry, type Value } from "./values";
+import {
+  changeAt,
+  equal,
+  expand,
+  getAt,
+  getCounterpart,
+  stepOf,
+  readLoose,
+  withOwnEntry,
+  writeLoose,
+  type Value,
+} from "./values";
+
+describe("stepOf", () => {
+  const list = [
+    { key: "card", fee: 0 },
+    { key: "cash", fee: 1 },
+  ];
+  const type = (change: object) => [list[0], { ...list[1], ...change }];
+
+  test("is one for all that is typed in one place", () => {
+    expect(stepOf(list, type({ fee: 12 }))).toBe(stepOf(type({ fee: 12 }), type({ fee: 125 })));
+    expect(stepOf("a", "ab")).toBe(stepOf("ab", "abc"));
+    expect(stepOf(JSON.stringify(list), JSON.stringify(type({ fee: 2 })))).toBe(
+      stepOf(list, type({ fee: 2 })),
+    );
+  });
+
+  test("is another in another place, and none for what is not typed", () => {
+    expect(stepOf(list, type({ fee: 2 }))).not.toBe(stepOf(list, type({ key: "a" })));
+    expect(stepOf(list, list.slice(1))).toBeUndefined();
+    expect(stepOf(list, [...list].reverse())).toBeUndefined();
+    expect(stepOf(list, type({ note: "new" }))).toBeUndefined();
+    expect(stepOf({ isOn: true }, { isOn: false })).toBeUndefined();
+    expect(stepOf("5", ["5"])).toBeUndefined();
+  });
+});
 
 describe("changeAt", () => {
   test("copies the way there and leaves everything else as it is", () => {
@@ -128,5 +164,24 @@ describe("getCounterpart", () => {
         ["assertions", 1, "description"],
       ),
     ).toBe("Two");
+  });
+});
+
+describe("a value typed as it reads", () => {
+  test("is what it looks like", () => {
+    expect(readLoose("12")).toBe(12);
+    expect(readLoose("true")).toBe(true);
+    expect(readLoose("null")).toBe(null);
+    expect(readLoose('"12"')).toBe("12");
+    expect(readLoose('{ "a": 1 }')).toEqual({ a: 1 });
+    expect(readLoose("12px")).toBe("12px");
+    expect(readLoose("")).toBe("");
+    // Not all there yet
+    expect(readLoose('{ "a"')).toBe('{ "a"');
+  });
+
+  test("reads back as the same", () => {
+    for (const value of ["", "text", "12", " a ", "true", 12, -1.5, true, null, { a: [1] }, ["a"]])
+      expect(readLoose(writeLoose(value))).toEqual(value);
   });
 });

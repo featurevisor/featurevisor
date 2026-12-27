@@ -148,8 +148,12 @@ export function SchemaRefLink(props: { name: string; setKey?: string }) {
 /** A node's type in a word, such as "string", "string[]" or "string or integer" */
 export function getTypeName(node: Node): string | undefined {
   if (node.type === "array" && isNode(node.items)) {
-    const { schema, type } = node.items;
-    return `${typeof schema === "string" ? schema : typeof type === "string" ? type : "any"}[]`;
+    const { schema, oneOf } = node.items;
+    // Of several kinds of the same type, that is what they are
+    const forms = Array.isArray(oneOf) && !isChoiceList(node.items) ? oneOf : [node.items];
+    const names = forms.map((form) => (isNode(form) && getTypeName(form)) || "any");
+    const name = typeof schema === "string" ? schema : [...new Set(names)].join(" or ");
+    return name.includes(" ") ? `(${name})[]` : `${name}[]`;
   }
   if (typeof node.type === "string") return node.type;
   if (isChoiceList(node)) return "choice";
