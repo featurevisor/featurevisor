@@ -101,15 +101,16 @@ Prefer `@key` to indexes: it cannot point at the wrong rule. `add` or `move` to 
 | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `conflict`                                                       | The definition changed since you read it. Read it again, check with the user if the change matters, and retry with the new hash. Never drop `ifMatch` to get past it |
 | `not_found`, `already_exists`                                    | Check the key. Messages suggest a close one. Keys that differ only in capitals count as one, since macOS and Windows keep them in one file                           |
+| `linked_file`                                                    | A definition's file is a link to another's. Change the one it leads to, or replace the link with a file first                                                        |
 | `patch_failed`                                                   | The path is wrong. The message suggests a close key, or lists those that are there                                                                                   |
 | `patch_test_failed`                                              | The patch's own `test` did not hold, so the definition is not as you expected. `details.actual` is what is there                                                     |
 | `invalid_key`, `invalid_value`, `invalid_request`, `invalid_set` | Fix the request as the message says                                                                                                                                  |
-| `dangling_reference`                                             | The request deletes what this definition still names. Change or delete it in the same request, a spec about it included                                              |
+| `dangling_reference`                                             | The request deletes or renames what this definition still names. Change or delete it in the same request, a spec about it included                                   |
 | a lint code                                                      | The change would leave the project invalid. Fix it in the same request, and send it again, since some checks only run once the others pass                           |
 | `tests_failed`                                                   | Specs fail with the change. Read `failures` in that instruction's result, then correct the change, or the specs when the behaviour is meant to change                |
 | `busy`                                                           | Another request has been writing for ten seconds. Retry later                                                                                                        |
 | `read_failed`                                                    | The definition's file cannot be parsed or opened. Show the user the message. One that can be opened takes the whole definition again with `replace`                  |
-| `build_failed`, `test_failed`                                    | The project is too broken to build or test. Run `lint` to see why                                                                                                    |
+| `build_failed`, `test_failed`                                    | The project was too broken to build or test before the request. Run `lint` to see why                                                                                |
 | `not_supported`                                                  | The project keeps its definitions somewhere other than files, so they have no `source`. Use `value`                                                                  |
 | `write_failed`, `internal_error`                                 | Not the request's fault. Tell the user the message. If `written` is true, some files changed, so check them with Git                                                 |
 
@@ -118,11 +119,10 @@ Warnings to relay to the user:
 - `rename_rebuckets`: users are bucketed by feature key, so a renamed feature allocates users afresh.
 - `pattern_reference`: a Target selects by a pattern that matched the old key.
 - `matrix_reference`: a test matrix still mentions the old key.
-- `query_reference`: a saved query names the old key, and FQL would read the new one as something else there, such as a property of its rows.
 - `existing_errors`: the project had lint errors this request did not cause.
 - `read_failed`: a definition whose file cannot be parsed or opened was passed over, so its own references are missing from the answer, and a rename or deletion may have left a name in it. The `hint` says which.
 - `unknown_path`: no definition that `list` looked at has a path in `where`, and one almost like it is there. Correct the path before trusting the answer.
-- `dangling_reference`: something lint allows, such as a Target, still names a deleted definition. Remove the name in the same request.
+- `dangling_reference`: something lint allows, such as a Target, still names a deleted definition, or a saved query names a renamed one where FQL could not read the new key, or where it may mean a definition of another kind. Change it in the same request.
 - `file_rewritten`: a file was written whole, so check its comments in the diff.
 
 ## From Node

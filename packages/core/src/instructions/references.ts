@@ -20,7 +20,7 @@ import {
 } from "../schemaNodes";
 import { schemaOperations } from "../schemaReads";
 import { matchesFeaturePatterns } from "../targeting";
-import { clone, isObject } from "./values";
+import { clone, isObject, own } from "./values";
 
 /**
  * Where a definition refers to others, as authored, and how to rewrite those places when one of
@@ -39,6 +39,8 @@ export interface Reference {
    * inside a condition expression or a query.
    */
   form: "value" | "prefix" | "property" | "expression" | "query";
+  /** Whether it may name something of another kind instead, as the key of a query's row does */
+  either?: true;
 }
 
 /** How a project's expressions and queries are read */
@@ -327,6 +329,7 @@ export function referencesIn(
       key: reference.key,
       path: ["query"],
       form: "query",
+      ...(reference.either && { either: true }),
     }));
   }
   const found: Reference[] = [];
@@ -504,6 +507,21 @@ export function renameReferences(
     )
     .forEach((reference) => rewrite(result, reference, to));
   return result;
+}
+
+/** Where the new key of a renamed definition already stands beside the old one, as in a context */
+export function takenPlace(
+  type: EntityType,
+  value: unknown,
+  { type: renamed, from, to }: { type: EntityType; from: string; to: string },
+  options: ReferenceOptions,
+): Path | undefined {
+  return referencesIn(type, value, options)
+    .filter(
+      ({ form, ...each }) => form === "property" && each.type === renamed && each.key === from,
+    )
+    .map(({ path }) => path.slice(0, -1))
+    .find((path) => own(at(value, path) as object, to));
 }
 
 /** Target patterns such as `checkout.*` that matched a key, which a rename cannot rewrite */

@@ -97,7 +97,10 @@ describe("fqlReferences", () => {
       "target web",
     ]);
     // a key of one of several kinds could be any of them
-    expect(named("FROM features, variables\nWHERE key = 'checkout'")).toEqual([]);
+    expect(named("FROM features, variables\nWHERE key = 'checkout'")).toEqual([
+      "feature checkout",
+      "variable checkout",
+    ]);
   });
 
   it("names nothing in a query that does not parse", () => {

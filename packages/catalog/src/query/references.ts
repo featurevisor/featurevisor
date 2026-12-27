@@ -7,6 +7,8 @@ export interface FqlReference {
   key: string;
   start: number;
   end: number;
+  /** Whether it is the key of a row of several kinds, so one of each is named, whichever there is */
+  either?: true;
 }
 
 /** Properties of a row that hold keys, with what those are keys of. `key` is the row's own. */
@@ -106,20 +108,19 @@ export function fqlReferences(source: string, project: FqlProject): FqlReference
         addAttribute(token);
         return;
       }
-      const type =
-        token.text === "key"
-          ? subjects.length === 1
-            ? subjects[0]
-            : undefined
-          : KEY_PROPERTIES[token.text];
-      if (!type || !WHOLE.includes(next?.text)) return;
+      // the key of a row may be of any kind there is a row for
+      const types = token.text === "key" ? subjects : [KEY_PROPERTIES[token.text]].filter(Boolean);
+      if (!types.length || !WHOLE.includes(next?.text)) return;
       const values = tokens.slice(index + 2);
       const end =
         values[0]?.text === "[" ? values.findIndex((value) => value.text === "]") : undefined;
       for (const value of values.slice(0, end ?? 1)) {
         if (value.type !== "string") continue;
-        if (type === "attribute") addAttribute(value);
-        else add(type, value);
+        for (const type of types) {
+          if (type === "attribute") addAttribute(value);
+          else add(type, value);
+          if (types.length > 1) references[references.length - 1].either = true;
+        }
       }
       return;
     }

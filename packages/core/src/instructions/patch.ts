@@ -1,7 +1,14 @@
 import type { PatchOperation } from "@featurevisor/types";
 
 import { messageOf } from "./errors";
-import { PointerError, formatPointer, getPointer, parsePointer, resolveIndex } from "./pointer";
+import {
+  PointerError,
+  byIndex,
+  formatPointer,
+  getPointer,
+  parsePointer,
+  resolveIndex,
+} from "./pointer";
 import { brief, clone, describeValue, isObject, jsonEqual, own } from "./values";
 
 /**
@@ -89,13 +96,15 @@ export function applyPatch(value: unknown, operations: PatchOperation[]): unknow
           root = edit(root, operation.path, "remove").root;
           break;
         case "move": {
-          if (operation.from === operation.path) break;
-          if (operation.path.startsWith(`${operation.from}/`)) {
+          const [from, to] = [operation.from, operation.path].map((at) => byIndex(root, at));
+          if (to.startsWith(`${from}/`)) {
             throw new PointerError(
               `"${operation.from}" cannot move into itself, at "${operation.path}".`,
               operation.path,
             );
           }
+          getPointer(root, operation.from);
+          if (from === to) break;
           const moved = edit(root, operation.from, "remove");
           root = edit(moved.root, operation.path, "add", moved.removed).root;
           break;

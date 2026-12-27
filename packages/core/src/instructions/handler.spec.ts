@@ -130,6 +130,25 @@ describe("instructions over HTTP", () => {
     expect([response.status, response.headers.get("allow")]).toEqual([405, "GET, POST"]);
   });
 
+  it("says so when an answer is too long to send, and goes on", async () => {
+    const { post } = await serve();
+    const { stringify } = JSON;
+    const long = jest.spyOn(JSON, "stringify").mockImplementation(((value: unknown, ...rest) => {
+      if ((value as InstructionsResponse)?.results?.length) throw new RangeError("Invalid string");
+      return stringify(value, ...(rest as []));
+    }) as typeof JSON.stringify);
+    const answer = await post(describeAs("Where")).finally(() => long.mockRestore());
+    expect(answer).toMatchObject({
+      status: 500,
+      body: {
+        ok: false,
+        written: true,
+        errors: [{ message: expect.stringContaining("too long") }],
+      },
+    });
+    expect((await post({ op: "read", attribute: "country" })).status).toBe(200);
+  });
+
   it("lets no other site in, by any name or without asking", async () => {
     const { url, post } = await serve();
     // a page can send a form or text to another site without its leave

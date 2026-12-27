@@ -199,6 +199,20 @@ type: string
     ]);
   });
 
+  it("compares the capitals of tests with those of scenarios, which share their directory", async () => {
+    write("tests/flows/first.spec.yml", FILES["tests/checkout.spec.yml"]);
+    const checks = [{ feature: "checkout", expectedToBeEnabled: true }];
+    const value = { description: "All", assertions: [{ context: {}, at: 1, checks }] };
+    for (const [key, taken] of [
+      ["Checkout", "checkout"],
+      ["Flows.second", "flows.first"],
+    ]) {
+      expect(await problems({ op: "create", scenario: key, value })).toEqual([
+        expect.stringContaining(`already_exists: Test "${taken}" already exists, and "${key}"`),
+      ]);
+    }
+  });
+
   it("renames a key that only changes its capitals", async () => {
     const response = await run([
       { op: "rename", feature: "checkout", to: "Checkout" },
@@ -252,6 +266,42 @@ type: string
     ]);
     expect(responses.map(({ ok }) => ok)).toEqual([true, false]);
     expect((await run({ op: "lint" })).results).toMatchObject([{ valid: true }]);
+  });
+
+  it("changes no definition through a link to its file, nor takes away what a link leads to", async () => {
+    fs.symlinkSync("checkout.yml", at("features/linked.yml"));
+    const patch = replace("/description", "Changed");
+    const before = read("features/checkout.yml");
+    expect(await run({ op: "update", feature: "linked", patch })).toMatchObject({
+      written: false,
+      errors: [
+        {
+          code: "linked_file",
+          message:
+            "features/linked.yml is a link to features/checkout.yml, so changing it would change that definition too.",
+          feature: "linked",
+          file: "features/linked.yml",
+          instruction: 0,
+        },
+      ],
+    });
+    const away = [
+      { op: "delete", test: "checkout" },
+      { op: "delete", feature: "checkout" },
+    ];
+    expect(await problems(away)).toContain(
+      "linked_file: features/linked.yml is a link to features/checkout.yml, which this request deletes.",
+    );
+    expect(await problems({ op: "rename", feature: "checkout", to: "purchase" })).toContain(
+      "linked_file: features/linked.yml is a link to features/checkout.yml, which this request renames.",
+    );
+    expect(read("features/checkout.yml")).toBe(before);
+
+    // the link itself is a definition like any other
+    expect(await problems({ op: "update", feature: "checkout", patch })).toEqual([]);
+    expect(read("features/linked.yml")).toContain("description: Changed");
+    expect(await problems([...away, { op: "delete", feature: "linked" }])).toEqual([]);
+    expect(fs.readdirSync(at("features"))).toEqual([]);
   });
 
   it("warns of what still names a deleted definition where lint allows it", async () => {
@@ -488,6 +538,12 @@ type: string
     const unrelated = await run({ op: "update", attribute: "country", patch: description });
     expect(unrelated).toMatchObject({ ok: true, written: true });
     expect(unrelated.warnings.map(({ code }) => code)).toEqual(["existing_errors"]);
+    // and what an old error suggests may change with what there is
+    write("features/old.yml", FILES["features/checkout.yml"].replace(/countries\.nl/g, "germany"));
+    const segment = { description: "German", conditions: "*" };
+    const german = await run({ op: "create", segment: "german", value: segment });
+    expect(german).toMatchObject({ ok: true, warnings: [{ code: "existing_errors" }] });
+    fs.rmSync(at("features/old.yml"));
 
     const unread = {
       code: "read_failed",
@@ -737,6 +793,25 @@ type: string
     ]);
   });
 
+  it("says what is wrong with a change that leaves nothing to build or test", async () => {
+    config = { conditionExpressions: true };
+    const patch = replace("/rules/@first/conditions", "countries.nl and");
+    const update = { op: "update", feature: "checkout", patch };
+    const evaluate = { op: "evaluate", feature: "checkout", context: {} };
+    for (const last of [{ op: "test" }, evaluate]) {
+      const { results, changes, errors } = await run([update, last]);
+      expect([results.length, changes.length]).toEqual([1, 1]);
+      expect(errors).toMatchObject([
+        {
+          code: "expression_missing_condition",
+          feature: "checkout",
+          path: "/rules/@first/conditions",
+          instruction: 0,
+        },
+      ]);
+    }
+  });
+
   it("runs one of the specs of a definition by its own key", async () => {
     const spec = FILES["tests/checkout.spec.yml"];
     write("tests/wrong.spec.yml", spec.replace("expectedToBeEnabled: false", "expected: 1"));
@@ -788,6 +863,9 @@ type: string
       updateReferences: false,
     };
     expect(await run(rename)).toMatchObject({ ok: false, written: false });
+    expect(await problems(rename)).toContain(
+      'dangling_reference: Feature "checkout" still names segment "countries.nl", which this request renames to "countries.be".',
+    );
     const both = ["first", "second"].map((key) => ({
       op: "replace",
       path: `/rules/@${key}/conditions`,
@@ -795,6 +873,43 @@ type: string
     }));
     const response = await run([rename, { op: "update", feature: "checkout", patch: both }]);
     expect(response).toMatchObject({ ok: true, results: [{ updated: [] }, {}] });
+  });
+
+  it("warns of a query whose key may be a feature's or a global variable's", async () => {
+    const query = "FROM features, variables WHERE key = 'checkout'";
+    write("queries/either.yml", `description: Either\nquery: ${query}\n`);
+    const [uses, renamed] = [
+      await run({ op: "references", query: "either" }),
+      await run({ op: "rename", feature: "checkout", to: "purchase" }),
+    ];
+    // there is no global variable of that key
+    expect(uses.results).toMatchObject([{ uses: [{ feature: "checkout", path: "/query" }] }]);
+    expect(renamed).toMatchObject({ ok: true, written: true });
+    expect(renamed.warnings.map(({ code, message }) => `${code}: ${message}`)).toEqual([
+      expect.stringMatching(/^rename_rebuckets: /),
+      'dangling_reference: Query "either" still names feature "checkout", which this request renames to "purchase".',
+    ]);
+    expect(read("queries/either.yml")).toContain(query);
+  });
+
+  it("never loses a value that has the new name of a renamed attribute already", async () => {
+    write(
+      "tests/checkout.spec.yml",
+      "feature: checkout\nassertions:\n  - at: 1\n    context: { country: nl, region: eu }\n    expectedToBeEnabled: true\n",
+    );
+    expect(await run({ op: "rename", attribute: "country", to: "region" })).toMatchObject({
+      written: false,
+      errors: [
+        {
+          code: "already_exists",
+          message:
+            'Test "checkout" has both "country" and "region" at /assertions/0/context, so renaming one would lose the other. Remove one of them first.',
+          test: "checkout",
+          path: "/assertions/0/context",
+          instruction: 0,
+        },
+      ],
+    });
   });
 
   it("warns of each place that may still mean the old key after a rename, and no other", async () => {

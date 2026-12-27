@@ -362,6 +362,25 @@ describe("JSON Patch", () => {
       "cannot move into itself",
     );
     expect(() => applyPatch({ a: 1 }, [{ op: "remove", path: "" }])).toThrow('Use "delete".');
+    // however either pointer names an item
+    const list = { l: [{ key: "a", o: {} }, { key: "b" }] };
+    for (const [from, path] of [
+      ["/l/@a", "/l/0/o/in"],
+      ["/l/0", "/l/@a/o/in"],
+    ]) {
+      expect(() => applyPatch(list, [{ op: "move", from, path }])).toThrow(
+        `"${from}" cannot move into itself, at "${path}".`,
+      );
+    }
+  });
+
+  it("moves a value to where it is only when there is one", () => {
+    const list = { l: [{ key: "a" }, { key: "b" }] };
+    expect(applyPatch(list, [{ op: "move", from: "/l/@b", path: "/l/1" }])).toEqual(list);
+    expect(applyPatch(list, [{ op: "move", from: "", path: "" }])).toEqual(list);
+    expect(() => applyPatch(list, [{ op: "move", from: "/n/x", path: "/n/x" }])).toThrow(
+      '"/n" does not exist.',
+    );
   });
 
   it("replaces the root, and fails to replace what is not there", () => {

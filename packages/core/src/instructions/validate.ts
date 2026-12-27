@@ -50,17 +50,22 @@ export function lintIssues(items: LintErrorItem[], stage: Stage): Promise<Instru
   return Promise.all(items.map((item) => lintIssue(item, stage)));
 }
 
-const signature = (item: LintErrorItem) =>
-  JSON.stringify([item.entityType, item.key, item.code, item.path, item.message]);
+/** What makes an error the same before and after, whatever key its message suggests now */
+const signature = ({ entityType, key, code, path, message }: LintErrorItem) =>
+  JSON.stringify([entityType, key, code, path, message.split(" Did you mean ")[0]]);
 
-/** Directories lint reports for the namespace character in their names, definitions in them or not */
-function misnamedDirectories(config: ProjectConfig): string[] {
+/** Every file, link and directory in the directories of a project's definitions that `is` accepts */
+function entriesIn(config: ProjectConfig, is: (entry: fs.Dirent) => boolean): string[] {
   return KINDS.map(([, setting]) => config[setting as keyof ProjectConfig] as string)
     .filter((directory) => fs.existsSync(directory))
     .flatMap((directory) => fs.readdirSync(directory, { recursive: true, withFileTypes: true }))
-    .filter((entry) => entry.isDirectory() && entry.name.includes(config.namespaceCharacter))
+    .filter(is)
     .map((entry) => path.join(entry.parentPath, entry.name));
 }
+
+/** Directories lint reports for the namespace character in their names, definitions in them or not */
+const misnamedDirectories = (config: ProjectConfig) =>
+  entriesIn(config, (at) => at.isDirectory() && at.name.includes(config.namespaceCharacter));
 
 /** The deadlines lint warns of now, which come with time while the project stays as it is */
 async function dueDeadlines(stage: Stage) {
@@ -96,19 +101,78 @@ function definitionOf(at: object): string {
   return `${type} ${key}`;
 }
 
+/** Where a file really is, or undefined when there is none, as at the end of a broken link */
+function realPath(file: string): string | undefined {
+  try {
+    return fs.realpathSync(file);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * What still names a definition the request deletes. Lint allows it in some places, such as a
- * Target that includes the feature or a saved query about it.
+ * A definition can be a link to the file of another, so that both are always the same. A request
+ * says what it does to each definition, so it may not change the other through the link, or take
+ * away what a link leads to.
+ */
+function brokenLinks(stage: Stage, changes: StagedChange[]): InstructionIssue[] {
+  if (!stage.fileBacked) return [];
+  const links = entriesIn(stage.config, (entry) => entry.isSymbolicLink());
+  if (!links.length) return [];
+  const leaving = changes.filter(({ change }) => change === "delete" || change === "rename");
+  const gone = new Set(leaving.map((change) => change.previousPath));
+  const directories = KINDS.map(([, setting]) => {
+    const directory = stage.config[setting as keyof ProjectConfig] as string;
+    return { directory, real: realPath(directory) + path.sep };
+  });
+
+  return links.flatMap((link) => {
+    const file = realPath(link);
+    const own = directories.find(({ real }) => file?.startsWith(real));
+    if (!file || !own || gone.has(link)) return [];
+    const from = stage.relative(link);
+    const to = stage.relative(path.join(own.directory, file.slice(own.real.length)));
+    const issue = (change: StagedChange, message: string, hint: string): InstructionIssue => ({
+      code: "linked_file",
+      message,
+      ...reference(change.type, change.from ?? change.key),
+      file: from,
+      hint,
+      instruction: change.instruction,
+    });
+    return changes.flatMap((change) => {
+      if (change.change === "update" && change.path === link) {
+        return issue(
+          change,
+          `${from} is a link to ${to}, so changing it would change that definition too.`,
+          "Change the definition it links to, or put a file in place of the link first.",
+        );
+      }
+      if (leaving.includes(change) && realPath(change.previousPath!) === file) {
+        return issue(
+          change,
+          `${from} is a link to ${to}, which this request ${change.change}s.`,
+          "Delete the definition that is a link in the same request.",
+        );
+      }
+      return [];
+    });
+  });
+}
+
+/**
+ * What still names a definition the request deletes or renames. Lint allows it in some places,
+ * such as a Target that includes the feature or a saved query about it.
  */
 async function leftBehind(stage: Stage, changes: StagedChange[]): Promise<InstructionIssue[]> {
   const issues: InstructionIssue[] = [];
-  for (const { type, key, change, instruction } of changes) {
-    if (change !== "delete") continue;
+  for (const { type, key: at, change, from: key = at, instruction } of changes) {
+    if (change !== "delete" && change !== "rename") continue;
     for (const place of await usedBy(stage, type, key)) {
       const { type: kind, key: name } = entityOf(place)!;
       issues.push({
         code: "dangling_reference",
-        message: `${describe(kind, name, true)} still names ${describe(type, key)}, which this request deletes.`,
+        message: `${describe(kind, name, true)} still names ${describe(type, key)}, which this request ${change === "rename" ? `renames to "${at}"` : "deletes"}.`,
         ...place,
         file: await stage.file(kind, name),
         hint: "Change or delete it in the same request.",
@@ -157,7 +221,10 @@ export async function validate(
   const touched = (item: LintErrorItem) =>
     stage.touchedBy(item.entityType as EntityType, item.key) !== undefined;
 
-  const errors = await lintIssues(after.errors.filter(touched), stage);
+  const errors = [
+    ...brokenLinks(stage, changes),
+    ...(await lintIssues(after.errors.filter(touched), stage)),
+  ];
   const untouched = after.errors.filter((item) => !touched(item));
   const warnings = await lintIssues((after.warnings || []).filter(touched), stage);
 

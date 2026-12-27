@@ -747,11 +747,13 @@ describe("instructions on Example 1", () => {
       { op: "rename", attribute: "country", to: "owner" },
     ]);
     expect(response.warnings).toContainEqual({
-      code: "query_reference",
+      code: "dangling_reference",
       message:
-        'Query "byCountry" names "country", and FQL would not read "owner" as the same attribute there. Change the query by hand.',
+        'Query "byCountry" still names attribute "country", which this request renames to "owner".',
       query: "byCountry",
       path: "/query",
+      file: "queries/byCountry.yml",
+      hint: "Change or delete it in the same request.",
       instruction: 1,
     });
   });

@@ -153,6 +153,21 @@ export function getPointer(root: unknown, pointer: string): unknown {
   return current;
 }
 
+/** A pointer with the items it names by identity named by index, as far as there is what it names */
+export function byIndex(root: unknown, pointer: string): string {
+  const tokens = parsePointer(pointer);
+  let current = root;
+  tokens.forEach((token, i) => {
+    if (Array.isArray(current) && token.startsWith("@")) {
+      const inVariations = tokens[i - 1] === "variations";
+      const index = current.findIndex((item) => identityOf(item, inVariations) === token.slice(1));
+      if (index >= 0) tokens[i] = String(index);
+    }
+    current = (current as Record<string, unknown> | undefined)?.[tokens[i]];
+  });
+  return formatPointer(tokens);
+}
+
 /** The value a pointer names, or `found: false` with what is there instead */
 export function readPointer(
   root: unknown,

@@ -2,7 +2,7 @@ import type { EntityType, ReferenceLocation } from "@featurevisor/types";
 
 import { reference } from "./errors";
 import { keyedPointer } from "./pointer";
-import { referencesIn, type ReferenceOptions } from "./references";
+import { referencesIn, type Reference, type ReferenceOptions } from "./references";
 import { ENTITY_TYPES } from "./request";
 import type { Stage } from "./stage";
 
@@ -28,10 +28,23 @@ function unique(locations: ReferenceLocation[]): ReferenceLocation[] {
   return [...new Map(locations.map((location) => [JSON.stringify(location), location])).values()];
 }
 
+/** What a definition names. Of a key that may be of either of two kinds, only those there are. */
+async function named(
+  stage: Stage,
+  { type, value }: { type: EntityType; value: unknown },
+  options: ReferenceOptions,
+): Promise<Reference[]> {
+  const found: Reference[] = [];
+  for (const each of referencesIn(type, value, options)) {
+    if (!each.either || (await stage.exists(each.type, each.key))) found.push(each);
+  }
+  return found;
+}
+
 /** Everything a definition names, and where in it */
 export async function usesOf(stage: Stage, type: EntityType, key: string) {
   const value = await stage.read(type, key);
-  const found = referencesIn(type, value, await referenceOptions(stage));
+  const found = await named(stage, { type, value }, await referenceOptions(stage));
   return unique(
     found.map((each) => ({
       ...reference(each.type, each.key),
@@ -67,7 +80,7 @@ export function allReferences(stage: Stage) {
       else map.set(at, [location]);
     };
     for await (const { type, key, value } of stage.definitions()) {
-      for (const each of referencesIn(type, value, options)) {
+      for (const each of await named(stage, { type, value }, options)) {
         const path = keyedPointer(value, each.path);
         add(uses, id(type, key), { ...reference(each.type, each.key), path });
         if (each.type === type && each.key === key) continue;

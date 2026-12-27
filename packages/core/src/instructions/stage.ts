@@ -199,13 +199,16 @@ export class Stage {
   private async checkSpelling(type: EntityType, key: string, leaving?: string) {
     if (!this.fileBacked) return;
     const parts = (each: string) => each.split(this.config.namespaceCharacter);
-    const other = (await this.keys(type)).find(
-      (each) => each !== leaving && sharePlace(parts(each), parts(key)),
-    );
-    if (other !== undefined) {
+    // tests and scenarios are kept in one directory
+    const kinds = type === "test" || type === "scenario" ? (["test", "scenario"] as const) : [type];
+    for (const kind of kinds) {
+      const other = (await this.keys(kind)).find(
+        (each) => !(kind === type && each === leaving) && sharePlace(parts(each), parts(key)),
+      );
+      if (other === undefined) continue;
       throw new InstructionError(
         "already_exists",
-        `${describe(type, other, true)} already exists, and "${key}" would share its file or directory on macOS and Windows, which ignore capitals. Spell it the same way, or choose another key.`,
+        `${describe(kind, other, true)} already exists, and "${key}" would share its file or directory on macOS and Windows, which ignore capitals. Spell it the same way, or choose another key.`,
         reference(type, key),
       );
     }

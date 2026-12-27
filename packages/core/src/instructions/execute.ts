@@ -176,6 +176,9 @@ async function run(
   response.ok = response.errors.length === 0;
 }
 
+/** Why an instruction could not run where the project cannot be built, as its changes may have left it */
+const UNBUILDABLE = ["build_failed", "test_failed"];
+
 /** Runs instructions over the stage, and validates and writes what they change */
 async function runStaged(
   stage: Stage,
@@ -183,14 +186,19 @@ async function runStaged(
   project: Pick<OperationContext, "set" | "sets">,
   response: InstructionsResponse,
 ) {
+  let stopped: InstructionIssue | undefined;
   for (const [index, instruction] of instructions.entries()) {
     const context = { ...project, stage, index, warnings: response.warnings };
     try {
       response.results.push(await runOperation(instruction, context));
     } catch (error) {
-      response.errors.push(issueOf(error, index));
-      return;
+      stopped = issueOf(error, index);
+      break;
     }
+  }
+  if (stopped && !UNBUILDABLE.includes(stopped.code)) {
+    response.errors.push(stopped);
+    return;
   }
 
   const changes = await stage.changes();
@@ -212,6 +220,8 @@ async function runStaged(
     response.errors.push(...errors, ...failedTests(response.results));
     response.warnings.push(...warnings);
   }
+  // what is wrong with the changes says why, and where
+  if (stopped && !response.errors.length) response.errors.push(stopped);
 
   if (changes.length && !response.errors.length && !response.dryRun) {
     if (stage.fileBacked) {

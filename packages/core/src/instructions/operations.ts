@@ -308,27 +308,26 @@ const OPERATIONS: {
       warnings.push({ code, message, ...about, ...(path ? { path } : {}), instruction: index });
     const updated: EntityReference[] = [];
     if (updateReferences !== false) {
-      const { matrixMentions, patternsMatching, referencesIn, renameReferences } =
+      const { matrixMentions, patternsMatching, renameReferences, takenPlace } =
         modules.references();
       const { referenceOptions } = modules.usages();
       const options = await referenceOptions(stage, type === "attribute" ? [key] : []);
       const renamed = { type, from: key, to };
       for await (const { type: kind, key: name, value } of stage.definitions(ENTITY_TYPES, key)) {
         const referrer = reference(kind, name);
+        const taken = takenPlace(kind, value, renamed, options);
+        if (taken) {
+          const path = keyedPointer(value, taken);
+          throw new InstructionError(
+            "already_exists",
+            `${describe(kind, name, true)} has both "${key}" and "${to}" at ${path}, so renaming one would lose the other. Remove one of them first.`,
+            { ...referrer, path },
+          );
+        }
         const next = renameReferences(kind, value, renamed, options);
         if (next !== undefined) {
           await stage.write(kind, name, next, index);
           updated.push(referrer);
-        } else if (
-          kind === "query" &&
-          referencesIn(kind, value, options).some((each) => each.type === type && each.key === key)
-        ) {
-          warn(
-            "query_reference",
-            referrer,
-            `Query "${name}" names "${key}", and FQL would not read "${to}" as the same ${type} there. Change the query by hand.`,
-            "/query",
-          );
         }
         if ((kind === "test" || kind === "scenario") && matrixMentions(next ?? value, key)) {
           warn(

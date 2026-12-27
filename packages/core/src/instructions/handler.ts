@@ -37,9 +37,17 @@ class HttpError extends Error {
   }
 }
 
-function send(response: ServerResponse, status: number, body: InstructionsResponse) {
+function send(response: ServerResponse, status: number, body: InstructionsResponse): void {
+  let text: string;
+  try {
+    text = JSON.stringify(body);
+  } catch {
+    // more than one string can hold, as when every definition of a huge project is read at once
+    const problem = refused("The answer is too long to send. Ask for less in one request.");
+    return send(response, 500, { ...problem, written: body.written });
+  }
   response.writeHead(status, { "Content-Type": "application/json" });
-  response.end(JSON.stringify(body));
+  response.end(text);
 }
 
 /** The request's JSON, which a body parser that ran before may have read already */
@@ -125,6 +133,8 @@ export function createInstructionsHandler({
       response.setHeader("Allow", "GET, POST");
       throw new HttpError(405, "POST a request, or GET a stream of what changes.");
     } catch (error) {
+      // a stream that has begun can only end
+      if (response.headersSent) return void response.end();
       const { status, code } =
         error instanceof HttpError ? error : { status: 500, code: "internal_error" };
       send(response, status, refused(messageOf(error), code));
