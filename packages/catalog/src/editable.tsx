@@ -59,7 +59,7 @@ export interface Places {
   add: { at: Path; what: Listed; first?: boolean };
 
   /** Who something is for. With `everyone`, that is what having no condition means. */
-  conditions: { at: Path; everyone?: boolean; bare?: boolean; label?: string };
+  conditions: { at: Path; everyone?: boolean; label?: string };
   /** A rule's share of the users it matches */
   percentage: { at: Path; size?: "sm" | "md"; name?: string };
   /** What a rule or a force entry gives, by the place of that rule or entry */

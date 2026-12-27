@@ -47,6 +47,10 @@ const RULES: Record<string, Rule[]> = {
     { key: "uniqueItems", label: "No item twice", initial: true },
   ],
   boolean: [{ key: "const", label: "Always", initial: true, ofForms: true }],
+  object: [
+    { key: "dependentRequired", label: "Asks for more", initial: {} },
+    { key: "additionalProperties", label: "Any other", initial: true },
+  ],
 };
 const OF_ANY: Rule[] = [
   { key: "excluded", label: "Left out", initial: true, ofForms: true },
@@ -57,8 +61,15 @@ const OF_ANY: Rule[] = [
 const ELSEWHERE: Rule[] = [
   { key: "const", label: "Always", initial: "" },
   { key: "oneOf", label: "One of", initial: [] },
-  { key: "dependentRequired", label: "Along with", initial: {} },
-  { key: "additionalProperties", label: "Any other", initial: true },
+];
+/** Said once for all of a schema: what its annotations and its choices can carry */
+export const VOCABULARIES: Rule[] = [
+  {
+    key: "annotationsSchema",
+    label: "Annotations follow",
+    initial: { type: "object", properties: {} },
+  },
+  { key: "optionSchema", label: "Choices follow", initial: { type: "object", properties: {} } },
 ];
 
 /** Every rule there is for values of a schema's type, those it has and those it could */
@@ -136,6 +147,13 @@ export function getRuleSchema(
       return getAnnotationsSchema(schema, root, read);
     case "messages":
       return getMessagesSchema(schema, read);
+    case "dependentRequired": {
+      const names = Object.keys(propertiesOf(schema));
+      return {
+        type: "object",
+        properties: Object.fromEntries(names.map((name) => [name, list(STRING, names)])),
+      };
+    }
   }
   return anything({});
 }

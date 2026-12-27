@@ -6,6 +6,7 @@ import {
   type CompletionItem,
   type CompletionKind,
 } from "../completion";
+import { KindIcon } from "./icons";
 import { TOKEN_CLASSES } from "./trees";
 
 /**
@@ -131,7 +132,11 @@ export function CodeEditor(props: {
   /** What is wrong in the text shown, each underlined where it is */
   errors?: Array<{ start: number; end: number }>;
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
-  autoFocus?: boolean;
+  /** At the end of its text, or as far into it as it says */
+  autoFocus?: boolean | number;
+  placeholder?: string;
+  /** The completions stand above the page, where what the editor is in would cut them off */
+  floats?: boolean;
   /** Its frame, and the size and room of its text */
   className?: string;
   textClassName?: string;
@@ -146,6 +151,7 @@ export function CodeEditor(props: {
   const ownRef = React.useRef<HTMLTextAreaElement | null>(null);
   const textareaRef = props.textareaRef ?? ownRef;
   const markerRef = React.useRef<HTMLSpanElement | null>(null);
+  const listRef = React.useRef<HTMLUListElement | null>(null);
   const activeRef = React.useRef<HTMLLIElement | null>(null);
   const [caret, setCaret] = React.useState<number | null>(null);
   const [open, setOpen] = React.useState(false);
@@ -181,6 +187,27 @@ export function CodeEditor(props: {
     });
   }, [completion, value]);
 
+  // Placed by where the marker is seen, and again whenever that moves
+  React.useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!props.floats || !showing || !list) return;
+    list.showPopover?.();
+    const place = () => {
+      const { left, top, bottom } = markerRef.current!.getBoundingClientRect();
+      const { offsetHeight: height, offsetWidth: width } = list;
+      const goesBelow = bottom + height + 12 < window.innerHeight || top < height + 12;
+      list.style.left = `${Math.max(8, Math.min(left - 12, window.innerWidth - width - 8))}px`;
+      list.style.top = `${goesBelow ? bottom + 4 : top - height - 4}px`;
+    };
+    place();
+    window.addEventListener("scroll", place, { capture: true, passive: true });
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, { capture: true });
+      window.removeEventListener("resize", place);
+    };
+  }, [props.floats, showing, completion]);
+
   React.useLayoutEffect(() => {
     const textarea = textareaRef.current;
     if (pendingCaret.current === null || !textarea) return;
@@ -196,8 +223,15 @@ export function CodeEditor(props: {
   // One that opens to be typed in is typed on from where its text ends
   React.useEffect(() => {
     const textarea = textareaRef.current;
-    if (props.autoFocus && textarea)
-      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    const { autoFocus = false } = props;
+    if (autoFocus === false || !textarea) return;
+    const start = autoFocus === true ? value.length : autoFocus;
+    textarea.setSelectionRange(start, start);
+    // Where there is something to say first, it is offered right away
+    if (complete && start === value.length && props.expectsMore?.(value, start)) {
+      setCaret(start);
+      setOpen(true);
+    }
     // Only as it opens, since where the caret goes from there is up to whoever types
   }, []);
 
@@ -340,26 +374,29 @@ export function CodeEditor(props: {
         autoCapitalize="off"
         autoCorrect="off"
         aria-label={props.label}
-        autoFocus={props.autoFocus}
+        autoFocus={props.autoFocus !== undefined && props.autoFocus !== false}
+        placeholder={props.placeholder}
         aria-autocomplete="list"
         aria-expanded={showing}
         aria-controls={showing ? listId : undefined}
         aria-activedescendant={showing ? `${listId}-${active}` : undefined}
-        className={`${text} absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent text-transparent caret-text outline-none selection:bg-sky-200/60`}
+        className={`${text} absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent text-transparent caret-text outline-none selection:bg-sky-200/60 placeholder:text-faint`}
       />
       {showing && (
         <ul
+          ref={listRef}
           id={listId}
           role="listbox"
           aria-label="Completions"
           // Keeps the caret in the text area while an item is clicked
           onMouseDown={(event) => event.preventDefault()}
-          className="absolute z-30 max-h-64 overflow-auto rounded-lg bg-elevated p-1 text-xs shadow-pop"
-          style={{ top: position.top, left: position.left, width: COMPLETIONS_WIDTH }}
+          popover={props.floats ? "manual" : undefined}
+          className={`${props.floats ? "fixed inset-auto m-0 max-w-[calc(100vw-1rem)] text-text" : "absolute z-30"} max-h-64 overflow-auto rounded-lg bg-elevated p-1 text-xs shadow-pop`}
+          style={{ ...(props.floats ? undefined : position), width: COMPLETIONS_WIDTH }}
         >
           {items.map((item, index) => (
             <li
-              key={`${item.kind}:${item.label}`}
+              key={`${item.icon ?? item.kind}:${item.label}`}
               id={`${listId}-${index}`}
               ref={index === active ? activeRef : undefined}
               role="option"
@@ -368,6 +405,12 @@ export function CodeEditor(props: {
               onClick={() => accept(item)}
               className={`flex cursor-pointer items-baseline gap-3 rounded px-2 py-1.5 ${index === active ? "bg-raised" : ""}`}
             >
+              {item.icon && (
+                <KindIcon
+                  kind={item.icon}
+                  className="-mr-1 h-3.5 w-3.5 shrink-0 self-center text-faint"
+                />
+              )}
               <span className={`shrink-0 font-mono ${COMPLETION_CLASSES[item.kind]}`}>
                 <Matched label={item.label} typed={written} />
               </span>

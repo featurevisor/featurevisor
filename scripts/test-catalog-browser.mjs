@@ -2276,6 +2276,10 @@ async function runEditorial() {
   }
   writeFileSync(file("featurevisor.config.js"), "module.exports = { tags: ['web'] };\n");
   writeFileSync(file("attributes", "userId.yml"), "type: string\ndescription: Who it is\n");
+  writeFileSync(
+    file("attributes", "country.yml"),
+    "type: string\ndescription: Where they are\nenum:\n  - nl\n  - de\n",
+  );
   writeFileSync(file("targets", "web.yml"), "description: For the web\ntag: web\n");
   writeFileSync(file("features", "checkout.yml"), written);
 
@@ -2305,6 +2309,12 @@ async function runEditorial() {
         () => false,
       );
     }, "The editorial Catalog starts");
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
     await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
 
     // A change shows at once, and is only written once it is saved
@@ -2324,6 +2334,52 @@ async function runEditorial() {
     await clickText("button", "Undo");
     await until(() => read("features", "checkout.yml") === written, "The file is as it was");
     await waitFor("document.querySelector('main').innerText.includes('The way to pay')");
+
+    // Conditions are written as an expression, with what can be said next offered
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+    await clickText("button", "Add a rule");
+    await waitFor("Boolean(document.activeElement.closest('[role=dialog]'))");
+    await type("country");
+    await press("Enter");
+    const expression = "document.querySelector('" + named("Conditions, as an expression") + "')";
+    await waitFor(expression + "?.value === 'country '", "It goes on with what was chosen");
+    await type("== ");
+    await waitFor("document.querySelector('[role=option]')?.innerText.includes('nl')");
+    await press("Enter");
+    await waitFor(expression + ".value === \"country == 'nl'\"");
+    await press("Escape");
+    const names = "[...document.querySelectorAll('[data-grip]')].map(el => el.ariaLabel.slice(5))";
+    const [first] = await evaluate(names);
+    assert.deepEqual(await evaluate(names), [first, "everyone"]);
+
+    // Rules are put in order by dragging them or with the arrow keys, and Escape lets go
+    const drag = async (from, by, release) => {
+      const start = await centreOf(named("Move " + from));
+      await mouse("mousePressed", start, "left");
+      for (const part of [0.3, 0.7, 1]) {
+        await mouse("mouseMoved", { x: start.x, y: start.y + by * part }, "left");
+      }
+      await waitFor("Boolean(document.querySelector('[data-sort=lifted]'))");
+      if (release) await release();
+      await mouse("mouseReleased", { x: start.x, y: start.y + by }, "left");
+      await waitFor("!document.querySelector('[data-sorting], [data-sort=settling]')");
+    };
+    await drag(first, 60, () => press("Escape"));
+    assert.deepEqual(await evaluate(names), [first, "everyone"]);
+    await drag(first, 60);
+    await waitFor(json(["everyone", first]) + ".every((name, at) => " + names + "[at] === name)");
+    await evaluate("document.querySelector('" + named("Move " + first) + "').focus()");
+    await press("ArrowUp");
+    await waitFor(json([first, "everyone"]) + ".every((name, at) => " + names + "[at] === name)");
+    assert.equal(await evaluate("document.activeElement.ariaLabel"), "Move " + first);
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved features/checkout.yml"));
+    assert.match(
+      read("features", "checkout.yml"),
+      /rules:\n {2}- key: .+\n {4}conditions:\n {6}attribute: country\n[^]+- key: everyone/,
+    );
+    writeFileSync(file("features", "checkout.yml"), written);
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
 
     // What was not saved is still there after loading again, on top of what others wrote
     await click(named("Edit description"));
@@ -2381,6 +2437,7 @@ async function runEditorial() {
   } catch (error) {
     throw new Error(error.message + "\n" + output, { cause: error });
   } finally {
+    await cdp.send("Emulation.clearDeviceMetricsOverride");
     await cdp.send("Page.navigate", { url: "about:blank" });
     if (running.exitCode === null) {
       const closed = once(running, "exit");
@@ -2394,7 +2451,7 @@ async function runEditorial() {
   assert.equal(exported.status, 0, String(exported.stderr));
   assert.equal(existsSync(file("catalog", "editorial")), false);
   assert.doesNotMatch(read("catalog", "index.html"), /editorial/);
-  console.log("PASS editing, saving, undo and an export that is only for reading");
+  console.log("PASS editing, ordering, saving, undo and an export that is only for reading");
 }
 
 async function main() {

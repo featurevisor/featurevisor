@@ -2,8 +2,10 @@ import * as React from "react";
 
 import { AllocationBar } from "../components/variations";
 import type { Places } from "../editable";
+import { moveItem } from "./arrange";
 import { ChangeMark, INLINE_BUTTON_CLASS, NumberText, Picker, Problems } from "./parts";
 import { parsePercentage } from "./rollout";
+import { Grip, useSortable } from "./sortable";
 import { useField, useRead } from "./state";
 import { getNames } from "./texts";
 import { isObject, type Value } from "./values";
@@ -114,6 +116,8 @@ export function WeightsControl({ at }: Places["weights"] & React.PropsWithChildr
         ),
       "weights",
     );
+  // A feature's own can stand in another order, which who gets which goes by
+  const isOrdered = Array.isArray(field.value) && shares.length > 1;
   const ends = weights.slice(0, -1).map((_, index) => sum(weights.slice(0, index + 1)));
 
   return (
@@ -123,6 +127,7 @@ export function WeightsControl({ at }: Places["weights"] & React.PropsWithChildr
         was={was.map(({ name, weight }) => `${name} ${weight}%`).join(", ")}
       />
       <AllocationBar
+        Item={isOrdered ? OrderedShare : undefined}
         items={shares.map(({ name, weight }, index) => ({
           label: <span className="font-mono text-xs">{name}</span>,
           weight,
@@ -179,6 +184,22 @@ export function WeightsControl({ at }: Places["weights"] & React.PropsWithChildr
       )}
       <Problems field={field} />
     </div>
+  );
+}
+
+/** One of a feature's variations below the bar, whose colour gives way to what it is taken by */
+function OrderedShare(props: { index: number; className: string; children: React.ReactNode }) {
+  const list = useField<Value[]>(["variations"]);
+  const sortable = useSortable({
+    label: String(list.value?.[props.index]?.value),
+    layout: "words",
+    onMove: (from, to) => list.update((now) => moveItem(now || [], from, to)),
+  });
+  return (
+    <li {...sortable.item} className={`group/row relative ${props.className}`}>
+      {props.children}
+      <Grip {...sortable.grip} className="-left-[5px] items-center bg-elevated" />
+    </li>
   );
 }
 

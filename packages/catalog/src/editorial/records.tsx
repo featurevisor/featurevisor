@@ -4,8 +4,9 @@ import type { Path, Places } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { EditArea } from "./parts";
 import type { Schema } from "./schemas";
-import { getAssertionSchema, getEmbedSchema, getTargetSchema, type Project } from "./shapes";
+import { getEmbedSchema, getTargetSchema, type Project } from "./shapes";
 import { useConfig, useField, useOpened, useReader, useShown } from "./state";
+import { getAssertionSchema } from "./testShapes";
 import { equal, isObject, omit, type Value } from "./values";
 import { ValueInput } from "./valueInputs";
 

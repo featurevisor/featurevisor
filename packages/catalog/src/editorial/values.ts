@@ -13,8 +13,11 @@ export function isObject(value: unknown): value is Value {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Whether two values say the same. The order of an object's keys says nothing. */
-export function equal(left: unknown, right: unknown): boolean {
+/** The properties of a schema, which forms show in the order they are written */
+export const isOrdered = (key: string | undefined) => key === "properties";
+
+/** Whether two values say the same. The order of an object's keys says nothing, mostly. */
+export function equal(left: unknown, right: unknown, name?: string): boolean {
   if (left === right) return true;
   if (Array.isArray(left)) {
     return (
@@ -25,9 +28,14 @@ export function equal(left: unknown, right: unknown): boolean {
   }
   if (!isObject(left) || !isObject(right)) return false;
   const keys = Object.keys(left);
+  const others = Object.keys(right);
   return (
-    keys.length === Object.keys(right).length &&
-    keys.every((key) => key in right && equal(left[key], right[key]))
+    keys.length === others.length &&
+    keys.every(
+      (key, index) =>
+        (isOrdered(name) ? others[index] === key : key in right) &&
+        equal(left[key], right[key], key),
+    )
   );
 }
 

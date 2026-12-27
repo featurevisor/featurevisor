@@ -12,6 +12,7 @@ import type { CatalogEntityType } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { refer, type Definition } from "./client";
 import { CompositionInput, type Composition } from "./composition";
+import { useConditionView } from "../conditionView";
 import { getSubjects, startConditions } from "./conditions";
 import { INLINE_BUTTON_CLASS, Picker, TypedText, usePressElsewhere } from "./parts";
 import { getNoun, getRoute } from "./routes";
@@ -188,8 +189,11 @@ function Dialog(props: Wanted & { onClose: () => void }) {
   const isScenario = type === "test" && asked.subject === SCENARIO;
   // A scenario has nothing else to say what it is about
   const isDescribed = DESCRIBED.includes(type) || isScenario;
+  const [view] = useConditionView();
   const start =
-    type === "segment" && asked.subject ? startConditions(asked.subject, index) : undefined;
+    type === "segment" && asked.subject
+      ? startConditions(asked.subject, index, { ...config, view })
+      : undefined;
   // A test goes by what it tests, where nobody says otherwise
   const name =
     key ||

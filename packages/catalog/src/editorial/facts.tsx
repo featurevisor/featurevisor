@@ -19,7 +19,8 @@ import {
   type Action,
   type Option,
 } from "./parts";
-import { openAt, useChange, useConfig, useField, useRead, useShown } from "./state";
+import { getDisabledActions } from "./settings";
+import { openAt, useChange, useConfig, useField, useShown } from "./state";
 import { getFreeName, NameInput } from "./texts";
 import { isObject, omit, type Value } from "./values";
 import { DateInput } from "./valueInputs";
@@ -42,7 +43,6 @@ export function FactsControl(props: { children?: React.ReactNode }) {
   const { detail } = useShown();
   const { manifest } = useCatalog();
   const change = useChange();
-  const read = useRead();
   // Redrawn with each change, as it offers what is not there yet
   const { value: entity } = useField<Value>([]);
   const [adding, setAdding] = React.useState<Fact>();
@@ -93,16 +93,13 @@ export function FactsControl(props: { children?: React.ReactNode }) {
           openAt(["conditions"]);
         },
       },
-    detail.type === "variable" &&
-      entity.disabledValue === undefined &&
-      entity.conditions !== undefined && {
-        label: "Disabled value",
-        detail: "For whoever does not meet its root conditions",
-        run: () => {
-          change(["disabledValue"], () => read(["defaultValue"]) ?? {});
-          openAt(["disabledValue"]);
-        },
-      },
+    ...(detail.type === "variable" && entity.conditions !== undefined
+      ? getDisabledActions(entity, {
+          label: "While its conditions are not met",
+          update: (next) => change([], (now) => next(now as Value)),
+          edit: () => openAt(["disabledValue"]),
+        })
+      : []),
     detail.type !== "test" && { label: "Metadata", run: () => setNaming(true) },
   ];
 

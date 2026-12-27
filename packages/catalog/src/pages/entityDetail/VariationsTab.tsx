@@ -52,6 +52,7 @@ export function FeatureVariationsTab() {
       <VariableValuesTable
         variations={variations}
         variablesSchema={variablesSchema}
+        whenDisabled={entity.disabledVariationValue}
         checkedBy={checkedBy}
       />
       <FeatureVariationsList variations={variations} setKey={setKey} />

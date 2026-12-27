@@ -25,7 +25,7 @@ import { Editable, useQueryDraft } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
 import type { CatalogIndex } from "../types";
-import { getComparedValues, type Cell, type Why } from "../query/engine";
+import type { Cell, Why } from "../query/engine";
 import { completeFql, expectsMore, type CompletionSource } from "../query/complete";
 import { toCsv } from "../query/csv";
 import { FIRST_QUERY, examplesFor, type ExampleGroup, type ExampleSource } from "../query/examples";
@@ -39,6 +39,7 @@ import {
 } from "../query/link";
 import { toMarkdown } from "../query/markdown";
 import { evaluates, type Report } from "../query/report";
+import { useComparedValues } from "../query/useComparedValues";
 import { summaryOf } from "../query/summary";
 import { QueryCheatSheet } from "./QueryCheatSheet";
 import { highlight } from "./queryHighlight";
@@ -59,34 +60,6 @@ const FULL_VIEW_PARAM = "view";
 const SCENARIO_PEOPLE = 40;
 
 type ScenarioPerson = NonNullable<CompletionSource["scenarios"]>[number];
-
-/**
- * Each attribute's values the conditions compare, in the datafile a query reads unless it names
- * environments: the last environment's, or the project's own. A query evaluating features has it
- * loaded already, and one datafile, rather than each environment's, keeps a large project light.
- */
-function useComparedValues(
-  wanted: boolean,
-  environment: string | null,
-  setKey: string | undefined,
-) {
-  const [values, setValues] = React.useState<Record<string, unknown[]>>();
-  const revision = useRevision();
-  React.useEffect(() => {
-    if (!wanted) return;
-    let active = true;
-    fetchDatafile(environment, setKey)
-      .then((datafile) => {
-        if (active) setValues(Object.fromEntries(getComparedValues([datafile])));
-      })
-      // Without datafiles, as from an older export, values are simply not offered
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [wanted, environment, setKey, revision]);
-  return values;
-}
 
 /** Test scenarios' people: each scenario's context, and its place in the rollout */
 function useScenarioPeople(
@@ -232,11 +205,7 @@ export function QueryPage() {
   // datafile. Opening the page to read results fetches neither.
   const [editorUsed, setEditorUsed] = React.useState(false);
   const scenarios = useScenarioPeople(editorUsed, index, setKey);
-  const comparedValues = useComparedValues(
-    editorUsed,
-    environments.length ? environments[environments.length - 1] : null,
-    setKey,
-  );
+  const comparedValues = useComparedValues(editorUsed, environments, setKey);
   // Names the editor completes
   const completions = React.useMemo<CompletionSource>(() => {
     const entities = index?.entities;

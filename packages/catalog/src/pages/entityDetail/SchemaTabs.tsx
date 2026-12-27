@@ -12,6 +12,7 @@ import { isNode, mutateEntries, walkSchemaNodes } from "../../components/schemaN
 import type { Node } from "../../components/schemaNodes";
 import { AsItIs, Editable, type Path } from "../../editable";
 import { MutationEntry } from "../../components/mutations";
+import { VariableValueView } from "../../components/variables";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import { getEntityRoute } from "../../entityTypes";
 import { getEmbeddedByEnvironment } from "../../environmentInheritance";
@@ -418,6 +419,13 @@ function IssueCard(props: EntryProps) {
               </p>
             </Editable>
           </Labelled>
+          {isNode(record.params) && (
+            <Labelled label="With">
+              <Editable kind="value" at={[...at, "params"]} label="values of its message">
+                <VariableValueView value={record.params} />
+              </Editable>
+            </Labelled>
+          )}
         </>
       )}
       <NestedEntries entries={record.issues} at={[...at, "issues"]} path={path} setKey={setKey} />

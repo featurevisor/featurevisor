@@ -663,7 +663,8 @@ export function EditArea(props: {
   /** What reads it, or nothing where there is nothing yet */
   children?: React.ReactNode;
   open: boolean;
-  setOpen: (open: boolean) => void;
+  /** With the press that opens it, where it was one */
+  setOpen: (open: boolean, event?: React.MouseEvent) => void;
   editor: () => React.ReactNode;
   /** Shows where to press besides, as what reads it may be links for the most part */
   hasPencil?: boolean;
@@ -698,7 +699,8 @@ export function EditArea(props: {
           if (event.detail > 1 && Date.now() - openedAt.current < 500) event.stopPropagation();
         }}
         onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
+          const isDone = event.key === "Enter" && (event.metaKey || event.ctrlKey);
+          if (event.key !== "Escape" && !isDone) return;
           event.stopPropagation();
           close();
           requestAnimationFrame(() => buttonRef.current?.focus());
@@ -719,7 +721,7 @@ export function EditArea(props: {
         // Reading goes on: links lead, buttons act, and a selection is to be copied
         if ((event.target as Element).closest("a, button")) return;
         if (window.getSelection()?.isCollapsed === false) return;
-        setOpen(true);
+        setOpen(true, event);
       }}
     >
       <ChangeMark field={props.field} />
@@ -727,7 +729,10 @@ export function EditArea(props: {
         aria-hidden="true"
         className="pointer-events-none absolute -inset-1.5 rounded-md bg-raised/50 opacity-0 transition-opacity group-hover/area:opacity-100"
       />
-      <div className="relative">{props.children}</div>
+      <div className="relative">
+        {props.children}
+        <Problems field={props.field} />
+      </div>
       <button
         ref={buttonRef}
         type="button"
@@ -745,7 +750,6 @@ export function EditArea(props: {
       >
         <EditIcon name="pencil" className="h-3.5 w-3.5" />
       </button>
-      <Problems field={props.field} />
     </div>
   );
 }

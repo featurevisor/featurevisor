@@ -236,6 +236,22 @@ export function addTo(root: ConditionNode | undefined, group: number | undefined
   )!;
 }
 
+/** The tree with a node beside the group it was in, rather than in it */
+export function moveOut(root: ConditionNode, id: number): ConditionNode {
+  if (root.type === "leaf") return root;
+  const own = root.operator === "not" && root.children.find((child) => child.id === id);
+  if (own) return createGroup("and", [replaceNode(root, id, () => undefined)!, own]);
+  const children = root.children.flatMap((child) => {
+    const node = child.type === "group" && child.children.find((each) => each.id === id);
+    if (!node) return [moveOut(child, id)];
+    const rest = replaceNode(child, id, () => undefined);
+    return rest ? [rest, node] : [node];
+  });
+  return children.every((child, index) => child === root.children[index])
+    ? root
+    : changeNode(root, { children });
+}
+
 /** What `not` says turned around: added around it, or taken off */
 export function negate(node: ConditionNode): ConditionNode {
   if (node.type === "group" && node.operator === "not") {

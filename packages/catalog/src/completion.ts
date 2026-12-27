@@ -17,6 +17,8 @@ export interface CompletionItem {
   cursor?: number;
   detail?: string;
   kind: CompletionKind;
+  /** What it is one of, where its colour does not say */
+  icon?: "feature" | "variable" | "attribute" | "segment";
   /** More completions follow, such as keys after `feature('` */
   chain?: boolean;
 }

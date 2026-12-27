@@ -336,6 +336,33 @@ export function useRead() {
   };
 }
 
+/** How many places are being written in with something half said there */
+let writing = 0;
+const writers = new Set<() => void>();
+
+/** Something is still being written, so what is wrong in the meantime is not worth a word yet */
+export function useWriting(active: boolean) {
+  React.useEffect(() => {
+    if (!active) return;
+    const count = (by: number) => {
+      writing += by;
+      writers.forEach((listener) => listener());
+    };
+    count(1);
+    return () => count(-1);
+  }, [active]);
+}
+
+export function useIsWriting() {
+  return React.useSyncExternalStore(
+    (listener) => {
+      writers.add(listener);
+      return () => writers.delete(listener);
+    },
+    () => writing > 0,
+  );
+}
+
 /** Places that can be opened from elsewhere, and one that is to open once it is on the page */
 const openers = new Map<string, (hint?: string) => void>();
 let awaited: { id: string; hint?: string } | undefined;

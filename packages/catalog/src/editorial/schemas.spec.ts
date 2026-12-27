@@ -2,6 +2,8 @@ import {
   adaptOperand,
   anything,
   completeValue,
+  findBranch,
+  getBranches,
   getChoices,
   getFirstValue,
   getOperandSchema,
@@ -10,6 +12,7 @@ import {
   getValueKind,
   listProperties,
   resolveSchema,
+  shapeOf,
   type Read,
 } from "./schemas";
 
@@ -113,6 +116,51 @@ describe("a value", () => {
       home: { street: "Bagshot Row", country: "nl" },
       other: 1,
     });
+  });
+});
+
+test("a shape can go by what its value says already", () => {
+  const shape = { of: (value: unknown) => ({ type: typeof value }), noun: "part" };
+  expect(shapeOf(shape, 3)).toMatchObject({ type: "number" });
+  expect(shapeOf(country, "nl")).toBe(country);
+});
+
+describe("a schema of several kinds of value", () => {
+  const link = { type: "object", properties: { href: { type: "string" } }, required: ["href"] };
+  const idOrLink = { oneOf: [{ type: "string" }, link] };
+  const pay = (method: string, more: string) => ({
+    type: "object",
+    properties: { method: { type: "string", const: method }, [more]: { type: "string" } },
+    required: ["method", more],
+  });
+  const payment = {
+    type: "object",
+    properties: { reference: { type: "string" } },
+    oneOf: [pay("card", "token"), pay("bank", "iban")],
+  };
+
+  test("is the one its value is of", () => {
+    expect(findBranch(idOrLink, "/", read)).toBe(0);
+    expect(findBranch(idOrLink, { href: "/" }, read)).toBe(1);
+    expect(findBranch(payment, { method: "bank" }, read)).toBe(1);
+    // One that fits none of them is still shown as something
+    expect(findBranch(idOrLink, 3, read)).toBe(0);
+  });
+
+  test("has in each what all of them have, and a way to the others", () => {
+    const [card, bank] = getBranches(payment, read)!;
+    expect(Object.keys(card.properties as object)).toEqual(["reference", "method", "token"]);
+    expect(card.properties).toMatchObject({ method: { enum: ["card", "bank"] } });
+    expect(bank.required).toEqual(["method", "iban"]);
+  });
+
+  test("starts as the first", () => {
+    expect(getFirstValue(idOrLink, read)).toBe("");
+    expect(getFirstValue(payment, read)).toEqual({ method: "card", token: "" });
+  });
+
+  test("is only a choice where each takes one value", () => {
+    expect(getBranches({ oneOf: [{ const: "a" }, { const: "b" }] }, read)).toBeUndefined();
   });
 });
 

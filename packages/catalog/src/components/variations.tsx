@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { CompactValue, fitsCell } from "./compactValue";
-import { EntityKey, TypeLabel } from "./ui";
+import { Badge, EntityKey, TypeLabel } from "./ui";
 import { ConditionTree } from "./trees";
 import { slugifyFragment, VariablePermalink, VariableValueView } from "./variables";
 import { MutationView } from "./mutations";
@@ -529,6 +529,8 @@ function getDescription(variation: VariationRecord) {
 export function VariableValuesTable(props: {
   variations: VariationRecord[];
   variablesSchema: Record<string, unknown>;
+  /** The variation it still has while the feature is disabled */
+  whenDisabled?: unknown;
   /** Who checks each variation, by its value. */
   checkedBy?: Map<string, React.ReactNode>;
 }) {
@@ -549,7 +551,9 @@ export function VariableValuesTable(props: {
   const checked = props.variations.some((variation) =>
     props.checkedBy?.has(String(variation.value)),
   );
-  const hasTable = compared.length > 0 || described || checked;
+  // Where they can be changed, this is where that is done, whether or not they set anything
+  const hasTable =
+    compared.length > 0 || described || checked || isEditorial || props.whenDisabled !== undefined;
   if (!hasTable && untouched.length === 0) return null;
   const anchor = (id: string) => ({
     pathname: location.pathname,
@@ -583,6 +587,12 @@ export function VariableValuesTable(props: {
                           </Editable>
                         </span>
                       </Editable>
+                      {props.whenDisabled !== undefined &&
+                        props.whenDisabled === variation.value && (
+                          <span data-tip="Given while the feature is disabled">
+                            <Badge>when disabled</Badge>
+                          </span>
+                        )}
                     </span>
                   </th>
                 ))}
@@ -755,7 +765,10 @@ export function AllocationBar(props: {
   }>;
   /** On top of the bar */
   children?: React.ReactNode;
+  /** What holds an item below the bar, where there is more to one than reading it */
+  Item?: React.ComponentType<{ index: number; className: string; children: React.ReactNode }>;
 }) {
+  const { Item } = props;
   const total = props.items.reduce((sum, item) => sum + Math.max(0, item.weight), 0);
 
   return (
@@ -776,17 +789,29 @@ export function AllocationBar(props: {
         {props.children}
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-ui">
-        {props.items.map((item, index) => (
-          <li key={index} className="inline-flex items-center gap-1.5">
-            <span
-              className={`h-2 w-2 rounded-sm ${
-                item.muted ? "bg-slate-300" : variationColor(index)
-              }`}
-            />
-            <span className="text-text">{item.label}</span>
-            <span className="tabular-nums text-muted">{item.shown ?? `${item.weight}%`}</span>
-          </li>
-        ))}
+        {props.items.map((item, index) => {
+          const className = "inline-flex items-center gap-1.5";
+          const content = (
+            <>
+              <span
+                className={`h-2 w-2 rounded-sm ${
+                  item.muted ? "bg-slate-300" : variationColor(index)
+                }`}
+              />
+              <span className="text-text">{item.label}</span>
+              <span className="tabular-nums text-muted">{item.shown ?? `${item.weight}%`}</span>
+            </>
+          );
+          return Item ? (
+            <Item key={index} index={index} className={className}>
+              {content}
+            </Item>
+          ) : (
+            <li key={index} className={className}>
+              {content}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

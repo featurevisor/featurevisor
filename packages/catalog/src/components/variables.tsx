@@ -554,6 +554,22 @@ function VariableDefinition(props: {
             </VariableFact>
           )}
 
+          {(schema.disabledValue !== undefined || schema.useDefaultWhenDisabled === true) && (
+            <VariableFact label="Disabled" title="What it is while the feature is disabled">
+              {schema.disabledValue === undefined ? (
+                <span className="text-ui leading-6 text-muted">its default</span>
+              ) : (
+                <Editable
+                  kind="value"
+                  at={[...at, "disabledValue"]}
+                  label={`disabled value of ${props.name}`}
+                >
+                  <VariableValueView value={schema.disabledValue} />
+                </Editable>
+              )}
+            </VariableFact>
+          )}
+
           {props.setBy && (
             <VariableFact label="Set by">
               {props.setBy.length ? (

@@ -9,7 +9,7 @@ import { Diff } from "./diff";
 import type { Entry } from "./drafts";
 import { usePressElsewhere } from "./parts";
 import { createPatch } from "./patch";
-import { drafts, useCurrent, useDrafted, useNotice } from "./state";
+import { drafts, useCurrent, useDrafted, useIsWriting, useNotice } from "./state";
 
 /** How long it says what was done, which is how long it can be taken back from there */
 const NOTICE_TIME = 7000;
@@ -56,7 +56,8 @@ export function SaveBar() {
   const { present, leaving } = usePresence(isShown, LEAVE);
   const noteInside = usePressElsewhere(open, () => setOpen(false));
   const saving = entries.some((entry) => entry.saving);
-  const problems = entries.flatMap((entry) => entry.lastCheck?.problems || []);
+  const isWriting = useIsWriting();
+  const problems = isWriting ? [] : entries.flatMap((entry) => entry.lastCheck?.problems || []);
   const failures = entries.flatMap((entry) => entry.lastCheck?.failures || []);
   const conflict = entries.find((entry) => entry.conflict);
   const changes = entries.reduce((total, entry) => total + countChanges(entry), 0);

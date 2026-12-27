@@ -3,6 +3,7 @@ import * as React from "react";
 import { Icon } from "../components/icons";
 import { OverviewSection } from "../components/ui";
 import type { Places } from "../editable";
+import { moveKey } from "./arrange";
 import {
   ADD_CLASS,
   ActionMenu,
@@ -13,13 +14,14 @@ import {
   TypedText,
   INLINE_FIELD_CLASS,
 } from "./parts";
-import { FORMATS, getRuleSchema, listRules } from "./rules";
-import { completeValue, getValueKind, type Read, type Schema } from "./schemas";
+import { SortableRow } from "./sortable";
+import { FORMATS, getRuleSchema, listRules, VOCABULARIES } from "./rules";
+import { completeValue, getChoices, getValueKind, type Read, type Schema } from "./schemas";
 import { useField, useOpened, useReader, useShown } from "./state";
 import { NameInput } from "./texts";
 import { TypePicker } from "./variables";
-import { isObject, omit } from "./values";
-import { RemoveButton, ValueInput } from "./valueInputs";
+import { changeAt, isObject, omit } from "./values";
+import { RemoveButton, useAdder, ValueInput } from "./valueInputs";
 
 /** What a schema's page has other places for */
 const SAID_ELSEWHERE = ["description", "tags", "metadata", "mutations", "issues"];
@@ -47,13 +49,15 @@ export function StructureControl({ at, children }: Places["structure"] & React.P
   }
   const editor = (
     <div className="well space-y-1.5 px-4 py-3">
-      {ofForms && (
+      {(ofForms || isAtRoot) && (
         <Line label="Type">
           <TypePicker
             schema={schema}
             onChange={field.set}
             read={read}
             setKey={setKey}
+            withJson={detail.type === "variable"}
+            withSchemas={detail.type !== "attribute"}
             className={`${INLINE_BUTTON_CLASS} font-mono text-xs leading-6 text-text`}
           >
             {describeType(schema)}
@@ -94,7 +98,7 @@ export function StructureControl({ at, children }: Places["structure"] & React.P
           <OverviewSection title="Structure">{editor}</OverviewSection>
         ) : (
           <div className="flex flex-col gap-x-4 gap-y-1 sm:flex-row sm:items-baseline">
-            <span className="caption w-20 shrink-0 leading-6">Structure</span>
+            <span className="caption w-20 shrink-0 leading-6 sm:w-28">Structure</span>
             <div className="min-w-0 flex-1">{editor}</div>
           </div>
         )
@@ -121,34 +125,95 @@ export function SchemaEditor(props: EditorProps) {
   const { schema, onChange, read, root, ofForms } = props;
   const [added, setAdded] = React.useState<string>();
   const { has, could } = listRules(schema);
-  const offered = could.filter((rule) => ofForms || !rule.ofForms);
   const set = (key: string, value: unknown) =>
     onChange(value === undefined ? omit(schema, key) : { ...schema, [key]: value });
   const items = isObject(schema.items) ? (schema.items as Schema) : undefined;
+  const others = schema.additionalProperties;
+  const branches =
+    Array.isArray(schema.oneOf) && !getChoices(schema) ? (schema.oneOf as Schema[]) : undefined;
+  const vocabularies = ofForms && schema === root ? VOCABULARIES : [];
+  const offered = [
+    ...could.filter((rule) => ofForms || !rule.ofForms),
+    ...vocabularies.filter(({ key }) => schema[key] === undefined),
+  ];
+  // These are schemas themselves, and are changed as one
+  const isPart = (key: string) =>
+    key === "additionalProperties" || (key === "oneOf" && branches !== undefined);
 
   return (
     <div className="min-w-0 space-y-1.5 text-ui">
       {items && (
-        <div>
-          <Line label="Items">
-            <TypePicker
-              schema={items}
-              onChange={(next) => set("items", next)}
-              read={read}
-              setKey={props.setKey}
-              className={`${INLINE_BUTTON_CLASS} font-mono text-xs leading-6 text-text`}
-            >
-              {describeType(items)}
-              <Icon name="chevronDown" className="h-3 w-3 text-faint" />
-            </TypePicker>
-          </Line>
-          <Nested {...props} of={items} onChange={(next) => set("items", next)} />
-        </div>
+        <Part {...props} label="Items" of={items} onChange={(next) => set("items", next)} />
       )}
       {schema.type === "object" && <Properties {...props} />}
-      {has.map(({ key, label }) => (
-        <Line key={key} label={label} onRemove={() => set(key, undefined)}>
-          <RuleInput
+      {others !== undefined && (
+        <Part
+          {...props}
+          label="Any other"
+          of={others === true ? ANYTHING : (others as Schema)}
+          withAnything
+          onChange={(next) =>
+            set("additionalProperties", next.type === ANYTHING.type ? true : next)
+          }
+          onRemove={() => set("additionalProperties", undefined)}
+        />
+      )}
+      {branches?.map((branch, index) => (
+        <Part
+          key={index}
+          {...props}
+          label={index === 0 ? "One of" : "or"}
+          of={branch}
+          onChange={(next) =>
+            set(
+              "oneOf",
+              changeAt(branches, [index], () => next),
+            )
+          }
+          onRemove={
+            branches.length > 1
+              ? () => {
+                  const left = branches.filter((_, position) => position !== index);
+                  // One that is left is what it always is
+                  onChange(
+                    left.length > 1 || schema.type
+                      ? { ...schema, oneOf: left }
+                      : { ...omit(schema, "oneOf"), ...left[0] },
+                  );
+                }
+              : undefined
+          }
+        />
+      ))}
+      {branches && (
+        <div>
+          <AddButton
+            className="-ml-1.5"
+            onClick={() => set("oneOf", [...branches, { type: getOtherType(schema, branches) }])}
+          >
+            Add another it can be
+          </AddButton>
+        </div>
+      )}
+      {vocabularies.map(
+        ({ key, label }) =>
+          isObject(schema[key]) && (
+            <Part
+              key={key}
+              {...props}
+              ofForms={false}
+              label={label}
+              of={schema[key]}
+              onChange={(next) => set(key, next)}
+              onRemove={() => set(key, undefined)}
+            />
+          ),
+      )}
+      {has
+        .filter(({ key }) => !isPart(key))
+        .map(({ key, label }) => (
+          <RuleLine
+            key={key}
             name={key}
             label={label}
             schema={schema}
@@ -157,8 +222,7 @@ export function SchemaEditor(props: EditorProps) {
             read={read}
             autoFocus={added === key}
           />
-        </Line>
-      ))}
+        ))}
       {offered.length > 0 && (
         <ActionMenu
           label="Say more of its values"
@@ -183,10 +247,22 @@ export function SchemaEditor(props: EditorProps) {
   );
 }
 
-function Line(props: { label: string; onRemove?: () => void; children: React.ReactNode }) {
+function Line(props: {
+  label: string;
+  /** Beside its label, for what adds to a value with parts */
+  adder?: React.ReactNode;
+  onRemove?: () => void;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="group/row flex min-h-6 min-w-0 items-center gap-4">
-      <span className="caption w-20 shrink-0 self-start leading-6">{props.label}</span>
+    <div
+      data-deep={props.adder ? true : undefined}
+      className="group/row flex min-h-6 min-w-0 items-center gap-4"
+    >
+      <span className="caption flex w-20 shrink-0 self-start leading-6 sm:w-28">
+        {props.label}
+        {props.adder}
+      </span>
       <span className="flex min-w-0 flex-1 items-center">{props.children}</span>
       {props.onRemove && (
         <RemoveButton
@@ -199,6 +275,59 @@ function Line(props: { label: string; onRemove?: () => void; children: React.Rea
   );
 }
 
+function RuleLine(props: Omit<React.ComponentProps<typeof RuleInput>, "adder">) {
+  const { name, label, schema, onChange } = props;
+  const [adder, adderPlace] = useAdder();
+  return (
+    <Line
+      label={label}
+      adder={isObject(schema[name]) && adderPlace}
+      onRemove={() => onChange(undefined)}
+    >
+      <RuleInput {...props} adder={adder} />
+    </Line>
+  );
+}
+
+const ANYTHING: Schema = { type: "any" };
+
+/** What none of the branches takes yet, as two that take the same value rule each other out */
+function getOtherType(schema: Schema, branches: Schema[]) {
+  const taken = branches.map(({ type }) => type);
+  const types = ["string", "integer", "boolean", "object"];
+  return schema.type ?? types.find((type) => !taken.includes(type)) ?? "object";
+}
+
+/** A schema within another, such as that of a list's items: its type, and below it all else */
+function Part(
+  props: EditorProps & {
+    label: string;
+    of: Schema;
+    withAnything?: boolean;
+    onRemove?: () => void;
+  },
+) {
+  const { of, onChange } = props;
+  return (
+    <div>
+      <Line label={props.label} onRemove={props.onRemove}>
+        <TypePicker
+          schema={of}
+          onChange={onChange}
+          read={props.read}
+          setKey={props.setKey}
+          withAnything={props.withAnything}
+          className={`${INLINE_BUTTON_CLASS} font-mono text-xs leading-6 text-text`}
+        >
+          {of.type === ANYTHING.type ? "anything" : describeType(of)}
+          <Icon name="chevronDown" className="h-3 w-3 text-faint" />
+        </TypePicker>
+      </Line>
+      <Nested {...props} of={of} onChange={onChange} />
+    </div>
+  );
+}
+
 function RuleInput(props: {
   name: string;
   label: string;
@@ -207,6 +336,7 @@ function RuleInput(props: {
   onChange: (value: unknown) => void;
   read: Read;
   autoFocus: boolean;
+  adder: HTMLElement | null;
 }) {
   const { name, label, schema, onChange, autoFocus } = props;
   const value = schema[name];
@@ -242,6 +372,7 @@ function RuleInput(props: {
   return (
     <ValueInput
       isPart
+      adder={props.adder}
       label={label}
       schema={getRuleSchema(name, schema, props.root, props.read)}
       value={value}
@@ -268,8 +399,10 @@ function Nested(props: EditorProps & { of: Schema }) {
 
 /** Whether there is more to say of something than its type */
 const canSayMore = (schema: Schema, ofForms: boolean) =>
-  ofForms ||
-  (typeof schema.schema !== "string" && Boolean(schema.type) && schema.type !== "boolean");
+  schema.type !== ANYTHING.type && (ofForms || Array.isArray(schema.oneOf) || hasRules(schema));
+
+const hasRules = (schema: Schema) =>
+  typeof schema.schema !== "string" && Boolean(schema.type) && schema.type !== "boolean";
 
 function Properties(props: EditorProps) {
   const { schema, onChange, read, ofForms } = props;
@@ -302,7 +435,13 @@ function Properties(props: EditorProps) {
         const isRequired = required.includes(name);
         const isOpen = opened === name;
         return (
-          <div key={name} className="min-w-0">
+          <SortableRow
+            key={name}
+            label={name}
+            canMove={names.length > 1}
+            onMove={(from, to) => put({ properties: moveKey(properties, from, to) })}
+            className="min-w-0"
+          >
             <div className="group/row flex min-h-6 min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
               <span className="min-w-0 font-mono text-xs leading-6 text-text">
                 {naming === name ? (
@@ -416,7 +555,7 @@ function Properties(props: EditorProps) {
             {(isOpen || (!ofForms && saysMore(property))) && (
               <Nested {...props} of={property} onChange={(next) => setProperty(name, next)} />
             )}
-          </div>
+          </SortableRow>
         );
       })}
       {isAdding ? (
@@ -453,5 +592,5 @@ function summarize(schema: Schema) {
 
 /** Whether a property has more to it than a name and a type */
 function saysMore(schema: Schema) {
-  return schema.type === "object" || schema.type === "array" || listRules(schema).has.length > 0;
+  return ["object", "array"].includes(String(schema.type)) || listRules(schema).has.length > 0;
 }

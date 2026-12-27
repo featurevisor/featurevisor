@@ -97,8 +97,24 @@ describe("createPatch", () => {
 
   test("names strings by themselves", () => {
     expect(patch({ tags: ["web", "ios"] }, { tags: ["web", "android"] })).toEqual([
+      { op: "replace", path: "/tags/@ios", value: "android" },
+    ]);
+    expect(patch({ tags: ["web", "ios"] }, { tags: ["android"] })).toEqual([
+      { op: "remove", path: "/tags/@web" },
       { op: "remove", path: "/tags/@ios" },
       { op: "add", path: "/tags/-", value: "android" },
+    ]);
+  });
+
+  test("writes the properties of a schema anew once they are in another order", () => {
+    const [name, email, plan] = [{ type: "string" }, { type: "string", minLength: 3 }, {}];
+    const before = { type: "object", properties: { name, email } };
+
+    expect(patch(before, { ...before, properties: { email, name } })).toEqual([
+      { op: "replace", path: "/properties", value: { email, name } },
+    ]);
+    expect(patch(before, { ...before, properties: { name, email, plan } })).toEqual([
+      { op: "add", path: "/properties/plan", value: plan },
     ]);
   });
 

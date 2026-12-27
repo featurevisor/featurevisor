@@ -434,10 +434,18 @@ function ExposeNotice(props: { expose: unknown; environment?: string }) {
           {scope} built by targets that select these tags include this feature. Targets without tag
           selectors still include it.
         </span>
-        <span className="mt-2 flex flex-wrap gap-1.5">
-          {props.expose.map((tag) => (
-            <OverviewChip key={String(tag)}>#{String(tag)}</OverviewChip>
-          ))}
+        <span className="mt-2 flex">
+          <Editable
+            kind="value"
+            at={props.environment ? ["expose", props.environment] : ["expose"]}
+            label="tags it is exposed to"
+          >
+            <span className="flex flex-wrap gap-1.5">
+              {props.expose.map((tag) => (
+                <OverviewChip key={String(tag)}>#{String(tag)}</OverviewChip>
+              ))}
+            </span>
+          </Editable>
         </span>
       </>
     );

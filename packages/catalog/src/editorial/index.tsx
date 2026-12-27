@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { preferExpressions } from "../conditionView";
 import { useRevision } from "../context/CatalogContext";
 import type { Editorial } from "../editable";
 import "./editorial.css";
@@ -20,6 +21,8 @@ import { StructureControl } from "./structure";
 import { NameControl, TextControl } from "./texts";
 import { Unsaved } from "./Unsaved";
 import { MutationControl, TypeControl, ValueControl } from "./variables";
+
+preferExpressions();
 
 /** Around everything: the project's settings, and drafts that follow what others change */
 function Provider(props: { children: React.ReactNode }) {

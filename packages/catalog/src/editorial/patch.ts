@@ -1,6 +1,6 @@
 import type { PatchOperation } from "@featurevisor/types";
 
-import { equal, identityOf, isObject, type Value } from "./values";
+import { equal, identityOf, isObject, isOrdered, type Value } from "./values";
 
 /**
  * What it takes to get from one value to another, as the JSON Patch that instructions take. Items
@@ -12,9 +12,12 @@ export function createPatch(before: unknown, after: unknown): PatchOperation[] {
 
   /** `property` holds the value, or the list the value is in, as variations are named by value */
   function visit(from: unknown, to: unknown, tokens: string[], property?: string) {
-    if (equal(from, to)) return;
-    if (isObject(from) && isObject(to)) visitObject(from, to, tokens);
-    else if (Array.isArray(from) && Array.isArray(to)) visitList(from, to, tokens, property);
+    if (equal(from, to, property)) return;
+    if (isObject(from) && isObject(to)) {
+      // A patch says nothing of the order of keys, so where it matters they are written anew
+      if (isOrdered(property) && !keepsOrder(from, to)) replace(tokens, to);
+      else visitObject(from, to, tokens);
+    } else if (Array.isArray(from) && Array.isArray(to)) visitList(from, to, tokens, property);
     else replace(tokens, to);
   }
 
@@ -113,6 +116,13 @@ export function createPatch(before: unknown, after: unknown): PatchOperation[] {
   return operations;
 }
 
+/** Whether the keys that stay are in the order they were, with those that are new after them */
+function keepsOrder(from: Value, to: Value) {
+  const kept = Object.keys(from).filter((key) => key in to);
+  const keys = Object.keys(to);
+  return kept.every((key, index) => keys[index] === key);
+}
+
 /** The name of each item, when every one has a name of its own and none reads as a sentence */
 function getNames(items: unknown[], property?: string): string[] | undefined {
   const names = items.map((item) => identityOf(item, property));
@@ -125,18 +135,22 @@ function getNames(items: unknown[], property?: string): string[] | undefined {
 /** Items under a new name: the one that says the same as before, or took the same place */
 function findRenamed(from: unknown[], fromNames: string[], to: unknown[], toNames: string[]) {
   const renamed = new Map<string, string>();
-  const isNew = (index: number) =>
-    isObject(to[index]) &&
+  const isNew = (index: number, item: unknown) =>
+    isObject(to[index]) === isObject(item) &&
     !fromNames.includes(toNames[index]) &&
     ![...renamed.values()].includes(toNames[index]);
 
   from.forEach((item, index) => {
-    if (!isObject(item) || toNames.includes(fromNames[index])) return;
-    const same = to.findIndex(
-      (candidate, position) => isNew(position) && equal(withoutName(candidate), withoutName(item)),
-    );
+    if (toNames.includes(fromNames[index])) return;
+    // A plain one, such as a segment, says nothing but its name
+    const same = isObject(item)
+      ? to.findIndex(
+          (candidate, position) =>
+            isNew(position, item) && equal(withoutName(candidate), withoutName(item)),
+        )
+      : -1;
     const position = same === -1 && from.length === to.length ? index : same;
-    if (position !== -1 && isNew(position)) renamed.set(fromNames[index], toNames[position]);
+    if (position !== -1 && isNew(position, item)) renamed.set(fromNames[index], toNames[position]);
   });
   return renamed;
 }

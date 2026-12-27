@@ -3,18 +3,19 @@ import { NavLink } from "react-router-dom";
 import { KindIcon } from "../components/icons";
 import { useCatalog } from "../context/CatalogContext";
 import { getRoute } from "./routes";
-import { useDrafted } from "./state";
+import { useDrafted, useIsWriting } from "./state";
 
 /** What was changed and not saved, so that leaving a page never loses it from sight */
 export function Unsaved(props: { setKey?: string }) {
   const { manifest } = useCatalog();
   const drafted = useDrafted();
+  const isWriting = useIsWriting();
   // Where each environment is a set of its own, one definition may have a draft in several
   const items = new Map(
     drafted
       .filter(({ definition }) => !manifest.sets || definition.set === props.setKey)
       .map(({ definition: { kind, key }, lastCheck }) => {
-        const isWrong = Boolean(lastCheck?.problems.length);
+        const isWrong = !isWriting && Boolean(lastCheck?.problems.length);
         return [`${kind}:${key}`, { kind, key, isWrong }] as const;
       }),
   );

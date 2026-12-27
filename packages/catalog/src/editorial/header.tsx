@@ -7,6 +7,7 @@ import { definitionOf, type Definition } from "./client";
 import { openCreate } from "./create";
 import { ActionMenu, Floating, INLINE_FIELD_CLASS, TypedText, type Action } from "./parts";
 import { getListRoute, getNoun, getRoute } from "./routes";
+import { getExposeActions, getPromotableActions } from "./settings";
 import {
   drafts,
   openAt,
@@ -158,17 +159,16 @@ export function ActionsControl() {
       run: () => toggle("archived", entity.archived !== true),
     },
     // With environments this is said of each, beside its rules
-    detail.type === "feature" &&
-      !detail.environments?.length && {
-        label: entity.expose === false ? "Put in datafiles again" : "Leave out of datafiles",
-        detail: entity.expose === false ? undefined : "Applications cannot evaluate it",
-        run: () =>
-          change([], (now) =>
-            entity.expose === false
-              ? omit(now as Value, "expose")
-              : { ...(now as Value), expose: false },
-          ),
-      },
+    ...(detail.type === "feature" && !detail.environments?.length
+      ? getExposeActions(entity.expose, {
+          tags: (entity.tags as string[]) || [],
+          write: (expose) => change(["expose"], () => expose),
+          edit: () => openAt(["expose"]),
+        })
+      : []),
+    ...getPromotableActions(entity, files[0]?.set, (update) =>
+      change([], (now) => update(now as Value)),
+    ),
     {
       label: "Delete",
       detail: detail.tests?.length

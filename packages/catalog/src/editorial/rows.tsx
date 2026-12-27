@@ -3,10 +3,10 @@ import * as React from "react";
 import { Icon } from "../components/icons";
 import { useOptionalCatalog } from "../context/CatalogContext";
 import type { Listed, Path, Places } from "../editable";
+import { useConditionView } from "../conditionView";
 import { getInheritedFrom } from "../environmentInheritance";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { getSubjects, nameSubject, startConditions, useInputs } from "./conditions";
-import { EditIcon } from "./icons";
 import { BUTTON_CLASS } from "../components/ui";
 import {
   ActionMenu,
@@ -20,6 +20,7 @@ import {
   type Action,
   type Option,
 } from "./parts";
+import { moveItem } from "./arrange";
 import { removeNamed } from "./references";
 import { getFirstValue, type Schema } from "./schemas";
 import {
@@ -35,6 +36,8 @@ import {
 } from "./state";
 import { getFreeName, getNames, NAMED_BY, NameInput, openName } from "./texts";
 import { getFirstAssertion } from "./shapes";
+import { getDisabledActions, getExposeActions, getPromotableActions } from "./settings";
+import { Grip, useSortable } from "./sortable";
 import { getAt, isObject, omit, type Value } from "./values";
 import { round } from "./weights";
 
@@ -68,12 +71,6 @@ export function insert(list: unknown[], item: unknown): unknown[] {
     : [...list, item];
 }
 
-function move(list: unknown[], from: number, to: number) {
-  const next = list.slice();
-  next.splice(to, 0, ...next.splice(from, 1));
-  return next;
-}
-
 /** The list with an item at a place, over the one there or before it */
 const putAt = (list: unknown[], index: number, item: unknown, over = false) => [
   ...list.slice(0, index),
@@ -97,48 +94,31 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
   const listAt = at.slice(0, -1);
   const list = useField<unknown[]>(listAt);
   const field = useField<Value>(at);
-  const ref = React.useRef<HTMLDivElement | null>(null);
   const items = Array.isArray(list.value) ? list.value : [];
   const item = field.value || {};
-  const moveTo = (to: number) => {
-    if (to < 0 || to >= items.length || to === index) return;
-    list.update((now) => move(now as unknown[], index, to));
-    // The keyboard stays with what it moved
-    requestAnimationFrame(() => {
-      const rows = ref.current?.parentElement?.querySelectorAll<HTMLElement>(":scope > [data-row]");
-      rows?.[to]?.querySelector<HTMLElement>("[data-grip]")?.focus();
-    });
-  };
   const copyTo = useCopyTo(at, item, what);
   // One within another stands on the line beside it, with no room of its own around it
   const isNested = listAt.some((part) => typeof part === "number") && !at.includes("oneOf");
+  const isCard = !isNested && (what === "mutation" || what === "issue");
+  const sortable = useSortable({
+    label: typeof item.key === "string" ? item.key : `${NOUNS[what]} ${index + 1}`,
+    look: isCard ? "cards" : isNested ? "loose" : "rows",
+    onMove: (from, to) => list.update((now) => moveItem(now as unknown[], from, to)),
+  });
 
   return (
-    <div
-      ref={ref}
-      data-row=""
-      className="group/row relative transition-[transform,background-color] duration-150 data-[dragged]:z-10 data-[dragged]:bg-elevated data-[dragged]:shadow-pop data-[dragged]:!transition-none"
-      onKeyDown={(event) => {
-        const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
-        if (!step || !event.altKey || (event.target as Element).closest("textarea, input")) return;
-        event.preventDefault();
-        event.stopPropagation();
-        moveTo(index + step);
-      }}
-    >
+    <div {...sortable.item} className="group/row relative">
       {field.added && <ChangeMark field={{ ...field, problems: [] }} className="!left-0" />}
       {items.length > 1 && (
         <Grip
-          rowRef={ref}
-          index={index}
-          onMove={moveTo}
-          label={`Move this ${NOUNS[what]}`}
-          className={isNested ? "top-0 !-left-4" : what === "assertion" ? "top-2" : "top-4"}
+          {...sortable.grip}
+          className={isNested ? "-left-4" : undefined}
+          dotsClassName={isNested ? "" : what === "assertion" ? "mt-2" : "mt-4"}
         />
       )}
       <NewContext.Provider value={field.added}>{props.children}</NewContext.Provider>
       <div
-        className={`absolute flex gap-0.5 rounded-md bg-elevated/90 ${isNested ? "right-0 top-0" : "right-2 top-2.5"}`}
+        className={`absolute flex gap-0.5 rounded-md bg-elevated/90 ${isNested ? "right-0 top-0" : what === "assertion" ? "right-2 top-2" : "right-2 top-4"}`}
       >
         {(what === "rule" || what === "force") && <Setter at={at} isRule={what === "rule"} />}
         <ActionMenu
@@ -164,6 +144,16 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
                   openAt([...at, `${what}s`, 0, "conditions"]);
                 },
               },
+            what === "issue" &&
+              item.message !== undefined &&
+              item.params === undefined && {
+                label: "Give its message values",
+                detail: "Which it has as {name}",
+                run: () => {
+                  field.update((now) => ({ ...now, params: {} }));
+                  openAt([...at, "params"]);
+                },
+              },
             {
               label: "Duplicate",
               run: () => {
@@ -177,6 +167,11 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
               },
             },
             ...copyTo,
+            ...(["rule", "override", "assertion"].includes(what)
+              ? getPromotableActions(item, field.definition.set, (change) =>
+                  field.update((now) => change(now || {})),
+                )
+              : []),
             {
               label: "Delete",
               tone: "danger",
@@ -258,88 +253,6 @@ function useCopyTo(at: Path, item: Value, what: Listed): Action[] {
     run: () => copy(to),
   }));
   return actions.length > 1 ? [{ label: "Copy to", actions }] : actions;
-}
-
-/** Takes a row by its edge to another place in the list, which the others make room for */
-function Grip(props: {
-  rowRef: React.RefObject<HTMLDivElement | null>;
-  index: number;
-  onMove: (to: number) => void;
-  label: string;
-  className: string;
-}) {
-  const { rowRef, index, onMove } = props;
-  const drag = React.useRef<{ from: number; rows: HTMLElement[]; tops: DOMRect[]; to: number }>(
-    undefined,
-  );
-
-  function end(kept: boolean) {
-    const now = drag.current;
-    if (!now) return;
-    drag.current = undefined;
-    for (const row of now.rows) {
-      row.style.transform = "";
-      row.style.transition = "none";
-      delete row.dataset.dragged;
-      requestAnimationFrame(() => (row.style.transition = ""));
-    }
-    if (kept) onMove(now.to);
-  }
-
-  return (
-    <button
-      type="button"
-      data-grip=""
-      aria-label={`${props.label}, or press Alt and an arrow key`}
-      onPointerDown={(event) => {
-        const row = rowRef.current;
-        if (event.button !== 0 || !row?.parentElement) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        const rows = [...row.parentElement.querySelectorAll<HTMLElement>(":scope > [data-row]")];
-        drag.current = {
-          from: event.clientY,
-          rows,
-          tops: rows.map((each) => each.getBoundingClientRect()),
-          to: index,
-        };
-      }}
-      onPointerMove={(event) => {
-        const now = drag.current;
-        if (!now) return;
-        const by = event.clientY - now.from;
-        const own = now.tops[index];
-        const middle = own.top + own.height / 2 + by;
-        now.to = now.tops.findIndex((each, position) =>
-          position < index
-            ? middle < each.top + each.height / 2 + own.height / 2
-            : middle < each.bottom,
-        );
-        if (now.to === -1) now.to = now.rows.length - 1;
-        now.rows.forEach((row, position) => {
-          if (position === index) {
-            row.dataset.dragged = "";
-            row.style.transform = `translateY(${by}px)`;
-          } else {
-            const makesRoom =
-              position > index && position <= now.to
-                ? -own.height
-                : position < index && position >= now.to
-                  ? own.height
-                  : 0;
-            row.style.transform = makesRoom ? `translateY(${makesRoom}px)` : "";
-          }
-        });
-      }}
-      onPointerUp={() => end(true)}
-      onPointerCancel={() => end(false)}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") end(false);
-      }}
-      className={`absolute left-0 ${props.className} flex h-6 w-4 cursor-grab touch-none items-center justify-center rounded text-faint outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-accent active:cursor-grabbing ${WITH_ROW_CLASS}`}
-    >
-      <EditIcon name="grip" className="h-3.5 w-3.5" />
-    </button>
-  );
 }
 
 /** What else a rule or a force entry gives those it matches */
@@ -427,7 +340,7 @@ function Setter(props: { at: Path; isRule: boolean }) {
   );
 }
 
-/** Variations and variables, which go by their names rather than by their order */
+/** Variations and variables, which the rest of the definition knows by their names */
 function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
   const { at, what } = props;
   const field = useField<Value>(at);
@@ -437,6 +350,8 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
   const name = property ? String(item[property] ?? "") : String(at[at.length - 1]);
   const names = getNames(siblings.value, property);
   const isVariable = what === "variable";
+  const disabled = useField(["disabledVariationValue"]);
+  const isWhenDisabled = !isVariable && String(disabled.value) === name;
 
   const menu = (
     <ActionMenu
@@ -465,6 +380,20 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
               now?.deprecated === true ? omit(now, "deprecated") : { ...now, deprecated: true },
             ),
         },
+        ...(isVariable
+          ? getDisabledActions(item, {
+              label: "While the feature is disabled",
+              update: (change) => field.update((now) => change(now || {})),
+              edit: () => openAt([...at, "disabledValue"]),
+            })
+          : [
+              {
+                label: isWhenDisabled
+                  ? "Give none while disabled"
+                  : "Give it while the feature is disabled",
+                run: () => disabled.set(isWhenDisabled ? undefined : item.value),
+              },
+            ]),
         {
           label: "Duplicate",
           run: () => {
@@ -508,7 +437,7 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
     <div className="group/row relative">
       {field.added && <ChangeMark field={{ ...field, problems: [] }} className="!left-0" />}
       <NewContext.Provider value={field.added}>{props.children}</NewContext.Provider>
-      <div className="absolute right-2 top-2.5 flex rounded-md bg-elevated/90">{menu}</div>
+      <div className="absolute right-2 top-3.5 flex rounded-md bg-elevated/90">{menu}</div>
     </div>
   );
 }
@@ -568,7 +497,9 @@ function AddEntry({ at, what, first }: Places["add"]) {
   const { index } = useCatalogIndex(setKey);
   const read = useRead();
   const readOther = useReader(list.definition.set);
+  const config = useConfig();
   const inputs = useInputs(at);
+  const [view] = useConditionView();
   const items = Array.isArray(list.value) ? list.value : [];
   // Every one of a schema's applies, where only the first of the others does
   const isOfSchema = what === "mutation" || what === "issue";
@@ -590,10 +521,17 @@ function AddEntry({ at, what, first }: Places["add"]) {
         options={options}
         className={first ? BUTTON_CLASS : ADD_CLASS}
         onChoose={(subject) => {
-          const { conditions, isWhole } = startConditions(subject, index, inputs);
+          const { conditions, isWhole } = startConditions(subject, index, {
+            namespaceCharacter: config?.namespaceCharacter,
+            conditionExpressions: config?.conditionExpressions,
+            view,
+            inputs,
+          });
+          // What is started in words goes on from there
+          const start = view === "expression" ? subject : undefined;
           if (isOfSchema) {
             list.set([...items, startEntry(what, subject, conditions, items)]);
-            if (!isWhole) openAt([...at, items.length, "conditions"]);
+            if (!isWhole) openAt([...at, items.length, "conditions"], start);
             return;
           }
           const key = getFreeName(nameSubject(subject), getNames(items, "key"));
@@ -613,7 +551,7 @@ function AddEntry({ at, what, first }: Places["add"]) {
                   };
           const next = insert(items, item);
           list.set(next);
-          if (!isWhole) openAt([...at, next.indexOf(item), "conditions"]);
+          if (!isWhole) openAt([...at, next.indexOf(item), "conditions"], start);
         }}
       >
         <Icon name="plus" className="h-3.5 w-3.5" />
@@ -727,7 +665,8 @@ export function EnvironmentControl({ at }: Places["environment"]) {
   const authored = (detail.entity as Value)[field];
   // Changes redraw it, as it says what there is to do
   useField(at);
-  const expose = useField(environment ? ["expose", environment] : ["expose"]);
+  const exposeAt = environment ? ["expose", environment] : ["expose"];
+  const expose = useField(exposeAt);
   const others = environment
     ? (detail.environments || []).filter((each) => each !== environment)
     : [];
@@ -765,14 +704,14 @@ export function EnvironmentControl({ at }: Places["environment"]) {
         detail: `Without ${noun} of its own`,
         run: () => change(at, () => undefined),
       },
-    isRules && {
-      label: expose.value === false ? "Put in datafiles again" : "Leave out of datafiles",
-      detail:
-        expose.value === false
-          ? undefined
-          : `Applications cannot evaluate it${environment ? ` in ${environment}` : ""}`,
-      run: () => expose.set(expose.value === false ? undefined : false),
-    },
+    ...(isRules
+      ? getExposeActions(expose.value, {
+          where: environment,
+          tags: (read(["tags"]) as string[] | undefined) || [],
+          write: (next) => expose.set(next),
+          edit: () => openAt(exposeAt),
+        })
+      : []),
   ];
   const offered = actions.filter(Boolean) as Action[];
   if (offered.length === 0) return null;

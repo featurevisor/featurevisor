@@ -4,7 +4,12 @@ import { Link } from "react-router-dom";
 import { treeToExpression } from "@featurevisor/expressions";
 import type { Conditions } from "@featurevisor/types";
 
-import { useConditionView, type ConditionView } from "../conditionView";
+import {
+  hasConditionViews,
+  namesEveryone,
+  useConditionView,
+  type ConditionView,
+} from "../conditionView";
 import { Editable } from "../editable";
 import { useOptionalCatalog } from "../context/CatalogContext";
 import {
@@ -101,9 +106,9 @@ export function ConditionViewToggle(props: { className?: string }) {
   );
 }
 
-/** Whether the project writes expressions, so that its conditions can show as either */
+/** Whether conditions can show as either, as in a project that writes expressions */
 export function useConditionViews() {
-  return useOptionalCatalog()?.manifest.projectConfig?.conditionExpressions === true;
+  return hasConditionViews(useOptionalCatalog()?.manifest.projectConfig?.conditionExpressions);
 }
 
 /** A list that has one switch for all its conditions, so none of them brings its own */
@@ -183,26 +188,30 @@ export function ExpressionText(props: { source: string; setKey?: string }) {
   );
 }
 
-/** The one name conditions come down to, written on its own or as a list or `and` of only it */
-function soleName(conditions: unknown): string | undefined {
-  if (typeof conditions === "string") return conditions;
-  const list = Array.isArray(conditions)
-    ? conditions
-    : conditions && typeof conditions === "object" && Object.keys(conditions).length === 1
-      ? (conditions as { and?: unknown }).and
-      : undefined;
-  return Array.isArray(list) && list.length === 1 ? soleName(list[0]) : undefined;
+/**
+ * Conditions as expressions have them, which say the same with fewer words than a tree may: a list
+ * at the root rather than an `and` of one, and no group around a single condition.
+ */
+function withoutNeedlessGroups(conditions: unknown, isRoot = true): unknown {
+  if (!conditions || typeof conditions !== "object") return conditions;
+  const all = Array.isArray(conditions) ? conditions : (conditions as { and?: unknown }).and;
+  const { or, not } = conditions as { or?: unknown; not?: unknown };
+  const list = Array.isArray(all) ? all : Array.isArray(or) ? or : not;
+  if (!Array.isArray(list)) return conditions;
+  const items = list.map((item) => withoutNeedlessGroups(item, false));
+  if (list === not) return { not: items };
+  if (items.length === 1) return isRoot ? withoutNeedlessGroups(items[0]) : items[0];
+  return list === or ? { or: items } : isRoot ? items : { and: items };
 }
 
 /** Conditions as an expression laid out as fmt writes it, or undefined without an expression form */
 export function toExpression(conditions: unknown, namespaceCharacter?: string): string | undefined {
   if (conditions === undefined) return undefined;
-  // everyone, or a segment named on its own, reads the same in an expression. A list of one name
-  // means that name, though it has no expression form of its own.
-  const name = soleName(conditions);
-  if (name !== undefined) return name === "*" ? "'*'" : name;
+  const plain = withoutNeedlessGroups(conditions);
+  // everyone, or a segment named on its own, reads the same in an expression
+  if (typeof plain === "string") return plain === "*" ? "'*'" : plain;
   // `input(...)` reads a schema's value, which only schemas' mutations and issues hold.
-  return treeToExpression(conditions as Conditions, { namespaceCharacter, indent: 2, input: true });
+  return treeToExpression(plain as Conditions, { namespaceCharacter, indent: 2, input: true });
 }
 
 /**
@@ -212,7 +221,7 @@ export function toExpression(conditions: unknown, namespaceCharacter?: string): 
  */
 function ConditionBody(props: { node: ConditionNode; conditions: unknown; setKey?: string }) {
   const projectConfig = useOptionalCatalog()?.manifest.projectConfig;
-  const offered = projectConfig?.conditionExpressions === true;
+  const offered = hasConditionViews(projectConfig?.conditionExpressions);
   const shared = React.useContext(SharedConditionView);
   const [view] = useConditionView();
   const namespaceCharacter = projectConfig?.namespaceCharacter;
@@ -221,7 +230,7 @@ function ConditionBody(props: { node: ConditionNode; conditions: unknown; setKey
     [offered, props.conditions, namespaceCharacter],
   );
   const outline = <ConditionOutline node={props.node} setKey={props.setKey} />;
-  if (!offered) return outline;
+  if (!offered || (props.node.kind === "everyone" && namesEveryone())) return outline;
 
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
@@ -265,7 +274,7 @@ export function RootConditionsBox(props: {
       <h3 className="section-title">Root conditions</h3>
       <p className="mt-0.5 text-ui leading-5 text-muted">{props.children}</p>
       <div className="mt-3">
-        <Editable kind="conditions" at={["conditions"]} bare>
+        <Editable kind="conditions" at={["conditions"]}>
           <ConditionBody
             node={props.node}
             conditions={conditionsOf(props.node)}

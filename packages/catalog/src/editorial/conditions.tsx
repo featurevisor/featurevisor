@@ -1,16 +1,16 @@
 import * as React from "react";
-import { compile } from "@featurevisor/expressions";
 import type { Operator } from "@featurevisor/types";
 
-import { CodeEditor } from "../components/codeEditor";
-import { colourExpression } from "../components/expressionTokens";
 import { Icon, KindIcon } from "../components/icons";
-import { TOKEN_CLASSES, toExpression, useConditionViews } from "../components/trees";
+import { ConditionViewToggle, toExpression } from "../components/trees";
 import { formatComparisonOperator } from "../components/valueFormat";
-import { useConditionView } from "../conditionView";
+import { useConditionView, type ConditionView } from "../conditionView";
+import { isMac } from "../platform";
+import { useComparedValues } from "../query/useComparedValues";
 import type { CatalogIndex } from "../types";
 import { useCatalogIndex } from "../useCatalogIndex";
-import { completeExpression, expectsMore } from "./completeExpression";
+import { moveItem } from "./arrange";
+import { checkExpression, type Finding } from "./checkExpression";
 import {
   addTo,
   changeNode,
@@ -18,6 +18,7 @@ import {
   createLeaf,
   isComplete,
   isFinished,
+  moveOut,
   negate,
   readConditions,
   replaceNode,
@@ -27,6 +28,7 @@ import {
   type LeafNode,
   type WriteSettings,
 } from "./conditionModel";
+import { ExpressionEditor, getPressed } from "./expressionEditor";
 import {
   ActionMenu,
   AddButton,
@@ -52,6 +54,7 @@ import {
   type Read,
   type Schema,
 } from "./schemas";
+import { Grip, useSortable } from "./sortable";
 import {
   useConfig,
   useField,
@@ -60,6 +63,7 @@ import {
   useRead,
   useReader,
   useShown,
+  useWriting,
   type Field,
 } from "./state";
 import { equal, expandTree, isObject, omit, type Path, type Value } from "./values";
@@ -71,6 +75,8 @@ interface Project {
   read: Read;
   disallowed?: string[];
   inputs?: Inputs;
+  /** What the project's conditions compare each attribute with already */
+  values?: Record<string, unknown[]>;
 }
 
 /** What a schema's own conditions can read besides: the fields of the value it is about */
@@ -96,27 +102,36 @@ export interface ConditionsPlace {
   at: Path;
   /** Whether it has to say who, so that without any condition it is everyone */
   everyone?: boolean;
-  /** Stands in a card already, so it brings no box of its own */
-  bare?: boolean;
   label?: string;
   children?: React.ReactNode;
 }
 
-/** Conditions, changed as they are read: as rows, or as an expression where that is chosen */
+/** Conditions, changed as they are read: as an expression, or as rows where that is chosen */
 export function ConditionsControl(props: ConditionsPlace) {
   const { label = "conditions" } = props;
   const field = useField(props.at);
   const [open, setOpen] = React.useState(false);
   // What the first condition is about, where that was chosen already
   const [subject, setSubject] = React.useState<string>();
+  const [caret, setCaret] = React.useState<number>();
   // What is typed has yet to become conditions, so what is known of them is about earlier ones
   const [isAhead, setAhead] = React.useState(false);
+  const { index } = useCatalogIndex(useShown().setKey);
+  const { settings, inputs } = useConditionSettings(props.at);
   useOpened(props.at, (hint) => {
     setSubject(hint);
     setOpen(true);
   });
 
-  const isWhole = isFinished(readConditions(field.value, {}));
+  // Said in the words of whoever wrote it, and not at all while they are still at it
+  const unfinished =
+    typeof field.value === "string"
+      ? checkExpression(field.value, { index, inputs }, settings)[0]?.message
+      : isFinished(readConditions(field.value, {}))
+        ? undefined
+        : "What to compare it with is not said yet.";
+  const isWriting = open && (isAhead || unfinished !== undefined);
+  useWriting(isWriting);
 
   if (field.value === undefined && !props.children && !open) {
     return (
@@ -125,32 +140,37 @@ export function ConditionsControl(props: ConditionsPlace) {
       </AddButton>
     );
   }
+
   return (
     <EditArea
       label={`Edit ${label}`}
       // In a row there is little beside them, and a definition's own have a box to press
       hasPencil={props.at.length > 1}
-      // Whoever is still saying it need not be told that it is not said yet
-      field={
-        field.problems.length === 0 || (isWhole && !(open && isAhead))
-          ? field
-          : { ...field, problems: open ? [] : [{ ...field.problems[0], message: UNFINISHED }] }
-      }
+      field={{
+        ...field,
+        // Its frame marks it for as long as it is open
+        changed: field.changed && !open,
+        problems: isWriting
+          ? []
+          : unfinished && field.changed
+            ? [{ code: "unfinished", message: unfinished }]
+            : field.problems,
+      }}
       open={open}
-      setOpen={(next) => {
+      setOpen={(next, event) => {
         setOpen(next);
         setSubject(undefined);
+        setCaret(event && getPressed(event));
       }}
       editor={() => (
-        <div className={props.bare ? "" : "well px-4 py-3"}>
-          <ConditionsEditor
-            at={props.at}
-            field={field}
-            everyone={props.everyone}
-            subject={subject}
-            setAhead={setAhead}
-          />
-        </div>
+        <ConditionsEditor
+          at={props.at}
+          field={field}
+          everyone={props.everyone}
+          subject={subject}
+          caret={caret}
+          setAhead={setAhead}
+        />
       )}
     >
       {props.children}
@@ -158,53 +178,114 @@ export function ConditionsControl(props: ConditionsPlace) {
   );
 }
 
-const UNFINISHED = "What to compare it with is not said yet.";
+/** How a project writes conditions, and within a schema, what they can read besides */
+function useConditionSettings(at: Path) {
+  const config = useConfig();
+  const inputs = useInputs(at);
+  const isOfSchema = inputs !== undefined;
+  const settings = React.useMemo(
+    (): WriteSettings => ({
+      namespaceCharacter: config?.namespaceCharacter,
+      input: isOfSchema,
+      conditionExpressions: config?.conditionExpressions,
+    }),
+    [config, isOfSchema],
+  );
+  return { config, inputs, settings };
+}
 
 export function ConditionsEditor(props: {
   at: Path;
   field: Field;
   everyone?: boolean;
   subject?: string;
+  caret?: number;
   setAhead?: (isAhead: boolean) => void;
 }) {
-  const { field, everyone } = props;
-  const config = useConfig();
+  const { field, everyone, subject } = props;
   const { setKey } = useShown();
   const { index } = useCatalogIndex(setKey);
   const read = useReader(field.definition.set);
-  const offersExpressions = useConditionViews();
+  const { config, inputs, settings } = useConditionSettings(props.at);
   const [view] = useConditionView();
-  const inputs = useInputs(props.at);
-  const project = { index, read, inputs, disallowed: config?.disallowOperators };
-  const settings = {
-    namespaceCharacter: config?.namespaceCharacter,
-    input: inputs !== undefined,
-    conditionExpressions: config?.conditionExpressions,
-  };
+  const values = useComparedValues(true, config?.environments || [], setKey);
+  const project = { index, read, inputs, values, disallowed: config?.disallowOperators };
   const write = (value: unknown, step?: string) =>
     field.set(value ?? (everyone ? "*" : undefined), step);
-  const Editor =
-    !props.subject &&
-    offersExpressions &&
-    view === "expression" &&
-    hasExpression(field.value, settings)
-      ? ExpressionEditor
-      : TreeEditor;
+  // How it was written to begin with, whatever it has become since
+  const origin = field.original ?? undefined;
+  const hasText = hasExpression(field.value, settings);
+  // Text that cannot be read has no parts to show as rows
+  const isUnread = typeof field.value === "string" && isBroken(field.value, settings);
 
+  const foot = (finding?: Finding, fix?: () => void) => (
+    <div className="edit-foot flex min-h-8 items-center justify-between gap-3 text-xs leading-4">
+      {finding ? (
+        <p
+          role="alert"
+          data-problem=""
+          className="min-w-0 py-1.5 text-danger [overflow-wrap:anywhere]"
+        >
+          {finding.message}
+          {finding.fix && (
+            <>
+              {" Did you mean "}
+              <button
+                type="button"
+                onClick={fix}
+                className="cursor-pointer rounded-sm font-mono text-text underline decoration-line underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                {finding.fix.name}
+              </button>
+              ?
+            </>
+          )}
+        </p>
+      ) : view === "expression" && !hasText ? (
+        <p className="py-1.5 text-faint">These have no expression form.</p>
+      ) : (
+        <p className="text-faint pointer-coarse:invisible">
+          <kbd className="font-sans">{isMac() ? "⌘↵" : "Ctrl ↵"}</kbd> when done
+        </p>
+      )}
+      <ConditionViewToggle />
+    </div>
+  );
+  if (isUnread || (view === "expression" && hasText)) {
+    return (
+      <ExpressionEditor
+        value={field.value}
+        origin={origin}
+        empty={everyone ? "*" : undefined}
+        write={write}
+        names={project}
+        settings={settings}
+        start={subject && describeStart(subject)}
+        caret={props.caret}
+        setAhead={props.setAhead}
+        placeholder={inputs ? "Always, until you say when" : "Everyone, until you say who"}
+        foot={foot}
+      />
+    );
+  }
   return (
-    <Editor
-      value={field.value}
-      // How it was written to begin with, whatever it has become since
-      origin={field.original ?? field.value}
-      write={write}
-      everyone={everyone}
-      project={project}
-      settings={settings}
-      subject={props.subject}
-      setAhead={props.setAhead}
-    />
+    <div className="edit-frame">
+      <TreeEditor
+        value={field.value}
+        origin={origin ?? field.value}
+        write={write}
+        everyone={everyone}
+        project={project}
+        settings={settings}
+        subject={subject}
+      />
+      {foot()}
+    </div>
   );
 }
+
+const isBroken = (value: string, settings: WriteSettings) =>
+  checkExpression(value, { index: null }, settings).length > 0;
 
 interface EditorProps {
   value: unknown;
@@ -214,7 +295,6 @@ interface EditorProps {
   project: Project;
   settings: WriteSettings;
   subject?: string;
-  setAhead?: (isAhead: boolean) => void;
 }
 
 function hasExpression(value: unknown, settings: EditorProps["settings"]) {
@@ -222,78 +302,6 @@ function hasExpression(value: unknown, settings: EditorProps["settings"]) {
     value === undefined ||
     toExpression(expandTree(value, settings), settings.namespaceCharacter) !== undefined
   );
-}
-
-function ExpressionEditor(props: EditorProps) {
-  const { value, origin, settings, project, setAhead } = props;
-  const { namespaceCharacter, input } = settings;
-  const textOf = (from: unknown) =>
-    from === undefined || from === "*"
-      ? ""
-      : typeof from === "string"
-        ? from
-        : (toExpression(expandTree(from, settings), namespaceCharacter) ?? "");
-  const [state, setState] = React.useState({ text: textOf(value), written: value });
-  if (!equal(state.written, value)) setState({ text: textOf(value), written: value });
-  const { errors } = React.useMemo(
-    () => (state.text.trim() ? compile(state.text, { namespaceCharacter, input }) : { errors: [] }),
-    [state.text, namespaceCharacter, input],
-  );
-  const complete = (text: string, caret: number) => completeExpression(text, caret, project);
-  const isAhead = errors.length > 0;
-  React.useEffect(() => {
-    setAhead?.(isAhead);
-    return () => setAhead?.(false);
-  }, [isAhead, setAhead]);
-
-  return (
-    <>
-      <CodeEditor
-        label="Conditions, as an expression"
-        autoFocus
-        value={state.text}
-        highlight={highlight}
-        complete={complete}
-        expectsMore={expectsMore}
-        errors={errors.map(({ start, end }) => ({ start: start.offset, end: end.offset }))}
-        className=""
-        textClassName="text-xs leading-6"
-        onChange={(text) => {
-          const { conditions, errors } = text.trim()
-            ? compile(text, { namespaceCharacter, input })
-            : { conditions: undefined, errors: [] };
-          if (errors.length > 0) return setState({ ...state, text });
-          // Lists and trees stay what they are, whichever way they are looked at
-          const isInWords = origin === undefined || typeof origin === "string";
-          const next =
-            (conditions === undefined ? undefined : isInWords ? text.trim() : conditions) ??
-            (props.everyone ? "*" : undefined);
-          setState({ text, written: next });
-          props.write(next, "expression");
-        }}
-      />
-      {!state.text && (
-        <p className="mt-1 text-xs text-faint">
-          Empty, so {props.project.inputs ? "always" : "everyone"}.
-        </p>
-      )}
-      {errors[0] && (
-        <p role="alert" className="mt-1 text-xs leading-4 text-danger">
-          {errors[0].message}
-        </p>
-      )}
-    </>
-  );
-}
-
-function highlight(source: string) {
-  return colourExpression(source).flatMap((line, index) => [
-    ...(index > 0 ? [{ text: "\n" }] : []),
-    ...line
-      // Guides are drawn for reading, and are not in the text
-      .filter((token) => token.type !== "guide")
-      .map((token) => ({ text: token.text, className: TOKEN_CLASSES[token.type] || undefined })),
-  ]);
 }
 
 /** Changes a node by its id, or takes it out */
@@ -322,11 +330,12 @@ function TreeEditor(props: EditorProps) {
     props.write(written, step);
   }
   const change: Change = (id, update) => root && put(replaceNode(root, id, update), `node ${id}`);
+  const lift = (id: number) => root && put(moveOut(root, id));
   const add = (group: number | undefined, subject: string) => {
     setAdding(undefined);
     put(addTo(root, group, createLeaf(getFirstCondition(subject, project))));
   };
-  const parts = { change, add, project, adding, setAdding };
+  const parts = { change, lift, add, project, adding, setAdding };
 
   return (
     <div className="min-w-0 space-y-1.5 text-ui">
@@ -346,6 +355,8 @@ function TreeEditor(props: EditorProps) {
 
 interface Parts {
   change: Change;
+  /** Puts a node beside the group it is in */
+  lift: (id: number) => void;
   add: (group: number, subject: string) => void;
   project: Project;
   /** The group whose next condition is being chosen */
@@ -353,9 +364,15 @@ interface Parts {
   setAdding: (group: number | undefined) => void;
 }
 
-function Item(props: { node: ConditionNode; parts: Parts; isRoot?: boolean }) {
-  const { node, parts, isRoot } = props;
-  if (node.type === "leaf") return <Row node={node} parts={parts} />;
+function Item(props: {
+  node: ConditionNode;
+  parts: Parts;
+  isRoot?: boolean;
+  /** In a group that is itself in another one */
+  isNested?: boolean;
+}) {
+  const { node, parts, isRoot, isNested } = props;
+  if (node.type === "leaf") return <Row node={node} parts={parts} isNested={isNested} />;
   if (node.operator !== "not") return <Group node={node} parts={parts} isRoot={isRoot} />;
 
   // What it negates holds together, so more than one of them reads as a group of its own
@@ -401,7 +418,17 @@ function Group(props: { node: GroupNode; parts: Parts; isRoot?: boolean }) {
     <div className={isRoot ? "min-w-0" : "min-w-0 border-l border-edge pl-2.5 sm:pl-3"}>
       <ol className="min-w-0 space-y-1.5">
         {node.children.map((child, index) => (
-          <li key={child.id} className="flex min-w-0 items-start gap-1.5 sm:gap-2">
+          <GroupItem
+            key={child.id}
+            canMove={!isAlone}
+            onMove={(from, to) =>
+              parts.change(node.id, (group) =>
+                changeNode(group as GroupNode, {
+                  children: moveItem((group as GroupNode).children, from, to),
+                }),
+              )
+            }
+          >
             <span className={isAlone ? "hidden" : "w-7 shrink-0"}>
               {index > 0 && (
                 <button
@@ -415,9 +442,9 @@ function Group(props: { node: GroupNode; parts: Parts; isRoot?: boolean }) {
               )}
             </span>
             <div className="min-w-0 flex-1">
-              <Item node={child} parts={parts} />
+              <Item node={child} parts={parts} isNested={!isRoot} />
             </div>
-          </li>
+          </GroupItem>
         ))}
       </ol>
       <AddCondition
@@ -430,6 +457,25 @@ function Group(props: { node: GroupNode; parts: Parts; isRoot?: boolean }) {
         {isRoot ? "Add condition" : isAny ? "Or" : "And"}
       </AddCondition>
     </div>
+  );
+}
+
+/** One of a group, taken between the word that joins it and what it says */
+function GroupItem(props: {
+  canMove: boolean;
+  onMove: (from: number, to: number) => void;
+  children: React.ReactNode;
+}) {
+  const { item, grip } = useSortable({
+    label: "this condition",
+    onMove: props.onMove,
+    look: "loose",
+  });
+  return (
+    <li {...item} className="relative flex min-w-0 items-start gap-1.5 rounded sm:gap-2">
+      {props.canMove && <Grip {...grip} className="left-5 sm:left-[1.375rem]" />}
+      {props.children}
+    </li>
   );
 }
 
@@ -532,11 +578,28 @@ function getFirstCondition(subject: string, project: Project): string | Value {
  * The conditions of a rule that is about a subject, as far as choosing it says them. Without what
  * to compare it with they are a problem until that is said, rather than everyone in the meantime.
  */
-export function startConditions(subject: string, index: CatalogIndex | null, inputs?: Inputs) {
+export function startConditions(
+  subject: string,
+  index: CatalogIndex | null,
+  { view, inputs, ...settings }: WriteSettings & { view: ConditionView; inputs?: Inputs },
+) {
   if (subject === "*") return { conditions: "*", isWhole: true };
   const leaf = createLeaf(getFirstCondition(subject, { index, inputs, read: () => undefined }));
   const isWhole = isComplete(leaf);
-  return { conditions: isWhole ? writeConditions(leaf, undefined, {}) : leaf.value, isWhole };
+  return {
+    conditions: isWhole
+      ? writeConditions(leaf, undefined, settings)
+      : view === "expression"
+        ? describeStart(subject)
+        : leaf.value,
+    isWhole,
+  };
+}
+
+/** What an expression about a subject starts with */
+function describeStart(subject: string) {
+  const [kind, key] = splitSubject(subject);
+  return kind === "attribute" || kind === "segment" ? key : `${kind}('${key}')`;
 }
 
 /** What to call a rule for a subject, by the last part of its key */
@@ -599,7 +662,7 @@ function SubjectMark(props: { kind: SubjectKind }) {
 }
 
 /** One condition: what it is about, how that is compared, and with what */
-function Row(props: { node: LeafNode; parts: Parts }) {
+function Row(props: { node: LeafNode; parts: Parts; isNested?: boolean }) {
   const { node, parts } = props;
   const { project, change } = parts;
   const { value } = node;
@@ -692,6 +755,10 @@ function Row(props: { node: LeafNode; parts: Parts }) {
                 parts.setAdding(group.id);
                 change(node.id, () => group);
               },
+            },
+            props.isNested && {
+              label: "Move out of its group",
+              run: () => parts.lift(node.id),
             },
             canReadOther && {
               label: readsOther

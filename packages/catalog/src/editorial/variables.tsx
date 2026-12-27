@@ -78,6 +78,13 @@ export function useSchemaAt(at: Path): { schema: Schema | undefined; read: Read 
     const own = page(at.slice(0, issues)) as Schema | undefined;
     return { schema: { type: "string", enum: listInputs(own, read) }, read };
   }
+  if (at[0] === "expose") {
+    const tags = (page(["tags"]) as string[] | undefined) || [];
+    return { schema: { type: "array", items: { type: "string" }, suggestions: tags }, read };
+  }
+  if (issues !== -1 && last === "params") {
+    return { schema: { type: "object", additionalProperties: {} }, read };
+  }
   if (at[0] === "metadata") schema = getMetadataSchema(config?.metadataSchema, last);
   else if (at[0] === "variablesSchema") schema = schemas()[String(at[1])];
   else if (override !== -1) schema = own;
@@ -98,9 +105,9 @@ function getMetadataSchema(schema: unknown, key: string) {
 /** What may be left out again, where the rest of its line has a default to go by without it */
 const isOptional = (at: Path) =>
   at[0] === "metadata" ||
-  at[0] === "disabledValue" ||
+  at[at.length - 1] === "disabledValue" ||
   at[at.length - 2] === "variables" ||
-  (at.includes("issues") && at[at.length - 1] === "path");
+  (at.includes("issues") && ["path", "params"].includes(String(at[at.length - 1])));
 
 /** A value, changed by what it is: a press for a switch, a list for a choice, or typed */
 export function ValueControl(props: Places["value"] & { children?: React.ReactNode }) {
@@ -119,12 +126,15 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
     kind === "json" ||
     (field.value !== null && typeof field.value === "object");
   const was = field.original === undefined ? undefined : JSON.stringify(field.original);
-  const remove = isOptional(at) && field.value !== undefined && (
+  const canRemove = isOptional(at) && field.value !== undefined;
+  const remove = canRemove && (
     <RemoveButton
       label={cell ? "Back to the default" : `Remove ${label}`}
       onClick={() => field.set(undefined)}
     />
   );
+  // In the corner of a box rather than beside it, which stays as wide as the others
+  const removeInside = canRemove && <span className="absolute right-1.5 top-1.5">{remove}</span>;
   const input = (
     <ValueInput
       label={label}
@@ -186,8 +196,8 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
   const isText = !isLarge && (kind === undefined || kind === "string" || kind === "semver");
   if (isText && !getChoices(resolved) && typeof field.value === "string" && open === false) {
     return (
-      <div className="group/row flex w-full min-w-0 items-start gap-1">
-        <div className="min-w-0 flex-1">
+      <div className="group/row relative w-full min-w-0">
+        <div className="min-w-0">
           <Rest
             field={field}
             label={`Edit ${label}`}
@@ -201,7 +211,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
             )}
           </Rest>
         </div>
-        {remove}
+        {removeInside}
       </div>
     );
   }
@@ -225,13 +235,13 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
     );
   }
   return (
-    <div className="group/row flex w-full min-w-0 items-start gap-1">
+    <div className="group/row relative w-full min-w-0">
       <EditArea
         label={`Edit ${label}`}
         field={field}
         open={Boolean(open)}
         setOpen={setOpen}
-        className="min-w-0 flex-1"
+        className="min-w-0"
         editor={() =>
           kind === "json" || (kind === "object" && !isObject(resolved?.properties)) ? (
             input
@@ -242,7 +252,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
       >
         {field.value === undefined ? <span className="text-faint">none</span> : props.children}
       </EditArea>
-      {remove}
+      {removeInside}
     </div>
   );
 }
@@ -285,11 +295,21 @@ const TYPES: Option[] = [
   { value: "json", detail: "anything, kept as text" },
 ];
 
+const SEVERAL: Option = {
+  value: "oneOf",
+  label: "one of several",
+  detail: "each another kind of value",
+};
+const ANYTHING: Option = { value: "any", label: "anything", detail: "whatever it is" };
+
 /** Instead of a type, for a variable that takes its value from others */
 const COMPOSED: Option[] = [
   { value: "composed", detail: "made of other variables and features" },
   { value: "alias", detail: "what another variable comes to" },
 ];
+
+/** What is said of a value that is a variable's own, and not of one it takes from others */
+const OF_ITS_OWN = ["defaultValue", "useDefaultWhenDisabled"];
 
 /** What only says something of the type that is left */
 const OF_A_TYPE = [
@@ -319,26 +339,32 @@ const OF_A_TYPE = [
 
 /** The same schema for another type, with a default that is one of its values */
 export function withType(schema: Schema, chosen: string, read: Read): Schema {
-  if (chosen === "composed") return { compose: {} };
-  if (chosen === "alias") return { compose: "" };
+  if (chosen === "composed" || chosen === "alias") {
+    const compose = chosen === "alias" ? "" : {};
+    return { compose, ...omit(schema, ...OF_A_TYPE, ...OF_ITS_OWN) };
+  }
   const isReference = chosen.startsWith("schema:");
   const next: Schema = {
-    ...(isReference ? { schema: chosen.slice("schema:".length) } : { type: chosen }),
+    ...(isReference
+      ? { schema: chosen.slice("schema:".length) }
+      : chosen === "oneOf"
+        ? { oneOf: [{ type: schema.type ?? "string" }, { type: "integer" }] }
+        : { type: chosen }),
     ...omit(schema, ...OF_A_TYPE),
   };
   if (chosen === "array") next.items = { type: "string" };
   if (chosen === "object") next.properties = {};
   for (const key of ["defaultValue", "disabledValue"]) {
-    if (!(key in schema)) continue;
-    next[key] = getFirstValue(next, read);
+    const isMissing = key === "defaultValue" && schema.compose !== undefined;
+    if (key in schema || isMissing) next[key] = getFirstValue(next, read);
   }
   return next;
 }
 
 /** What a type goes by in the list of them */
-export function getTypeName({ schema, type, compose }: Schema) {
+export function getTypeName({ schema, type, compose, oneOf }: Schema) {
   if (compose !== undefined) return typeof compose === "string" ? "alias" : "composed";
-  return String(schema ?? type ?? "");
+  return String(schema ?? type ?? (oneOf ? "oneOf" : ""));
 }
 
 /** The type of something, or a schema of the project that says what it is */
@@ -351,6 +377,7 @@ export function TypePicker(props: {
   withJson?: boolean;
   withSchemas?: boolean;
   withComposed?: boolean;
+  withAnything?: boolean;
   initiallyOpen?: boolean;
   className?: string;
   children: React.ReactNode;
@@ -358,7 +385,9 @@ export function TypePicker(props: {
   const { schema, withJson, withSchemas = true } = props;
   const { index } = useCatalogIndex(props.setKey);
   const options = [
+    ...(props.withAnything ? [ANYTHING] : []),
     ...TYPES.filter(({ value }) => withJson || value !== "json"),
+    SEVERAL,
     ...(props.withComposed ? COMPOSED : []),
     ...(withSchemas ? index?.entities.schema || [] : []).map(
       ({ key, description }): Option => ({
@@ -402,13 +431,15 @@ export function TypeControl({ at, children }: Places["type"] & React.PropsWithCh
       schema={schema}
       onChange={(next) => {
         field.set(next);
-        // An object says nothing until its properties do
-        if (next.type === "object") openAt([...at, "structure"]);
+        // Neither of these says anything until its properties do, or where it comes from
+        if (next.type === "object" || next.oneOf) openAt([...at, "structure"]);
+        if (next.compose !== undefined) openAt(["compose"]);
       }}
       read={read}
       setKey={setKey}
       withJson={detail.type === "feature" || detail.type === "variable"}
       withSchemas={detail.type !== "attribute"}
+      withComposed={detail.type === "variable"}
       className={isReference ? `${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}` : undefined}
     >
       {isReference ? (

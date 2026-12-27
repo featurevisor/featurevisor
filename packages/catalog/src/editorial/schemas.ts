@@ -1,7 +1,7 @@
 import type { ComposeReference, Operator } from "@featurevisor/types";
 
 import type { Definition } from "./client";
-import { equal, isObject, type Value } from "./values";
+import { equal, isObject, omit, type Value } from "./values";
 
 /** A schema as definitions have them: an attribute, a variable or a part of either */
 export type Schema = Value;
@@ -25,6 +25,10 @@ export type ValueKind =
 
 /** What nothing describes any further, with what there is to begin with */
 export const anything = (first: unknown): Schema => ({ type: "any", first });
+
+/** The schema of a value, where what it may say goes by what it says already: see `testShapes` */
+export const shapeOf = (schema: Schema | undefined, value: unknown): Schema | undefined =>
+  typeof schema?.of === "function" ? { ...schema, ...schema.of(value), of: undefined } : schema;
 
 /** Schemas may refer to one another, though never in a circle that lint lets through */
 const MOST_REFERENCES = 10;
@@ -106,6 +110,54 @@ export function getChoices(schema: Schema | undefined): unknown[] | undefined {
     : undefined;
 }
 
+const isObjectSchema = (schema: Schema | undefined) =>
+  schema?.type === "object" || isObject(schema?.properties);
+
+/** What a value may be instead of one kind of thing, in full, for a schema that says several */
+export function getBranches(schema: Schema | undefined, read: Read): Schema[] | undefined {
+  const { oneOf, ...own } = schema || {};
+  if (!Array.isArray(oneOf) || oneOf.length === 0 || getChoices(schema)) return undefined;
+  const branches = oneOf.map((branch) => resolveSchema(branch as Schema, read) || {});
+  const propertiesOf = (each: Schema) =>
+    (isObject(each.properties) ? each.properties : {}) as Record<string, Schema>;
+  // What tells them apart is one choice, which leads from any of them to the others
+  const told: Record<string, unknown[]> = {};
+  for (const branch of branches) {
+    for (const [name, { const: value }] of Object.entries(propertiesOf(branch))) {
+      if (value !== undefined) told[name] = [...(told[name] || []), value];
+    }
+  }
+  return branches.map((branch) => {
+    if (!isObjectSchema(branch)) return { ...own, ...branch };
+    const properties = { ...propertiesOf(own), ...propertiesOf(branch) };
+    for (const [name, values] of Object.entries(told)) {
+      if (name in properties) {
+        properties[name] = { ...omit(properties[name], "const"), enum: [...new Set(values)] };
+      }
+    }
+    const required = [own.required, branch.required].flat().filter(Boolean);
+    return { ...own, ...branch, properties, required };
+  });
+}
+
+/** Which of several things a value is, going by its type and by what tells them apart */
+export function findBranch(schema: Schema, value: unknown, read: Read): number {
+  const branches = ((schema.oneOf as Schema[]) || []).map((each) => resolveSchema(each, read));
+  const type = Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
+  const rate = (branch: Schema | undefined) => {
+    const kind = getValueKind(branch);
+    const isText = kind === "semver" || kind === "date" || kind === "json";
+    if ((isObjectSchema(branch) ? "object" : isText ? "string" : kind) !== type) return -1;
+    if (!isObject(value) || !isObject(branch?.properties)) return 0;
+    const properties = branch.properties as Record<string, Schema>;
+    const told = Object.keys(properties).filter((name) => properties[name].const !== undefined);
+    if (told.some((name) => name in value && !equal(value[name], properties[name].const))) return 0;
+    return 1 + Object.keys(value).filter((name) => name in properties).length;
+  };
+  const rates = branches.map(rate);
+  return Math.max(0, rates.indexOf(Math.max(...rates)));
+}
+
 /** The schema of a property, by its path such as `["address", "country"]` */
 export function getPropertySchema(
   schema: Schema | undefined,
@@ -136,9 +188,12 @@ export function listProperties(schema: Schema | undefined, read: Read, depth = 3
 
 /** A value to start from, with no more in it than the schema asks for */
 export function getFirstValue(schema: Schema | undefined, read: Read, depth = 4): unknown {
-  const resolved = resolveSchema(schema, read);
+  const resolved = resolveSchema(shapeOf(schema, undefined), read);
+  if (resolved && "first" in resolved) return resolved.first;
   const choices = getChoices(resolved);
   if (choices) return choices[0];
+  const branches = getBranches(resolved, read);
+  if (branches) return getFirstValue(branches[0], read, depth - 1);
   switch (getValueKind(resolved)) {
     case "boolean":
       return false;
@@ -146,8 +201,6 @@ export function getFirstValue(schema: Schema | undefined, read: Read, depth = 4)
       return typeof resolved?.minimum === "number" ? resolved.minimum : 0;
     case "array":
       return [];
-    case "any":
-      return resolved?.first;
     case "json":
       return "{}";
     case "object": {

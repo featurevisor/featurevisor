@@ -273,10 +273,10 @@ function describeRootGate(type: string, entity: Record<string, unknown>) {
     return "Checked before composition sources and overrides. When they are not met, neither runs.";
   }
   const fallback =
-    "disabledValue" in entity
-      ? "the disabled value below"
-      : entity.useDefaultWhenDisabled === true
-        ? "the default value below"
+    entity.useDefaultWhenDisabled === true
+      ? "the default value below"
+      : "disabledValue" in entity
+        ? "the disabled value below"
         : "null";
   return `Checked before overrides. When they are not met, overrides are skipped and the variable returns ${fallback}.`;
 }
@@ -1015,16 +1015,10 @@ function EntityOverviewMeta(props: {
         {ownerRow}
         {hasType ? (
           <OverviewMetaRow label="Type">
-            {entity.compose !== undefined ? (
-              <>
-                <OverviewChip>{typeLabel}</OverviewChip>
-                <Badge>composed</Badge>
-              </>
-            ) : (
-              <Editable kind="type" at={[]}>
-                <OverviewChip>{typeLabel}</OverviewChip>
-              </Editable>
-            )}
+            <Editable kind="type" at={[]}>
+              <OverviewChip>{typeLabel}</OverviewChip>
+              {entity.compose !== undefined && <Badge>composed</Badge>}
+            </Editable>
           </OverviewMetaRow>
         ) : null}
         {schemaKey ? (

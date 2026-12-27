@@ -28,10 +28,8 @@ describe("listRules", () => {
   });
 
   test("shows what is written only in the source once it is there", () => {
-    expect(keysOf(listRules({ type: "object" }).could)).not.toContain("dependentRequired");
-    expect(keysOf(listRules({ type: "object", dependentRequired: {} }).has)).toContain(
-      "dependentRequired",
-    );
+    expect(keysOf(listRules({ type: "string" }).could)).not.toContain("const");
+    expect(keysOf(listRules({ type: "string", const: "nl" }).has)).toContain("const");
   });
 
   test("offers a reference only what can be said beside it", () => {

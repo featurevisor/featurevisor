@@ -2,13 +2,7 @@ import type { DescribedConfig } from "@featurevisor/types";
 
 import type { CatalogIndex } from "../types";
 import type { Read } from "./schemas";
-import {
-  getAssertionSchema,
-  getContextSchema,
-  getEmbedSchema,
-  getFirstAssertion,
-  getTargetSchema,
-} from "./shapes";
+import { getContextSchema, getEmbedSchema, getFirstAssertion, getTargetSchema } from "./shapes";
 
 const definitions: Record<string, Record<string, unknown>> = {
   "attribute:country": { type: "string", enum: ["nl", "de"] },
@@ -43,23 +37,7 @@ test("a context has every attribute, those it uses in full", () => {
   expect(properties.country.enum).toEqual(["nl", "de"]);
 });
 
-describe("an assertion", () => {
-  const shapeOf = (test: Record<string, unknown>) =>
-    propertiesOf(getAssertionSchema(project, test, {}));
-
-  test("says what its spec is about, and nothing else", () => {
-    expect(shapeOf({ feature: "checkout" })).toMatchObject({
-      environment: { enum: ["staging", "production"] },
-      expectedVariation: { enum: ["control", "new"] },
-      expectedVariables: { properties: { title: { type: "string" } } },
-    });
-    expect(shapeOf({ segment: "dutch" })).not.toHaveProperty("expectedToBeEnabled");
-    expect(shapeOf({ variable: "limit" }).expectedValue).toEqual({
-      type: "integer",
-      defaultValue: 10,
-    });
-  });
-
+describe("a new assertion", () => {
   test("starts with what holds as things are, where that is known", () => {
     expect(getFirstAssertion({ variable: "limit" }, project)).toEqual({
       environment: "production",

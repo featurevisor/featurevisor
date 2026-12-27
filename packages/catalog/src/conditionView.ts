@@ -8,7 +8,32 @@ import { flushSync } from "react-dom";
  */
 export type ConditionView = "tree" | "expression";
 
-const STORAGE_KEY = "featurevisor-catalog:conditions";
+let settings = {
+  storageKey: "featurevisor-catalog:conditions",
+  first: "tree" as ConditionView,
+  /** Whether both are there whatever the project writes */
+  always: false,
+};
+
+/**
+ * Where conditions are changed, they are expressions until someone chooses otherwise, as those are
+ * quick to type. A project that writes trees still does, so its files say nothing against it.
+ */
+export function preferExpressions() {
+  settings = {
+    storageKey: "featurevisor-catalog:editorial:conditions",
+    first: "expression",
+    always: true,
+  };
+}
+
+/** Whether a project's conditions can show as either */
+export const hasConditionViews = (writesExpressions: boolean | undefined) =>
+  settings.always || writesExpressions === true;
+
+/** Whether everyone is called that in either, rather than by the `*` that expressions have for it */
+export const namesEveryone = () => settings.always;
+
 const listeners = new Set<() => void>();
 // the choice for this page view, when storage is unavailable
 let chosen: ConditionView | undefined;
@@ -16,16 +41,17 @@ let chosen: ConditionView | undefined;
 function read(): ConditionView {
   if (chosen) return chosen;
   try {
-    return window.localStorage.getItem(STORAGE_KEY) === "expression" ? "expression" : "tree";
+    const stored = window.localStorage.getItem(settings.storageKey);
+    return stored === "expression" || stored === "tree" ? stored : settings.first;
   } catch {
-    return "tree";
+    return settings.first;
   }
 }
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
   const onStorage = (event: StorageEvent) => {
-    if (event.key !== STORAGE_KEY) return;
+    if (event.key !== settings.storageKey) return;
     chosen = undefined;
     listener();
   };
@@ -55,7 +81,7 @@ export function useConditionView(): [
   const choose = React.useCallback((next: ConditionView, anchor?: Element) => {
     chosen = next;
     try {
-      window.localStorage.setItem(STORAGE_KEY, next);
+      window.localStorage.setItem(settings.storageKey, next);
     } catch {
       // Keep the choice for this page view even when it cannot be stored.
     }

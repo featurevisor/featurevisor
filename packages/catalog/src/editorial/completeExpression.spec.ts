@@ -65,7 +65,8 @@ describe("completing an expression", () => {
   test("offers the values its subject can have, in quotes once", () => {
     expect(offer("country == |")).toEqual(["'nl'", "'de'"]);
     expect(offer("country == '|")).toEqual(["nl", "de"]);
-    expect(offer("country in ['nl', |")).toEqual(["'nl'", "'de'"]);
+    // One that is in the list already is not offered again
+    expect(offer("country in ['nl', |")).toEqual(["'de'"]);
     expect(offer("account.plan == |")).toEqual(["'pro'"]);
     expect(offer("feature('checkout').variation == |")).toEqual(["'control'", "'treatment'"]);
     expect(accept("country == '|")).toBe("country == 'nl'");

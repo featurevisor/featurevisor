@@ -28,3 +28,120 @@
     transition: none;
   }
 }
+
+/*
+ * A list while one of its items is dragged: see `useSortable`. Rows of a card keep the ground they
+ * stand on, so that the place that is free shows through as a shade of its own.
+ */
+[data-sorting="rows"] {
+  background: color-mix(in oklab, var(--mv-color-accent) 9%, var(--sort-ground));
+}
+
+[data-sorting] > [data-sort] {
+  transition: transform 200ms var(--ease-out);
+  user-select: none;
+}
+
+[data-sorting="rows"] > [data-sort],
+[data-sort="settling"] {
+  background: var(--sort-ground);
+}
+
+[data-sort="lifted"],
+[data-sort="settling"] {
+  z-index: 10;
+}
+
+[data-sorting] > [data-sort="lifted"] {
+  background: var(--mv-color-elevated);
+  box-shadow: var(--mv-shadow-pop);
+  transition: none;
+}
+
+[data-sorting="cards"] > [data-sort="lifted"] {
+  border-radius: 0.5rem;
+}
+
+/* What has no ground of its own gets one as it is lifted, with some room around it */
+[data-sorting="loose"] > [data-sort="lifted"] {
+  border-radius: 1px;
+  box-shadow:
+    0 0 0 5px var(--mv-color-elevated),
+    0 0 0 6px color-mix(in oklab, var(--mv-color-text) 16%, var(--mv-color-elevated)),
+    0 10px 24px 6px rgb(0 0 0 / 0.18);
+}
+
+/* What an item is taken by shows with the item that is pointed at, and not with those around it */
+@media (pointer: fine) {
+  [data-sort] > [data-grip] {
+    opacity: 0;
+  }
+
+  [data-sort="lifted"] > [data-grip],
+  [data-sort]:hover:not(:has([data-sort]:hover > [data-grip])) > [data-grip],
+  [data-sort] > [data-grip]:focus-visible {
+    opacity: 1;
+  }
+
+  /* and with none of the others while one is dragged */
+  [data-sorting] > [data-sort=""] > [data-grip] {
+    opacity: 0;
+  }
+}
+
+/*
+ * What removes a part of a value, or adds to it, shows with that part alone. A property may have properties of its
+ * own, and a list items, where everything around what is pointed at is pointed at as well.
+ */
+@media (pointer: fine) {
+  .with-part {
+    opacity: 0;
+    transition-property: color, background-color, opacity;
+  }
+
+  [data-part="property"]:hover:not(:has([data-part="property"]:hover)) > .with-part,
+  [data-part="item"]:hover:not(:has([data-part="item"]:hover)) > [data-actions] .with-part,
+  [data-deep]:hover:not(:has([data-deep]:hover)) > * > [data-adder] > .with-part,
+  .with-part:is(:focus-visible, [aria-expanded="true"]) {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sorting] > [data-sort] {
+    transition: none;
+  }
+}
+
+/*
+ * What changes something in the place it was read, such as conditions. On the page it is the box
+ * that was there. In a card there was none, so it hangs out by what it sets its text in, which
+ * then stays where it was.
+ */
+.edit-frame {
+  --frame-x: 1rem;
+  --frame-y: 0.75rem;
+  padding: var(--frame-y) var(--frame-x);
+  border: 1px solid var(--mv-color-border);
+  border-radius: 0.5rem;
+  background: var(--mv-color-elevated);
+  transition: border-color 150ms;
+
+  .card & {
+    --frame-x: 0.625rem;
+    --frame-y: 0.375rem;
+    margin: calc(-1px - var(--frame-y)) calc(-1px - var(--frame-x));
+    border-radius: 0.375rem;
+    background: var(--mv-color-surface);
+  }
+
+  &:focus-within {
+    border-color: var(--mv-color-accent);
+  }
+}
+
+.edit-foot {
+  margin: 0.5rem calc(-1 * var(--frame-x)) calc(-1 * var(--frame-y));
+  padding: 0 0.375rem 0 var(--frame-x);
+  border-top: 1px solid var(--mv-color-border);
+}

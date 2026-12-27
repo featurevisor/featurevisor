@@ -2,6 +2,7 @@ import {
   addTo,
   changeNode,
   createLeaf,
+  moveOut,
   negate,
   readConditions,
   replaceNode,
@@ -94,6 +95,20 @@ describe("conditions while they are edited", () => {
     const next = replaceNode(root, inner.id, () => undefined);
     expect(toTree(next!, true)).toEqual(["b"]);
     expect(replaceNode(next!, (next as GroupNode).children[0].id, () => undefined)).toBeUndefined();
+  });
+
+  it("moves a condition out of its group, to stand beside it", () => {
+    const out = (authored: unknown, pick: (root: GroupNode) => ConditionNode) => {
+      const root = readConditions(authored, settings) as GroupNode;
+      return toTree(moveOut(root, pick(root).id), true);
+    };
+    const inFirst = (at: number) => (root: GroupNode) =>
+      (root.children[0] as GroupNode).children[at];
+
+    expect(out([{ or: ["a", "b", "d"] }, "c"], inFirst(0))).toEqual([{ or: ["b", "d"] }, "a", "c"]);
+    // A group goes with the last condition in it, and `not` is no place to stand beside
+    expect(out([{ or: ["a"] }, "c"], inFirst(0))).toEqual(["a", "c"]);
+    expect(out({ not: ["a", "b"] }, (root) => root.children[1])).toEqual([{ not: ["a"] }, "b"]);
   });
 
   it("leaves out what does not say anything yet", () => {

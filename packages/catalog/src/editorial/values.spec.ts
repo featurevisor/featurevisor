@@ -28,6 +28,9 @@ test("equal goes by what is said, not by the order it is said in", () => {
   expect(equal({ a: 1, b: [1, { c: 2 }] }, { b: [1, { c: 2 }], a: 1 })).toBe(true);
   expect(equal([1, 2], [2, 1])).toBe(false);
   expect(equal({ a: undefined }, { b: undefined })).toBe(false);
+  // but for the properties of a schema, which a form shows in that order
+  const inOrder = { properties: { name: {}, email: {} } };
+  expect(equal(inOrder, { properties: { email: {}, name: {} } })).toBe(false);
   expect(equal(null, {})).toBe(false);
 });
 
