@@ -82,9 +82,9 @@ export async function runExecute({
 
   if (parsed.json === true || !process.stdout.isTTY) {
     const pretty = parsed.pretty === true || process.stdout.isTTY;
-    process.stdout.write(`${JSON.stringify(response, null, pretty ? 2 : undefined)}\n`);
+    console.log(JSON.stringify(response, null, pretty ? 2 : undefined));
   } else {
-    process.stdout.write(`${formatReport(instructions, response)}\n`);
+    console.log(formatReport(instructions, response));
   }
   return response.ok ? 0 : 1;
 }

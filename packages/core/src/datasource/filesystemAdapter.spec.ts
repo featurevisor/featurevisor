@@ -506,6 +506,20 @@ describe("core: filesystemAdapter", () => {
     });
   });
 
+  it("passes over what Emacs leaves beside a file with unsaved changes", async () => {
+    const root = createProject("module.exports = {};");
+    try {
+      const features = path.join(root, "features");
+      writeFile(path.join(features, "checkout.yml"), "description: Checkout\n");
+      writeFile(path.join(features, ".#cart.yml"), "author@machine.123:456");
+      fs.symlinkSync("author@machine.123:456", path.join(features, ".#checkout.yml"));
+      const datasource = new Datasource(getProjectConfig(root), root);
+      await expect(datasource.listFeatures()).resolves.toEqual(["checkout"]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("keeps scenarios separate from tests and preserves raw authoring data", async () => {
     const root = createProject("module.exports = {};");
     writeFile(
@@ -787,37 +801,31 @@ describe("core: filesystemAdapter", () => {
   });
 
   it("skips rereading unchanged test specs, but compares contents of recently written ones", async () => {
-    // Permissions are how this observes reads, and they do not restrict root.
-    if (process.getuid?.() === 0) return;
     const root = createProject("module.exports = {};");
     const file = path.join(root, "tests", "checkout.spec.yml");
-    const age = (seconds: number) => {
-      const time = new Date(Date.now() - seconds * 1000);
-      fs.utimesSync(file, time, time);
-    };
     writeFile(file, "feature: checkout\nassertions: []\n");
-    age(60);
+    const minuteAgo = new Date(Date.now() - 60_000);
+    fs.utimesSync(file, minuteAgo, minuteAgo);
     const adapter = new FilesystemAdapter(getProjectConfig(root), root);
+    // What the adapter keeps of a file is replaced only when the file is read again.
+    const kept = () => (adapter as unknown as { testSpecCache: Map<string, object> }).testSpecCache;
+    const readSpec = async () => {
+      const before = kept().get(file);
+      const spec = await adapter.readEntity("test", "checkout");
+      return { spec, again: kept().get(file) !== before };
+    };
     try {
-      await adapter.readEntity("test", "checkout");
-      // An unreadable file proves the cached spec is served without reading it again.
-      fs.chmodSync(file, 0o000);
-      await expect(adapter.readEntity("test", "checkout")).resolves.toMatchObject({
-        feature: "checkout",
-      });
+      expect(await readSpec()).toMatchObject({ again: true });
+      expect(await readSpec()).toMatchObject({ again: false, spec: { feature: "checkout" } });
 
       // An edit changes size or time, so it is read again.
-      fs.chmodSync(file, 0o644);
       writeFile(file, "feature: checkout\nassertions: [{ at: 1 }]\n");
-      await expect(adapter.readEntity("test", "checkout")).resolves.toMatchObject({
-        assertions: [{ at: 1 }],
-      });
+      const edited = { again: true, spec: { assertions: [{ at: 1 }] } };
+      expect(await readSpec()).toMatchObject(edited);
       // Written moments ago, it could still change within the same timestamp, so its
       // contents keep being read and compared.
-      fs.chmodSync(file, 0o000);
-      await expect(adapter.readEntity("test", "checkout")).rejects.toThrow();
+      expect(await readSpec()).toMatchObject(edited);
     } finally {
-      fs.chmodSync(file, 0o644);
       fs.rmSync(root, { recursive: true, force: true });
     }
   });

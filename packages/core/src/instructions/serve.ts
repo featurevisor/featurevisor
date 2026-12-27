@@ -26,11 +26,17 @@ function listen(server: http.Server, port: number): Promise<number> {
   });
 }
 
+/** How long requests that run or arrive when the server is stopped have to end */
+const LAST_REQUESTS_MS = 2000;
+
 /** Resolves when the process is asked to stop. Asked again, it stops at once. */
 function stopped(): Promise<void> {
   return new Promise((resolve) => {
-    process.once("SIGINT", () => resolve());
-    process.once("SIGTERM", () => resolve());
+    const stop = () => {
+      process.off("SIGINT", stop).off("SIGTERM", stop);
+      resolve();
+    };
+    process.on("SIGINT", stop).on("SIGTERM", stop);
   });
 }
 
@@ -76,7 +82,9 @@ export async function serveInstructions({
   );
 
   await stopping;
+  const ended = new Promise((resolve) => server.close(resolve));
+  setTimeout(() => server.closeAllConnections(), LAST_REQUESTS_MS).unref();
   await instructions.close();
-  await new Promise((resolve) => server.close(resolve));
+  await ended;
   return 0;
 }

@@ -254,13 +254,22 @@ describe("instructions over HTTP", () => {
   });
 
   it("tells of its own writes where watching files brings no events", async () => {
-    (watchCatalogInputs as jest.Mock).mockImplementationOnce(() => () => {});
+    const quiet = () => () => {};
+    // watched again once the configuration changes
+    (watchCatalogInputs as jest.Mock).mockImplementationOnce(quiet).mockImplementationOnce(quiet);
     const { post, listen } = await serve();
     const { events } = await listen();
     await until(() => events.length === 1);
+    expect(events[0].changes).toEqual([]);
     await post(describeAs("Where"));
     await until(() => events.length === 2);
     expect(events[1].changes).toMatchObject([{ attribute: "country", change: "update" }]);
+    // a request notices the configuration too
+    write("featurevisor.config.js", "module.exports = { tags: ['all', 'web'] };\n");
+    const { body } = await post({ op: "describe" });
+    await until(() => events.length === 3);
+    const { hash } = body.results[0] as InstructionResult<"describe">;
+    expect(events[2]).toEqual({ hash, config: true, changes: [] });
   });
 
   it("sees an edit in the request right after it, before any event of it", async () => {
@@ -286,6 +295,7 @@ describe("instructions over HTTP", () => {
     expect(dev.map(({ set }) => set)).toEqual(["dev"]);
 
     const set = "production";
+    expect((await one.post({ op: "describe" })).body.results).toMatchObject([{ set: "dev" }]);
     expect((await one.post({ set, instructions: [{ op: "lint" }] })).body.errors).toMatchObject([
       { code: "invalid_set" },
     ]);
@@ -296,6 +306,22 @@ describe("instructions over HTTP", () => {
     fs.rmSync(path.join(root, "sets/production"), { recursive: true });
     await until(() => everything.length === 4);
     expect(everything[3]).toMatchObject({ set, changes: [{ change: "delete" }] });
+    write("sets/qa/attributes/country.yml", "description: Country\ntype: string\n");
+    await until(() => everything.length === 5);
+    expect(everything[4]).toMatchObject({
+      set: "qa",
+      changes: [{ attribute: "country", change: "create" }],
+    });
     expect(dev).toHaveLength(1);
+  });
+
+  it("ends the streams that are still to begin when it is closed", async () => {
+    const { handler, url } = await serve();
+    const [early] = await Promise.all([fetch(url), handler.close()]);
+    const late = await fetch(url);
+    // the connection goes with it, or the client would ask for another over it
+    expect(late.headers.get("connection")).toBe("close");
+    // neither text would be whole while its stream is open
+    for (const stream of [early, late]) expect(await stream.text()).toMatch(/^data: /);
   });
 });

@@ -124,6 +124,23 @@ describe("instructions with a datasource adapter that keeps no files", () => {
     }
   });
 
+  it("passes over what the adapter cannot read, with its reason", async () => {
+    const reading = jest.spyOn(MemoryAdapter.prototype, "readEntity");
+    reading.mockRejectedValue(new Error("the store is down"));
+    expect(await run({ op: "list", type: "segment", values: true })).toMatchObject({
+      ok: true,
+      results: [{ items: [] }],
+      warnings: [
+        {
+          code: "read_failed",
+          message: 'Segment "everyone" could not be read: the store is down',
+          segment: "everyone",
+        },
+      ],
+    });
+    reading.mockRestore();
+  });
+
   it("lists the specs that fail", async () => {
     const assertions = [{ context: { userId: "user-1" }, expectedToMatch: false }];
     store.set("test:everyone.spec", { segment: "everyone", assertions });
@@ -159,5 +176,10 @@ describe("instructions with a datasource adapter that keeps no files", () => {
       written: false,
     });
     remove.mockRestore();
+    expect(await run({ op: "delete", segment: "nobody" })).toMatchObject({
+      ok: true,
+      written: true,
+    });
+    expect([...store.keys()]).toEqual(["attribute:userId", "segment:everyone"]);
   });
 });

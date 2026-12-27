@@ -248,8 +248,13 @@ export class Stage {
     const source: Source = { exists: false };
     if (this.fileBacked) {
       source.file = datasource.getEntitySourcePath(type, key);
-      const read = listed && source.file ? this.readFile(source.file) : undefined;
-      if (read) Object.assign(source, { exists: true, text: read.text, hash: read.hash });
+      try {
+        const read = listed && source.file ? this.readFile(source.file) : undefined;
+        if (read) Object.assign(source, { exists: true, text: read.text, hash: read.hash });
+      } catch (error) {
+        // one that may not be opened stands in the way of nothing else
+        Object.assign(source, { exists: true, error });
+      }
     } else if (listed) {
       source.exists = true;
       try {
@@ -301,8 +306,9 @@ export class Stage {
       throw notFound(type, key, await this.suggestion(type, key));
     }
     if (ifMatch === undefined) return;
-    // guards compare with the definition as it was read, before this request
-    const actual = (await this.source(type, key)).hash;
+    // guards compare with the definition as it was read, before this request, under any other key
+    const before = this.renames.get(id(type, key))?.from ?? key;
+    const actual = (await this.source(type, before)).hash;
     if (actual !== ifMatch) {
       throw new InstructionError(
         "conflict",
@@ -314,7 +320,6 @@ export class Stage {
 
   /** Requires a valid key no definition has. `leaving` is the key a rename gives up for it. */
   async expectFree(type: EntityType, key: string, leaving?: string) {
-    this.checkKey(type, key);
     if (await this.exists(type, key)) {
       throw new InstructionError(
         "already_exists",
@@ -428,6 +433,8 @@ export class Stage {
   ): AsyncGenerator<Definition> {
     for (const type of types) {
       for (const key of await this.keys(type)) {
+        // one gone since it was listed, as while Git checks out another branch, has nothing to read
+        if (!(await this.exists(type, key))) continue;
         if (naming !== undefined && !(await this.mayHold(type, key, naming))) continue;
         let value: unknown;
         try {
@@ -548,7 +555,7 @@ export class Stage {
     const written = this.fileBacked
       ? await this.render(type, key, value, template)
       : { value, hash: hashText(JSON.stringify(value)) };
-    this.stage(type, key, { ...written, deleted: false, instruction });
+    await this.stage(type, key, { ...written, deleted: false, instruction });
   }
 
   /** Stages the text of a definition's file, as it is given */
@@ -580,7 +587,7 @@ export class Stage {
       });
     }
     await this.checkSpec(type, key, value);
-    this.stage(type, key, {
+    await this.stage(type, key, {
       file,
       text,
       value,
@@ -642,6 +649,11 @@ export class Stage {
       original = { text: from.text, formatted: from.formatted };
     }
     try {
+      if (original && hashText(original.text) !== from!.hash) {
+        throw new Error(
+          `the file of ${describe(template.type, template.key)} is not UTF-8, so characters would be lost. Save it as UTF-8 first.`,
+        );
+      }
       const rendered = renderFile(type, value, file, config, original);
       return {
         ...rendered,
@@ -663,10 +675,13 @@ export class Stage {
     await this.source(type, key);
     // one renamed and then deleted is gone, and what takes its key later is something else
     this.renames.delete(id(type, key));
-    this.stage(type, key, { deleted: true, instruction });
+    await this.stage(type, key, { deleted: true, instruction });
   }
 
-  private stage(type: EntityType, key: string, entry: Entry) {
+  private async stage(type: EntityType, key: string, entry: Entry) {
+    const { exists, file, hash } = await this.source(type, key);
+    // a file that may not be opened gives nothing to show the change with, or to take it back to
+    if (exists && file && !hash) await this.read(type, key);
     this.entries.set(id(type, key), { ...entry, type, key });
     this.derived.clear();
   }

@@ -12,10 +12,10 @@ import type { Datasource } from "../datasource";
 import { suggestKey } from "../linter/suggestKey";
 import { InstructionError, messageOf, reference } from "./errors";
 import { KINDS } from "../rewrite/files";
-import { describeProject, runOperation, type OperationContext } from "./operations";
-import { ENTITY_TYPES, RequestError, isWrite, readRequest } from "./request";
+import { describeProject, projectHash, runOperation, type OperationContext } from "./operations";
+import { RequestError, isWrite, readRequest } from "./request";
 import { Stage, type StagedChange } from "./stage";
-import { withLock, writeFiles } from "./write";
+import { uninterrupted, withLock, writeFiles } from "./write";
 
 export interface InstructionsDependencies {
   rootDirectoryPath: string;
@@ -41,10 +41,7 @@ function issueOf(error: unknown, instruction?: number): InstructionIssue {
 /** A staged change as the response shows it, with files relative to the project */
 function present(change: StagedChange, stage: Stage): EntityChange {
   const file = stage.relative(change.path ?? change.previousPath);
-  const previousFile =
-    change.change === "rename" && change.previousPath !== change.path
-      ? stage.relative(change.previousPath)
-      : undefined;
+  const previousFile = change.change === "rename" ? stage.relative(change.previousPath) : undefined;
   return {
     ...reference(change.type, change.key),
     change: change.change,
@@ -75,9 +72,9 @@ function checkSet(set: string | undefined, sets: string[] | false) {
 }
 
 /** A change is written only when every `test` in its request passed, whose results say what failed */
-function failedTests(instructions: Instruction[], results: InstructionResult[]) {
+function failedTests(results: InstructionResult[]) {
   return results.flatMap((result, index): InstructionIssue[] =>
-    instructions[index].op === "test" && "passed" in result && !result.passed
+    "passed" in result && !result.passed
       ? [
           {
             code: "tests_failed",
@@ -161,7 +158,7 @@ async function run(
   }
 
   if (request.ifMatch !== undefined) {
-    const actual = await stage.hashOf(ENTITY_TYPES);
+    const actual = await projectHash(stage);
     if (actual !== request.ifMatch) {
       throw new InstructionError(
         "conflict",
@@ -212,7 +209,7 @@ async function runStaged(
   if (changes.length) {
     const { validate } = require("./validate") as typeof import("./validate");
     const { errors, warnings } = await validate(stage, changes);
-    response.errors.push(...errors, ...failedTests(instructions, response.results));
+    response.errors.push(...errors, ...failedTests(response.results));
     response.warnings.push(...warnings);
   }
 
@@ -221,7 +218,9 @@ async function runStaged(
       // a deletion never removes a definition directory, even one it empties
       const keep = KINDS.map(([, setting]) => stage.config[setting as keyof ProjectConfig]);
       try {
-        writeFiles(stage.deps.rootDirectoryPath, stage.writes(changes), keep as string[]);
+        await uninterrupted(() =>
+          writeFiles(stage.deps.rootDirectoryPath, stage.writes(changes), keep as string[]),
+        );
         response.written = true;
       } catch (error) {
         // a file that could not be put back stays changed

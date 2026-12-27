@@ -12,6 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
@@ -1032,6 +1033,17 @@ async function testInstructionsServer() {
       assert.equal(response.results[0].hash, events[0].hash);
     });
 
+    // a reader that has seen enough, such as `head`, leaves no stack trace behind
+    const left = spawn(process.execPath, [cliPath, "execute", '{"op":"describe"}'], {
+      cwd: project,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let complaint = "";
+    left.stderr.on("data", (text) => (complaint += text));
+    left.stdout.destroy();
+    assert.equal(await new Promise((resolve) => left.once("close", resolve)), 0, complaint);
+    assert.equal(complaint, "");
+
     const saved = await post(describe("Where they are"));
     assert.equal(saved.written, true);
     assert.equal(readFileSync(country, "utf8"), "description: Where they are\ntype: string\n");
@@ -1052,9 +1064,20 @@ async function testInstructionsServer() {
     const broken = await post({ op: "describe" });
     assert.deepEqual([broken.status, broken.ok], [500, false]);
     assert.equal(broken.errors[0].code, "invalid_project_configuration");
+    await until(() => events.length > 4, "the event of a broken configuration");
+    assert.deepEqual([events[4].config, events[4].changes], [true, []]);
     write("settings/tags.js", 'module.exports = ["android"];\n');
-    await until(() => events.length > 4, "the event of a repaired configuration");
+    await until(() => events.length > 5, "the event of a repaired configuration");
     assert.deepEqual(await tags(), ["android"]);
+    assert.notEqual(events[5].hash, events[0].hash, "the hash is the same with other settings");
+    // what it requires may move, and may be written by the configuration itself
+    rmSync(join(project, "settings", "tags.js"));
+    write("settings/tags/index.js", 'module.exports = require("./own.json");\n');
+    write("settings/tags/own.json", '["tv"]');
+    assert.deepEqual(await tags(), ["tv"]);
+    const generates = 'require("fs").writeFileSync(__dirname + "/own.json", "[\\"car\\"]");\n';
+    write("featurevisor.config.js", generates + config('require("./own.json")'));
+    assert.deepEqual(await tags(), ["car"]);
     write("featurevisor.config.js", config('["web"]'));
     assert.deepEqual(await tags(), ["web"]);
     // a clock ahead of this machine's must not have it read again for every request
@@ -1081,6 +1104,13 @@ async function testInstructionsServer() {
     assert.equal(readFileSync(country, "utf8"), before);
     pass("featurevisor execute --serve --dry-run writes nothing");
 
+    // a request that is never sent in full keeps nothing running
+    const { hostname, port } = new URL(server.url);
+    const half = connect(Number(port), hostname);
+    half.on("error", () => {});
+    half.write(
+      `POST /instructions HTTP/1.1\r\nHost: localhost:${port}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"op"`,
+    );
     for (const [{ child, exited, listening, output }, signal] of [
       [server, "SIGINT"],
       [preview, "SIGTERM"],

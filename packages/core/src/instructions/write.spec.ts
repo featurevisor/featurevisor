@@ -4,7 +4,10 @@ import * as path from "path";
 
 import { InstructionError } from "./errors";
 import { hashText } from "./hash";
-import { lockPath, withLock, writeFiles } from "./write";
+import { lockPath, uninterrupted, withLock, writeFiles } from "./write";
+
+// as it is, but open to jest.spyOn
+jest.mock("fs", () => ({ __esModule: true, ...jest.requireActual("fs") }));
 
 describe("writing files", () => {
   let root: string;
@@ -102,6 +105,40 @@ describe("writing files", () => {
     expect(fs.existsSync(file("segments/new.yml"))).toBe(false);
   });
 
+  it("restores what a link leads to, and leaves the link", () => {
+    fs.symlinkSync("countries/nl.yml", file("segments/linked.yml"));
+    fs.writeFileSync(file("segments/blocked"), "");
+    const linked = { file: file("segments/linked.yml"), text: "new\n", hash: hashText("nl\n") };
+    const stuck = { file: file("segments/blocked/c.yml"), text: "c\n" };
+    expect(failure(() => writeFiles(root, [linked, stuck], [])).code).toBe("write_failed");
+    expect(read("segments/countries/nl.yml")).toBe("nl\n");
+    expect(fs.readlinkSync(file("segments/linked.yml"))).toBe("countries/nl.yml");
+  });
+
+  it("names the files it could not restore", () => {
+    const { renameSync } = fs;
+    const full = jest.spyOn(fs, "renameSync").mockImplementation(() => {
+      throw new Error("the disk is full");
+    });
+    full.mockImplementationOnce(renameSync);
+    const error = failure(() =>
+      writeFiles(
+        root,
+        [
+          { file: file("segments/a.yml"), text: "changed\n", hash: hashText("a\n") },
+          { file: file("segments/new.yml"), text: "new\n" },
+        ],
+        [],
+      ),
+    );
+    full.mockRestore();
+    expect(error.message).toContain("could not be undone in segments/a.yml: the disk is full");
+    // by which the response says that something was written
+    expect(error.extra).toEqual({ details: { left: ["segments/a.yml"] } });
+    expect(read("segments/a.yml")).toBe("changed\n");
+    expect(fs.readdirSync(file("segments"))).toEqual(["a.yml", "countries"]);
+  });
+
   it("puts a link back as a link", () => {
     fs.symlinkSync("countries/nl.yml", file("segments/linked.yml"));
     const linked = { file: file("segments/linked.yml"), text: null, hash: hashText("nl\n") };
@@ -117,6 +154,36 @@ describe("writing files", () => {
     } finally {
       fs.chmodSync(file("sealed"), 0o700);
     }
+  });
+
+  it("finishes a write before a signal stops the process, which hears it then", async () => {
+    const heard: string[] = [];
+    const kill = jest.spyOn(process, "kill").mockImplementation((_pid, signal) => {
+      heard.push(`${signal}`);
+      return true;
+    });
+    const interrupted = () => {
+      process.emit("SIGINT", "SIGINT");
+      heard.push("written");
+    };
+    await uninterrupted(interrupted);
+    expect(heard).toEqual(["written", "SIGINT"]);
+    const failing = () => {
+      setImmediate(() => process.emit("SIGTERM", "SIGTERM"));
+      throw new Error("No space left");
+    };
+    await expect(uninterrupted(failing)).rejects.toThrow("No space left");
+    expect(heard).toEqual(["written", "SIGINT", "SIGTERM"]);
+
+    // a program that listens to it decides for itself what it does
+    const listener = () => heard.push("listener");
+    process.on("SIGINT", listener);
+    heard.length = 0;
+    await uninterrupted(interrupted);
+    process.off("SIGINT", listener);
+    expect(heard).toEqual(["listener", "written"]);
+    expect(process.listenerCount("SIGINT")).toBe(0);
+    kill.mockRestore();
   });
 
   it("gives the project to one request at a time, keeping the lock outside it", async () => {
@@ -142,6 +209,13 @@ describe("writing files", () => {
     const failing = withLock(root, () => Promise.reject(new Error("broken")));
     await expect(failing).rejects.toThrow("broken");
     expect(fs.existsSync(lockPath(root))).toBe(false);
+  });
+
+  it("leaves the lock to whoever took it over meanwhile", async () => {
+    const lock = lockPath(root);
+    await withLock(root, async () => fs.writeFileSync(lock, "another's"));
+    expect(fs.readFileSync(lock, "utf8")).toBe("another's");
+    fs.rmSync(lock);
   });
 
   it("takes over a lock whose writer is gone, or that is too old to be live", async () => {

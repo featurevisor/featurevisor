@@ -19,7 +19,7 @@ Prefer it to editing YAML by hand when a change touches several definitions, nee
    ```
 
 3. **Show the user** the diffs and any warnings, in their words, and ask before risky changes as the skill describes.
-4. **Write.** Run the same request without `--dry-run`. Give each definition's `ifMatch`, the hash you read, so an edit made meanwhile is never overwritten. It compares with the definition as it was before the request, so every instruction about one takes the same hash.
+4. **Write.** Run the same request without `--dry-run`. Give each definition's `ifMatch`, the hash you read, so an edit made meanwhile is never overwritten. It compares with the definition as it was before the request, so every instruction about one takes the same hash, also under a key it is renamed to. To make sure of the whole project instead, its settings included, give the request the `ifMatch` that `describe` gave.
 5. **Check** `ok` and `written`. Every write is linted first. Specs only run where a request has a `test`, and a failing one stops the write.
 
 Always pass `--json` when reading the output. Without it, a terminal gets a report for people.
@@ -59,7 +59,7 @@ An instruction names its definition by kind: `"feature"`, `"segment"`, `"attribu
 
 In `list`, `values: true` includes each definition, and a list of paths only what they find, as in `"values": ["/description", "/rules/production/@everyone/percentage"]`. `references: true` includes what each `uses` and is `usedBy`, so one request finds every segment nothing uses. In `where`, a list matches when it contains the value, and `null` also matches what is missing, so `{ "/metadata/owner": null }` finds definitions without an owner. A rename leaves the key of a spec as it is, so rename the `test` too when it is named after the definition.
 
-Later instructions see earlier ones, so `lint`, `test` and `evaluate` after an `update` show the result before anything is written. Both report as data: read `valid`, or `passed` and `failures`. A failed `test` also stops the request's changes from being written, with the error `tests_failed`. Each failure has code `assertion_failed`, its spec, a `path` to the expectation, and what was `expected` and `actual` in `details`. `evaluate` warns of a deprecated feature or variable it reads (`deprecated_feature`, `deprecated_variable`), and of context values that do not fit their attributes, such as a number for a string attribute (`context_value_mismatch`), so check its warnings before trusting the answer.
+Later instructions see earlier ones, so `lint`, `test` and `evaluate` after an `update` show the result before anything is written. Both report as data: read `valid`, or `passed` and `failures`. A failed `test` also stops the request's changes from being written, with the error `tests_failed`, even when the spec failed before them. Each failure has code `assertion_failed`, its spec, a `path` to the expectation, and what was `expected` and `actual` in `details`. `evaluate` warns of a deprecated feature or variable it reads (`deprecated_feature`, `deprecated_variable`), and of context values that do not fit their attributes, such as a number for a string attribute (`context_value_mismatch`), so check its warnings before trusting the answer.
 
 ## Source
 
@@ -102,13 +102,13 @@ Prefer `@key` to indexes: it cannot point at the wrong rule. `add` or `move` to 
 | `conflict`                                                       | The definition changed since you read it. Read it again, check with the user if the change matters, and retry with the new hash. Never drop `ifMatch` to get past it |
 | `not_found`, `already_exists`                                    | Check the key. Messages suggest a close one. Keys that differ only in capitals count as one, since macOS and Windows keep them in one file                           |
 | `patch_failed`                                                   | The path is wrong. The message suggests a close key, or lists those that are there                                                                                   |
-| `patch_test_failed`                                              | The patch's own `test` did not hold, so the definition is not as you expected. Read it again                                                                         |
+| `patch_test_failed`                                              | The patch's own `test` did not hold, so the definition is not as you expected. `details.actual` is what is there                                                     |
 | `invalid_key`, `invalid_value`, `invalid_request`, `invalid_set` | Fix the request as the message says                                                                                                                                  |
 | `dangling_reference`                                             | The request deletes what this definition still names. Change or delete it in the same request, a spec about it included                                              |
 | a lint code                                                      | The change would leave the project invalid. Fix it in the same request, and send it again, since some checks only run once the others pass                           |
 | `tests_failed`                                                   | Specs fail with the change. Read `failures` in that instruction's result, then correct the change, or the specs when the behaviour is meant to change                |
 | `busy`                                                           | Another request has been writing for ten seconds. Retry later                                                                                                        |
-| `read_failed`                                                    | The definition's file cannot be parsed. Show the user the message, or write the whole definition again with `replace`                                                |
+| `read_failed`                                                    | The definition's file cannot be parsed or opened. Show the user the message. One that can be opened takes the whole definition again with `replace`                  |
 | `build_failed`, `test_failed`                                    | The project is too broken to build or test. Run `lint` to see why                                                                                                    |
 | `not_supported`                                                  | The project keeps its definitions somewhere other than files, so they have no `source`. Use `value`                                                                  |
 | `write_failed`, `internal_error`                                 | Not the request's fault. Tell the user the message. If `written` is true, some files changed, so check them with Git                                                 |
@@ -120,7 +120,7 @@ Warnings to relay to the user:
 - `matrix_reference`: a test matrix still mentions the old key.
 - `query_reference`: a saved query names the old key, and FQL would read the new one as something else there, such as a property of its rows.
 - `existing_errors`: the project had lint errors this request did not cause.
-- `read_failed`: a definition whose file cannot be parsed was passed over, so its own references are missing from the answer, and a rename or deletion may have left a name in it. The `hint` says which.
+- `read_failed`: a definition whose file cannot be parsed or opened was passed over, so its own references are missing from the answer, and a rename or deletion may have left a name in it. The `hint` says which.
 - `dangling_reference`: something lint allows, such as a Target, still names a deleted definition. Remove the name in the same request.
 - `file_rewritten`: a file was written whole, so check its comments in the diff.
 
@@ -172,7 +172,7 @@ stream.onmessage = ({ data }) => {
 };
 ```
 
-The first event, one for each Set, has the project's `hash` and no `changes`. Later ones list what was created, updated or deleted, as in `{ "feature": "checkout", "change": "update", "hash": "9f2c1a7b3e5d4c60" }`, and have `config: true` when the configuration changed. A rename is a deletion and a creation. A change sent by the client itself comes back with the `hash` its response gave, so it can be told apart. By the time an event arrives, the project has been checked again.
+The first event, one for each Set, has the project's `hash` and an empty `changes`. The hash covers the settings too, so a client that lost its connection reads the project again only when the hash is another. Later events list what was created, updated or deleted, as in `{ "feature": "checkout", "change": "update", "hash": "9f2c1a7b3e5d4c60" }`, and have `config: true` when the configuration changed or can no longer be loaded, so describe the project again. A Set that is added or removed is an event too. A rename is a deletion and a creation. A change sent by the client itself comes back with the `hash` its response gave, so it can be told apart. By the time an event arrives, the project has been checked again.
 
 Browsers let a page use it from the same address only, so serve the page and the instructions together. `createInstructionsHandler` mounts them at a path of any Node server:
 
@@ -190,7 +190,7 @@ http
   .listen(4000, "127.0.0.1");
 ```
 
-In Express, and in Vite's development server, it is `app.use("/instructions", instructions)`. It takes the same `dryRun` and `set`. `instructions.ready` settles once the project is warm, and `await instructions.close()` stops watching and ends the streams. It has no logins, so it answers only under this machine's own names, such as `localhost`, and only pages served from it. Its server should listen on `127.0.0.1`.
+In Express, and in Vite's development server, it is `app.use("/instructions", instructions)`. It takes the same `dryRun` and `set`. `instructions.ready` settles once the project is warm, and `await instructions.close()` stops watching and ends the streams. It has no logins, so it answers only under this machine's own names, such as `localhost`, and refuses pages of other sites. Its server should listen on `127.0.0.1`.
 
 ## Limits
 

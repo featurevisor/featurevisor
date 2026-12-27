@@ -16,6 +16,8 @@ export class PatchError extends Error {
     readonly operation: number,
     readonly path: string,
     readonly code: "patch_failed" | "patch_test_failed" = "patch_failed",
+    /** What a test found instead of the value it expected */
+    readonly found?: { actual: unknown },
   ) {
     super(message);
     this.name = "PatchError";
@@ -116,6 +118,7 @@ export function applyPatch(value: unknown, operations: PatchOperation[]): unknow
               index,
               operation.path,
               "patch_test_failed",
+              { actual },
             );
           }
           break;

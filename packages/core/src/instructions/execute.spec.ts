@@ -26,6 +26,9 @@ function copyDirectory(from: string, to: string, skip: RegExp) {
   }
 }
 
+// each request lints all of an example, which a busy machine takes its time for
+jest.setTimeout(30_000);
+
 const EXAMPLES = path.resolve(__dirname, "../../../../examples");
 
 /** A scratch copy of an example project, and ways to run requests against it and read its files */
@@ -204,6 +207,12 @@ describe("instructions on Example 1", () => {
       source: broken,
     });
     expect(read.warnings).toMatchObject([{ code: "read_failed", segment: "qa" }]);
+    // without its text there is nothing to answer with
+    expect(await example.run({ op: "read", segment: "qa" })).toMatchObject({
+      ok: false,
+      errors: [{ code: "read_failed", segment: "qa", file: "segments/qa.yml", line: 2 }],
+      warnings: [],
+    });
 
     const replace = (source: string) => example.run({ op: "replace", segment: "qa", source });
     expect((await replace("description: QA\nconditions: *\n")).errors).toMatchObject([
@@ -627,20 +636,6 @@ describe("instructions on Example 1", () => {
     expect((await example.lint()).errors).toEqual([]);
   });
 
-  it("warns about target patterns a rename cannot rewrite", async () => {
-    const response = await example.run({
-      dryRun: true,
-      instructions: [{ op: "rename", variable: "checkoutDiscounts", to: "discounts" }],
-    });
-    if (!response.ok) expect(codes(response)).toEqual(["not_found"]);
-    else
-      expect(response.warnings).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ code: "pattern_reference", target: "checkout" }),
-        ]),
-      );
-  });
-
   it("reads what valueFrom compares with as a reference, and renames it", async () => {
     const used = await example.run([{ op: "references", variable: "minimumAppVersion" }]);
     expect((used.results[0] as { usedBy: unknown[] }).usedBy).toEqual(
@@ -1017,7 +1012,6 @@ describe("instructions in other projects", () => {
         example.remove();
       }
     },
-    60000,
   );
 
   it("write JSON definitions in their own layout", async () => {

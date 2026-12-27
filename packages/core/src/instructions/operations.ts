@@ -11,6 +11,7 @@ import type {
 
 import type { ProjectConfig } from "../config";
 import { InstructionError, describe, reference } from "./errors";
+import { hashText } from "./hash";
 import { PatchError, applyPatch } from "./patch";
 import { PointerError, getPointer, keyedPointer, readPointer } from "./pointer";
 import { ENTITY_TYPES, OPS, entityOf } from "./request";
@@ -94,6 +95,12 @@ export function describeProject(
   };
 }
 
+/** One hash for all that decides what a request does: every definition, and the settings they follow */
+export async function projectHash(stage: Stage): Promise<string> {
+  const { config } = describeProject(stage, false);
+  return hashText(JSON.stringify([config, await stage.hashOf(ENTITY_TYPES)]));
+}
+
 function matchesWhere(value: unknown, where: Record<string, unknown>) {
   return Object.entries(where).every(([pointer, expected]) => {
     const found = readPointer(value, pointer);
@@ -129,7 +136,7 @@ const OPERATIONS: {
     for (const type of ENTITY_TYPES) counts[type] = (await stage.keys(type)).length;
     return {
       ...describeProject(stage, sets),
-      hash: await stage.hashOf(ENTITY_TYPES),
+      hash: await projectHash(stage),
       ...(set !== undefined ? { set } : {}),
       counts,
     };
@@ -143,6 +150,7 @@ const OPERATIONS: {
       if (kinds !== undefined && ![kinds].flat().includes(type)) continue;
       for (const key of await stage.keys(type)) {
         if (keys && !matchesFeaturePatterns(key, keys)) continue;
+        if (!(await stage.exists(type, key))) continue;
         let value: unknown;
         try {
           if (where || values || references) value = await stage.read(type, key);
@@ -176,8 +184,8 @@ const OPERATIONS: {
           path: error.path,
         });
       }
-      // its text can be read all the same, to be corrected and given back
-      if (!source) throw error;
+      // its text can be read all the same, to be corrected and given back, unless nothing can open it
+      if (!source || !(await stage.hash(type, key))) throw error;
       stage.passOver(error);
     }
     return {
@@ -242,7 +250,7 @@ const OPERATIONS: {
       throw new InstructionError(error.code, error.message, {
         ...reference(type, key),
         path: error.path,
-        details: { operation: error.operation },
+        details: { operation: error.operation, ...error.found },
       });
     }
     if (!isObject(value)) {

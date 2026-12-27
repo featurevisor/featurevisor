@@ -161,6 +161,27 @@ function placeFile(file: string, keep: ReadonlySet<string>, create: (temporary: 
   }
 }
 
+const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
+/**
+ * Lets a write end before Ctrl+C or another signal stops the process, so it never leaves some of a
+ * request's files behind. `write` cannot be interrupted, so the signal is heard once it is done.
+ */
+export async function uninterrupted(write: () => void): Promise<void> {
+  // one the program listens to itself does not stop it here
+  const signals = STOP_SIGNALS.filter((signal) => !process.listenerCount(signal));
+  let asked: NodeJS.Signals | undefined;
+  const wait = (signal: NodeJS.Signals) => (asked = signal);
+  signals.forEach((signal) => process.on(signal, wait));
+  try {
+    write();
+  } finally {
+    await new Promise((resolve) => setImmediate(resolve));
+    signals.forEach((signal) => process.off(signal, wait));
+    if (asked) process.kill(process.pid, asked);
+  }
+}
+
 /**
  * Writes every file, or none: each must still be as the request read it, and a failure part way
  * restores the files already written. Directories a deletion empties are removed, up to the
@@ -191,18 +212,20 @@ export function writeFiles(rootDirectoryPath: string, writes: FileWrite[], keep:
     });
   /** Writes or deletes a file, noting how to put back what was there, and returns its mode */
   const put = (file: string, text: string | null, mode?: number) => {
-    const previous = read(file);
-    let restore = () => removeFile(file, kept);
+    // a linked file is written where it is
+    const at = text !== null && fs.existsSync(file) ? fs.realpathSync(file) : file;
+    const previous = read(at);
+    let restore = () => removeFile(at, kept);
     if (previous) {
-      mode = fs.statSync(file).mode & 0o777;
-      restore = () => place(file, previous, mode);
+      mode = fs.statSync(at).mode & 0o777;
+      restore = () => place(at, previous, mode);
       if (text === null && fs.lstatSync(file).isSymbolicLink()) {
         const target = fs.readlinkSync(file);
         restore = () => placeFile(file, kept, (temporary) => fs.symlinkSync(target, temporary));
       }
     }
     if (text === null) removeFile(file, kept);
-    else place(file, text, mode);
+    else place(at, text, mode);
     undo.push({ file, restore });
     return mode;
   };
@@ -210,8 +233,7 @@ export function writeFiles(rootDirectoryPath: string, writes: FileWrite[], keep:
     for (const { file, from, text } of writes) {
       if (text === null) continue;
       const mode = from === undefined ? undefined : put(from, null);
-      // a linked file is written where it is
-      put(fs.existsSync(file) ? fs.realpathSync(file) : file, text, mode);
+      put(file, text, mode);
     }
     // deletions go last, so stopping part way leaves a definition twice rather than not at all
     for (const { file, text } of writes) if (text === null) put(file, null);

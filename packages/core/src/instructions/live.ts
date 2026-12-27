@@ -138,21 +138,26 @@ export class LiveProject {
   /** What to run a request with. An edited configuration is loaded again, which throws when it cannot be. */
   project(): InstructionsDependencies {
     if (this.loaded && isCurrent(this.loaded)) return this.loaded.project;
-    const project = this.load();
+    // whether it loads or not, whoever listens is told
     this.changed();
-    return project;
+    return this.load();
   }
 
   private load(): InstructionsDependencies {
     const { rootDirectoryPath } = this;
     this.loaded = undefined;
     let started: number, projectConfig: ProjectConfig, config: Loaded["config"];
+    let tries = 3;
     do {
       started = Date.now();
       projectConfig = reloadProjectConfig(rootDirectoryPath);
       config = getProjectConfigFiles(rootDirectoryPath).map((file) => stamp(file));
-      // one saved while it was being loaded may have been read as it was before
-    } while (config.some((file) => file.mtimeMs >= started && file.mtimeMs < file.readAt + 1));
+      // one saved while it was being loaded may have been read as it was before. A configuration
+      // that writes a file it requires saves one every time.
+    } while (
+      --tries &&
+      config.some((file) => file.mtimeMs >= started && file.mtimeMs < file.readAt + 1)
+    );
     const datasource = new Datasource(projectConfig, rootDirectoryPath);
     const project = { rootDirectoryPath, projectConfig, datasource };
     this.loaded = { project, config };
@@ -194,7 +199,10 @@ export class LiveProject {
 
   /** What each Set holds now, for a client that starts to listen */
   current(): ProjectEvent[] {
-    return [...this.known].map(([set, { hash }]) => event(set, hash, []));
+    return [...this.known].map(([set, { hash }]) => ({
+      ...event(set, hash, []),
+      ...(!this.seen && { config: true as const }),
+    }));
   }
 
   /** Stops watching. Requests are still answered, only no longer kept ready for. */
@@ -218,10 +226,16 @@ export class LiveProject {
       const all = projectConfig.sets ? await datasource.listSets() : [undefined];
       const sets = all.filter((set) => this.set === undefined || set === this.set);
 
+      const tell = (set: string | undefined, before: Contents, after: Contents) =>
+        this.announce({
+          ...event(set, after.hash, changesBetween(before, after)),
+          ...(configured && { config: true }),
+        });
+
       for (const [set, before] of this.known) {
         if (sets.includes(set)) continue;
         this.known.delete(set);
-        this.announce(event(set, NOTHING.hash, changesBetween(before, NOTHING)));
+        tell(set, before, NOTHING);
       }
       for (const set of sets) {
         const contents = await read(project, set);
@@ -230,16 +244,16 @@ export class LiveProject {
         if (!contents || (contents.hash === before?.hash && !configured)) continue;
         await warm(project, set, configured);
         this.known.set(set, contents);
-        if (!before) continue;
-        const changes = changesBetween(before, contents);
-        this.announce({
-          ...event(set, contents.hash, changes),
-          ...(configured && { config: true }),
-        });
+        tell(set, before ?? NOTHING, contents);
       }
       this.seen = project;
     } catch {
-      // a project that cannot be loaded or read says why in the answer to every request
+      // every request is answered with why, so whoever listens is told once to describe it again
+      if (!this.seen) return;
+      this.seen = undefined;
+      for (const [set, { hash }] of this.known) {
+        this.announce({ ...event(set, hash, []), config: true });
+      }
     }
   }
 }

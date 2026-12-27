@@ -204,7 +204,7 @@ export type EntityChange = EntityReference & {
 export interface DescribeResult {
   version: 1;
   ops: InstructionOp[];
-  /** The project's hash, or the selected Set's */
+  /** One hash for every definition and the settings they follow, of the project or the selected Set */
   hash?: InstructionHash;
   set?: string;
   /** The project's Sets, or false without them */
@@ -365,7 +365,7 @@ export interface ProjectEvent {
   set?: string;
   /** The project's hash now, as `describe` gives it */
   hash: InstructionHash;
-  /** The project's configuration changed too, so describe it again */
+  /** The configuration changed too, or can no longer be loaded, so describe the project again */
   config?: true;
   /** A rename is a deletion and a creation. A change of one's own has the hash its response gave. */
   changes: ProjectEventChange[];

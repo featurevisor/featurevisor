@@ -242,6 +242,7 @@ describe("JSON Patch", () => {
       expect(error).toBeInstanceOf(PatchError);
       expect((error as PatchError).code).toBe("patch_test_failed");
       expect((error as PatchError).message).toBe('"/baz" is "qux", not "bar".');
+      expect((error as PatchError).found).toEqual({ actual: "qux" });
     }
   });
 

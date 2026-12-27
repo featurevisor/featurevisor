@@ -34,6 +34,7 @@ describe("renaming inside condition expressions", () => {
     "and accountType == 'pro'",
     "and feature('checkout').layout == 'compact'",
     "and feature('checkout').variation == 'b'",
+    "and feature('signup').variation == 'b'",
     "and variable('maintenanceMode') == false",
     "",
   ].join("\n");
@@ -85,6 +86,17 @@ describe("renaming inside condition expressions", () => {
     expect(JSON.stringify(renamed)).not.toContain("# signed in");
     expect(JSON.stringify(renamed)).toContain('"not"');
   });
+});
+
+it("renames once in what a YAML anchor puts in two places", () => {
+  const anchored = (attribute: string) => {
+    const condition = { attribute, operator: "equals", value: "nl" };
+    return { conditions: [condition, condition] };
+  };
+  const renamed = { type: "attribute" as const, from: "account", to: "customer" };
+  expect(renameReferences("segment", anchored("account.country"), renamed, options)).toEqual(
+    anchored("customer.country"),
+  );
 });
 
 describe("the definitions a schema refers to", () => {

@@ -56,6 +56,8 @@ export function getAllEntityFilePathsRecursively(directoryPath, extension?: stri
 
   for (const entry of fs.readdirSync(directoryPath, { withFileTypes: true })) {
     const filePath = path.join(directoryPath, entry.name);
+    // Emacs marks a file it has unsaved changes to with one beside it, or a link to nothing
+    if (entry.name.startsWith(".#")) continue;
     // only a link has to be followed to know what it leads to
     const directory = entry.isSymbolicLink() ? fs.statSync(filePath) : entry;
 

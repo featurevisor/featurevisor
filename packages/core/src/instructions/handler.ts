@@ -64,6 +64,7 @@ export function createInstructionsHandler({
   ...options
 }: InstructionsHandlerOptions): InstructionsHandler {
   const streams = new Set<ServerResponse>();
+  let closed = false;
   const tell = (stream: ServerResponse, event: ProjectEvent) =>
     stream.write(`data: ${JSON.stringify(event)}\n\n`);
   const live = new LiveProject(rootDirectoryPath, options.set, (event) =>
@@ -75,13 +76,16 @@ export function createInstructionsHandler({
       "Content-Type": "text/event-stream",
       // a compressing server would hold events back
       "Cache-Control": "no-cache, no-transform",
+      // or a client would ask a server that is stopping for another stream, again and again
+      Connection: "close",
     });
     response.flushHeaders();
     response.on("close", () => streams.delete(response));
     await live.ready;
     if (response.destroyed) return;
     live.current().forEach((event) => tell(response, event));
-    streams.add(response);
+    if (closed) response.end();
+    else streams.add(response);
   }
 
   async function execute(request: IncomingMessage, response: ServerResponse) {
@@ -130,10 +134,10 @@ export function createInstructionsHandler({
   return Object.assign(handler, {
     ready: live.ready,
     async close() {
-      const closed = live.close();
+      closed = true;
       streams.forEach((stream) => stream.end());
       streams.clear();
-      await closed;
+      await live.close();
     },
   });
 }

@@ -52,6 +52,15 @@ describe("reading a file when it changed", () => {
     expect(read()).toBe("two");
   });
 
+  it("notices one copied over it in place, which keeps the older time of what it copies", () => {
+    write("one");
+    read();
+    const { mtime } = fs.statSync(file);
+    fs.writeFileSync(file, "two");
+    fs.utimesSync(file, mtime, mtime);
+    expect(read()).toBe("two");
+  });
+
   it("reads a file written just before again, since a second change may share its time", () => {
     write("one", 0);
     const { mtime } = fs.statSync(file);

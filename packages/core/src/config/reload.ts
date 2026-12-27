@@ -28,14 +28,21 @@ export function getProjectConfigFiles(rootDirectoryPath: string): string[] {
   return [...files];
 }
 
+/** Where Node found each module it was asked for, which it never looks up again */
+const foundModules: Record<string, string> = require("node:module")._pathCache ?? {};
+
 export function reloadProjectConfig(rootDirectoryPath: string): ProjectConfig {
+  const isOwn = ownModules(rootDirectoryPath);
   for (const file of getProjectConfigFiles(rootDirectoryPath)) delete require.cache[file];
+  // one may be elsewhere by now, as when helpers.js becomes helpers/index.js
+  for (const [request, file] of Object.entries(foundModules)) {
+    if (isOwn(file)) delete foundModules[request];
+  }
   const before = new Set(Object.keys(require.cache));
   try {
     return getProjectConfig(rootDirectoryPath);
   } catch (error) {
     // Node forgets a module that fails to load, but not the ones it had required by then
-    const isOwn = ownModules(rootDirectoryPath);
     for (const file of Object.keys(require.cache)) {
       if (!before.has(file) && isOwn(file)) delete require.cache[file];
     }

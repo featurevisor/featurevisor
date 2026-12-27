@@ -171,8 +171,10 @@ type: string
       expect.stringMatching(/^invalid_key: "countries\/be" is not a valid segment key\./),
     ]);
     for (const key of ["__proto__", "a".repeat(201)]) {
-      const [problem] = await problems({ op: "create", segment: key, value: segment });
-      expect(problem).toMatch(/^invalid_key: .* Keys use up to 200 letters/);
+      for (const instruction of [{ op: "create", value: segment }, { op: "read" }]) {
+        const [problem] = await problems({ ...instruction, segment: key });
+        expect(problem).toMatch(/^invalid_key: .* Keys use up to 200 letters/);
+      }
     }
     // one file on macOS and Windows, whichever system this runs on
     for (const key of ["countries.NL", "Countries.be"]) {
@@ -180,7 +182,21 @@ type: string
         `already_exists: Segment "countries.nl" already exists, and "${key}" would share its file or directory on macOS and Windows, which ignore capitals. Spell it the same way, or choose another key.`,
       ]);
     }
-    expect(await problems({ op: "create", segment: "countries.be", value: segment })).toEqual([]);
+    // a file and a directory may share a name, and new keys are listed in their place
+    const { errors, results } = await run([
+      { op: "create", segment: "countries.be", value: segment },
+      { op: "create", segment: "countries", value: segment },
+      { op: "create", segment: "countries.be.brussels", value: segment },
+      { op: "list", type: "segment" },
+    ]);
+    expect(errors).toEqual([]);
+    const { items } = results[3] as InstructionResult<"list">;
+    expect(items.map((item) => item.segment)).toEqual([
+      "countries",
+      "countries.be",
+      "countries.be.brussels",
+      "countries.nl",
+    ]);
   });
 
   it("renames a key that only changes its capitals", async () => {
@@ -300,6 +316,16 @@ type: string
       },
       { variable: "plan", path: "/defaultValue", instruction: 1 },
     ]);
+
+    // of all that a definition names, only what the request changes can have broken it
+    const variables = "\nvariablesSchema:\n  plan:\n    schema: plan\n    defaultValue: free\n";
+    write("features/checkout.yml", FILES["features/checkout.yml"] + variables);
+    fs.rmSync(at("variables/plan.yml"));
+    const broken = await run([
+      { op: "update", attribute: "country", patch: replace("/description", "Where it is") },
+      { op: "update", schema: "plan", patch: replace("/enum", ["pro"]) },
+    ]);
+    expect(broken.errors).toMatchObject([{ feature: "checkout", instruction: 1 }]);
   });
 
   it("gives diffs that Git takes back and makes again", async () => {
@@ -496,6 +522,99 @@ type: string
     ]);
   });
 
+  // root may read anything
+  (process.getuid?.() === 0 ? it.skip : it)("works on beside a file it may not open", async () => {
+    fs.chmodSync(at("features/checkout.yml"), 0);
+    const denied = {
+      code: "read_failed",
+      message: expect.stringMatching(/^Feature "checkout" could not be read: .*EACCES: /),
+      file: "features/checkout.yml",
+    };
+    const listed = await run([{ op: "describe" }, { op: "list", type: "feature", values: true }]);
+    expect(listed).toMatchObject({ ok: true, warnings: [denied] });
+    const description = replace("/description", "Country, as ISO 3166 has it");
+    const unrelated = await run({ op: "update", attribute: "country", patch: description });
+    expect(unrelated).toMatchObject({ ok: true, warnings: [{ code: "existing_errors" }] });
+    // what cannot be seen cannot be shown as changed, or taken back
+    for (const instruction of [
+      { op: "read", feature: "checkout", source: true },
+      { op: "replace", feature: "checkout", value: { description: "New" } },
+      { op: "delete", feature: "checkout" },
+    ]) {
+      const refused = await run(instruction);
+      expect(refused).toMatchObject({ ok: false, errors: [denied], warnings: [], changes: [] });
+    }
+  });
+
+  it("passes over a definition that goes while the request runs, as when Git checks out another branch", async () => {
+    kept = new Datasource(getProjectConfig(root), root);
+    const adapter = kept.getAdapter();
+    const list = adapter.listEntities.bind(adapter);
+    jest.spyOn(adapter, "listEntities").mockImplementation(async (type) => {
+      const keys = await list(type);
+      if (type === "attribute") fs.rmSync(at("attributes/country.yml"), { force: true });
+      return keys;
+    });
+    const { results, errors } = await run([
+      { op: "list", type: "attribute" },
+      { op: "references", attribute: "userId" },
+    ]);
+    expect(errors).toEqual([]);
+    expect(results).toMatchObject([
+      { items: [{ attribute: "userId" }] },
+      { usedBy: [{ feature: "checkout" }, { test: "checkout" }] },
+    ]);
+  });
+
+  it("gives the project a hash that changes with the settings its definitions follow", async () => {
+    const hash = async () =>
+      ((await run({ op: "describe" })).results[0] as InstructionResult<"describe">).hash!;
+    const before = await hash();
+    expect(await hash()).toBe(before);
+    config = { tags: ["all", "web"] };
+    expect(await hash()).not.toBe(before);
+    const guarded = { ifMatch: before, instructions: [{ op: "lint" }] };
+    expect(await problems(guarded)).toEqual([expect.stringMatching(/^conflict: The project /)]);
+  });
+
+  it("never loses characters of a file that is not UTF-8", async () => {
+    const latin1 = Buffer.from("description: Caf\u00e9\ntype: string\n", "latin1");
+    fs.writeFileSync(at("attributes/country.yml"), latin1);
+    const description = replace("/type", "integer");
+    for (const instruction of [
+      { op: "update", attribute: "country", patch: description },
+      { op: "copy", attribute: "country", to: "region" },
+    ]) {
+      expect(await problems(instruction)).toEqual([
+        expect.stringMatching(
+          /^invalid_value: .* cannot be written: the file of attribute "country" is not UTF-8/,
+        ),
+      ]);
+    }
+    expect(fs.readFileSync(at("attributes/country.yml"))).toEqual(latin1);
+    const source = "description: Caf\u00e9\ntype: string\n";
+    expect((await run({ op: "replace", attribute: "country", source })).written).toBe(true);
+    expect(read("attributes/country.yml")).toBe(source);
+  });
+
+  it("guards a definition by the hash it was read with, under the key it is renamed to too", async () => {
+    const { hash } = (await run({ op: "read", feature: "checkout" })).results[0] as {
+      hash: string;
+    };
+    const request = (ifMatch: string) => ({
+      dryRun: true,
+      instructions: [
+        { op: "rename", feature: "checkout", to: "till", ifMatch: hash },
+        { op: "rename", feature: "till", to: "basket", ifMatch: hash },
+        { op: "update", feature: "basket", ifMatch, patch: replace("/description", "Basket") },
+      ],
+    });
+    expect((await run(request(hash))).ok).toBe(true);
+    expect(await problems(request("0123456789abcdef"))).toEqual([
+      expect.stringMatching(/^conflict: Feature "basket" changed since it was read/),
+    ]);
+  });
+
   it("takes a scenario nothing could read once it is corrected", async () => {
     const scenario =
       "description: Cart\nat: 90\ncontext:\n  userId: user-1\n\nchecks:\n  - feature: checkout\n    enabled: false\n";
@@ -601,6 +720,129 @@ type: string
     write("tests/checkout.spec.yml", FILES["tests/checkout.spec.yml"].replace("false", "true"));
     const report = await run({ op: "test" });
     expect(report).toMatchObject({ ok: true, results: [{ passed: false }] });
+  });
+
+  it("never puts a definition in the place of another, or tests one that is not there", async () => {
+    for (const op of ["rename", "copy"]) {
+      expect(await problems({ op, attribute: "country", to: "userId" })).toEqual([
+        'already_exists: Attribute "userId" already exists.',
+      ]);
+    }
+    expect(read("attributes/userId.yml")).toBe(FILES["attributes/userId.yml"]);
+    expect(await problems({ op: "test", feature: "chekout" })).toEqual([
+      expect.stringMatching(/^not_found: .*"checkout"/),
+    ]);
+    expect(await problems({ op: "update", feature: "checkout", patch: replace("", "x") })).toEqual([
+      expect.stringMatching(/^invalid_value: A definition's value is an object/),
+    ]);
+  });
+
+  it("runs one of the specs of a definition by its own key", async () => {
+    const spec = FILES["tests/checkout.spec.yml"];
+    write("tests/wrong.spec.yml", spec.replace("expectedToBeEnabled: false", "expected: 1"));
+    const { results } = await run([
+      { op: "test", feature: "checkout" },
+      { op: "test", test: "checkout" },
+      { op: "test", test: "wrong" },
+    ]);
+    expect(results).toMatchObject([
+      { passed: false, assertions: { passed: 1, failed: 1 } },
+      { passed: true, assertions: { passed: 1, failed: 0 }, failures: [] },
+      { passed: false, failures: [{ code: "invalid_test_spec", test: "wrong" }] },
+    ]);
+  });
+
+  it("previews and reads while another request writes", async () => {
+    const requests = [{ op: "describe" }, { op: "delete", test: "checkout" }].map(
+      (instruction) => ({
+        dryRun: instruction.op === "delete",
+        instructions: [instruction],
+      }),
+    );
+    const answers = await writing.withLock(root, () => Promise.all(requests.map(run)));
+    expect(answers).toMatchObject([{ ok: true }, { ok: true, changes: [{ change: "delete" }] }]);
+  });
+
+  it("says when a file was written whole, since nothing of its layout could be kept", async () => {
+    config = { parser: parsers.json };
+    write("attributes/plan.json", '{"description":"Plan","type":"string"}\n');
+    const response = await run({
+      op: "update",
+      attribute: "plan",
+      patch: replace("/description", "What they pay for"),
+    });
+    expect(response).toMatchObject({
+      written: true,
+      warnings: [{ code: "file_rewritten", attribute: "plan", file: "attributes/plan.json" }],
+    });
+    expect(read("attributes/plan.json")).toBe(
+      '{\n  "description": "What they pay for",\n  "type": "string"\n}\n',
+    );
+  });
+
+  it("leaves references to the request when it is told to", async () => {
+    const rename = {
+      op: "rename",
+      segment: "countries.nl",
+      to: "countries.be",
+      updateReferences: false,
+    };
+    expect(await run(rename)).toMatchObject({ ok: false, written: false });
+    const both = ["first", "second"].map((key) => ({
+      op: "replace",
+      path: `/rules/@${key}/conditions`,
+      value: ["countries.be"],
+    }));
+    const response = await run([rename, { op: "update", feature: "checkout", patch: both }]);
+    expect(response).toMatchObject({ ok: true, results: [{ updated: [] }, {}] });
+  });
+
+  it("warns of each place that may still mean the old key after a rename, and no other", async () => {
+    const pattern = (kind: string, ...patterns: string[]) =>
+      `description: Web\n${kind}: ${JSON.stringify(patterns)}\n`;
+    write("targets/web.yml", pattern("includeFeatures", "sign*", "check*", "checkout"));
+    write("queries/words.yml", `description: Words\nquery: FROM features WHERE key = 'checkout'\n`);
+    const assertion = (matrix: string, text: string) =>
+      `  - description: ${text}\n    at: 1\n    matrix: ${matrix}\n    context: { userId: user-1 }\n    expectedToBeEnabled: false\n`;
+    write(
+      "tests/matrix.spec.yml",
+      `feature: checkout\nassertions:\n${assertion("{ of: [checkout, signup] }", "${{ of }}")}`,
+    );
+    write(
+      "tests/other.spec.yml",
+      `feature: checkout\nassertions:\n${assertion("{ of: [checkouts] }", "checkout ${{ of }}")}`,
+    );
+    const response = await run({ op: "rename", feature: "checkout", to: "purchase" });
+    expect(response.errors).toEqual([]);
+    expect(response.warnings).toMatchObject([
+      { code: "matrix_reference", test: "matrix" },
+      { code: "pattern_reference", target: "web", path: "/includeFeatures/@check*" },
+      { code: "rename_rebuckets", feature: "purchase" },
+    ]);
+  });
+
+  it("never counts a definition as used by itself", async () => {
+    write(
+      "schemas/tree.yml",
+      "type: object\nproperties:\n  children: { type: array, items: { schema: tree } }\n",
+    );
+    const { results } = await run([
+      { op: "references", schema: "tree" },
+      { op: "list", type: "schema", references: true },
+    ]);
+    const uses = [{ schema: "tree", path: "/properties/children/items/schema" }];
+    expect(results).toMatchObject([{ uses, usedBy: [] }, { items: [{ uses, usedBy: [] }] }]);
+  });
+
+  it("finds a reference that the project's own format spells in another way", async () => {
+    const parse = (text: string) => parsers.yml.parse(text.replace(/\$1/g, "country"));
+    config = { parser: { ...parsers.yml, parse } };
+    const segment = FILES["segments/countries/nl.yml"];
+    write("segments/countries/nl.yml", segment.replace("attribute: country", "attribute: $1"));
+    const { results } = await run({ op: "references", attribute: "country" });
+    expect(results[0]).toMatchObject({
+      usedBy: [{ segment: "countries.nl" }, { test: "checkout" }],
+    });
   });
 
   it("finds an attribute in the contexts that set it", async () => {
