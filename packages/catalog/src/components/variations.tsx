@@ -10,6 +10,7 @@ import { slugifyFragment } from "./variables";
 import { useDefinition } from "./mutations";
 import { Icon } from "./icons";
 import { ConditionViewToggle, SharedConditionView, useConditionViews } from "./trees";
+import { useScrollToHash } from "./scrollToHash";
 import { getSettingId, Settings, useSettings } from "./settings";
 import { isSame, readMutation } from "./valueShape";
 import { Editable, useEditorial, type Path } from "../editable";
@@ -44,34 +45,6 @@ export function getVariationSlug(variation: VariationRecord) {
   return slugifyFragment(String(variation.value ?? "variation"));
 }
 
-function useScrollToHash(dependencies: React.DependencyList) {
-  React.useEffect(() => {
-    if (typeof window === "undefined" || !window.location.hash) {
-      return;
-    }
-
-    const targetId = decodeURIComponent(window.location.hash.slice(1));
-
-    if (!targetId) {
-      return;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      const targetElement = document.getElementById(targetId);
-
-      if (!targetElement) {
-        return;
-      }
-
-      targetElement.scrollIntoView({ block: "start" });
-    });
-
-    return () => {
-      window.cancelAnimationFrame(frame);
-    };
-  }, dependencies);
-}
-
 /** Has the variation open that the address leads into */
 function useOpenedByHash(variations: VariationRecord[], searchParams: URLSearchParams) {
   const location = useLocation();
@@ -79,7 +52,7 @@ function useOpenedByHash(variations: VariationRecord[], searchParams: URLSearchP
 
   React.useEffect(() => {
     const hash = decodeURIComponent(location.hash.slice(1));
-    const [, slug] = /^(.+)-variables-.+$/.exec(hash) || [];
+    const [, slug] = /^(.+)-(?:variables|overrides)-.+$/.exec(hash) || [];
     if (!slug || !variations.some((variation) => getVariationSlug(variation) === slug)) return;
     if (readList(searchParams, OPENED_PARAM).has(slug)) return;
     // Keep the anchor while expanding, so the scroll to it still happens afterwards.
@@ -168,12 +141,11 @@ function VariationCard(props: {
 
 export function FeatureVariationsList(props: { variations: VariationRecord[]; setKey?: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const location = useLocation();
   const definition = useDefinition();
   const hasViews = useConditionViews();
 
   useOpenedByHash(props.variations, searchParams);
-  useScrollToHash([props.variations.length, searchParams.toString(), location.hash]);
+  useScrollToHash([props.variations.length, searchParams.toString()]);
 
   const cards = props.variations.map((variation, index) => ({
     variation,

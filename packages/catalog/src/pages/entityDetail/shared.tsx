@@ -1,7 +1,6 @@
 import * as React from "react";
 import { Link, useLocation, useOutletContext } from "react-router-dom";
 
-import { decodeRouteSegment } from "../../entityTypes";
 import type { EntityDetail } from "../../types";
 import { Icon } from "../../components/icons";
 import { ConditionViewToggle, useConditionViews } from "../../components/trees";
@@ -42,35 +41,6 @@ export function RuleColumns(props: { labels: string[]; className: string }) {
       {views && <ConditionViewToggle className="@2xl:hidden" />}
     </div>
   );
-}
-
-export function useScrollToHash(dependencies: React.DependencyList) {
-  const { hash } = useLocation();
-  React.useEffect(() => {
-    if (typeof window === "undefined" || !hash) {
-      return;
-    }
-
-    const targetId = decodeRouteSegment(hash.slice(1));
-
-    if (!targetId) {
-      return;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      const targetElement = document.getElementById(targetId);
-
-      if (!targetElement) {
-        return;
-      }
-
-      targetElement.scrollIntoView({ block: "start" });
-    });
-
-    return () => {
-      window.cancelAnimationFrame(frame);
-    };
-  }, [hash, ...dependencies]);
 }
 
 export function useEntityDetail() {

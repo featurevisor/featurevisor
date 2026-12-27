@@ -20,7 +20,6 @@ import {
   isEveryoneSelector,
   slugifyFragment,
   useEntityDetail,
-  useScrollToHash,
   RuleColumns,
 } from "./shared";
 import {
@@ -36,6 +35,7 @@ import { EnvironmentComparison } from "./comparison";
 import { getInheritedFrom, withInherited } from "../../environmentInheritance";
 import { getDefinitionIn } from "../../environmentSets";
 import { Icon } from "../../components/icons";
+import { useScrollToHash } from "../../components/scrollToHash";
 import { Editable, type Path } from "../../editable";
 
 export function VariableOverridesTab() {

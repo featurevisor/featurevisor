@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Breakable } from "./breaks";
 import { Badge, EntityKey, PERMALINK_CLASS } from "./ui";
 import { Icon } from "./icons";
+import { useScrollToHash } from "./scrollToHash";
 import { Editable, useEditorial } from "../editable";
 import { isNode, type Node } from "./schemaNodes";
 import {
@@ -394,34 +395,6 @@ function VariableDefinition(props: {
       </section>
     </Editable>
   );
-}
-
-function useScrollToHash(dependencies: React.DependencyList) {
-  React.useEffect(() => {
-    if (typeof window === "undefined" || !window.location.hash) {
-      return;
-    }
-
-    const targetId = decodeURIComponent(window.location.hash.slice(1));
-
-    if (!targetId) {
-      return;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      const targetElement = document.getElementById(targetId);
-
-      if (!targetElement) {
-        return;
-      }
-
-      targetElement.scrollIntoView({ block: "start" });
-    });
-
-    return () => {
-      window.cancelAnimationFrame(frame);
-    };
-  }, dependencies);
 }
 
 export function FeatureVariablesList(props: {

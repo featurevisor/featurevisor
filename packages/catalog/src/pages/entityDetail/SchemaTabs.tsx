@@ -13,10 +13,11 @@ import type { Node } from "../../components/schemaNodes";
 import { AsItIs, Editable, type Path } from "../../editable";
 import { getUnsaidNames, IssueValues } from "../../components/issueValues";
 import { RuleChangesView } from "../../components/ruleChanges";
+import { useScrollToHash } from "../../components/scrollToHash";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import { getEntityRoute } from "../../entityTypes";
 import { getEmbeddedByEnvironment } from "../../environmentInheritance";
-import { RulePermalink, slugifyFragment, useEntityDetail, useScrollToHash } from "./shared";
+import { RulePermalink, slugifyFragment, useEntityDetail } from "./shared";
 import {
   EnvironmentCount,
   EnvironmentPills,

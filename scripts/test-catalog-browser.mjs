@@ -1006,6 +1006,15 @@ async function runCase({ base, hash, sets, environments }, index) {
           entity + "/variations#on-variables-button-label",
           "variation on › variable button.label › override 1",
         );
+        // A link from before overrides were with their variable leads there all the same
+        await cdp.send("Page.navigate", {
+          url: url(entity + "/variations#on-overrides-button-label"),
+        });
+        await waitFor(
+          "document.getElementById('on-variables-button-label')?.getBoundingClientRect().top" +
+            " < innerHeight && document.scrollingElement.scrollTop > 0",
+          "It comes into view",
+        );
         await checkPageFits();
       }
       await navigate(

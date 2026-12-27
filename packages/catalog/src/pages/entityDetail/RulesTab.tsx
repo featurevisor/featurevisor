@@ -19,7 +19,6 @@ import {
   isEveryoneSelector,
   slugifyFragment,
   useEntityDetail,
-  useScrollToHash,
   RuleColumns,
 } from "./shared";
 import {
@@ -37,6 +36,7 @@ import { Editable } from "../../editable";
 import { getDefinitionIn } from "../../environmentSets";
 import { Icon } from "../../components/icons";
 import { describeRollout, formatPercentage, RolloutValue, Ticks } from "../../components/rollout";
+import { useScrollToHash } from "../../components/scrollToHash";
 import { ForcedNote, useRollouts } from "./rollout";
 import { getForced } from "./summary";
 
