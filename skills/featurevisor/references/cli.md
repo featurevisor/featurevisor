@@ -356,7 +356,7 @@ npx featurevisor execute --json changes.json
 npx featurevisor execute --serve --port=4000
 ```
 
-Reads and changes definitions through JSON instructions, every change of a request or none. `--dry-run` shows the diffs without writing. See [instructions.md](instructions.md).
+Reads and changes definitions through JSON instructions, every change of a request or none. `--dry-run` shows the diffs without writing. Instructions are in beta, so their JSON format and this command may change in a minor release. See [instructions.md](instructions.md).
 
 ## promote (Sets only)
 
@@ -393,7 +393,7 @@ Changes wait in the browser until Save. Until then they are linted, the definiti
 
 In a Git repository the top bar has the branch and what is uncommitted. Its page shows each file's changes with what they mean for users, takes a message and commits the files that are ticked. It also makes and checks out branches, pulls, pushes and links to a new pull request.
 
-`--test-report=<file>` shows results as in the Catalog. An exported Catalog has no editing code in it. Full docs: <https://featurevisor.com/docs/editor/>.
+`--test-report=<file>` shows results as in the Catalog. An exported Catalog has no editing code in it. The editor is in beta, so it may change in a minor release. Full docs: <https://featurevisor.com/docs/editor/>.
 
 ## version
 

@@ -1,6 +1,6 @@
 # Instructions
 
-`featurevisor execute` reads and changes definitions through JSON instructions. A request runs its instructions in order over a staged copy of the project, and writes every change or none. It writes only when all of them succeed, every definition it changes ends up valid, and nothing it leaves alone breaks. An error already in a definition you change blocks the write too, so fix it in the same request. Files keep their comments, blank lines and quoting wherever a change leaves them, and a file formatted as `fmt` writes it stays formatted.
+`featurevisor execute` reads and changes definitions through JSON instructions. A request runs its instructions in order over a staged copy of the project, and writes every change or none. It writes only when all of them succeed, every definition it changes ends up valid, and nothing it leaves alone breaks. An error already in a definition you change blocks the write too, so fix it in the same request. Files keep their comments, blank lines and quoting wherever a change leaves them, and a file formatted as `fmt` writes it stays formatted. Instructions are in beta, so the JSON format, the Node API and the command may still change in a minor release.
 
 Prefer it to editing YAML by hand when a change touches several definitions, needs keys renamed everywhere, or should be previewed exactly. Editing a file directly is still fine for a one line change the user can read in the diff.
 
