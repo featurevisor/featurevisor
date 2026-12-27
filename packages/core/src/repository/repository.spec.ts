@@ -555,6 +555,9 @@ describe("the repository of a project", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
+  /** Has a hook wait for as long as something else takes, which nobody knows of a busy machine */
+  const HELD = ["touch started", "until [ -e .git/go ]; do sleep 0.1; done"];
+  const letHookGo = () => write(".git/go", "");
   /** Stops what is being done once its hook runs */
   const stopOnce = async (asked: Promise<RepositoryResponse>) => {
     await waitForHook();
@@ -566,19 +569,25 @@ describe("the repository of a project", () => {
   /** Has a remote, and what pushes to it as somebody else does, unknown here until it is asked for */
   const shareWithOthers = () => {
     const remote = path.join(directory, "remote.git");
-    git("clone", "--quiet", "--bare", root, remote);
+    const author = ["--config=user.name=Frodo", "--config=user.email=frodo@example.com"];
+    git("clone", "--quiet", "--bare", ...author, root, remote);
     git("remote", "add", "origin", remote);
     git("fetch", "--quiet");
+    // Made over there, as what is pushed from here is known here at once since Git 2.56
+    const env = {
+      ...process.env,
+      GIT_DIR: remote,
+      GIT_INDEX_FILE: path.join(directory, "index"),
+    };
+    const other = (args: string[], input = "") =>
+      execFileSync("git", args, { cwd: directory, env, input, encoding: "utf8" }).trim();
     return (file: string, text: string, branch = "main") => {
-      const env = { ...process.env, GIT_INDEX_FILE: path.join(directory, "index") };
-      const other = (args: string[], input = "") =>
-        execFileSync("git", args, { cwd: root, env, input, encoding: "utf8" }).trim();
-      const parent = other(["--git-dir", remote, "rev-parse", branch]);
+      const parent = other(["rev-parse", branch]);
       const blob = other(["hash-object", "-w", "--stdin"], text);
       other(["read-tree", parent]);
       other(["update-index", "--add", "--cacheinfo", `100644,${blob},${file}`]);
       const made = other(["commit-tree", other(["write-tree"]), "-p", parent, "-m", file]);
-      other(["push", "--quiet", remote, `${made}:refs/heads/${branch}`]);
+      other(["update-ref", `refs/heads/${branch}`, made]);
     };
   };
 
@@ -1297,7 +1306,7 @@ describe("the repository of a project", () => {
     expect(status()).toEqual([]);
 
     // Somebody else commits while a hook of this one runs, and what they did stays
-    hook("pre-commit", ['[ -n "$OTHER" ] && exit 0', "touch started", "sleep 1"]);
+    hook("pre-commit", ['[ -n "$OTHER" ] && exit 0', ...HELD]);
     write("features/checkout.yml", FEATURE);
     const committing = commit("Reach few");
     await waitForHook();
@@ -1307,6 +1316,7 @@ describe("the repository of a project", () => {
       cwd: root,
       env: { ...process.env, OTHER: "yes" },
     });
+    letHookGo();
     const { error } = await committing;
     expect(error?.message).toMatch(/^Nothing was committed|just now, so nothing was committed/);
     expect(git("log", "-1", "--format=%s").trim()).toBe("Theirs");
@@ -1317,7 +1327,7 @@ describe("the repository of a project", () => {
 
   it("stops what it is told to, and nothing else", async () => {
     await startWithCommit();
-    hook("pre-commit", ["touch started", "sleep 1"]);
+    hook("pre-commit", HELD);
     write("attributes/city.yml", ATTRIBUTE);
     write("attributes/town.yml", ATTRIBUTE);
     const files = (await read()).files;
@@ -1331,6 +1341,7 @@ describe("the repository of a project", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     await send({ stop: "unknown" });
     await send({ stop: "second" });
+    letHookGo();
     expect((await first).committed).toBeDefined();
     expect((await second).error?.message).toMatch(/stopped before its turn/);
     remove("started");
