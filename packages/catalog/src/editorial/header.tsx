@@ -2,8 +2,11 @@ import * as React from "react";
 import type { InstructionIssue } from "@featurevisor/types";
 import { useNavigate } from "react-router-dom";
 
+import type { Command } from "../components/search";
 import { BUTTON_CLASS } from "../components/ui";
+import type { EntityDetail } from "../types";
 import { definitionOf, type Definition } from "./client";
+import { useOffer } from "./commands";
 import { openCreate } from "./create";
 import { ActionMenu, Floating, INLINE_FIELD_CLASS, TypedText, type Action } from "./parts";
 import { getListRoute, getNoun, getRoute } from "./routes";
@@ -106,15 +109,18 @@ export function KeyControl(props: { children?: React.ReactNode }) {
 
 /** What can be done with a definition as a whole */
 export function ActionsControl() {
+  const { value: entity } = useField<Value>([]);
+  return entity && <DefinitionActions entity={entity} />;
+}
+
+function DefinitionActions({ entity }: { entity: Value }) {
   const { detail, setKey } = useShown();
   const { entry } = useCurrentFile();
   const files = useFiles();
-  const { value: entity } = useField<Value>([]);
   const change = useChange();
   const navigate = useNavigate();
   const anchor = React.useRef<HTMLSpanElement | null>(null);
   const [users, setUsers] = React.useState<InstructionIssue[]>();
-  if (!entity) return null;
 
   const noun = getNoun(detail.type);
   const toggle = (key: string, value: boolean) =>
@@ -192,6 +198,10 @@ export function ActionsControl() {
         : { run: () => void deleteFrom(files) }),
     },
   ];
+  useOffer(
+    "definition",
+    actions.flatMap((action) => (action ? toCommands(action, detail) : [])),
+  );
 
   return (
     <span ref={anchor} className="inline-flex">
@@ -220,6 +230,21 @@ export function ActionsControl() {
       </Floating>
     </span>
   );
+}
+
+/** The same from the palette, where what an inner menu has is said in full */
+function toCommands(action: Action, { type, key }: Pick<EntityDetail, "type" | "key">): Command[] {
+  const { label, run, actions, disabled, tone } = action;
+  if (disabled) return [];
+  const inner = (actions || []).flatMap((each) => toCommands(each, { type, key }));
+  return [
+    ...(run ? [{ label, run, tone, icon: { kind: type }, group: key }] : []),
+    ...inner.map((each) => ({
+      ...each,
+      tone,
+      label: `${label}: ${each.label[0].toLowerCase()}${each.label.slice(1)}`,
+    })),
+  ];
 }
 
 /** Who still refers to a definition, each a press away from where that can be changed */

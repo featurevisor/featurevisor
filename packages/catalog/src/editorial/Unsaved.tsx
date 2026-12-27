@@ -1,68 +1,65 @@
-import { NavLink } from "react-router-dom";
+import * as React from "react";
 
-import { KindIcon } from "../components/icons";
+import { RecentlyViewed } from "../components/recent";
 import { useCatalog } from "../context/CatalogContext";
 import { getRoute } from "./routes";
 import type { Places } from "../editable";
 import { useDrafted, useField, useIsWriting } from "./state";
 
-const Dot = ({ isWrong }: { isWrong: boolean }) => (
-  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isWrong ? "bg-danger" : "bg-accent"}`}>
+const Dot = ({ isWrong, className = "" }: { isWrong: boolean; className?: string }) => (
+  <span
+    className={`h-1.5 w-1.5 shrink-0 rounded-full ${isWrong ? "bg-danger" : "bg-accent"} ${className}`}
+  >
     <span className="sr-only">{isWrong ? "Has a problem" : "Has unsaved changes"}</span>
   </span>
 );
 
-/** On what leads to a part of the definition, once something in that part is unsaved */
+/**
+ * On the tab that leads to a part of the definition, once something in that part is unsaved. Until
+ * it is saved the tab is as wide as it has been, or it would move those after it with every step
+ * of a rollout that is dragged.
+ */
 export function UnsavedIn({ at }: Places["unsavedIn"]) {
   const { changed, problems } = useField(at);
   const isWrong = problems.length > 0;
-  return (changed || isWrong) && <Dot isWrong={isWrong} />;
+  const isUnsaved = changed || isWrong;
+  const ref = React.useRef<HTMLSpanElement | null>(null);
+  const widest = React.useRef(0);
+  React.useLayoutEffect(() => {
+    const tab = ref.current!.parentElement!;
+    if (!isUnsaved) tab.style.minWidth = "";
+    const { width } = tab.getBoundingClientRect();
+    widest.current = isUnsaved ? Math.max(widest.current, width) : width;
+    if (isUnsaved) tab.style.minWidth = `${widest.current}px`;
+  });
+
+  return (
+    <span ref={ref} className="absolute -right-0.5 -top-0.5 flex">
+      {isUnsaved && <Dot isWrong={isWrong} className="ring-2 ring-surface" />}
+    </span>
+  );
 }
 
-/** What was changed and not saved, so that leaving a page never loses it from sight */
-export function Unsaved(props: { setKey?: string }) {
+/** The definitions viewed last, among them all that are unsaved, so that none is lost from sight */
+export function Recent({ setKey }: Places["recent"]) {
   const { manifest } = useCatalog();
   const drafted = useDrafted();
   const isWriting = useIsWriting();
   // Where each environment is a set of its own, one definition may have a draft in several
-  const items = new Map(
+  const kept = new Map(
     drafted
-      .filter(({ definition }) => !manifest.sets || definition.set === props.setKey)
+      .filter(({ definition }) => !manifest.sets || definition.set === setKey)
       .map(({ definition: { kind, key }, lastCheck }) => {
         const { problems = [], elsewhere = [] } = lastCheck || {};
         const isWrong = !isWriting && problems.length + elsewhere.length > 0;
-        return [`${kind}:${key}`, { kind, key, isWrong }] as const;
+        const item = {
+          kind: kind === "scenario" ? "test" : kind,
+          key,
+          to: getRoute(kind, key, setKey),
+          mark: <Dot isWrong={isWrong} />,
+        };
+        return [`${kind}:${key}`, item] as const;
       }),
   );
-  if (items.size === 0) return null;
-
-  return (
-    <section aria-label="Unsaved" className="mt-6">
-      <h2 className="caption mb-1.5 px-2">Unsaved</h2>
-      <ul className="space-y-px">
-        {[...items.values()].map(({ kind, key, isWrong }) => (
-          <li key={`${kind}:${key}`}>
-            <NavLink
-              to={getRoute(kind, key, props.setKey)}
-              data-tip={key}
-              data-tip-side="right"
-              data-tip-cut=""
-              className={({ isActive }) =>
-                `group flex h-7.5 items-center gap-2.5 rounded-md px-2 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:h-10 ${
-                  isActive ? "text-text" : "text-muted hover:bg-raised/50 hover:text-text"
-                }`
-              }
-            >
-              <KindIcon
-                kind={kind === "scenario" ? "test" : kind}
-                className="h-4 w-4 text-faint group-hover:text-muted"
-              />
-              <span className="min-w-0 flex-1 truncate">{key}</span>
-              <Dot isWrong={isWrong} />
-            </NavLink>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+  return <RecentlyViewed setKey={setKey} kept={[...kept.values()]} />;
 }

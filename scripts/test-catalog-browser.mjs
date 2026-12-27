@@ -144,8 +144,8 @@ const centreOf = (selector) =>
       json(selector) +
       ").getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()",
   );
-const mouse = (type, point, button = "none") =>
-  cdp.send("Input.dispatchMouseEvent", { type, ...point, button, clickCount: 1 });
+const mouse = (type, point, button = "none", clickCount = 1) =>
+  cdp.send("Input.dispatchMouseEvent", { type, ...point, button, clickCount });
 
 async function clickText(tag, text) {
   const expression =
@@ -2385,6 +2385,22 @@ async function runEditorial() {
     await press("ArrowUp");
     await waitFor(json([first, "everyone"]) + ".every((name, at) => " + names + "[at] === name)");
     assert.equal(await evaluate("document.activeElement.ariaLabel"), "Move " + first);
+
+    // One that is deleted leaves a mark where it was, and the keyboard with what is left
+    const menuItem = (label) =>
+      "[...document.querySelectorAll('[role=menuitem]')].find(el => el.innerText.startsWith('" +
+      label +
+      "'))";
+    await evaluate(
+      "[...document.querySelectorAll('" + named("More for this rule") + "')].at(-1).focus()",
+    );
+    await press("Enter");
+    await waitFor("document.activeElement.role === 'menuitem'");
+    await evaluate(menuItem("Delete") + ".focus()");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'More for this rule'", "It goes on nearby");
+    await click(named("everyone was here. Put it back"));
+    await waitFor(names + ".length === 2 && " + names + "[1] === 'everyone'", "It is back");
     await evaluate(saveButton + ".click()");
     await waitFor(has("Saved features/checkout.yml"));
     assert.match(
@@ -2393,6 +2409,52 @@ async function runEditorial() {
     );
     writeFileSync(file("features", "checkout.yml"), written);
     await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
+
+    // The mark on what was changed puts it back. Pressed twice, Save is not taken back again.
+    const describe = async (text) => {
+      await click(named("Edit description"));
+      await waitFor("document.activeElement.tagName === 'TEXTAREA'");
+      await evaluate("document.activeElement.select()");
+      await type(text);
+      await waitFor(save);
+    };
+    await describe("Something else");
+    await press("Enter");
+    await click("main [data-put-back]");
+    await waitFor("!" + save + " && " + has("The way to pay"), "It is as it was");
+    await describe("Pressed twice");
+    const twice = await evaluate(
+      "(() => { const box = " +
+        saveButton +
+        ".getBoundingClientRect(); return { x: box.right - 12, y: box.y + box.height / 2 }; })()",
+    );
+    await mouse("mousePressed", twice, "left");
+    await mouse("mouseReleased", twice, "left");
+    await waitFor(has("Saved features/checkout.yml"));
+    await mouse("mousePressed", twice, "left", 2);
+    await mouse("mouseReleased", twice, "left", 2);
+    await delay(100);
+    assert.match(read("features", "checkout.yml"), /Pressed twice/);
+    writeFileSync(file("features", "checkout.yml"), written);
+    await waitFor(has("The way to pay"));
+
+    // The palette does what the page can, and makes what it does not find
+    await click(named("Search the catalog"));
+    await type("rena");
+    await waitFor("document.querySelector('[role=option]')?.innerText === 'Rename'");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'Key'", "The title is typed over");
+    await press("Escape");
+    await click(named("Search the catalog"));
+    await type("giftWrap");
+    await waitFor(has("Nothing is called “giftWrap” yet"));
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'Description'", "It has its name already");
+    assert.equal(
+      await evaluate("document.querySelector('" + named("Key") + "').value"),
+      "giftWrap",
+    );
+    await press("Escape");
 
     // What was not saved is still there after loading again, on top of what others wrote
     await click(named("Edit description"));

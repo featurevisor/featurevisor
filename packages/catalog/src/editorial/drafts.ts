@@ -76,6 +76,8 @@ export interface Entry {
   /** Where the file changed as well as the draft, so the reader says which of them it is to be */
   conflicts?: Conflict[];
   saving?: boolean;
+  /** When it was saved last, which the marks on what was changed go by */
+  savedAt?: number;
   past: Step[];
   future: Step[];
 }
@@ -640,7 +642,7 @@ export function createDrafts(options: {
     async save(definitions: Definition[]): Promise<boolean> {
       const drafts = definitions
         .map((definition) => entries.get(idOf(definition))!)
-        .filter((entry) => entry?.draft && !entry.conflicts);
+        .filter((entry) => entry?.draft && !entry.conflicts && !entry.saving);
       if (drafts.length === 0) return false;
       const sets = [...new Set(drafts.map(({ definition }) => definition.set))];
       const saved: Saved[] = [];
@@ -735,13 +737,15 @@ export function createDrafts(options: {
     drafts.forEach(({ definition, draft }, index) => {
       const file = files[index];
       const { draft: now, past } = entries.get(idOf(definition))!;
+      const savedAt = Date.now();
       // Going further back than what was saved is a change of what is now the file
       put(definition, { file, past: past.map((step) => ({ ...step, base: file })) });
       // What was typed while it was on its way is one as well
       const typed = now?.text?.source === draft!.text?.source ? undefined : now?.text;
       if (now && (typed || !equal(now.value, draft!.value))) {
-        setDraft(definition, { base: file, value: now.value, ...(typed && { text: typed }) });
-      } else setDraft(definition, undefined);
+        const next = { base: file, value: now.value, ...(typed && { text: typed }) };
+        setDraft(definition, next, { savedAt });
+      } else setDraft(definition, undefined, { savedAt });
     });
     return {
       set,

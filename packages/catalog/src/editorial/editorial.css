@@ -23,13 +23,60 @@
   }
 }
 
+/*
+ * The marks in the margin: see `marks.tsx`. They grow a little as they are pointed at, as they are
+ * there to be pressed. What was marked and is saved now is told where it is, and goes by itself.
+ */
+.change-line,
+.change-dash {
+  transition: transform 120ms var(--ease-out);
+}
+
+.change-line {
+  transform-origin: left;
+
+  .group\/mark:hover & {
+    transform: scaleX(2);
+  }
+}
+
+.change-dash {
+  transform-origin: left;
+
+  .group\/mark:hover & {
+    transform: scale(1.35, 2);
+  }
+}
+
+.change-saved {
+  animation: change-saved 1100ms ease-out both;
+}
+
+@keyframes change-saved {
+  0%,
+  45% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Marks on rows stand beside their card, which would cut them off */
+.card:has(> * > [data-row]) {
+  overflow: visible;
+}
+
 /* Why the project cannot be read is told in a corner that the bar reaches into, so it goes above */
 body:has(.save-bar) .project-error {
   bottom: 5rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .save-bar {
+  .save-bar,
+  .change-line,
+  .change-dash {
     transition: none;
   }
 }
@@ -40,6 +87,10 @@ body:has(.save-bar) .project-error {
  */
 [data-sorting="rows"] {
   background: color-mix(in oklab, var(--mv-color-accent) 9%, var(--sort-ground));
+}
+
+[data-sorting="rows"]:last-child {
+  border-radius: 0 0 0.5rem 0.5rem;
 }
 
 [data-sorting] > [data-sort] {
@@ -142,6 +193,17 @@ body:has(.save-bar) .project-error {
 
   &:focus-within {
     border-color: var(--mv-color-accent);
+  }
+}
+
+/* What is typed into where a value was: a box on the page, and in a card some room around it */
+.card .typed-block {
+  margin: 0 -0.25rem;
+  padding: 0 0.25rem;
+  border-radius: 0.25rem;
+
+  &:focus-within {
+    background: var(--mv-color-surface);
   }
 }
 

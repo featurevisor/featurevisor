@@ -1,0 +1,94 @@
+import { pairItems } from "./merge";
+import { equal, nameOf, withoutName } from "./values";
+
+/** An item that a list no longer has */
+export interface Gone {
+  /** Its place in the file */
+  from: number;
+  /** The place it had among those that are left, which is the length of the list for the last */
+  before: number;
+  name?: string;
+}
+
+type Changes = ReturnType<typeof compare>;
+
+/** Every row of a list asks the same, so it is worked out once for as long as the list is that */
+const compared = new WeakMap<unknown[], { file: unknown[]; list?: string; changes: Changes }>();
+
+/**
+ * What became of a list since its file, beside what is new in it: which items are gone, and which
+ * stand elsewhere, by where they are now and where the file has them.
+ */
+export function compareLists(file: unknown[], now: unknown[], list?: string): Changes {
+  const last = compared.get(now);
+  if (last?.file === file && last.list === list) return last.changes;
+  const changes = compare(file, now, list);
+  compared.set(now, { file, list, changes });
+  return changes;
+}
+
+function compare(file: unknown[], now: unknown[], list?: string) {
+  const pairs = pairSelves(file, now, list);
+
+  const gone = pairs.flatMap((position, from): Gone[] => {
+    if (position !== undefined) return [];
+    const next = pairs.slice(from + 1).find((each) => each !== undefined);
+    return [{ from, before: next ?? now.length, name: nameOf(file[from], list) }];
+  });
+
+  const kept = pairs.flatMap((position, from) =>
+    position === undefined ? [] : [{ position, from }],
+  );
+  const isSteady = findSteady(kept.map(({ position }) => position));
+  const moved = new Map(
+    kept.filter((_, index) => !isSteady[index]).map(({ position, from }) => [position, from]),
+  );
+  return { gone, moved };
+}
+
+/** The file's items in the order that the list has them in now, with those that are gone last */
+export function orderLike(file: unknown[], now: unknown[], list?: string): unknown[] {
+  const pairs = pairSelves(file, now, list);
+  const placeOf = (index: number) => pairs[index] ?? now.length + index;
+  return file
+    .map((item, index) => ({ item, place: placeOf(index) }))
+    .sort((left, right) => left.place - right.place)
+    .map(({ item }) => item);
+}
+
+/** Where each item is now. One in the place of another is not that one, unless it says the same. */
+function pairSelves(file: unknown[], now: unknown[], list?: string) {
+  return pairItems(file, now, list).map((position, index) => {
+    if (position === undefined) return undefined;
+    const [was, is] = [file[index], now[position]];
+    const isOther = nameOf(was, list) !== nameOf(is, list);
+    return isOther && !equal(withoutName(was), withoutName(is)) ? undefined : position;
+  });
+}
+
+/**
+ * Which numbers stay where they are, whichever way the others are put back in order. Of two that
+ * swapped places neither does, as nothing says which of them it was that moved.
+ */
+function findSteady(numbers: number[]): boolean[] {
+  /** The most numbers in order that end with each, or with the list reversed, that begin with it */
+  const count = (list: number[], isBefore: (left: number, right: number) => boolean) => {
+    const counts: number[] = [];
+    list.forEach((number, index) => {
+      const before = counts.filter((_, other) => isBefore(list[other], number));
+      counts[index] = 1 + Math.max(0, ...before);
+    });
+    return counts;
+  };
+  const ending = count(numbers, (left, right) => left < right);
+  const beginning = count([...numbers].reverse(), (left, right) => left > right).reverse();
+  const most = Math.max(0, ...ending);
+  const canStay = numbers.map((_, index) => ending[index] + beginning[index] - 1 === most);
+  return numbers.map(
+    (_, index) =>
+      canStay[index] &&
+      !numbers.some(
+        (_, other) => other !== index && canStay[other] && ending[other] === ending[index],
+      ),
+  );
+}

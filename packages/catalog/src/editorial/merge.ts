@@ -139,7 +139,11 @@ function nameItems(
 }
 
 /** Where each item of a list went in another version of it, by its name or by what it says */
-function pairItems(from: unknown[], to: unknown[], list?: string): Array<number | undefined> {
+export function pairItems(
+  from: unknown[],
+  to: unknown[],
+  list?: string,
+): Array<number | undefined> {
   const pairs: Array<number | undefined> = from.map(() => undefined);
   const isFree = (position: number) => !pairs.includes(position);
   const names = getNames(from, list);

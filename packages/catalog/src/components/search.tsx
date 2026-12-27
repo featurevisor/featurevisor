@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { decodeRouteSegment, entityLabels, getBasePath, getEntityRoute } from "../entityTypes";
 import { useCatalog } from "../context/CatalogContext";
+import { useEditorialCommands } from "../editable";
 import { joinWords } from "../environmentSets";
 import { getRollout, getRolloutFeatures, orderEnvironments } from "../rolloutState";
 import type { CatalogEntityType, CatalogIndex } from "../types";
@@ -28,7 +29,11 @@ function findDescription(index: CatalogIndex | undefined, type: CatalogEntityTyp
 /** Something the palette can do, such as switching the theme */
 export interface Command {
   label: string;
-  icon: IconName;
+  icon: IconName | { kind: Kind };
+  /** What it is about, for one that is about what is on the page */
+  group?: string;
+  /** For what is not to be done by whoever presses Enter a letter too soon */
+  tone?: "danger";
   run: () => void;
   /** The shortcut that does the same */
   keys?: string[];
@@ -107,12 +112,6 @@ export function GlobalSearch(props: { commands: Command[] }) {
   const { sets } = useCatalog().manifest;
   const { index } = useCatalogIndex(setKey, open && (!sets || Boolean(setKey)));
 
-  React.useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    setActive(0);
-  }, [open, setKey]);
-
   // Tokenizing every summary takes a moment on large projects. Do it while the reader
   // is still reaching for the keyboard, not on the first keystroke.
   React.useEffect(() => {
@@ -126,6 +125,9 @@ export function GlobalSearch(props: { commands: Command[] }) {
     const focused = document.activeElement;
     returnFocusRef.current =
       focused instanceof HTMLElement && focused !== document.body ? focused : null;
+    // Along with opening, as whoever types at once would add to what was looked for last
+    setQuery("");
+    setActive(0);
     setOpen(true);
   }
 
@@ -159,8 +161,13 @@ export function GlobalSearch(props: { commands: Command[] }) {
     [searching, index, searchQuery],
   );
   const { commands } = props;
+  const getEditorialCommands = useEditorialCommands();
   const items = React.useMemo<Item[]>(() => {
     if (!open) return [];
+    const toItem = (command: Command) => {
+      const { label, group = "Commands" } = command;
+      return { group, id: `command:${group}:${label}`, kind: "command" as const, command };
+    };
     const matches = (name: string) => !searching || matchesName(name, searchQuery);
     // Pages the project has nothing for stay out until they are asked for by name
     const pages = CATALOG_PAGES.filter(
@@ -168,29 +175,33 @@ export function GlobalSearch(props: { commands: Command[] }) {
         matches(page.label) &&
         (searching || (index ? hasPage(index, page) : !OPTIONAL_PAGES.has(page.kind))),
     );
-    return [
+    const all = [...getEditorialCommands(setKey), ...commands].filter(({ label }) =>
+      matches(label),
+    );
+    const own = all.filter(({ group }) => group);
+    // What it is called is a better match than what some definition says somewhere
+    const isNamed = found.some(({ key }) => matchesName(key, searchQuery));
+    const first = searching && !isNamed ? own.filter(({ tone }) => tone !== "danger") : [];
+    const items = [
+      ...first.map(toItem),
       ...(searching ? found : recent.slice(0, RECENT_LIMIT)).map((result) => ({
         group: searching ? "Definitions" : "Recently viewed",
         id: `${result.type}:${result.key}`,
         kind: "definition" as const,
         result,
       })),
+      ...own.filter((command) => !first.includes(command)).map(toItem),
       ...pages.map((page) => ({
         group: "Pages",
         id: `page:${page.path}`,
         kind: "page" as const,
         page,
       })),
-      ...commands
-        .filter((command) => matches(command.label))
-        .map((command) => ({
-          group: "Commands",
-          id: `command:${command.label}`,
-          kind: "command" as const,
-          command,
-        })),
+      ...all.filter(({ group }) => !group).map(toItem),
     ];
-  }, [open, searching, searchQuery, found, recent, commands, index]);
+    if (items.length > 0 || !index) return items;
+    return getEditorialCommands(setKey, searchQuery).map(toItem);
+  }, [open, searching, searchQuery, found, recent, commands, index, setKey, getEditorialCommands]);
 
   React.useEffect(() => {
     listRef.current
@@ -377,8 +388,10 @@ function PaletteRow(props: { item: Item; active: boolean; index?: CatalogIndex |
       <>
         {item.kind === "page" ? (
           <KindIcon kind={item.page.kind} {...iconProps} />
-        ) : (
+        ) : typeof item.command.icon === "string" ? (
           <Icon name={item.command.icon} {...iconProps} />
+        ) : (
+          <KindIcon kind={item.command.icon.kind} {...iconProps} />
         )}
         <span className="min-w-0 flex-1 truncate text-text">
           {item.kind === "page" ? item.page.label : item.command.label}

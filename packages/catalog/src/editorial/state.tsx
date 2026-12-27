@@ -12,6 +12,7 @@ import { ENVIRONMENT_FIELDS } from "../environmentSets";
 import type { CatalogEntityType, CatalogManifest, EntityDetail } from "../types";
 import { execute, idOf, type Definition } from "./client";
 import { createDrafts, type Drafts, type Entry } from "./drafts";
+import { merge } from "./merge";
 import { fromPointer } from "./patch";
 import type { Read } from "./schemas";
 import { SELECTOR_POINTERS, toSelection, type Selection } from "./targets";
@@ -352,6 +353,10 @@ export interface Field<Type = unknown> {
   added: boolean;
   problems: InstructionIssue[];
   definition: Definition;
+  /** When the definition was saved last, if it was */
+  savedAt?: number;
+  /** Puts what the file has back in its place */
+  putBack: () => void;
   /** Puts another value there, or takes it out when it is undefined */
   set: (value: Type | undefined, step?: string) => void;
   /** Changes what is there, or something elsewhere in the definition along with it */
@@ -386,6 +391,25 @@ export function useChange(): ChangeAt {
       (whole) => changeAt(withOwnEntry(whole, path, inherit), path, change, true) as Value,
       step && `${path.join("/")} ${step}`,
     );
+  };
+}
+
+/**
+ * Puts back a part of what the file has and the page has not, whatever else was changed. It is
+ * told by the file without that part, which `without` makes of it.
+ */
+export function usePutBack() {
+  const locateAt = useLocate();
+  const inherit = useOptionalCatalog()?.manifest.projectConfig.inheritEnvironments;
+  return (at: Path, without: (file: Value, path: Path, now: Value) => Value) => {
+    const { definition, path } = locateAt(at);
+    const base = drafts.get(definition)?.draft?.base.value;
+    if (!base) return;
+    const file = withOwnEntry(base, path, inherit);
+    drafts.change(definition, (whole) => {
+      const now = withOwnEntry(whole, path, inherit);
+      return merge(without(file, path, now), now, file).value as Value;
+    });
   };
 }
 
@@ -495,6 +519,8 @@ export function useField<Type = unknown>(at: Path): Field<Type> {
     added: changed && original === undefined,
     problems: getProblemsAt(entry, path),
     definition,
+    savedAt: entry?.savedAt,
+    putBack: () => update(() => original),
     update,
     set: (next, step) => update(() => next, step),
   };

@@ -77,6 +77,7 @@ export function ValueInput(props: ValueInputProps) {
         value={typeof value === "number" ? value : undefined}
         onChange={onChange}
         parse={(typed) => parseNumber(typed, isWhole)}
+        takes={isWhole ? "A whole number" : "A number"}
         autoFocus={autoFocus}
         className="font-mono text-xs leading-5"
       />
@@ -110,7 +111,7 @@ export function ValueInput(props: ValueInputProps) {
     <span
       className={
         block
-          ? "well flex px-3 py-1.5 transition-shadow focus-within:ring-1 focus-within:ring-accent"
+          ? "well typed-block flex px-3 py-1.5 transition-shadow focus-within:ring-1 focus-within:ring-accent"
           : INLINE_FIELD_CLASS
       }
     >

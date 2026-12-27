@@ -5,9 +5,10 @@ import { useRevision } from "../context/CatalogContext";
 import type { Editorial } from "../editable";
 import "./editorial.css";
 import { AssertionControl, EmbedControl, SelectionControl } from "./records";
+import { getCommands } from "./commands";
 import { CompositionControl } from "./composition";
 import { ConditionsControl } from "./conditions";
-import { CreateControl, CreateDialog, getCreateCommands } from "./create";
+import { CreateControl, CreateDialog } from "./create";
 import { DeadlineControl, FactControl, FactsControl, TargetsControl } from "./facts";
 import { ActionsControl, KeyControl } from "./header";
 import { EnabledControl, VariationControl, WeightsControl } from "./outcome";
@@ -19,7 +20,7 @@ import { SourceControl } from "./source";
 import { ConfigProvider, drafts, ShownDefinition, useDraft } from "./state";
 import { StructureControl } from "./structure";
 import { NameControl, TextControl } from "./texts";
-import { Unsaved, UnsavedIn } from "./Unsaved";
+import { Recent, UnsavedIn } from "./Unsaved";
 import { MutationControl, TypeControl, ValueControl } from "./variables";
 
 preferExpressions();
@@ -52,11 +53,11 @@ export const editorial: Editorial = {
   Provider,
   useDraft,
   useQueryDraft,
-  getCommands: getCreateCommands,
+  getCommands,
   controls: {
     page: Page,
     definition: ShownDefinition,
-    unsaved: Unsaved,
+    recent: Recent,
     create: CreateControl,
     key: KeyControl,
     actions: ActionsControl,

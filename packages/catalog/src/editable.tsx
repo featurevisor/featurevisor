@@ -30,8 +30,8 @@ export interface Places {
   page: object;
   /** Around everything a definition's page shows, or a spec of its own on that page */
   definition: { detail: EntityDetail; setKey?: string };
-  /** In the sidebar, for definitions with something left to save */
-  unsaved: { setKey?: string };
+  /** The definitions viewed last, among which those that are unsaved are kept */
+  recent: { setKey?: string };
   /** After a list of definitions' other actions, for one more of them */
   create: { type: CatalogEntityType; setKey?: string; subject?: { type: string; key: string } };
 
@@ -103,8 +103,8 @@ export interface Places {
  */
 export interface Editorial {
   Provider: React.ComponentType<{ children: React.ReactNode }>;
-  /** What the palette can do besides */
-  getCommands: (setKey?: string) => Command[];
+  /** What the palette can do besides, or with something that was typed and is `missing` */
+  getCommands: (setKey?: string, missing?: string) => Command[];
   controls: { [Kind in keyof Places]: React.ComponentType<Places[Kind] & Children> };
   /** A definition as its file has it now, with what the reader changed and has not saved */
   useDraft: (
@@ -147,10 +147,10 @@ export function useIsEditorial() {
   return React.useContext(EditorialContext) !== undefined;
 }
 
+const none: Editorial["getCommands"] = () => [];
+
 /** Commands that only editing has, for the palette */
-export function useEditorialCommands(setKey?: string): Command[] {
-  return React.useContext(EditorialContext)?.getCommands(setKey) ?? [];
-}
+export const useEditorialCommands = () => React.useContext(EditorialContext)?.getCommands ?? none;
 
 /** What is inside, or what changes it in its place. With nothing inside it is there only to edit. */
 export function Editable<Kind extends keyof Places>(

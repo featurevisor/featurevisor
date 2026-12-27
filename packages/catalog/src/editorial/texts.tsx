@@ -1,9 +1,10 @@
 import * as React from "react";
 
 import type { Path, Places } from "../editable";
-import { AddButton, ChangeMark, Problems, TypedText } from "./parts";
+import { ChangeMark, type Marked } from "./marks";
+import { AddButton, Hint, Problems, TypedText } from "./parts";
 import { renameNamed } from "./references";
-import { drafts, openAt, useField, useOpened, type Field } from "./state";
+import { drafts, openAt, useField, useOpened } from "./state";
 import { getAt, isObject } from "./values";
 
 const OPEN_CLASS = "-mx-1 rounded bg-surface px-1 ring-1 ring-accent";
@@ -82,7 +83,7 @@ export function getOffset(event: React.MouseEvent | undefined, text: unknown): n
 
 /** Reads as it always does, and opens at a press that is not on a link */
 export function Rest(props: {
-  field: Pick<Field, "changed" | "added" | "problems">;
+  field: Marked;
   label: string;
   block?: boolean;
   /** With the press that opens it, where it was not opened from the keyboard */
@@ -148,23 +149,17 @@ export function NameInput(props: {
       <TypedText
         label={props.label}
         value={typed}
-        placeholder="name"
+        placeholder={props.label}
         autoFocus="all"
         invalid={isTaken}
         // A name is one word, and a space typed in it is most likely meant as a dash
         onChange={(text) => setTyped(text.replace(/\s+/g, "-"))}
         onDone={finish}
         onBlur={() => finish(true)}
-        className={props.className}
+        // One that is still to be named has nothing yet to be as wide as
+        className={`${props.value ? "" : "min-w-48"} ${props.className || ""}`}
       />
-      {isTaken && (
-        <span
-          role="alert"
-          className="absolute left-0 top-full z-10 mt-1 whitespace-nowrap rounded-md bg-elevated px-2 py-1 font-sans text-xs font-normal leading-4 text-danger shadow-pop"
-        >
-          There is one called that already
-        </span>
-      )}
+      {isTaken && <Hint>There is one called that already</Hint>}
     </span>
   );
 }
@@ -192,6 +187,10 @@ export function NameControl(props: Places["name"] & { children?: React.ReactNode
   if (what === "force") return props.children;
 
   const name = property ? (field.value ?? "") : own;
+  const rename = (next: string) =>
+    what === "variation" || what === "variable"
+      ? drafts.change(definition, (value) => renameNamed(value, what, name, next))
+      : field.set(next);
   if (open) {
     return (
       <NameInput
@@ -200,10 +199,7 @@ export function NameControl(props: Places["name"] & { children?: React.ReactNode
         taken={getNames(siblings, property)}
         onDone={(next) => {
           setOpen(false);
-          if (!next) return;
-          if (what === "variation" || what === "variable") {
-            drafts.change(definition, (value) => renameNamed(value, what, name, next));
-          } else field.set(next);
+          if (next) rename(next);
         }}
       />
     );
@@ -212,6 +208,7 @@ export function NameControl(props: Places["name"] & { children?: React.ReactNode
     ...field,
     changed: property ? field.changed && !field.added : false,
     problems: [],
+    putBack: () => rename(field.original!),
   };
   return (
     <Rest field={mark} label={`Rename ${name}`} onOpen={() => setOpen(true)}>

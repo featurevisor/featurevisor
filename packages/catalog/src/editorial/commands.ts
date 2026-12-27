@@ -1,0 +1,35 @@
+import * as React from "react";
+
+import type { Command } from "../components/search";
+import { getCreateCommands } from "./create";
+
+/*
+ * What can be done with what is on the page, which the palette has as well. Each part of the page
+ * that has something to offer keeps it here, and the palette looks as it opens.
+ */
+const offers = { changes: [] as Command[], definition: [] as Command[] };
+
+/** Has the palette offer the same as a part of the page, for as long as that is there */
+export function useOffer(part: keyof typeof offers, commands: Command[]) {
+  React.useEffect(() => {
+    offers[part] = commands;
+  });
+  React.useEffect(
+    () => () => {
+      offers[part] = [];
+    },
+    [part],
+  );
+}
+
+/** All that can be done from here, or with a name that nothing goes by yet */
+export function getCommands(setKey?: string, missing?: string): Command[] {
+  if (missing === undefined) {
+    return [...offers.changes, ...offers.definition, ...getCreateCommands(setKey)];
+  }
+  // As it is where a key is typed, a space is most likely meant as a dash
+  const key = missing.trim().replace(/\s+/g, "-");
+  if (!/^[\w./-]+$/.test(key)) return [];
+  const group = `Nothing is called “${key}” yet`;
+  return getCreateCommands(setKey, key).map((command) => ({ ...command, group }));
+}

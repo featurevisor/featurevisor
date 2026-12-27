@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { Icon } from "../components/icons";
 import { useOptionalCatalog } from "../context/CatalogContext";
+import { getLastKey } from "../platform";
 import type { Listed, Path, Places } from "../editable";
 import { useConditionView } from "../conditionView";
 import { getInheritedFrom } from "../environmentInheritance";
@@ -15,13 +16,13 @@ import {
   useInputs,
 } from "./conditions";
 import { BUTTON_CLASS } from "../components/ui";
+import { EditIcon } from "./icons";
+import { NewContext, RowMarks, VariableMarks } from "./marks";
 import {
   ActionMenu,
   ADD_CLASS,
   AddButton,
-  ChangeMark,
   ICON_BUTTON_CLASS,
-  NewContext,
   Picker,
   WITH_ROW_CLASS,
   type Action,
@@ -37,6 +38,7 @@ import {
   useConfig,
   useField,
   useLocate,
+  usePutBack,
   useRead,
   useReader,
   useShown,
@@ -114,8 +116,13 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
   });
 
   return (
-    <div {...sortable.item} className="group/row relative">
-      {field.added && <ChangeMark field={{ ...field, problems: [] }} className="!left-0" />}
+    <div {...sortable.item} data-row="" className="group/row relative">
+      <RowMarks
+        at={at}
+        field={field}
+        // Beside the card, or where it is a row within one, beside what takes it by the hand
+        className={isNested ? "!-left-7" : "!-left-3.5"}
+      />
       {items.length > 1 && (
         <Grip
           {...sortable.grip}
@@ -182,17 +189,39 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
             {
               label: "Delete",
               tone: "danger",
-              run: () =>
+              run: () => {
+                goOnNearby();
                 list.update((now) => {
                   const left = (now as unknown[]).filter((_, position) => position !== index);
                   return left.length > 0 || staysEmpty(at) ? left : undefined;
-                }),
+                });
+              },
             },
           ]}
         />
       </div>
     </div>
   );
+}
+
+/**
+ * Before the row whose menu has the keyboard is gone: the one that takes its place has it next, or
+ * the one before it, or else what adds another
+ */
+function goOnNearby() {
+  if (getLastKey() === undefined) return;
+  const row = document.activeElement?.closest("[data-row]");
+  const list = row?.parentElement;
+  const getRows = () => [...(list?.children || [])].filter((each) => each.matches("[data-row]"));
+  const index = getRows().indexOf(row!);
+  // Once the page is without it, which no frame has to be drawn for
+  setTimeout(() => {
+    const rows = list?.isConnected ? getRows() : [];
+    const menus = (rows[index] ?? rows[index - 1])?.querySelectorAll<HTMLElement>(
+      "[aria-haspopup=menu]",
+    );
+    (menus?.[menus.length - 1] ?? document.getElementById("main-content"))?.focus();
+  });
 }
 
 function getOverrideActions(
@@ -422,6 +451,7 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
             : "Along with what rules and force entries say of it",
           tone: "danger",
           run: () => {
+            goOnNearby();
             drafts.change(field.definition, (value) => {
               const next = removeNamed(value, what, name);
               return isVariable ? next : fillWeights(next);
@@ -441,8 +471,8 @@ function NamedRow(props: Places["row"] & { children?: React.ReactNode }) {
     );
   }
   return (
-    <div className="group/row relative">
-      {field.added && <ChangeMark field={{ ...field, problems: [] }} className="!left-0" />}
+    <div data-row="" className="group/row relative">
+      <VariableMarks at={at} field={field} className="!-left-3.5" />
       <NewContext.Provider value={field.added}>{props.children}</NewContext.Provider>
       <div className="absolute right-2 top-3.5 flex rounded-md bg-elevated/90">{menu}</div>
     </div>
@@ -465,10 +495,40 @@ function fillWeights(value: Value): Value {
 /** One more at the end of a list, asked only for what tells it from the others */
 export function AddControl(props: Places["add"]) {
   const { what } = props;
-  if (what === "variation") return <AddVariation {...props} />;
-  if (what === "variable") return <AddVariable {...props} />;
-  if (what === "assertion") return <AddAssertion {...props} />;
-  return <AddEntry {...props} />;
+  const Add =
+    { variation: AddVariation, variable: AddVariable, assertion: AddAssertion }[what as string] ??
+    AddEntry;
+  const { names, putBack } = useEmptied(props);
+  if (names.length === 0) return <Add {...props} />;
+  return (
+    <div
+      className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${props.first ? "justify-center" : ""}`}
+    >
+      <Add {...props} />
+      <button type="button" onClick={putBack} className={ADD_CLASS}>
+        <EditIcon name="undo" className="h-3.5 w-3.5" />
+        Put back {names.length === 1 ? names[0] || "the one it had" : `all ${names.length}`}
+      </button>
+    </div>
+  );
+}
+
+/** What a list had that has nothing in it any more, when no row is left to have a mark for it */
+function useEmptied({ at, what }: Places["add"]) {
+  const list = useField(at);
+  const putBack = usePutBack();
+  const { value, original } = list;
+  const isEmpty = !value || Object.keys(value).length === 0;
+  const names = isEmpty ? getNames(original, NAMED_BY[what]) : [];
+  const isNamed = what === "variation" || what === "variable";
+  return {
+    names,
+    putBack: () =>
+      isNamed
+        ? // Along with what the rest of the feature gave them
+          putBack([], (file) => names.reduce((rest, name) => removeNamed(rest, what, name), file))
+        : list.putBack(),
+  };
 }
 
 /** One more of a schema's mutations or issues, which are about a field where one is what it reads */

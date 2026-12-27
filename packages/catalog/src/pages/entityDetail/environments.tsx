@@ -177,7 +177,7 @@ export function EnvironmentPills(props: {
               key={environment}
               to={`../${props.base}/${environment}`}
               aria-current={selected ? "true" : undefined}
-              className={`inline-flex h-9 items-center gap-3 rounded-md border px-3 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
+              className={`relative inline-flex h-9 items-center gap-3 rounded-md border px-3 text-ui outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
                 selected
                   ? "border-edge bg-raised font-medium text-text"
                   : "border-border text-muted hover:border-edge hover:text-text"

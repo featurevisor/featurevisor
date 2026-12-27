@@ -124,6 +124,7 @@ export function FeatureForceTab() {
     <FeatureRows
       title="Force"
       emptyTitle="No forced entries"
+      emptyDescription="A force entry gives some users what they should have whatever the rules say, such as those who test the feature."
       base="force"
       environments={environments}
       selectedEnvironment={selectedEnvironment}
@@ -140,6 +141,7 @@ export function FeatureForceTab() {
 function FeatureRows(props: {
   title: string;
   emptyTitle?: string;
+  emptyDescription?: string;
   base: string;
   environments: string[];
   selectedEnvironment?: string;
@@ -233,7 +235,7 @@ function FeatureRows(props: {
                     : props.environments.length > 0
                       ? `The feature is disabled for everyone in ${props.selectedEnvironment}.`
                       : "The feature is disabled for everyone."
-                  : undefined
+                  : props.emptyDescription
               }
               action={add(true)}
             />

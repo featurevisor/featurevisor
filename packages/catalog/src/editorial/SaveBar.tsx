@@ -7,6 +7,7 @@ import { BUTTON_CLASS } from "../components/ui";
 import { useCatalog } from "../context/CatalogContext";
 import { isMac } from "../platform";
 import { definitionOf, idOf, type Definition } from "./client";
+import { useOffer } from "./commands";
 import { Diff } from "./diff";
 import type { Entry, Notice } from "./drafts";
 import type { Conflict } from "./merge";
@@ -17,7 +18,11 @@ import { drafts, getOpened, useCurrent, useDrafted, useIsWriting, useNotice } fr
 
 /** How long it says what was done, which is how long it can be taken back from there */
 const NOTICE_TIME = 7000;
+/** and how much longer each time that it is held */
+const HELD_TIME = 1500;
 const LEAVE = 160;
+/** Saving that is over before this is not worth a word */
+const SLOW = 250;
 
 /** Changes as a reader counts them. A text that was typed is one. */
 export function countChanges({ draft }: Entry) {
@@ -34,6 +39,28 @@ function finishTyping() {
   const active = document.activeElement;
   if (active instanceof HTMLElement && active.matches("input, textarea")) active.blur();
 }
+
+/** Whether something has been so for long enough to say it */
+function useIsSlow(active: boolean) {
+  const [isSlow, setSlow] = React.useState(false);
+  React.useEffect(() => {
+    if (!active) return;
+    const timer = window.setTimeout(() => setSlow(true), SLOW);
+    return () => {
+      window.clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [active]);
+  return isSlow;
+}
+
+/** Whether a notice is about to be read or pressed, or nobody is there to have read it yet */
+const isHeld = (bar: HTMLElement | null) =>
+  document.hidden ||
+  Boolean(
+    bar?.matches(":focus-within") ||
+    (window.matchMedia("(hover: hover)").matches && bar?.matches(":hover")),
+  );
 
 /** Brings the first problem on the page into view, and to whoever cannot see it */
 function goToProblem() {
@@ -60,6 +87,8 @@ export function SaveBar() {
   const { present, leaving } = usePresence(isShown, LEAVE);
   const noteInside = usePressElsewhere(open, () => setOpen(false));
   const saving = entries.some((entry) => entry.saving);
+  const isSlow = useIsSlow(saving);
+  const barRef = React.useRef<HTMLElement | null>(null);
   const isWriting = useIsWriting();
   const problems = isWriting ? [] : entries.flatMap((entry) => entry.lastCheck?.problems || []);
   const elsewhere = isWriting ? [] : entries.flatMap((entry) => entry.lastCheck?.elsewhere || []);
@@ -74,7 +103,10 @@ export function SaveBar() {
 
   React.useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => drafts.setNotice(undefined), NOTICE_TIME);
+    let timer = window.setTimeout(function leave() {
+      if (isHeld(barRef.current)) timer = window.setTimeout(leave, HELD_TIME);
+      else drafts.setNotice(undefined);
+    }, NOTICE_TIME);
     return () => window.clearTimeout(timer);
   }, [notice]);
   // Something else changed since, so what was done is not what the bar is about any more
@@ -113,11 +145,35 @@ export function SaveBar() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const group = "Unsaved changes";
+  useOffer(
+    "changes",
+    entries.length === 0
+      ? []
+      : [
+          {
+            label: "Save",
+            icon: "check",
+            keys: isMac() ? ["⌘", "S"] : ["Ctrl", "S"],
+            group,
+            run: () => void save(definitions),
+          },
+          {
+            label: "Discard",
+            icon: "close",
+            group,
+            tone: "danger",
+            run: () => drafts.cancel(definitions),
+          },
+        ],
+  );
+
   if (!present) return null;
 
   return (
     <div className="pointer-events-none sticky bottom-0 z-30 -mb-16 flex justify-center px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6">
       <section
+        ref={barRef}
         aria-label="Unsaved changes"
         data-open={!leaving}
         onPointerDownCapture={noteInside}
@@ -127,7 +183,7 @@ export function SaveBar() {
             setOpen(false);
           }
         }}
-        className="save-bar pointer-events-auto flex max-h-[70vh] w-max max-w-full flex-col overflow-hidden rounded-xl bg-elevated shadow-pop"
+        className="save-bar pointer-events-auto flex max-h-[70vh] w-max max-w-full flex-col sm:min-w-[26rem] overflow-hidden rounded-xl bg-elevated shadow-pop"
       >
         {open && entries.length > 0 && (
           <Review
@@ -189,14 +245,14 @@ export function SaveBar() {
                 </button>
                 <button
                   type="button"
-                  disabled={saving}
+                  aria-busy={saving}
                   data-tip={
                     firstProblem ? "Nothing is written while there is a problem" : undefined
                   }
                   onClick={() => void save(definitions)}
-                  className="pressable inline-flex h-8 cursor-pointer items-center gap-2 rounded-md bg-accent px-3 text-ui font-medium text-white outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-elevated disabled:opacity-60 dark:text-slate-950"
+                  className="pressable inline-flex h-8 cursor-pointer items-center gap-2 rounded-md bg-accent px-3 text-ui font-medium text-white outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-elevated dark:text-slate-950"
                 >
-                  {saving ? "Saving" : "Save"}
+                  {isSlow ? "Saving" : "Save"}
                   <kbd
                     aria-hidden="true"
                     className="font-sans text-xs font-normal opacity-70 pointer-coarse:hidden"
@@ -256,7 +312,7 @@ function Said(props: { onDismiss: () => void }) {
   const said = last.current;
   if (!said) return null;
   return (
-    <div role="status" className="flex min-w-0 items-center gap-2.5 pl-1 text-ui text-text">
+    <div role="status" className="flex min-w-0 flex-1 items-center gap-2.5 pl-1 text-ui text-text">
       <Icon
         name={said.tone === "danger" ? "warning" : "check"}
         className={`h-4 w-4 ${said.tone === "danger" ? "text-danger" : "text-success"}`}
@@ -265,11 +321,13 @@ function Said(props: { onDismiss: () => void }) {
       {said.undo ? (
         <button
           type="button"
-          onClick={() => {
+          onClick={(event) => {
+            // Where Save was a moment ago, which some press twice
+            if (event.detail > 1) return;
             props.onDismiss();
             void said.undo?.();
           }}
-          className={`${BUTTON_CLASS} ml-2`}
+          className={`${BUTTON_CLASS} ml-auto`}
         >
           Undo
         </button>
@@ -278,7 +336,7 @@ function Said(props: { onDismiss: () => void }) {
           type="button"
           aria-label="Dismiss"
           onClick={props.onDismiss}
-          className="ml-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-faint outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+          className="ml-auto flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-faint outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
         >
           <Icon name="close" className="h-3.5 w-3.5" />
         </button>
@@ -304,7 +362,7 @@ function Conflicting(props: { entry: Entry }) {
   const { definition, conflicts = [] } = props.entry;
   const [first, ...others] = conflicts;
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-2 pl-1 text-ui text-text">
+    <div role="alert" className="flex flex-1 flex-wrap items-center gap-2 pl-1 text-ui text-text">
       <Icon name="warning" className="h-4 w-4 text-warning" />
       <span
         data-tip={
@@ -312,7 +370,7 @@ function Conflicting(props: { entry: Entry }) {
             ? conflicts.map(({ path }) => path.join(" › ")).join("\n")
             : undefined
         }
-        className="mr-2 min-w-0 [overflow-wrap:anywhere]"
+        className="mr-auto min-w-0 pr-2 [overflow-wrap:anywhere]"
       >
         {tellConflict(first)}
         {others.length > 0 && `, and ${others.length} more`}

@@ -2,11 +2,12 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 
 import { Icon, KindIcon, type Kind } from "../components/icons";
-import { MENU_ITEM_CLASS } from "../components/menu";
+import { MENU_ITEM_CLASS, moveInMenu } from "../components/menu";
 import { usePresence } from "../components/presence";
 import { BUTTON_CLASS, SEARCH_INPUT } from "../components/ui";
 import { getLastKey } from "../platform";
 import { EditIcon } from "./icons";
+import { ChangeMark, type Marked } from "./marks";
 import type { Field } from "./state";
 
 const GAP = 6;
@@ -197,13 +198,29 @@ export function ActionMenu(props: {
   const listRef = React.useRef<HTMLDivElement | null>(null);
   const { open } = floating;
   const actions = (inner?.actions || props.actions).filter(Boolean) as Action[];
+  // What cannot be undone by the same menu stands apart from what can
+  const firstDanger = actions.findIndex(({ tone }) => tone === "danger");
+  const getItems = () => [
+    ...(listRef.current?.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)") || []),
+  ];
+  // Back in the menu it came from, the one that led there is where it was left
+  const cameFrom = React.useRef<Action>(undefined);
+  const goBack = () => {
+    cameFrom.current = inner;
+    setInner(undefined);
+  };
 
   React.useEffect(() => {
     if (!open) setInner(undefined);
   }, [open]);
   React.useEffect(() => {
-    if (open)
-      listRef.current?.querySelector<HTMLElement>("[role=menuitem]:not(:disabled)")?.focus();
+    if (!open) return;
+    const items = getItems();
+    const from = cameFrom.current?.label;
+    const last = from && items.find((item) => item.dataset.item === from);
+    cameFrom.current = undefined;
+    // Within an inner menu the first one leads back
+    (last || items[inner ? 1 : 0] || items[0])?.focus();
   }, [open, inner]);
 
   return (
@@ -211,6 +228,11 @@ export function ActionMenu(props: {
       <button
         {...floating.button}
         aria-haspopup="menu"
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown") return;
+          event.preventDefault();
+          floating.setOpen(true);
+        }}
         // Named by its words where it has some, as a picker is
         aria-label={props.children ? undefined : props.label}
         aria-description={props.children ? props.label : undefined}
@@ -230,50 +252,71 @@ export function ActionMenu(props: {
           ref={listRef}
           className="overflow-y-auto p-1"
           onKeyDown={(event) => {
-            const items = [
-              ...event.currentTarget.querySelectorAll<HTMLElement>(
-                "[role=menuitem]:not(:disabled)",
-              ),
-            ];
-            const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-            if (!step) return;
-            event.preventDefault();
-            const now = items.indexOf(document.activeElement as HTMLElement);
-            items[(now + step + items.length) % items.length]?.focus();
+            const focused = document.activeElement as HTMLElement;
+            if (inner && (event.key === "ArrowLeft" || event.key === "Escape")) {
+              event.stopPropagation();
+              goBack();
+            } else if (event.key === "ArrowRight" && focused.dataset.inner !== undefined) {
+              focused.click();
+            } else if (event.key === "Tab") {
+              event.preventDefault();
+              floating.layer.onClose(true);
+            } else moveInMenu(event, getItems());
           }}
         >
-          {actions.map((action) => (
-            <button
-              key={action.label}
-              type="button"
-              role="menuitem"
-              disabled={action.disabled}
-              onClick={() => {
-                if (action.actions) return setInner(action);
-                floating.layer.onClose(true);
-                action.run?.();
-              }}
-              className={`${MENU_ITEM_CLASS} disabled:pointer-events-none disabled:opacity-60 ${
-                action.tone === "danger" ? "hover:!text-danger focus:!text-danger" : ""
-              }`}
-            >
-              {action.icon && <span className="flex shrink-0 text-faint">{action.icon}</span>}
-              <span className="min-w-0 flex-1">
-                <span className="block truncate">{action.label}</span>
-                {action.detail && (
-                  <span className="block whitespace-normal text-xs leading-4 text-faint">
-                    {action.detail}
-                  </span>
-                )}
-              </span>
-              {action.actions && <Icon name="chevronRight" className="h-3.5 w-3.5 text-faint" />}
-            </button>
+          {inner && (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                aria-label={`${inner.label}, back`}
+                onClick={goBack}
+                className={`${MENU_ITEM_CLASS} !text-faint`}
+              >
+                <Icon name="chevronRight" className="h-3.5 w-3.5 rotate-180" />
+                {inner.label}
+              </button>
+              <MenuLine />
+            </>
+          )}
+          {actions.map((action, index) => (
+            <React.Fragment key={action.label}>
+              {index > 0 && index === firstDanger && <MenuLine />}
+              <button
+                type="button"
+                role="menuitem"
+                data-item={action.label}
+                data-inner={action.actions && ""}
+                disabled={action.disabled}
+                onClick={() => {
+                  if (action.actions) return setInner(action);
+                  floating.layer.onClose(true);
+                  action.run?.();
+                }}
+                className={`${MENU_ITEM_CLASS} disabled:pointer-events-none disabled:opacity-60 ${
+                  action.tone === "danger" ? "hover:!text-danger focus:!text-danger" : ""
+                }`}
+              >
+                {action.icon && <span className="flex shrink-0 text-faint">{action.icon}</span>}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{action.label}</span>
+                  {action.detail && (
+                    <span className="block whitespace-normal text-xs leading-4 text-faint">
+                      {action.detail}
+                    </span>
+                  )}
+                </span>
+                {action.actions && <Icon name="chevronRight" className="h-3.5 w-3.5 text-faint" />}
+              </button>
+            </React.Fragment>
           ))}
         </div>
       </Floating>
     </>
   );
 }
+
+const MenuLine = () => <div role="separator" className="-mx-1 my-1 border-t border-border" />;
 
 /** As high as a line of text, also where a finger needs more to press, which reaches past it */
 export const ICON_BUTTON_CLASS =
@@ -601,6 +644,8 @@ export function NumberText(props: {
   parse: (typed: string) => number | undefined;
   onStep?: (value: number, step: number) => number;
   suffix?: string;
+  /** What it takes, said to whoever types something else */
+  takes?: string;
   autoFocus?: boolean | number | "all";
   className?: string;
 }) {
@@ -609,6 +654,8 @@ export function NumberText(props: {
   const [last, setLast] = React.useState<{ text: string; value?: number; before?: number }>();
   const typed = last?.value === value ? last?.text : undefined;
   const parsed = typed === undefined ? value : parse(typed);
+  // Nothing at all is on the way to something, and so is a minus
+  const isOther = /\w/.test(typed ?? "") && parsed === undefined;
 
   return (
     // Its suffix and its edges lead to the field as well
@@ -623,7 +670,7 @@ export function NumberText(props: {
         const from = parsed ?? value ?? 0;
         props.onChange(props.onStep ? props.onStep(from, size) : from + size);
       }}
-      className={`${INLINE_FIELD_CLASS} shrink-0 tabular-nums ${
+      className={`${INLINE_FIELD_CLASS} relative shrink-0 tabular-nums ${
         typed !== undefined && parsed === undefined ? "focus-within:!ring-danger" : ""
       } ${props.className || ""}`}
     >
@@ -644,9 +691,27 @@ export function NumberText(props: {
         onBlur={() => setLast(undefined)}
       />
       {props.suffix}
+      {isOther && props.takes && <Hint>{props.takes}</Hint>}
     </label>
   );
 }
+
+/** Why what is being typed is not taken, right under it and in the way of nothing */
+export const Hint = (props: { children: React.ReactNode }) => (
+  <span
+    // From the other end of the field where the page has no room for it, as on a phone
+    ref={(hint) => {
+      if (hint && hint.getBoundingClientRect().right > window.innerWidth) {
+        hint.style.left = "auto";
+        hint.style.right = "0";
+      }
+    }}
+    role="alert"
+    className="absolute left-0 top-full z-10 mt-1 whitespace-nowrap rounded-md bg-elevated px-2 py-1 font-sans text-xs font-normal leading-4 text-danger shadow-pop"
+  >
+    {props.children}
+  </span>
+);
 
 /**
  * Something typed over where it stands: as the text around it, until it is pointed at or in use.
@@ -662,37 +727,6 @@ export const INLINE_BUTTON_CLASS =
 /** Around whatever is being typed into, so that a field looks the same everywhere */
 export const FIELD_CLASS =
   "rounded-md bg-surface ring-1 ring-edge transition-shadow focus-within:ring-accent";
-
-/** Inside something that is new as a whole, which its own mark says for all that is in it */
-export const NewContext = React.createContext(false);
-
-/**
- * The mark on what is changed, in the margin as an editor has it: sky for a change, rose for a
- * problem. What the file has is a hover away.
- */
-export function ChangeMark(props: {
-  field: Pick<Field, "changed" | "added" | "problems">;
-  /** What was there before, in words */
-  was?: string;
-  className?: string;
-}) {
-  const { changed, added, problems } = props.field;
-  const isInNew = React.useContext(NewContext);
-  if ((!changed || isInNew) && problems.length === 0) return null;
-  const isWrong = problems.length > 0;
-  return (
-    <span
-      data-tip={
-        isWrong ? problems[0].message : added ? "New" : props.was ? `Was ${props.was}` : "Changed"
-      }
-      data-problem={isWrong || undefined}
-      className={`absolute -left-3 inset-y-0 flex w-2.5 items-stretch py-0.5 ${props.className || ""}`}
-    >
-      <span className={`w-0.5 rounded-full ${isWrong ? "bg-danger" : "bg-accent"}`} />
-      <span className="sr-only">{isWrong ? "Problem" : "Changed"}</span>
-    </span>
-  );
-}
 
 /** What is wrong, right under what it is about */
 export function Problems(props: { field: Pick<Field, "problems"> }) {
@@ -715,7 +749,7 @@ export function Problems(props: { field: Pick<Field, "problems"> }) {
  */
 export function EditArea(props: {
   label: string;
-  field: Pick<Field, "changed" | "added" | "problems">;
+  field: Marked;
   /** What reads it, or nothing where there is nothing yet */
   children?: React.ReactNode;
   open: boolean;
@@ -740,7 +774,9 @@ export function EditArea(props: {
     if (!open || !byKeyboard.current || !editor) return;
     byKeyboard.current = false;
     if (editor.contains(document.activeElement)) return;
-    editor.querySelector<HTMLElement>("button, input, textarea, [tabindex='0']")?.focus();
+    editor
+      .querySelector<HTMLElement>("button:not([data-put-back]), input, textarea, [tabindex='0']")
+      ?.focus();
   }, [open]);
 
   if (open) {

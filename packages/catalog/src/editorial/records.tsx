@@ -83,10 +83,21 @@ function RecordArea(props: {
       ? field.problems.filter(({ path = "" }) => !without.includes(path.split("/")[1]))
       : field.problems;
 
+  const put = (next: Value, step?: string) =>
+    field.update((now) => {
+      const kept = Object.entries(now || {}).filter(([key]) => without.includes(key));
+      return { ...Object.fromEntries(kept), ...next };
+    }, step);
+
   return (
     <EditArea
       label={label}
-      field={{ ...field, changed, problems }}
+      field={{
+        ...field,
+        changed,
+        problems,
+        putBack: () => put(omit(field.original || {}, ...without)),
+      }}
       open={open}
       setOpen={setOpen}
       editor={() => (
@@ -94,12 +105,7 @@ function RecordArea(props: {
           label={label.replace(/^Edit /, "")}
           schema={props.getSchema({ index, config, read }, value)}
           value={omit(value, ...without)}
-          onChange={(next) =>
-            field.update((now) => {
-              const kept = Object.entries(now || {}).filter(([key]) => without.includes(key));
-              return { ...Object.fromEntries(kept), ...settle(next as Value) };
-            }, "value")
-          }
+          onChange={(next) => put(settle(next as Value), "value")}
           read={read}
         />
       )}

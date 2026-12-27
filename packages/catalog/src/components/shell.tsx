@@ -11,10 +11,9 @@ import {
   entityPaths,
   entityPathToType,
   getBasePath,
-  getEntityRoute,
 } from "../entityTypes";
 import { useCatalog } from "../context/CatalogContext";
-import { Editable, useEditorialCommands } from "../editable";
+import { Editable } from "../editable";
 import { GlobalSearch, type Command } from "./search";
 import { KeyboardShortcuts } from "./shortcuts";
 import { ScrollRestoration } from "./scrollRestoration";
@@ -25,7 +24,7 @@ import { TooltipLayer } from "./tooltip";
 import { getThemePreference, setThemePreference, type ThemePreference } from "../theme";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { recallListSearch } from "../listMemory";
-import { readRecentEntities, watchRecentEntities, type RecentEntity } from "../recentEntities";
+import { RecentlyViewed } from "./recent";
 import { formatDate, formatFullTimestamp, formatTime, formatTimeWithSeconds } from "../dates";
 import { getDeadlineClock, getProjectDeadlines } from "../metadata";
 import { getRolloutFeatures, hasRolloutsPage } from "../rolloutState";
@@ -261,50 +260,6 @@ function SidebarNav(props: { setKey?: string; collapsed: boolean }) {
   );
 }
 
-/** How many of the definitions viewed last the sidebar keeps at hand */
-const RECENT_LIMIT = 5;
-
-/** The definitions this reader opened last, as a way back to what they are working on */
-function RecentlyViewed(props: { setKey?: string }) {
-  const { index } = useCatalogIndex(props.setKey);
-  const [recent, setRecent] = React.useState<RecentEntity[]>(readRecentEntities);
-
-  React.useEffect(() => watchRecentEntities(() => setRecent(readRecentEntities())), []);
-
-  const items = recent
-    .filter((item) => (item.set || undefined) === props.setKey)
-    .filter((item) => index?.entities[item.type]?.some((entity) => entity.key === item.key))
-    .slice(0, RECENT_LIMIT);
-
-  if (items.length === 0) return null;
-
-  return (
-    <section aria-label="Recently viewed" className="mt-6">
-      <h2 className="caption mb-1.5 px-2">Recently viewed</h2>
-      <ul className="space-y-px">
-        {items.map((item) => (
-          <li key={`${item.type}:${item.key}`}>
-            <NavLink
-              to={getEntityRoute(item.type, item.key, props.setKey)}
-              data-tip={item.key}
-              data-tip-side="right"
-              data-tip-cut=""
-              className={({ isActive }) =>
-                `group flex h-7.5 items-center gap-2.5 rounded-md px-2 text-ui transition-colors pointer-coarse:h-10 ${FOCUS_RING} ${
-                  isActive ? "text-text" : "text-muted hover:bg-raised/50 hover:text-text"
-                }`
-              }
-            >
-              <KindIcon kind={item.type} className="h-4 w-4 text-faint group-hover:text-muted" />
-              <span className="min-w-0 flex-1 truncate">{item.key}</span>
-            </NavLink>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 /** What watch mode is doing, while it is not simply done */
 function describeProgress({ dev }: CatalogManifest, stopped: boolean) {
   if (stopped) return "Watch mode has stopped";
@@ -444,8 +399,11 @@ function SidebarContent(props: { setKey?: string; collapsed: boolean }) {
       {/* It scrolls down only, which leaves a sideways swipe to the drawer around it */}
       <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto px-3 pb-6 pt-3 [scrollbar-width:thin]">
         <SidebarNav setKey={props.setKey} collapsed={props.collapsed} />
-        {showRecent && <Editable kind="unsaved" setKey={props.setKey} />}
-        {showRecent && <RecentlyViewed setKey={props.setKey} />}
+        {showRecent && (
+          <Editable kind="recent" setKey={props.setKey}>
+            <RecentlyViewed setKey={props.setKey} />
+          </Editable>
+        )}
       </div>
       <div className="border-t border-border p-3">
         <SidebarFooter collapsed={props.collapsed} />
@@ -845,10 +803,8 @@ export function AppShell(props: { children: React.ReactNode }) {
   }, []);
   const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
   const navigate = useNavigate();
-  const editorialCommands = useEditorialCommands(setKey);
   // The palette lists these only while it is open, so they need no memo of their own
   const commands: Command[] = [
-    ...editorialCommands,
     ...(manifest.sets && setKey && manifest.setKeys.length > 1
       ? [{ label: "Show all sets", icon: "arrowRight" as const, run: () => navigate("/") }]
       : []),

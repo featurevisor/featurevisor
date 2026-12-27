@@ -1,7 +1,8 @@
 import * as React from "react";
 
 import { formatPercentage, Ticks, TICKS } from "../components/rollout";
-import { ChangeMark, NumberText, Problems } from "./parts";
+import { ChangeMark } from "./marks";
+import { NumberText, Problems } from "./parts";
 import { useField } from "./state";
 import type { Path } from "./values";
 
@@ -29,6 +30,7 @@ export function PercentageInput(props: {
     <NumberText
       {...props}
       parse={parsePercentage}
+      takes="From 0 to 100"
       onStep={(value, step) => clamp(value + step)}
       suffix="%"
     />
@@ -37,25 +39,32 @@ export function PercentageInput(props: {
 
 const clamp = (value: number) => Math.max(0, Math.min(100, value));
 
-/** The value a drag comes to: whole ticks, or whole percents while Alt is held */
-function snap(share: number, exact: boolean) {
+/**
+ * The value a drag comes to: whole ticks, or whole percents while Alt is held. What it was before
+ * is one to stop at too, wherever between them it is.
+ */
+export function snap(share: number, exact: boolean, was?: number) {
   const step = exact ? 1 : STEP;
-  return clamp(Math.round((share * 100) / step) * step);
+  const value = share * 100;
+  const nearest = clamp(Math.round(value / step) * step);
+  return was !== undefined && Math.abs(value - was) <= Math.abs(value - nearest) ? was : nearest;
 }
 
 /** Ticks that can be dragged, or moved with the arrow keys. A digit goes to the number beside them. */
 function TickSlider(props: {
   label: string;
   value: number;
+  /** What the file has, once that is something else */
+  was?: number;
   size: "sm" | "md";
   onChange: (value: number) => void;
 }) {
   const ref = React.useRef<HTMLSpanElement | null>(null);
-  const { value, onChange } = props;
+  const { value, was, onChange } = props;
 
   function onDrag(event: React.PointerEvent) {
     const box = ref.current!.getBoundingClientRect();
-    onChange(snap((event.clientX - box.left) / box.width, event.altKey));
+    onChange(snap((event.clientX - box.left) / box.width, event.altKey, was));
   }
 
   return (
@@ -104,6 +113,13 @@ function TickSlider(props: {
     >
       <span ref={ref} className="relative">
         <Ticks everyone={value} size={props.size} />
+        {was !== undefined && (
+          <span
+            aria-hidden="true"
+            style={{ left: `${was}%` }}
+            className="absolute -inset-y-0.5 -ml-px w-0.5 rounded-full bg-muted"
+          />
+        )}
         <span
           aria-hidden="true"
           style={{ left: `${value}%` }}
@@ -129,7 +145,13 @@ export function PercentageControl(props: { at: Path; size?: "sm" | "md"; name?: 
         was={field.original === undefined ? undefined : formatPercentage(field.original)}
       />
       <div className={`flex h-6 items-center ${size === "md" ? "gap-2.5" : "gap-2"}`}>
-        <TickSlider label={label} value={value} size={size} onChange={change} />
+        <TickSlider
+          label={label}
+          value={value}
+          was={field.changed ? field.original : undefined}
+          size={size}
+          onChange={change}
+        />
         <PercentageInput
           label={`${label}, in percent`}
           value={value}

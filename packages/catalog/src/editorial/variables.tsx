@@ -6,9 +6,9 @@ import { TypeBadge } from "../components/variables";
 import type { Path, Places } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { EditIcon } from "./icons";
+import { ChangeMark } from "./marks";
 import {
   ADD_CLASS,
-  ChangeMark,
   EditArea,
   Floating,
   ICON_BUTTON_CLASS,

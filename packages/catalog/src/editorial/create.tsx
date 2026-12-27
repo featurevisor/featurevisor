@@ -33,6 +33,8 @@ interface Wanted {
   /** What a test is for, such as `feature:checkout` */
   subject?: string;
   from?: { key: string; value: Value };
+  /** What it is to be called, for one that was looked for and is not there */
+  name?: string;
   /** What is there already, for a query that was typed before it is kept */
   value?: Value;
 }
@@ -79,11 +81,11 @@ export function CreateControl({ type, setKey, subject }: Places["create"]) {
 }
 
 /** For the palette, where making something new is a few letters away from anywhere */
-export const getCreateCommands = (setKey?: string): Command[] =>
+export const getCreateCommands = (setKey?: string, name?: string): Command[] =>
   CREATABLE.map((type) => ({
     label: `New ${getNoun(type)}`,
     icon: "plus",
-    run: () => openCreate({ type, setKey }),
+    run: () => openCreate({ type, setKey, name }),
   }));
 
 export function CreateDialog() {
@@ -207,7 +209,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
   const set = lanes ? lanes[0] : setKey;
   const { index } = useCatalogIndex(setKey);
   const read = useReader(set);
-  const [key, setText] = React.useState(from ? `${from.key}Copy` : "");
+  const [key, setText] = React.useState(from ? `${from.key}Copy` : props.name || "");
   const [description, setDescription] = React.useState(String(from?.value.description ?? ""));
   const [asked, setAsked] = React.useState<Asked>({
     schema: { type: "string", ...(type === "variable" ? { defaultValue: "" } : {}) },
@@ -461,7 +463,11 @@ function Dialog(props: Wanted & { onClose: () => void }) {
               label="Key"
               value={key}
               placeholder={name || (PLACEHOLDERS[type] ?? "key")}
-              autoFocus={type !== "test" || asked.subject ? "all" : undefined}
+              autoFocus={
+                (type === "test" && !asked.subject) || (props.name && isDescribed)
+                  ? undefined
+                  : "all"
+              }
               onChange={(text) => setText(text.replace(/\s+/g, "-"))}
               onDone={(kept) => (kept ? goOn() : onClose())}
               className="w-full"
@@ -473,6 +479,8 @@ function Dialog(props: Wanted & { onClose: () => void }) {
                 label="Description"
                 value={description}
                 placeholder="What is it for?"
+                // The next to say, for one that was named before it got here
+                autoFocus={Boolean(props.name)}
                 onChange={setDescription}
                 onDone={(kept) => (kept ? goOn() : onClose())}
                 className="w-full"

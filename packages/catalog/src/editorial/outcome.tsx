@@ -3,7 +3,8 @@ import * as React from "react";
 import { AllocationBar } from "../components/variations";
 import type { Places } from "../editable";
 import { moveItem } from "./arrange";
-import { ChangeMark, INLINE_BUTTON_CLASS, NumberText, Picker, Problems } from "./parts";
+import { ChangeMark } from "./marks";
+import { INLINE_BUTTON_CLASS, NumberText, Picker, Problems } from "./parts";
 import { parsePercentage } from "./rollout";
 import { Grip, useSortable } from "./sortable";
 import { useField, useRead } from "./state";
@@ -123,7 +124,14 @@ export function WeightsControl({ at }: Places["weights"] & React.PropsWithChildr
   return (
     <div className="relative">
       <ChangeMark
-        field={{ ...field, changed: field.changed && !sameShares(shares, was) }}
+        field={{
+          ...field,
+          changed: field.changed && !sameShares(shares, was),
+          // The shares alone, and only between the same ones
+          putBack: sameNames(shares, was)
+            ? () => field.update((now) => writeShares(now, inOrder(was, shares)))
+            : undefined,
+        }}
         was={was.map(({ name, weight }) => `${name} ${weight}%`).join(", ")}
       />
       <AllocationBar
@@ -136,6 +144,7 @@ export function WeightsControl({ at }: Places["weights"] & React.PropsWithChildr
               label={`Weight of ${name}`}
               value={weight}
               parse={parsePercentage}
+              takes="From 0 to 100"
               onChange={(next) => set(setWeight(weights, index, next))}
               onStep={(from, step) => Math.max(0, Math.min(100, round(from + step)))}
               suffix="%"
@@ -202,6 +211,13 @@ function OrderedShare(props: { index: number; className: string; children: React
     </li>
   );
 }
+
+const inOrder = (shares: Share[], like: Share[]) =>
+  like.map(({ name }) => shares.find((share) => share.name === name)!);
+
+const sameNames = (left: Share[], right: Share[]) =>
+  left.length === right.length &&
+  left.every(({ name }) => right.some((share) => share.name === name));
 
 const sameShares = (left: Share[], right: Share[]) =>
   left.length === right.length &&

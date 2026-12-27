@@ -8,10 +8,10 @@ import type { CatalogEntityType, CatalogIndex, EntitySummary } from "../types";
 import { useCatalog } from "../context/CatalogContext";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { EditIcon } from "./icons";
+import { ChangeMark } from "./marks";
 import {
   ADD_CLASS,
   ActionMenu,
-  ChangeMark,
   ICON_BUTTON_CLASS,
   Picker,
   Problems,
@@ -161,9 +161,13 @@ export function FactsControl(props: { children?: React.ReactNode }) {
             />
           </span>
         ) : (
-          <ActionMenu label="Add a fact" actions={actions} className={`-ml-1.5 mt-2 ${ADD_CLASS}`}>
+          <ActionMenu
+            label="What it can say besides"
+            actions={actions}
+            className={`-ml-1.5 mt-2 ${ADD_CLASS}`}
+          >
             <Icon name="plus" className="h-3.5 w-3.5" />
-            Add
+            Add a detail
           </ActionMenu>
         )}
       </div>

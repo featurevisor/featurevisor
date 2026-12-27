@@ -1,4 +1,4 @@
-import { parsePercentage } from "./rollout";
+import { parsePercentage, snap } from "./rollout";
 import { insert } from "./rows";
 import { getFreeName, getNames } from "./texts";
 
@@ -30,4 +30,14 @@ test("a percentage is read as it is typed", () => {
   for (const typed of ["", "101", "-1", "1e2", "ten", "1.2.3"]) {
     expect(parsePercentage(typed)).toBeUndefined();
   }
+});
+
+test("a rollout is dragged by ticks, and stops at what it was", () => {
+  expect(snap(0.52, false)).toBe(50);
+  expect(snap(0.52, true)).toBe(52);
+  expect(snap(1.2, false)).toBe(100);
+  // Between two ticks, where nothing else would lead back to it
+  expect(snap(0.12, false, 12.5)).toBe(12.5);
+  expect(snap(0.1, false, 12.5)).toBe(10);
+  expect(snap(0.52, false, 12.5)).toBe(50);
 });
