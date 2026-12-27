@@ -11,7 +11,6 @@ import type {
 
 import type { ProjectConfig } from "../config";
 import { InstructionError, describe, reference } from "./errors";
-import { hashText } from "./hash";
 import { PatchError, applyPatch } from "./patch";
 import { PointerError, getPointer, keyedPointer, readPointer } from "./pointer";
 import { ENTITY_TYPES, OPS, entityOf } from "./request";
@@ -48,17 +47,6 @@ export type Named<K extends InstructionOp> = Extract<Instruction, { op: K }> & {
   type: EntityType;
   key: string;
 };
-
-/** The project's hash, combining every definition's kind, key and hash */
-export async function projectHash(stage: Stage): Promise<string> {
-  const lines: string[] = [];
-  for (const type of ENTITY_TYPES) {
-    for (const key of await stage.keys(type)) {
-      lines.push(`${type}\t${key}\t${(await stage.hash(type, key)) ?? "unreadable"}`);
-    }
-  }
-  return hashText(lines.join("\n"));
-}
 
 /** The settings that decide what a valid definition is and how it is written, without paths or code */
 const AUTHORING_SETTINGS: readonly (keyof ProjectConfig & keyof DescribedConfig)[] = [
@@ -141,7 +129,7 @@ const OPERATIONS: {
     for (const type of ENTITY_TYPES) counts[type] = (await stage.keys(type)).length;
     return {
       ...describeProject(stage, sets),
-      hash: await projectHash(stage),
+      hash: await stage.hashOf(ENTITY_TYPES),
       ...(set !== undefined ? { set } : {}),
       counts,
     };

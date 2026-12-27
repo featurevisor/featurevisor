@@ -5,9 +5,14 @@ import { suggestKey } from "../linter/suggestKey";
 import { getFeaturevisorVersion } from "../utils/featurevisorVersion";
 import { InstructionError, messageOf, sentence } from "./errors";
 import type { Named, OperationContext } from "./operations";
+import { ENTITY_TYPES } from "./request";
 import type { Stage } from "./stage";
+import { clone } from "./values";
 
 /** Building the staged project, for an application to load or for an evaluation to read */
+
+/** What a datafile is built from, which leaves out what only tests and reports read */
+const BUILT = ENTITY_TYPES.filter((type) => !["test", "scenario", "query"].includes(type));
 
 /** The environment to build for, or false in a project without any */
 function environmentOf(
@@ -48,7 +53,7 @@ export async function buildStaged(
   if (target !== undefined) await stage.expect("target", target);
   const selection = { environment, target };
   return stage
-    .derive(`datafile ${JSON.stringify(selection)}`, async () => {
+    .remember(`datafile ${JSON.stringify(selection)}`, BUILT, async () => {
       const built = await buildRuntimeDatafiles(stage.dependencies, {
         ...selection,
         revision: "",
@@ -70,5 +75,5 @@ export async function datafile(
   { environment, target }: Named<"datafile">,
   { stage }: OperationContext,
 ): Promise<InstructionResult<"datafile">> {
-  return { datafile: await buildStaged(stage, "datafile", { environment, target }) };
+  return { datafile: clone(await buildStaged(stage, "datafile", { environment, target })) };
 }

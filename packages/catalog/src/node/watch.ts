@@ -112,7 +112,7 @@ export function watchCatalogInputs(
     polling = true;
     closeWatchers();
     console.warn(
-      "Catalog native watching unavailable; using polling.",
+      "Native file watching is unavailable, so files are polled.",
       error instanceof Error ? error.message : "",
     );
     // The first scan also invalidates existing inputs, covering the transition gap.

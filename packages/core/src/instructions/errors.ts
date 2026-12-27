@@ -1,4 +1,4 @@
-import type { EntityReference, EntityType } from "@featurevisor/types";
+import type { EntityReference, EntityType, InstructionsResponse } from "@featurevisor/types";
 
 /** What an issue may say beyond its code and message */
 export type IssueExtra = {
@@ -27,6 +27,20 @@ export class InstructionError extends Error {
     super(message);
     this.name = "InstructionError";
   }
+}
+
+/** The response to what is no request, or to one that nothing could run */
+export function refused(message: string, code = "invalid_request"): InstructionsResponse {
+  return {
+    version: 1,
+    ok: false,
+    dryRun: false,
+    written: false,
+    results: [],
+    changes: [],
+    errors: [{ code, message }],
+    warnings: [],
+  };
 }
 
 /** `{ "feature": "checkout" }`, the way instructions name a definition */

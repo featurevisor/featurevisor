@@ -12,8 +12,8 @@ import type { Datasource } from "../datasource";
 import { suggestKey } from "../linter/suggestKey";
 import { InstructionError, messageOf, reference } from "./errors";
 import { KINDS } from "../rewrite/files";
-import { describeProject, projectHash, runOperation, type OperationContext } from "./operations";
-import { RequestError, isWrite, readRequest } from "./request";
+import { describeProject, runOperation, type OperationContext } from "./operations";
+import { ENTITY_TYPES, RequestError, isWrite, readRequest } from "./request";
 import { Stage, type StagedChange } from "./stage";
 import { withLock, writeFiles } from "./write";
 
@@ -161,7 +161,7 @@ async function run(
   }
 
   if (request.ifMatch !== undefined) {
-    const actual = await projectHash(stage);
+    const actual = await stage.hashOf(ENTITY_TYPES);
     if (actual !== request.ifMatch) {
       throw new InstructionError(
         "conflict",

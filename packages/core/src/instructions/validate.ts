@@ -1,10 +1,17 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+
 import type { EntityType, InstructionIssue } from "@featurevisor/types";
 
+import type { ProjectConfig } from "../config";
+import { getDeadlineWarnings } from "../linter/deadlineWarnings";
 import { lintProject, type LintErrorItem } from "../linter/lintProject";
+import { getDeadlineClock } from "../metadata";
+import { KINDS } from "../rewrite/files";
 import { count, describe, reference } from "./errors";
 import { keyedPointer } from "./pointer";
-import { entityOf } from "./request";
-import type { Stage, StagedChange } from "./stage";
+import { ENTITY_TYPES, entityOf } from "./request";
+import { Stage, type StagedChange } from "./stage";
 import { usedBy, usesOf } from "./usages";
 import { exactly } from "./values";
 
@@ -46,11 +53,39 @@ export function lintIssues(items: LintErrorItem[], stage: Stage): Promise<Instru
 const signature = (item: LintErrorItem) =>
   JSON.stringify([item.entityType, item.key, item.code, item.path, item.message]);
 
+/** Directories lint reports for the namespace character in their names, definitions in them or not */
+function misnamedDirectories(config: ProjectConfig): string[] {
+  return KINDS.map(([, setting]) => config[setting as keyof ProjectConfig] as string)
+    .filter((directory) => fs.existsSync(directory))
+    .flatMap((directory) => fs.readdirSync(directory, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() && entry.name.includes(config.namespaceCharacter))
+    .map((entry) => path.join(entry.parentPath, entry.name));
+}
+
+/** The deadlines lint warns of now, which come with time while the project stays as it is */
+async function dueDeadlines(stage: Stage) {
+  const clock = getDeadlineClock();
+  const due: unknown[] = [];
+  for (const type of ENTITY_TYPES) {
+    for (const key of await stage.keys(type)) {
+      if (!(await stage.mayHold(type, key, "deadlines"))) continue;
+      // one that cannot be read has none, and lint says so
+      const value = await stage.load(type, key).catch(() => undefined);
+      due.push(
+        ...getDeadlineWarnings(value, clock).map(({ code, path }) => [type, key, code, path]),
+      );
+    }
+  }
+  return due;
+}
+
 /** What lint finds in the project as the request has it, or in one definition */
-export function lintStaged(stage: Stage, type?: EntityType, key = "") {
+export async function lintStaged(stage: Stage, type?: EntityType, key = "") {
   const only = type ? { entityType: type, keyPattern: exactly(key) } : {};
   const readFile = (file: string) => stage.text(file);
-  return stage.derive(`lint ${JSON.stringify(only)}`, () =>
+  const due = await stage.derive("due deadlines", () => dueDeadlines(stage));
+  const name = JSON.stringify(["lint", only, misnamedDirectories(stage.config), due]);
+  return stage.remember(name, ENTITY_TYPES, () =>
     lintProject(stage.dependencies, { ...only, json: true, readFile }),
   );
 }
@@ -131,8 +166,7 @@ export async function validate(
   const broken = new Set(errors.map(definitionOf));
 
   if (untouched.length) {
-    const asRead = { ...stage.dependencies, datasource: stage.deps.datasource };
-    const before = new Set((await lintProject(asRead, { json: true })).errors.map(signature));
+    const before = new Set((await lintStaged(new Stage(stage.deps))).errors.map(signature));
     const existing = untouched.filter((item) => before.has(signature(item)));
     const caused = untouched.filter((item) => !before.has(signature(item)));
     for (const issue of await lintIssues(caused, stage)) {

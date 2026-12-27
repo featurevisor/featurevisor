@@ -188,6 +188,8 @@ const definitions: Record<string, CLIOptionDefinitions> = {
       type: "boolean",
       description: "do everything the request asks except writing, and show what would change",
     },
+    serve: { type: "boolean", description: "answer requests over HTTP until stopped" },
+    port: { type: "number", alias: "p", description: "port to serve on, 4000 by default" },
   },
   fmt: {
     ...outputOptions,

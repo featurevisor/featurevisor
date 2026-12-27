@@ -10,7 +10,7 @@ import { AttributeNamespaceError } from "../datasource/attributeNamespaces";
 import { EntityParseError, describeParseError } from "../datasource/parseError";
 import { readWhenChanged, type FileStamp } from "../datasource/fileReads";
 import { Datasource } from "../datasource/datasource";
-import { FilesystemAdapter } from "../datasource/filesystemAdapter";
+import { FilesystemAdapter, getExistingStateFilePath } from "../datasource/filesystemAdapter";
 import { isScenarioSpec } from "../datasource/testSpecs";
 import type { Dependencies } from "../dependencies";
 import { suggestKey } from "../linter/suggestKey";
@@ -106,10 +106,21 @@ interface FileRead {
 }
 
 /**
- * Files read, by path, kept as long as the datasource they came through. A caller that keeps one
- * between requests, as a server does, has a file read and parsed again only once it changes.
+ * What is remembered for as long as the datasource it came through. A caller that keeps one between
+ * requests, as a server does, has a file read and parsed again only once it changes, and the
+ * project linted, built or tested again only once it holds something else.
  */
-const filesRead = new WeakMap<Datasource, Map<string, FileRead & FileStamp>>();
+interface Memory {
+  /** Files, by path */
+  files: Map<string, FileRead & FileStamp>;
+  /** Results, by what was worked out and the project it was worked out from, least used first */
+  results: Map<string, Promise<unknown>>;
+}
+
+const memories = new WeakMap<Datasource, Memory>();
+
+/** Enough for a few environments and drafts at once. A datafile of a large project is a megabyte or two. */
+const RESULTS_KEPT = 24;
 
 /** Whether two keys, in parts, name one file or directory that they spell with other capitals */
 function sharePlace(a: string[], b: string[]): boolean {
@@ -132,14 +143,14 @@ export class Stage {
   readonly unread = new Map<string, InstructionIssue>();
   /** What was worked out from the project as it is staged now */
   private derived = new Map<string, Promise<unknown>>();
-  private files: Map<string, FileRead & FileStamp>;
+  private memory: Memory;
 
   constructor(readonly deps: StageDependencies) {
     this.parser = deps.projectConfig.parser as CustomParser;
     // A custom adapter built on files keeps them where the filesystem adapter would
     this.fileBacked = deps.datasource.getAdapter() instanceof FilesystemAdapter;
-    this.files = filesRead.get(deps.datasource) ?? new Map();
-    filesRead.set(deps.datasource, this.files);
+    this.memory = memories.get(deps.datasource) ?? { files: new Map(), results: new Map() };
+    memories.set(deps.datasource, this.memory);
   }
 
   get config() {
@@ -368,17 +379,18 @@ export class Stage {
 
   /** A definition's file, or undefined when there is none any more */
   private readFile(file: string): FileRead | undefined {
-    const before = this.files.get(file);
+    const { files } = this.memory;
+    const before = files.get(file);
     try {
       const read = readWhenChanged<FileRead>(file, before, (bytes) => {
         const hash = hashText(bytes);
         return before?.hash === hash ? before : { text: bytes.toString("utf8"), hash };
       });
-      this.files.set(file, read);
+      files.set(file, read);
       return read;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      this.files.delete(file);
+      files.delete(file);
       return undefined;
     }
   }
@@ -388,7 +400,7 @@ export class Stage {
    * more than the file it is given, so its results are never kept.
    */
   private parse(file: string, text: string, hash: string): unknown {
-    const known = BUILT_IN_PARSERS.has(this.parser) ? this.files.get(file) : undefined;
+    const known = BUILT_IN_PARSERS.has(this.parser) ? this.memory.files.get(file) : undefined;
     const same = known?.hash === hash;
     if (same && known.value !== undefined) return known.value;
     const value = this.parser.parse(text, file);
@@ -397,10 +409,18 @@ export class Stage {
   }
 
   /**
+   * Whether a definition can hold a key, told from its file's text without parsing it: a built in
+   * format writes a key as it is, unless a backslash escapes part of it
+   */
+  async mayHold(type: EntityType, key: string, name: string): Promise<boolean> {
+    const text = (await this.current(type, key))?.text;
+    if (text === undefined || !BUILT_IN_PARSERS.has(this.parser)) return true;
+    return text.includes(name) || text.includes("\\");
+  }
+
+  /**
    * Every definition of the given kinds that can be read, one at a time, as the request has them so
-   * far, passing over the others. With `naming`, a definition whose file cannot hold
-   * that key is left out without being parsed: a built in format writes a key as it is, unless a
-   * backslash escapes part of it.
+   * far, passing over the others. With `naming`, those that cannot hold that key are left out.
    */
   async *definitions(
     types: readonly EntityType[] = ENTITY_TYPES,
@@ -408,10 +428,7 @@ export class Stage {
   ): AsyncGenerator<Definition> {
     for (const type of types) {
       for (const key of await this.keys(type)) {
-        if (naming !== undefined && BUILT_IN_PARSERS.has(this.parser)) {
-          const text = (await this.current(type, key))?.text;
-          if (text !== undefined && !text.includes(naming) && !text.includes("\\")) continue;
-        }
+        if (naming !== undefined && !(await this.mayHold(type, key, naming))) continue;
         let value: unknown;
         try {
           value = await this.read(type, key);
@@ -428,6 +445,56 @@ export class Stage {
   derive<T>(name: string, work: () => Promise<T>): Promise<T> {
     if (!this.derived.has(name)) this.derived.set(name, work());
     return this.derived.get(name) as Promise<T>;
+  }
+
+  /**
+   * The same, remembered between requests by what the project holds. What is true of a draft stays
+   * true once it is written, so a request that was tried in a dry run is not checked twice. `types`
+   * are the kinds of definitions `work` reads, besides the saved allocation state. Nothing may
+   * change the result, which others are given too.
+   */
+  async remember<T>(
+    name: string,
+    types: readonly EntityType[],
+    work: () => Promise<T>,
+  ): Promise<T> {
+    // a custom adapter or parser may read more than what is hashed here
+    const known =
+      this.deps.datasource.getAdapter().constructor === FilesystemAdapter &&
+      BUILT_IN_PARSERS.has(this.parser);
+    if (!known) return this.derive(name, work);
+    const { results } = this.memory;
+    const id = `${name} ${await this.derive(`contents ${types}`, () => this.contents(types))}`;
+    const result = (results.get(id) as Promise<T> | undefined) ?? work();
+    results.delete(id);
+    results.set(id, result);
+    if (results.size > RESULTS_KEPT) results.delete(results.keys().next().value!);
+    result.catch(() => results.delete(id));
+    return result;
+  }
+
+  /** A hash of some kinds of definitions, the files that results name, and saved allocation state */
+  private async contents(types: readonly EntityType[]): Promise<string> {
+    const environments = this.config.environments || [];
+    const states = (environments.length ? environments : [false as const]).map(
+      (environment) => this.readFile(getExistingStateFilePath(this.config, environment))?.hash,
+    );
+    const files: (string | undefined)[] = [];
+    for (const type of types) {
+      for (const key of await this.keys(type)) files.push(await this.file(type, key));
+    }
+    return hashText(JSON.stringify([await this.hashOf(types), files, states]));
+  }
+
+  /** One hash for every definition of some kinds, from their keys and hashes */
+  async hashOf(types: readonly EntityType[]): Promise<string> {
+    const lines: string[] = [];
+    for (const type of types) {
+      for (const key of await this.keys(type)) {
+        lines.push(`${type}\t${key}\t${(await this.hash(type, key)) ?? "unreadable"}`);
+      }
+    }
+    return hashText(lines.join("\n"));
   }
 
   /** The definition's hash, as the request has it so far */

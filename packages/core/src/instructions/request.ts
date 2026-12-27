@@ -154,6 +154,9 @@ export function asRequest(input: unknown): unknown {
   return input;
 }
 
+/** The JSON in a request's text. PowerShell starts a file it writes with a byte order mark. */
+export const parseRequest = (text: string): unknown => JSON.parse(text.replace(/^\uFEFF/, ""));
+
 /** Checks a request, and returns it with its defaults. Throws RequestError with every problem. */
 export function readRequest(input: unknown): InstructionsRequest & { version: 1 } {
   const issues: InstructionIssue[] = [];

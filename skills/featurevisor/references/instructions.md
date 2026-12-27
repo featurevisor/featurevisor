@@ -145,6 +145,53 @@ It never throws: any input gets a response, so a server can pass on a request bo
 
 A `datafile` can go straight to an SDK instance, so an application shows a change before it is written. Give it with `f.setDatafile(datafile, true)`, which replaces the one before, since a merge would keep what a change deletes. Its `revision` is a hash of what it holds, so it stays the same until the datafile changes.
 
+## Over HTTP
+
+For many requests in a row, or for a page or program that cannot run the CLI, start a server on this machine:
+
+```bash
+npx featurevisor execute --serve --port=4000
+```
+
+It reads and checks the project as it starts, prints `Ready after … ms`, and keeps it ready from then on, so requests skip the start of the CLI and work already done. Files edited in any other program are seen by the very next request, and so is `featurevisor.config.js`. `--dry-run` starts one that never writes, and `--set` one that works in a single Set.
+
+`POST /instructions` takes a request and answers with its response:
+
+```bash
+curl -s http://127.0.0.1:4000/instructions -H "Content-Type: application/json" -d '{"op":"describe"}'
+```
+
+The status is 200 whenever a request was answered, so read `ok`, as everywhere else. Any other status has a body of the same shape, with the reason in `errors`: 400 for what is not JSON, 403 for a page of another site, 415 without that `Content-Type`, 421 for any host but this machine, and 500 with `invalid_project_configuration` while the configuration cannot be loaded.
+
+`GET /instructions` streams what changes as server sent events, whether a request, an editor or Git changed it:
+
+```js
+const stream = new EventSource("/instructions");
+stream.onmessage = ({ data }) => {
+  const { set, hash, changes, config } = JSON.parse(data);
+};
+```
+
+The first event, one for each Set, has the project's `hash` and no `changes`. Later ones list what was created, updated or deleted, as in `{ "feature": "checkout", "change": "update", "hash": "9f2c1a7b3e5d4c60" }`, and have `config: true` when the configuration changed. A rename is a deletion and a creation. A change sent by the client itself comes back with the `hash` its response gave, so it can be told apart. By the time an event arrives, the project has been checked again.
+
+Browsers let a page use it from the same address only, so serve the page and the instructions together. `createInstructionsHandler` mounts them at a path of any Node server:
+
+```js
+const http = require("node:http");
+const { createInstructionsHandler } = require("@featurevisor/core");
+
+const instructions = createInstructionsHandler({ rootDirectoryPath: process.cwd() });
+
+http
+  .createServer((request, response) => {
+    if (request.url === "/instructions") return instructions(request, response);
+    // everything else the server has
+  })
+  .listen(4000, "127.0.0.1");
+```
+
+In Express, and in Vite's development server, it is `app.use("/instructions", instructions)`. It takes the same `dryRun` and `set`. `instructions.ready` settles once the project is warm, and `await instructions.close()` stops watching and ends the streams. It has no logins, so it answers only under this machine's own names, such as `localhost`, and only pages served from it. Its server should listen on `127.0.0.1`.
+
 ## Limits
 
 Instructions change definition files only. They never write datafiles, commit, push or read history. `featurevisor.config.js` is code and cannot be changed through them.

@@ -1,13 +1,13 @@
 import type { InstructionIssue, InstructionResult } from "@featurevisor/types";
 
-import { createTestReport, type ReportCase } from "../tester/report";
+import { createTestReport, type ReportCase, type TestReport } from "../tester/report";
 import { testProject, type TestProjectOptions } from "../tester/testProject";
 import { InstructionError, messageOf, reference, sentence } from "./errors";
 import type { Named, OperationContext } from "./operations";
 import { keyedPointer } from "./pointer";
-import { entityOf } from "./request";
+import { ENTITY_TYPES, entityOf } from "./request";
 import type { Stage } from "./stage";
-import { exactly } from "./values";
+import { clone, exactly } from "./values";
 
 /**
  * Running specs against the staged project, as `featurevisor test` runs them against the one on
@@ -37,9 +37,8 @@ async function failures(stage: Stage, test: ReportCase): Promise<InstructionIssu
         details: {
           ...(environment ? { environment } : {}),
           ...(target ? { target } : {}),
-          context,
-          expected: error.expected,
-          actual: error.actual,
+          // copied, since the report is remembered and the answer is the caller's
+          ...clone({ context, expected: error.expected, actual: error.actual }),
         },
       }) as InstructionIssue,
   );
@@ -65,13 +64,13 @@ export async function test(
   const { type, key } = instruction;
   if (type) await stage.expect(type, key);
 
-  const report = createTestReport();
+  const selected = await selection(stage, instruction);
+  let report: TestReport;
   try {
-    await testProject(stage.dependencies, {
-      ...(await selection(stage, instruction)),
-      json: true,
-      quiet: true,
-      report,
+    report = await stage.remember(`test ${JSON.stringify(selected)}`, ENTITY_TYPES, async () => {
+      const report = createTestReport();
+      await testProject(stage.dependencies, { ...selected, json: true, quiet: true, report });
+      return report;
     });
   } catch (error) {
     throw new InstructionError(

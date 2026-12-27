@@ -9,12 +9,14 @@ import {
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { verifyExperimentAllocation } from "./test-experiment-allocation.mjs";
 
@@ -963,6 +965,133 @@ function testInstructions() {
   fail(project, ["execute"], /Give a request: a JSON file/);
   fail(project, ["execute", "{ not json"], /The request is not JSON/);
   fail(project, ["execute", "missing.json"], /Could not read the request/);
+}
+
+/** Starts `execute --serve` on a free port, and gives what talks to it once it is ready */
+async function serve(project, args = []) {
+  const child = spawn(process.execPath, [cliPath, "execute", "--serve", "--port=0", ...args], {
+    cwd: project,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  let output = "";
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", (text) => (output += text));
+  const until = async (isTrue, what) => {
+    for (const end = Date.now() + 20_000; !(await isTrue()); await sleep(20)) {
+      assert.ok(Date.now() < end && child.exitCode === null, `${what} never happened\n${output}`);
+    }
+  };
+  await until(() => /Ready after/.test(output), "getting ready");
+  const url = output.match(/http:\S+/)[0];
+  const post = async (request) => {
+    const headers = { "Content-Type": "application/json" };
+    const answer = await fetch(url, { method: "POST", headers, body: JSON.stringify(request) });
+    return { status: answer.status, ...(await answer.json()) };
+  };
+  const events = [];
+  const listening = (async () => {
+    let text = "";
+    const decoder = new TextDecoder();
+    for await (const chunk of (await fetch(url)).body) {
+      text += decoder.decode(chunk, { stream: true });
+      const parts = text.split("\n\n");
+      text = parts.pop();
+      events.push(...parts.map((part) => JSON.parse(part.replace("data: ", ""))));
+    }
+  })();
+  listening.catch(() => {}); // cut off when the server is killed below
+  await until(() => events.length > 0, "the first event");
+  return { child, exited, listening, url, post, events, until, output: () => output };
+}
+
+async function testInstructionsServer() {
+  const project = join(temporaryDirectoryPath, "instructions-server");
+  const write = (file, text) => {
+    mkdirSync(dirname(join(project, file)), { recursive: true });
+    writeFileSync(join(project, file), text);
+  };
+  const country = join(project, "attributes", "country.yml");
+  const config = (tags) => `module.exports = { tags: ${tags} };\n`;
+  write("featurevisor.config.js", config('require("./settings/tags")'));
+  write("settings/tags.js", 'module.exports = ["web"];\n');
+  write("attributes/country.yml", "description: Country\ntype: string\n");
+  const describe = (value) => ({
+    op: "update",
+    attribute: "country",
+    patch: [{ op: "replace", path: "/description", value }],
+  });
+  const servers = [];
+
+  try {
+    const server = await serve(project);
+    servers.push(server);
+    const { post, events, until } = server;
+    const tags = async () => (await post({ op: "describe" })).results?.[0].config.tags;
+    runJson(project, ["execute", '{"op":"describe"}'], (response) => {
+      assert.equal(response.results[0].hash, events[0].hash);
+    });
+
+    const saved = await post(describe("Where they are"));
+    assert.equal(saved.written, true);
+    assert.equal(readFileSync(country, "utf8"), "description: Where they are\ntype: string\n");
+    await until(() => events.length > 1, "the event of a write");
+    writeFileSync(country, "description: By hand\ntype: string\n");
+    await until(() => events.length > 2, "the event of an edit");
+    await sleep(500);
+    assert.equal(events.length, 3, "a change was announced more than once");
+    assert.equal(events[1].changes[0].hash, saved.changes[0].hash);
+    pass("featurevisor execute --serve writes, and tells once of every change");
+
+    // the configuration and what it requires are read again, and a mistake in them stops nothing
+    write("settings/tags.js", 'module.exports = ["web", "ios"];\n');
+    assert.deepEqual(await tags(), ["web", "ios"]);
+    await until(() => events.length > 3, "the event of a new configuration");
+    assert.deepEqual([events[3].config, events[3].changes], [true, []]);
+    write("settings/tags.js", "module.exports = [;\n");
+    const broken = await post({ op: "describe" });
+    assert.deepEqual([broken.status, broken.ok], [500, false]);
+    assert.equal(broken.errors[0].code, "invalid_project_configuration");
+    write("settings/tags.js", 'module.exports = ["android"];\n');
+    await until(() => events.length > 4, "the event of a repaired configuration");
+    assert.deepEqual(await tags(), ["android"]);
+    write("featurevisor.config.js", config('["web"]'));
+    assert.deepEqual(await tags(), ["web"]);
+    // a clock ahead of this machine's must not have it read again for every request
+    const ahead = new Date(Date.now() + 3_600_000);
+    utimesSync(join(project, "featurevisor.config.js"), ahead, ahead);
+    await sleep(500);
+    const settled = events.length;
+    for (let i = 0; i < 3; i++) assert.deepEqual(await tags(), ["web"]);
+    await sleep(500);
+    assert.equal(events.length, settled, "an unchanged configuration was loaded again");
+    pass("featurevisor execute --serve follows its configuration");
+
+    fail(project, ["execute", "--serve", `--port=${new URL(server.url).port}`], /is in use/);
+    fail(project, ["execute", "--serve", "{}"], /give --serve none/);
+    fail(project, ["execute", "--serve", "--set=dev"], /does not configure Sets/);
+    fail(project, ["execute", "--serve", "--port=web"], /--port takes a number/);
+    assert.equal((await fetch(new URL("/", server.url))).status, 404);
+
+    const preview = await serve(project, ["--dry-run"]);
+    servers.push(preview);
+    const before = readFileSync(country, "utf8");
+    const previewed = await preview.post(describe("Preview"));
+    assert.deepEqual([previewed.ok, previewed.dryRun, previewed.written], [true, true, false]);
+    assert.equal(readFileSync(country, "utf8"), before);
+    pass("featurevisor execute --serve --dry-run writes nothing");
+
+    for (const [{ child, exited, listening, output }, signal] of [
+      [server, "SIGINT"],
+      [preview, "SIGTERM"],
+    ]) {
+      child.kill(signal);
+      await listening; // the stream ends rather than being cut off
+      assert.equal(await exited, 0, output());
+    }
+    pass("featurevisor execute --serve stops when asked, and ends its streams");
+  } finally {
+    for (const { child } of servers) child.kill("SIGKILL");
+  }
 }
 
 function testStandardProject(projectDirectoryPath) {
@@ -2507,6 +2636,7 @@ try {
   testDefinitionDiff(standardProject);
   testDefinitionDiff(setProject, true);
   testInstructions();
+  await testInstructionsServer();
 
   console.log(`\nFeaturevisor CLI integration checks passed: ${checks}`);
 } finally {

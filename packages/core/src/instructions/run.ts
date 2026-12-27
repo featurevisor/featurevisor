@@ -4,10 +4,10 @@ import * as path from "node:path";
 import type { Instruction, InstructionsResponse } from "@featurevisor/types";
 
 import type { PluginHandlerOptions } from "../cli";
-import { messageOf } from "./errors";
+import { messageOf, refused } from "./errors";
 import { executeInstructions } from "./execute";
 import { formatReport } from "./report";
-import { asRequest } from "./request";
+import { asRequest, parseRequest } from "./request";
 
 async function readStandardInput(): Promise<string> {
   const chunks: Buffer[] = [];
@@ -38,26 +38,12 @@ async function readInput(
   }
   if (!text.trim()) return { problem: nothing };
   try {
-    // PowerShell starts a file it writes with a byte order mark
-    return { input: JSON.parse(text.replace(/^\uFEFF/, "")) };
+    return { input: parseRequest(text) };
   } catch (error) {
     return {
       problem: `The request is not JSON: ${messageOf(error)}`,
     };
   }
-}
-
-function refused(message: string): InstructionsResponse {
-  return {
-    version: 1,
-    ok: false,
-    dryRun: false,
-    written: false,
-    results: [],
-    changes: [],
-    errors: [{ code: "invalid_request", message }],
-    warnings: [],
-  };
 }
 
 /** `featurevisor execute`: reads a request, runs it, and prints the response or a report of it */

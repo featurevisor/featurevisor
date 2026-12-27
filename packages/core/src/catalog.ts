@@ -1,4 +1,3 @@
-import * as path from "path";
 import { gzipSync } from "zlib";
 
 import type { DatafileContent, Target } from "@featurevisor/types";
@@ -6,7 +5,8 @@ import type { DatafileContent, Target } from "@featurevisor/types";
 import { buildTargetDatafile } from "./builder/buildProject";
 import { buildDatafile, resolveVariableOverrideValue } from "./builder/buildDatafile";
 import { convertDatafileToSchemaV2, SCHEMA_V2 } from "./builder/schemaV2";
-import { CONFIG_MODULE_NAME, getProjectConfig, type ProjectConfig } from "./config";
+import type { ProjectConfig } from "./config";
+import { reloadProjectConfig } from "./config/reload";
 import { Datasource } from "./datasource";
 import { buildDependencyGraph } from "./datasource/dependencies";
 import { targetIncludesFeature, targetIncludesVariable } from "./targeting";
@@ -140,10 +140,7 @@ export async function getCatalogDatafiles(
 }
 
 export async function reloadCatalogProject(rootDirectoryPath: string) {
-  const configModulePath = require.resolve(path.join(rootDirectoryPath, CONFIG_MODULE_NAME));
-  delete require.cache[configModulePath];
-
-  const projectConfig = getProjectConfig(rootDirectoryPath);
+  const projectConfig = reloadProjectConfig(rootDirectoryPath);
   return {
     projectConfig,
     datasource: new Datasource(projectConfig, rootDirectoryPath),

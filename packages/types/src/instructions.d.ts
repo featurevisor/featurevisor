@@ -354,3 +354,22 @@ export interface InstructionsResponse {
   errors: InstructionIssue[];
   warnings: InstructionIssue[];
 }
+
+/**
+ * What a server of instructions tells whoever listens when definitions change, through it or in any
+ * other way. The first tells only the `hash`, so a client that lost its connection knows whether it
+ * missed something.
+ */
+export interface ProjectEvent {
+  /** The Set it is about, in a project with Sets */
+  set?: string;
+  /** The project's hash now, as `describe` gives it */
+  hash: InstructionHash;
+  /** The project's configuration changed too, so describe it again */
+  config?: true;
+  /** A rename is a deletion and a creation. A change of one's own has the hash its response gave. */
+  changes: ProjectEventChange[];
+}
+
+export type ProjectEventChange = EntityReference &
+  ({ change: "create" | "update"; hash: InstructionHash } | { change: "delete" });
