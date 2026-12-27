@@ -135,6 +135,7 @@ function startDrag(
   let isLifted = false;
   let to = index;
   let aside = 0;
+  let holder: HTMLElement | undefined;
   let frame = 0;
 
   function lift() {
@@ -169,6 +170,7 @@ function startDrag(
     to = findNearest(places, index, at, layout, spacing, box.width);
     aside = Math.abs(by.x) < ASIDE ? 0 : Math.sign(by.x);
     if (!getShift()?.can(index, to, aside)) aside = 0;
+    markHolder();
     if (aside) at.left = own.left + aside * STEP;
     const slots = arrange(places, moveItem(order, index, to), layout, spacing, box.width);
     rows.forEach((each, position) => {
@@ -176,6 +178,20 @@ function startDrag(
       const [x, y] = [left - places[position].left, top - places[position].top];
       each.style.transform = x || y ? `translate(${x}px, ${y}px)` : "";
     });
+  }
+
+  /** What it would be in, or come out of, once it is let go here */
+  function markHolder() {
+    const next =
+      aside > 0
+        ? moveItem(rows, index, to)[to - 1]
+        : aside < 0
+          ? parent.closest<HTMLElement>("[data-sort]")
+          : undefined;
+    if (next === holder) return;
+    delete holder?.dataset.holds;
+    holder = next ?? undefined;
+    if (holder) holder.dataset.holds = aside > 0 ? "in" : "out";
   }
 
   /** Near an edge of the window, the page comes along for as long as the pointer stays there */
@@ -199,6 +215,7 @@ function startDrag(
     document.removeEventListener("pointercancel", cancel);
     document.removeEventListener("keydown", press, { capture: true });
     if (!isLifted) return;
+    delete holder?.dataset.holds;
     // Let go of over a button, it is no press of that button
     addEventListener("click", swallow, { capture: true, once: true });
     setTimeout(() => removeEventListener("click", swallow, { capture: true }));
@@ -298,8 +315,13 @@ export function useSortable(options: {
     const holder = by > 0 ? rows[from - 1] : parent.closest("[data-sort]");
     const focused = getFocused(row);
     flushSync(() => shift.run(from, from, by));
-    const group = holder?.querySelector(":scope > [role=rowgroup]");
-    const moved = by > 0 ? group && getRows(group).pop() : holder?.nextElementSibling;
+    const isWithin = (each: Element) =>
+      each.parentElement?.closest("[data-sort]") === holder &&
+      each.matches("[data-row]") === row.matches("[data-row]");
+    const moved =
+      by > 0
+        ? [...(holder?.querySelectorAll("[data-sort]") || [])].filter(isWithin).pop()
+        : holder?.nextElementSibling;
     follow(moved, focused);
     announce(`${label}, ${by > 0 ? "now inside the one before it" : "now after what it was in"}`);
   }
@@ -341,6 +363,8 @@ export function useSortable(options: {
   return {
     item: { ref: ref as React.RefObject<never>, "data-sort": "", onKeyDown },
     grip: { label: `Move ${label}`, keys: shift ? "↑ ↓ ← →" : "↑ ↓", onPointerDown },
+    /** Into the one before it, with 1, or out of what it is in, with -1 */
+    stepAside,
   };
 }
 

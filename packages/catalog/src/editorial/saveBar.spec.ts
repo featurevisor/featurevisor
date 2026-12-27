@@ -35,4 +35,19 @@ describe("what the bar counts", () => {
     const differs = override({ mutate: { "limits.maximum": 5, steps: ["address"] } });
     expect(countChanges(toEntry(override({ value: maximum }), differs))).toBe(1);
   });
+
+  it("takes an override that goes into another, or out of it, for one", () => {
+    const phones = { key: "phones", conditions: "phones", value: 2 };
+    const nl = { key: "nl", conditions: "nl", value: 1 };
+    const beside = { overrides: { production: [nl, phones] } };
+    const inside = { overrides: { production: [{ ...nl, overrides: [phones] }] } };
+    const others = {
+      overrides: { production: [{ ...nl, overrides: [{ ...phones, value: 3 }] }, phones] },
+    };
+    expect(countChanges(toEntry(beside, inside))).toBe(1);
+    expect(countChanges(toEntry(inside, beside))).toBe(1);
+    expect(countChanges(toEntry(beside, others))).toBe(1);
+    const two = { overrides: { production: [{ ...nl, value: 4, overrides: [phones] }] } };
+    expect(countChanges(toEntry(beside, two))).toBe(2);
+  });
 });

@@ -569,7 +569,7 @@ export function Picker(
         {...floating.button}
         // An icon is named by its tip, and words by themselves, with what is asked besides
         aria-label={tip}
-        aria-description={tip ? undefined : list.label}
+        aria-description={list.label}
         data-tip={tip}
         className={className}
       >

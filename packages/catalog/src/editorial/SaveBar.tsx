@@ -23,6 +23,7 @@ import { findMark, getTabOf, goToMark, waitForMark } from "./problems";
 import { getRoot } from "./references";
 import { getRoute } from "./routes";
 import { drafts, getOpened, useCurrent, useDrafted, useIsWriting, useNotice } from "./state";
+import { equal, identityOf, isObject, withoutName } from "./values";
 
 /** How long it says what was done, which is how long it can be taken back from there */
 const NOTICE_TIME = 7000;
@@ -34,11 +35,13 @@ const SLOW = 250;
 
 /**
  * Changes as a reader counts them. A text that was typed is one, and so is an expression, however
- * many of its conditions it changed, and a value that is told in another way than it was.
+ * many of its conditions it changed, a value that is told in another way than it was, and an item
+ * that went from one list to another.
  */
 export function countChanges({ draft }: Entry) {
   if (!draft) return 0;
-  const patch = createPatch(draft.text?.value ?? draft.base.value, draft.value);
+  const base = draft.text?.value ?? draft.base.value;
+  const patch = createPatch(base, draft.value);
   const isTold = (one: string, op: string) =>
     patch.some((each) => each.op === op && getTold(each.path) === one);
   // Told by its changes from now on, or whole again, it keeps its place in the file
@@ -57,7 +60,30 @@ export function countChanges({ draft }: Entry) {
         : path.replace(/^(.*?\/conditions)\/.*$/, "$1");
     }),
   );
-  return places.size + (draft.text ? 1 : 0);
+  const left = patch.flatMap(({ op, path }) => (op === "remove" ? toItems(find(base, path)) : []));
+  const arrived = patch.filter((each) => {
+    const items = each.op === "add" ? toItems(each.value) : [];
+    const from = items.map((item) => left.findIndex((other) => isSameItem(other, item)));
+    if (items.length === 0 || from.includes(-1)) return false;
+    // Each of those that left is only one of those that arrived
+    from.forEach((index) => delete left[index]);
+    return true;
+  });
+  return places.size - arrived.length + (draft.text ? 1 : 0);
+}
+
+const toItems = (value: unknown) => (Array.isArray(value) ? value : [value]).filter(isObject);
+const isSameItem = (one: unknown, other: unknown) =>
+  isObject(one) && isObject(other) && equal(withoutName(one), withoutName(other));
+
+/** What a pointer that names items leads to */
+function find(value: unknown, pointer: string) {
+  return fromPointer(pointer).reduce<unknown>((each, token, index, tokens) => {
+    if (!Array.isArray(each)) return isObject(each) ? each[token] : undefined;
+    return token[0] === "@"
+      ? each.find((item) => identityOf(item, tokens[index - 1]) === token.slice(1))
+      : each[Number(token)];
+  }, value);
 }
 
 /** What a value is of that can be told whole or by its changes: a variable of a row, or an override */

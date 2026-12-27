@@ -113,10 +113,9 @@ export function TooltipLayer() {
 
     function show(next: HTMLElement, instant: boolean, x?: number) {
       const text = next.dataset.tip;
-      // What it opens is open, so what it does or is in full is on screen
-      if (!text || !next.isConnected || next.closest('[aria-haspopup][aria-expanded="true"]')) {
-        return;
-      }
+      // What it opens is open, or being dragged, so what it does or is in full is on screen
+      const isUsed = next.closest('[aria-haspopup][aria-expanded="true"], [data-sorting]');
+      if (!text || !next.isConnected || isUsed) return;
       if (next.hasAttribute("data-tip-cut") && !isCut(next)) return;
       visible = true;
       setShown({ anchor: next, text, keys: next.dataset.tipKeys?.split(" ") || [], x, instant });

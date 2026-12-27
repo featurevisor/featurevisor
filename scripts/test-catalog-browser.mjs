@@ -173,6 +173,7 @@ async function input(selector, value) {
 const keys = {
   ArrowDown: { code: "ArrowDown", keyCode: 40 },
   ArrowUp: { code: "ArrowUp", keyCode: 38 },
+  ArrowRight: { code: "ArrowRight", keyCode: 39 },
   Escape: { code: "Escape", keyCode: 27 },
   Enter: { code: "Enter", keyCode: 13, text: "\r" },
   Tab: { code: "Tab", keyCode: 9 },
@@ -2485,13 +2486,16 @@ async function runEditorial() {
       label +
       "'))";
     await evaluate(
-      "[...document.querySelectorAll('" + named("More for this rule") + "')].at(-1).focus()",
+      "[...document.querySelectorAll('[aria-label^=\"More for rule \"]')].at(-1).focus()",
     );
     await press("Enter");
     await waitFor("document.activeElement.role === 'menuitem'");
     await evaluate(menuItem("Delete") + ".focus()");
     await press("Enter");
-    await waitFor("document.activeElement.ariaLabel === 'More for this rule'", "It goes on nearby");
+    await waitFor(
+      "document.activeElement.ariaLabel?.startsWith('More for rule ')",
+      "It goes on nearby",
+    );
     await click(named("everyone was here. Put it back"));
     await waitFor(names + ".length === 2 && " + names + "[1] === 'everyone'", "It is back");
     await evaluate(saveButton + ".click()");
@@ -3074,6 +3078,31 @@ async function runEditorial() {
       /mutate:\n {6}"\[key=invoice\]\.price": 0\n {6}"\[key=card\]\.label": Kaart\n/,
       "Only what differs is said",
     );
+
+    // One override goes into another as a whole, with what the file says beside it
+    const guests = "  # Until spring\n  - key: guests\n    conditions: '*'\n    mutate: {}\n";
+    writeFileSync(
+      file("variables", "methods.yml"),
+      read("variables", "methods.yml").trimEnd() + "\n" + guests,
+    );
+    await cdp.send("Page.navigate", { url: origin + "/variables/methods/overrides" });
+    const grip = "document.querySelector('" + named("Move guests") + "')";
+    await waitFor("Boolean(" + grip + ")");
+    await evaluate(grip + ".focus()");
+    await press("ArrowRight");
+    await waitFor(has("1 change"), "A move is one change");
+    await waitFor(
+      "document.activeElement.ariaLabel === 'Move guests' && " +
+        "Boolean(document.activeElement.closest('[data-row] [data-row]'))",
+      "It is in the one before it, and still has the keyboard",
+    );
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved variables/methods.yml"));
+    assert.match(
+      read("variables", "methods.yml"),
+      /\n {4}overrides:\n {6}# Until spring\n {6}- key: guests\n/,
+      "Its comment goes along",
+    );
     rmSync(file("variables"), { recursive: true });
     rmSync(file("schemas"), { recursive: true });
 
@@ -3101,7 +3130,7 @@ async function runEditorial() {
 
     // What has the keyboard or the pointer is copied as its file has it, and pasted after another
     await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
-    const more = "document.querySelector('[data-clip] " + named("More for this rule") + "')";
+    const more = "document.querySelector('[data-clip] [aria-label^=\"More for rule \"]')";
     await waitFor("Boolean(" + more + ")");
     const command = "[/Mac/.test(navigator.platform) ? 'metaKey' : 'ctrlKey']: true";
     await evaluate(
@@ -3224,6 +3253,14 @@ async function runEditorial() {
 
     // A query that was typed can be kept, and is then typed over like anything else
     await cdp.send("Page.navigate", { url: origin + "/query" });
+    await waitFor(
+      "Boolean([...document.querySelectorAll('button')].find(el => el.innerText === 'Save query'))",
+    );
+    // Also before its file is read, which can take a while
+    await evaluate(
+      "(() => { const load = window.fetch; window.fetch = (...given) =>" +
+        " new Promise(resolve => setTimeout(resolve, 300)).then(() => load(...given)); })()",
+    );
     await clickText("button", "Save query");
     await waitFor("Boolean(document.activeElement.closest('[role=dialog]'))");
     await type("everything");
@@ -3237,7 +3274,8 @@ async function runEditorial() {
     await waitFor("Boolean(" + editor + ")");
     await evaluate(editor + ".focus(); " + editor + ".setSelectionRange(1e4, 1e4)");
     await type(" LIMIT 1");
-    await waitFor(save);
+    await waitFor(save, "What is typed early is kept");
+    assert.match(await evaluate(editor + ".value"), / LIMIT 1$/);
     assert.equal(await evaluate("location.hash"), "#key=everything");
     await evaluate(saveButton + ".click()");
     await waitFor(has("Saved queries/everything.yml"));

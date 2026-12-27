@@ -248,7 +248,7 @@ function GivenArea(
   return (
     <EditArea
       {...clip}
-      label={isWhole ? `Edit ${label}` : "Edit these changes"}
+      label={`Edit ${label}`}
       field={said.field}
       // One without any does not say what it is for
       open={Boolean(open) || isEmpty}

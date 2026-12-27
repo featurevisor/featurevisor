@@ -132,6 +132,30 @@ html {
     0 10px 24px 6px rgb(0 0 0 / 0.18);
 }
 
+/* Taken to the side, it says what it goes into, or after what it comes out */
+[data-sort][data-holds="in"] {
+  --holds: color-mix(in oklab, var(--mv-color-accent) 9%, var(--sort-ground, transparent));
+  background: var(--holds);
+}
+
+[data-sorting="loose"] > [data-holds="in"] {
+  border-radius: 1px;
+  box-shadow: 0 0 0 5px var(--holds);
+}
+
+[data-sort][data-holds="out"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--mv-color-accent);
+}
+
+/* Clear of the ground that the one dragged has around it */
+[data-sort] [data-holds="out"]:has([data-sorting="loose"])::after {
+  bottom: -9px;
+}
+
 /* What an item is taken by shows with the item that is pointed at, and not with those around it */
 @media (pointer: fine) {
   [data-sort] > [data-grip] {

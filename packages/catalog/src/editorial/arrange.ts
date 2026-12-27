@@ -1,3 +1,5 @@
+import { omit } from "./values";
+
 /** Where the items of a list stand while one of them is dragged, all relative to the list */
 
 export interface Place {
@@ -19,6 +21,46 @@ interface Spacing {
 export function moveItem<Item>(list: readonly Item[], from: number, to: number): Item[] {
   const next = list.slice();
   next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}
+
+type Holder = Record<string, unknown>;
+const listOf = (item: Holder, within: string) =>
+  Array.isArray(item[within]) ? (item[within] as Holder[]) : [];
+
+/** Puts an item at another place of its list, and then in the one before it there, as its last */
+export function moveInside(
+  list: readonly Holder[],
+  within: string,
+  from: number,
+  to: number,
+  rename: (item: Holder, others: Holder[]) => Holder = (item) => item,
+): Holder[] {
+  const next = moveItem(list, from, to);
+  const [item] = next.splice(to, 1);
+  const holder = next[to - 1];
+  if (!item || !holder) return list.slice();
+  const others = listOf(holder, within);
+  next[to - 1] = { ...holder, [within]: [...others, rename(item, others)] };
+  return next;
+}
+
+/** Takes an item out of the one it is in, and puts it after that. A list left empty goes as well. */
+export function moveOutside(
+  list: readonly Holder[],
+  within: string,
+  holderAt: number,
+  index: number,
+  rename: (item: Holder, others: Holder[]) => Holder = (item) => item,
+): Holder[] {
+  const holder = list[holderAt];
+  const item = holder && listOf(holder, within)[index];
+  if (!item) return list.slice();
+  const left = listOf(holder, within).filter((_, position) => position !== index);
+  const next = list.slice();
+  // In its own place in the file, where there are others left
+  next[holderAt] = left.length > 0 ? { ...holder, [within]: left } : omit(holder, within);
+  next.splice(holderAt + 1, 0, rename(item, next as Holder[]));
   return next;
 }
 

@@ -2,7 +2,7 @@ import * as React from "react";
 
 import { getOverridden } from "../components/changes";
 import { useOptionalCatalog } from "../context/CatalogContext";
-import { getLastKey } from "../platform";
+import { getLastKey, isMac } from "../platform";
 import type { Listed, Path, Places } from "../editable";
 import { getInheritedFrom } from "../environmentInheritance";
 import { useCatalogIndex } from "../useCatalogIndex";
@@ -17,7 +17,7 @@ import {
   WITH_ROW_CLASS,
   type Action,
 } from "./parts";
-import { moveItem } from "./arrange";
+import { moveInside, moveItem, moveOutside } from "./arrange";
 import { asChanges, writeChanges } from "./asChanges";
 import { withSaid } from "./ownSettings";
 import { nameRows } from "./pieces";
@@ -43,7 +43,7 @@ import { NameInput, openName } from "./texts";
 import { getFirstAssertion } from "./shapes";
 import { useSwitch } from "./rollout";
 import { getDisabledActions, getExposeActions, getPromotableActions } from "./settings";
-import { Grip, useSortable } from "./sortable";
+import { Grip, useSortable, type Shift } from "./sortable";
 import { isObject, omit, type Value } from "./values";
 import { useShares } from "./outcome";
 import { round, splitEvenly } from "./weights";
@@ -96,10 +96,12 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
   // One within another stands on the line beside it, with no room of its own around it
   const isNested = listAt.some((part) => typeof part === "number") && !at.includes("oneOf");
   const isCard = !isNested && (what === "mutation" || what === "issue");
+  const nesting = useNesting(at, what, items);
   const sortable = useSortable({
     label: typeof item.key === "string" ? item.key : `${NOUNS[what]} ${index + 1}`,
     look: isCard ? "cards" : isNested ? "loose" : "rows",
     onMove: (from, to) => list.update((now) => moveItem(now as unknown[], from, to)),
+    shift: nesting?.shift,
   });
   const remove = () => {
     goOnNearby();
@@ -149,7 +151,7 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
         // Beside the card, or where it is a row within one, beside what takes it by the hand
         className={isNested ? "!left-[calc(var(--step,0rem)-1.75rem)]" : "!-left-3.5"}
       />
-      {items.length > 1 && (
+      {(items.length > 1 || nesting?.holder) && (
         <Grip
           {...sortable.grip}
           className={isNested ? "left-[calc(var(--step,0rem)-1rem)]" : undefined}
@@ -165,7 +167,7 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
           <AddEntry at={[...at, "overrides"]} what="override" beside="Who gets another one?" />
         )}
         <ActionMenu
-          label={`More for this ${NOUNS[what]}`}
+          label={`More for ${typeof item.key === "string" ? `${NOUNS[what]} ${item.key}` : `this ${NOUNS[what]}`}`}
           align="right"
           className={`${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}`}
           actions={[
@@ -216,6 +218,18 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
               },
             },
             ...clip.actions,
+            nesting?.before && {
+              label: `Move into ${nesting.before}`,
+              detail: "For those who match both",
+              keys: isMac() ? "⌥→" : "Alt →",
+              run: () => sortable.stepAside(1),
+            },
+            nesting?.holder && {
+              label: `Move out of ${nesting.holder}`,
+              detail: "For whoever matches it by itself",
+              keys: isMac() ? "⌥←" : "Alt ←",
+              run: () => sortable.stepAside(-1),
+            },
             ...copyTo,
             ...(["rule", "override", "assertion"].includes(what)
               ? getPromotableActions(item, field.definition.set, (change) =>
@@ -232,6 +246,47 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
       </div>
     </div>
   );
+}
+
+/** What can be in another of its kind, for those that match both */
+const NESTED: Partial<Record<Places["row"]["what"], string>> = {
+  override: "overrides",
+  mutation: "mutations",
+  issue: "issues",
+};
+
+/** Moves a row into the one before it, or out of the one it is in, as indenting its lines would */
+function useNesting(at: Path, what: Places["row"]["what"], items: unknown[]) {
+  const within = NESTED[what];
+  const index = Number(at[at.length - 1]);
+  const holderAt = at.slice(0, -2);
+  const holderIndex = holderAt[holderAt.length - 1];
+  const isInside = at[at.length - 2] === within && typeof holderIndex === "number";
+  const list = useField<Value[]>(at.slice(0, -1));
+  const outer = useField<Value[]>(isInside ? holderAt.slice(0, -1) : at.slice(0, -1));
+  if (!within) return undefined;
+
+  // One of a list has a name that none of the others there has
+  const rename = (item: Value, others: Value[]) =>
+    typeof item.key === "string"
+      ? { ...item, key: getFreeName(item.key, getNames(others, "key")) }
+      : item;
+  const goInside = (from: number, to: number) =>
+    list.update((now) => moveInside(now || [], within, from, to, rename));
+  const goOutside = (from: number) =>
+    outer.update((now) => moveOutside(now || [], within, Number(holderIndex), from, rename));
+  const before = items[index - 1] as Value | undefined;
+  const nameOf = (row: Value | undefined, otherwise: string) =>
+    row && (typeof row.key === "string" ? row.key : otherwise);
+  const shift: Shift = {
+    can: (_, to, by) => (by < 0 ? isInside : by > 0 && to > 0),
+    run: (from, to, by) => (by < 0 ? goOutside(from) : goInside(from, to)),
+  };
+  return {
+    shift,
+    before: nameOf(before, `the ${NOUNS[what]} before it`),
+    holder: nameOf(isInside ? outer.value?.[holderIndex] : undefined, `its ${NOUNS[what]}`),
+  };
 }
 
 /**

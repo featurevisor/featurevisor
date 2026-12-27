@@ -1,4 +1,12 @@
-import { arrange, findNearest, moveItem, moveKey, type Place } from "./arrange";
+import {
+  arrange,
+  findNearest,
+  moveItem,
+  moveKey,
+  type Place,
+  moveInside,
+  moveOutside,
+} from "./arrange";
 
 const rows: Place[] = [40, 80, 40].map((height, index) => ({
   left: 0,
@@ -66,5 +74,37 @@ describe("words", () => {
     expect(at(0, 0)).toBe(0);
     expect(at(110, 2)).toBe(1);
     expect(at(70, 30)).toBe(2);
+  });
+});
+
+describe("one in another", () => {
+  const list = [
+    { key: "a", overrides: [{ key: "x" }], description: "first" },
+    { key: "b", value: 1 },
+    { key: "c" },
+  ];
+
+  test("goes in the one before it, as its last", () => {
+    const [a, c] = moveInside(list, "overrides", 1, 1);
+    expect(a.overrides).toEqual([{ key: "x" }, { key: "b", value: 1 }]);
+    expect(c).toBe(list[2]);
+    // Dragged to another place first
+    expect(moveInside(list, "overrides", 2, 1)[0].overrides).toEqual([{ key: "x" }, { key: "c" }]);
+    expect(moveInside(list, "overrides", 0, 0)).toEqual(list);
+    const named = moveInside(list, "overrides", 1, 1, (item, others) => ({
+      ...item,
+      key: `${item.key}-${others.length}`,
+    }));
+    expect((named[0].overrides as Array<{ key: string }>)[1].key).toBe("b-1");
+  });
+
+  test("comes out after the one it was in, and leaves no empty list", () => {
+    const out = moveOutside(list, "overrides", 0, 0);
+    expect(out.map(({ key }) => key)).toEqual(["a", "x", "b", "c"]);
+    expect("overrides" in out[0]).toBe(false);
+    const two = moveInside(list, "overrides", 1, 1);
+    const [a, b] = moveOutside(two, "overrides", 0, 1);
+    expect(Object.keys(a)).toEqual(["key", "overrides", "description"]);
+    expect(b).toEqual({ key: "b", value: 1 });
   });
 });
