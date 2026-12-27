@@ -105,6 +105,16 @@ function SkeletonRows(props: { count: number; className?: string }) {
   );
 }
 
+/** Rows that wait for a part of the project still being read, below the search that asked for it */
+export function RowsSkeleton(props: { label: string }) {
+  return (
+    <div role="status" aria-live="polite" aria-busy="true">
+      <span className="sr-only">{props.label}</span>
+      <SkeletonRows count={12} className="page-x" />
+    </div>
+  );
+}
+
 /**
  * Placeholder shaped like the page that is loading, so nothing jumps when it arrives. It waits a
  * moment before it shows, since most pages are there before a reader would notice one missing,
@@ -719,9 +729,16 @@ export function PageHeader(props: {
     <div className="page-x flex flex-wrap items-start justify-between gap-4 pb-5 pt-7 sm:flex-nowrap">
       <div className="min-w-0 max-w-full grow sm:flex-1">
         <div className="group flex min-w-0 items-baseline gap-2">
-          <h1 className="page-title min-w-0 [overflow-wrap:anywhere]">{props.title}</h1>
+          {/* A key breaks where it has to, but the name of a list is whole and its count wraps */}
+          <h1
+            className={`page-title ${props.count === undefined ? "min-w-0 [overflow-wrap:anywhere]" : "shrink-0"}`}
+          >
+            {props.title}
+          </h1>
           {props.count !== undefined && (
-            <span className="text-lead tabular-nums leading-6 text-faint">{props.count}</span>
+            <span className="min-w-0 text-lead tabular-nums leading-6 text-faint">
+              {props.count}
+            </span>
           )}
           {props.titleAction ? (
             <div className="shrink-0 self-center">{props.titleAction}</div>

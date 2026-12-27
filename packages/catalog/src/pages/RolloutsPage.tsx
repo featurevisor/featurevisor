@@ -17,11 +17,18 @@ import { SelectMenu } from "../components/menu";
 import { getGroupings, GROUPING_LABELS, RolloutMap, type Grouping } from "../components/rolloutMap";
 import { RolloutLegend } from "../components/rolloutStates";
 import { RolloutTable } from "../components/rolloutTable";
-import { BUTTON_CLASS, EmptyState, PageHeader, PageSkeleton, Segments } from "../components/ui";
-import { createQueryMatcher, getFilterChips } from "./ListPage";
+import {
+  BUTTON_CLASS,
+  EmptyState,
+  PageHeader,
+  PageSkeleton,
+  RowsSkeleton,
+  Segments,
+} from "../components/ui";
+import { asksForTargets, createQueryMatcher, getFilterChips } from "./ListPage";
 
 /** The filters of the list of features that say whose they are. The map itself says the rest. */
-const FILTER_GROUPS = new Set(["Tags", "Owner"]);
+const FILTER_GROUPS = new Set(["Targets", "Tags", "Owner"]);
 
 /** Every feature of the project or a set side by side, by how far each is rolled out */
 export function RolloutsPage() {
@@ -53,6 +60,9 @@ export function RolloutsPage() {
     [all, context],
   );
   const features = React.useMemo(() => find(query), [find, query]);
+  // What each Target delivers is worked out last, and until then none would seem to deliver any
+  const isReadingTargets = Boolean(manifest.dev?.pending?.includes("targets"));
+  const isWaiting = isReadingTargets && asksForTargets(query);
   const groupings = React.useMemo(
     () => getGroupings(features, namespaceCharacter),
     [features, namespaceCharacter],
@@ -81,7 +91,9 @@ export function RolloutsPage() {
     <div>
       <PageHeader
         title="Rollouts"
-        count={features.length === total ? undefined : `${features.length} of ${total}`}
+        count={
+          isWaiting || features.length === total ? undefined : `${features.length} of ${total}`
+        }
         description={`${
           all.isTable
             ? "How far each feature is rolled out."
@@ -102,7 +114,9 @@ export function RolloutsPage() {
                   query={query}
                   chips={chips}
                   onChange={(value) => choose("q", value)}
-                  countMatches={(search) => find(search).length}
+                  countMatches={(search) =>
+                    isReadingTargets && asksForTargets(search) ? undefined : find(search).length
+                  }
                 />
               </div>
               <div className="flex min-h-8 items-center gap-2">
@@ -137,7 +151,9 @@ export function RolloutsPage() {
               </div>
             </div>
 
-            {features.length === 0 ? (
+            {isWaiting ? (
+              <RowsSkeleton label="Loading rollouts" />
+            ) : features.length === 0 ? (
               <EmptyState
                 kind="rollouts"
                 title="No features match these filters"

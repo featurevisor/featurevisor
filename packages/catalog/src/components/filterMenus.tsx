@@ -90,8 +90,8 @@ export function FilterMenus(props: {
   query: string;
   chips: FilterChip[];
   onChange: (query: string) => void;
-  /** How many definitions a query finds. Worked out only while a menu is open. */
-  countMatches?: (query: string) => number;
+  /** How many definitions a query finds, once that is known. Asked only while a menu is open. */
+  countMatches?: (query: string) => number | undefined;
 }) {
   const facets = React.useMemo(() => getFilterFacets(props.chips), [props.chips]);
   const [openFacet, setOpenFacet] = React.useState<string | null>(null);
@@ -149,7 +149,7 @@ function FilterMenu(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onChange: (query: string) => void;
-  countMatches?: (query: string) => number;
+  countMatches?: (query: string) => number | undefined;
 }) {
   const { facet, open, onOpenChange } = props;
   const id = React.useId();

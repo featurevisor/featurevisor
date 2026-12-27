@@ -32,6 +32,17 @@ describe("searchToFql", () => {
     );
   });
 
+  it("reads Targets for every kind of definition FQL has", () => {
+    for (const subject of ["feature", "variable", "segment", "attribute"] as const) {
+      const inOne = searchToFql(subject, "target:web");
+      expect(inOne).toBe(`FROM ${subject}s\nWHERE targets includes 'web'`);
+      expect(parseFql(inOne, { environments: [] }).errors).toEqual([]);
+      const inNone = searchToFql(subject, "without:targets");
+      expect(inNone).toBe(`FROM ${subject}s\nWHERE targets empty`);
+      expect(parseFql(inNone, { environments: [] }).errors).toEqual([]);
+    }
+  });
+
   it("writes true or false filters as the name alone, or with not", () => {
     const fql = searchToFql("feature", "with:tests without:drift deprecated:false archived:true");
     expect(fql).toBe(

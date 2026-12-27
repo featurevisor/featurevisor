@@ -25,6 +25,7 @@ const WITH: Record<string, [string, string]> = {
     "segments empty and attributes empty and requires empty",
   ],
   "deprecated-dependency": ["usesDeprecated", "not usesDeprecated"],
+  targets: ["targets notEmpty", "targets empty"],
   owner: ["owner exists", "owner notExists"],
   deadlines: ["deadline exists", "deadline notExists"],
 };
@@ -42,6 +43,7 @@ export function filterToCondition(
   if (name.startsWith("with") && value.toLowerCase() === "drift" && subject !== "feature")
     return undefined;
   if (name === "tag") return `tags includes ${quote(value)}`;
+  if (name === "target") return `targets includes ${quote(value)}`;
   if (name === "in") return `environments includes ${quote(value)}`;
   if (name === "missing") return `not environments includes ${quote(value)}`;
   if (name === "archived" || name === "deprecated")

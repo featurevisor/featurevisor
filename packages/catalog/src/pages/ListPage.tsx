@@ -24,6 +24,7 @@ import {
   EntityKey,
   PageHeader,
   PageSkeleton,
+  RowsSkeleton,
   SearchField,
   Notice,
   getPlainLine,
@@ -52,7 +53,7 @@ import {
 } from "../metadata";
 import { DeadlineRowBadge, qualifierToken } from "../components/metadata";
 import { EnvironmentDot } from "../components/EnvironmentDot";
-import { FilterMenus, type FilterChip } from "../components/filterMenus";
+import { FilterMenus, getFilterFacets, type FilterChip } from "../components/filterMenus";
 import { SelectMenu } from "../components/menu";
 import { NoRollout, RolloutCell } from "../components/rollout";
 import {
@@ -297,6 +298,9 @@ export function getFilterChips(
   if (entities.some((entity) => entity.archived))
     chips.push({ label: "Archived", token: "archived:true", group: "Status" });
 
+  if (entityPath !== "tests" && entityPath !== "targets")
+    chips.push(...getTargetChips(entities, index.entities.target || []));
+
   if (entityPath === "features") {
     sortValuesOf(entities.flatMap((entity) => entity.tags || [])).forEach((tag) =>
       chips.push({ label: tag, token: `tag:${tag}`, group: "Tags" }),
@@ -305,6 +309,21 @@ export function getFilterChips(
 
   if (entityPath !== "tests") chips.push(...getMetadataChips(entities));
 
+  return chips;
+}
+
+/**
+ * Every Target of the project, also one that none of the list is in, since that is an answer too.
+ * They are known before what each delivers is, so the menu is there while that is worked out.
+ */
+function getTargetChips(entities: EntitySummary[], targets: EntitySummary[]): FilterChip[] {
+  const chips = sortValuesOf(targets.map((target) => target.key)).map((key) => ({
+    label: key,
+    token: `target:${key}`,
+    group: "Targets",
+  }));
+  if (chips.length > 0 && entities.some((entity) => !entity.targets?.length && !entity.archived))
+    chips.push({ label: "None", token: "without:targets", group: "Targets" });
   return chips;
 }
 
@@ -358,6 +377,7 @@ function hasDependents(entity: EntitySummary) {
 /** Qualifiers the list understands. Any other one is ignored, and the list says so. */
 const KNOWN_QUALIFIERS = new Set([
   "tag",
+  "target",
   "in",
   "missing",
   "undone",
@@ -379,6 +399,14 @@ const KNOWN_QUALIFIERS = new Set([
   "deadline",
   "metadata",
 ]);
+
+/** Whether a search needs to know what each Target delivers, which a dev server finds out last */
+export function asksForTargets(query: string) {
+  return parseSearchQuery(query).qualifiers.some(
+    ({ key, value }) =>
+      key === "target" || ((key === "with" || key === "without") && value === "targets"),
+  );
+}
 
 export function getUnknownQualifiers(query: string) {
   const unknown = new Map<string, string>();
@@ -454,8 +482,8 @@ function UnknownFilterNotice(props: {
         </>
       )}
       <code className="font-mono">usedby:</code> lists what an entity depends on. Other filters are
-      tag, in, rollout, type, kind, status, variation, variable, owner, deadline, metadata, with,
-      without, deprecated and archived.
+      tag, target, in, rollout, type, kind, status, variation, variable, owner, deadline, metadata,
+      with, without, deprecated and archived.
     </Notice>
   );
 }
@@ -489,6 +517,9 @@ function matchesQualifier(
     return Boolean(id && related?.get(`${key}:${value}`)?.has(id));
   }
   if (key === "tag") return listIncludes(entity.tags, value);
+  // The whole name, as "web" is often how another Target's begins
+  if (key === "target")
+    return (entity.targets || []).some((target) => target.toLowerCase() === value);
   if (key === "in") return listIncludes(entity.environments, value);
   if (key === "missing")
     return (context.environments || []).some(
@@ -527,6 +558,7 @@ function matchesQualifier(
     if (value === "dependents") return hasDependents(entity);
     if (value === "dependencies") return Boolean(entity.references?.length);
     if (value === "deprecated-dependency") return Boolean(entity.dependsOnDeprecated);
+    if (value === "targets") return Boolean(entity.targets?.length);
     if (value === "owner") return Boolean(entity.owners?.length);
     if (value === "deadlines") return Boolean(entity.deadlines?.length);
     if (value === "metadata") return hasMetadata(entity);
@@ -542,6 +574,7 @@ function matchesQualifier(
     if (value === "dependents") return !hasDependents(entity);
     if (value === "dependencies") return !entity.references?.length;
     if (value === "deprecated-dependency") return !entity.dependsOnDeprecated;
+    if (value === "targets") return !entity.targets?.length;
     if (value === "owner") return !entity.owners?.length;
     if (value === "deadlines") return !entity.deadlines?.length;
     if (value === "metadata") return !hasMetadata(entity);
@@ -1326,12 +1359,16 @@ const USAGE_OWNERS: Partial<Record<CatalogEntityType, string>> = {
   schema: "a feature or variable",
 };
 
+/** What a menu of the row takes in rem, and what the sort order and one filter that is on do */
+const MENU_WIDTH = 5.75;
+const SORT_AND_FILTER_WIDTH = 17.5;
+
 function SearchControls(props: {
   query: string;
   label: string;
   chips: FilterChip[];
-  /** How many definitions a query finds, for the counts in the filter menus */
-  countMatches: (query: string) => number;
+  /** How many definitions a query finds, for the counts in the filter menus, once that is known */
+  countMatches: (query: string) => number | undefined;
   /** At the end of the row, after the search box and the filters */
   sort: React.ReactNode;
   searchParams: URLSearchParams;
@@ -1344,8 +1381,16 @@ function SearchControls(props: {
     });
   }
 
+  const { chips } = props;
+  // Beside the search field only with room for a filter that is on, by how many menus there are and
+  // not by what they say, or the row would leave from under the pointer that picks one
+  const width = React.useMemo(
+    () => getFilterFacets(chips).length * MENU_WIDTH + SORT_AND_FILTER_WIDTH,
+    [chips],
+  );
+
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+    <div className="flex flex-wrap items-start gap-x-5 gap-y-2">
       <SearchField
         value={props.query}
         onChange={(event) => setQuery(event.target.value, true)}
@@ -1353,14 +1398,19 @@ function SearchControls(props: {
         className="w-full @3xl:w-72"
       />
       {/* Buttons without an edge line up with the page by their text, also where they wrap */}
-      <div className="-mx-2 flex max-w-[calc(100%+1rem)] grow flex-wrap items-center gap-y-1 sm:gap-x-2">
-        <FilterMenus
-          query={props.query}
-          chips={props.chips}
-          onChange={setQuery}
-          countMatches={props.countMatches}
-        />
-        <div className="ml-auto">{props.sort}</div>
+      <div
+        style={{ flexBasis: `${width}rem` }}
+        className="-mx-2 flex min-w-0 max-w-[calc(100%+1rem)] grow flex-wrap items-start gap-y-1 sm:gap-x-2 @3xl:flex-nowrap"
+      >
+        <div className="contents min-w-0 grow flex-wrap gap-x-2 gap-y-1 @3xl:flex">
+          <FilterMenus
+            query={props.query}
+            chips={chips}
+            onChange={setQuery}
+            countMatches={props.countMatches}
+          />
+        </div>
+        <div className="ml-auto shrink-0">{props.sort}</div>
       </div>
     </div>
   );
@@ -1374,7 +1424,7 @@ export function ListPage() {
   const { manifest } = useCatalog();
   const { entityPath, setKey } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { index: read, error } = useCatalogIndex(setKey);
+  const { index, error } = useCatalogIndex(setKey);
   const [loadAll, setLoadAll] = React.useState(false);
   // "Load all" adds rows a chunk per frame, so thousands of rows never block one task.
   const [rendered, setRendered] = React.useState(LIST_INITIAL_LIMIT);
@@ -1384,22 +1434,23 @@ export function ListPage() {
   const sortOrder = getSortOrder(searchParams.get("sort"));
   const listType = isEntityPath(entityPath) ? entityPathToType[entityPath] : undefined;
   const { environments } = manifest.projectConfig;
-  const pending = manifest.dev?.pending || [];
-  // Asked for by what is still being read, a list would only seem to be the answer
-  const unanswered =
-    (sortOrder !== "name" && sortOrder !== "-name" && pending.includes("history")) ||
-    (/\btargets?\b/i.test(query) && pending.includes("targets"));
-  const index = unanswered ? null : read;
+  // The column keeps its heading while history is read, as its dates are on their way
+  const isReadingHistory = Boolean(manifest.dev?.pending?.includes("history"));
+  const isReadingTargets = Boolean(manifest.dev?.pending?.includes("targets"));
+  const isByDate = sortOrder === "created" || sortOrder === "modified";
+  // Asked for by what is still being read, rows would only seem to be the answer
+  const isWaiting =
+    (isByDate && isReadingHistory) || (isReadingTargets && asksForTargets(listQuery));
   const filtered = React.useMemo(
     () =>
-      index && listType
+      index && listType && !isWaiting
         ? getListEntities(index.entities[listType] || [], listQuery, sortOrder, {
             index,
             type: listType,
             environments,
           })
         : [],
-    [index, listType, listQuery, sortOrder, environments],
+    [index, listType, listQuery, sortOrder, environments, isWaiting],
   );
   const filterChips = React.useMemo(
     () =>
@@ -1414,16 +1465,19 @@ export function ListPage() {
   useRowKeys(rowsRef);
   const countMatches = React.useCallback(
     (countQuery: string) =>
-      index && listType
+      index && listType && !(isReadingTargets && asksForTargets(countQuery))
         ? (index.entities[listType] || []).filter(
             createQueryMatcher(countQuery, { index, type: listType, environments }),
           ).length
-        : 0,
-    [index, listType, environments],
+        : undefined,
+    [index, listType, environments, isReadingTargets],
   );
   const elsewhere = React.useMemo(
-    () => (index && listType ? getMatchesElsewhere(index, listType, listQuery, environments) : []),
-    [index, listType, listQuery, environments],
+    () =>
+      index && listType && !isWaiting
+        ? getMatchesElsewhere(index, listType, listQuery, environments)
+        : [],
+    [index, listType, listQuery, environments, isWaiting],
   );
   const unknownQualifiers = React.useMemo(() => getUnknownQualifiers(listQuery), [listQuery]);
   const location = useLocation();
@@ -1470,9 +1524,6 @@ export function ListPage() {
   const visible = filtered.slice(0, loadAll ? rendered : LIST_INITIAL_LIMIT);
   const hasHiddenEntities = filtered.length > LIST_INITIAL_LIMIT && !loadAll;
   const rowDate = getRowDate(sortOrder);
-  const isByDate = sortOrder === "created" || sortOrder === "modified";
-  // The column keeps its heading while history is read, as its dates are on their way
-  const isReadingHistory = pending.includes("history");
   const hasCommits = !isReadingHistory && index.entities[type].some((entity) => entity[rowDate]);
 
   const total = index.entities[type].length;
@@ -1494,7 +1545,7 @@ export function ListPage() {
         count={
           total === 0 ? undefined : (
             <>
-              {filtered.length === total ? total : `${filtered.length} of ${total}`}
+              {isWaiting || filtered.length === total ? total : `${filtered.length} of ${total}`}
               {elsewhere.length > 0 && (
                 <span className="text-ui">
                   {elsewhere.map((other, position) => (
@@ -1585,7 +1636,9 @@ export function ListPage() {
           </div>
         )}
 
-        {filtered.length === 0 && (
+        {isWaiting && <RowsSkeleton label={`Loading ${plural}`} />}
+
+        {!isWaiting && filtered.length === 0 && (
           <div className="page-x">
             {total === 0 ? (
               <EmptyState

@@ -221,8 +221,13 @@ describe("Catalog index views", () => {
     // Its column keeps its place for the dates on their way
     expect(list("", early)).toContain("Changed");
     expect(list("", [])).not.toContain("Changed");
-    for (const query of ["?sort=-modified", "?q=target:web", "?q=in:targets"]) {
+    for (const query of ["?sort=-modified", "?q=target:web", "?q=without:targets"]) {
       expect(list(query, early)).toContain("Loading features");
+      // Only the rows wait: what is typed and the menu pressed are still there
+      expect(list(query, early)).toContain("Features1");
+      expect(render(`/features${query}`, { editors: [], pending: early })).toContain(
+        'placeholder="Search features…"',
+      );
       expect(list(query, ["datafiles"])).not.toContain("Loading features");
     }
     expect(list("?sort=-name", early)).toContain("checkout");
@@ -259,6 +264,77 @@ describe("Catalog index views", () => {
     expect(getFilterChips(mockIndex as CatalogIndex, "segments").map((chip) => chip.token)).toEqual(
       ["with:usage", "without:usage"],
     );
+  });
+
+  it("filters every kind of definition by the Targets it is in", () => {
+    const targets = [{ key: "web" }, { key: "web-admin" }, { key: "Kiosk" }];
+    const lists: Array<[EntityPath, string]> = [
+      ["features", "feature"],
+      ["variables", "variable"],
+      ["segments", "segment"],
+      ["attributes", "attribute"],
+      ["schemas", "schema"],
+    ];
+    for (const [entityPath, type] of lists) {
+      const entities = [
+        { key: "a", targets: ["web", "web-admin"] },
+        { key: "b", targets: ["web-admin"] },
+        { key: "c", targets: [] },
+        { key: "d", archived: true },
+      ] as EntitySummary[];
+      withIndex({ [type]: entities, target: targets });
+      const chips = () =>
+        getFilterChips(mockIndex as CatalogIndex, entityPath)
+          .filter((chip) => chip.group === "Targets")
+          .map((chip) => [chip.label, chip.token]);
+      // One that delivers none of these is named too, as that is an answer
+      expect(chips()).toEqual([
+        ["Kiosk", "target:Kiosk"],
+        ["web", "target:web"],
+        ["web-admin", "target:web-admin"],
+        ["None", "without:targets"],
+      ]);
+      const keys = (query: string) => getListEntities(entities, query, "name").map((e) => e.key);
+      expect(keys("target:web")).toEqual(["a"]);
+      expect(keys("target:WEB-admin")).toEqual(["a", "b"]);
+      expect(keys("target:web target:web-admin")).toEqual(["a"]);
+      expect(keys("target:Kiosk")).toEqual([]);
+      expect(keys("without:targets")).toEqual(["c", "d"]);
+      expect(keys("with:targets")).toEqual(["a", "b"]);
+      expect(render(`/${entityPath}?q=target:web`)).toMatch(/>Targets<\/span>.*>web<\/span>/);
+      expect(render(`/${entityPath}?q=target:web`)).not.toContain("is not a filter");
+      // An archived definition is in none by itself, which is no reason to ask for those in none
+      withIndex({ [type]: [entities[0], entities[3]], target: targets });
+      expect(chips()).toHaveLength(3);
+      withIndex({ [type]: entities });
+      expect(chips()).toEqual([]);
+    }
+    withIndex({ test: [{ key: "a.spec", testKind: "feature" }], target: targets });
+    expect(filterMenus(render("/tests"))).toEqual(["Kind"]);
+    expect(filterMenus(render("/targets"))).toEqual([]);
+  });
+
+  it("keeps the count beside a Target short, as its own page lists what it delivers", () => {
+    withIndex({
+      feature: [{ key: "checkout", targets: ["web"] }, { key: "search" }],
+      variable: [{ key: "limit", targets: ["web"] }],
+      target: [{ key: "ios" }, { key: "web" }],
+    });
+    const text = textContent(render("/features?q=target:web"));
+    expect(text).toContain("Features1 of 2");
+    expect(text).not.toContain("also");
+  });
+
+  it("goes below the search field by how many menus there are, not by what they say", () => {
+    withIndex({
+      feature: [{ key: "checkout", environments: ["production"], tags: ["web"], targets: ["web"] }],
+      target: [{ key: "web" }],
+    });
+    const widths = ["", "?q=target:web+tag:web+in:production"].map(
+      (query) => render(`/features${query}`).match(/flex-basis:([^"]+)/)?.[1],
+    );
+    expect(widths[0]).toMatch(/rem$/);
+    expect(widths[1]).toBe(widths[0]);
   });
 
   it("names what each menu has on, and offers Reset", () => {

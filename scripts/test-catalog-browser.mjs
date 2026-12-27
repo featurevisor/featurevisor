@@ -1789,6 +1789,14 @@ async function runStart() {
 
     releases.definitions();
     await waitFor(has("As first written") + " && " + footer("Reading Git history…"));
+    // What Targets deliver is not known yet, which only the rows wait for, not what is typed
+    await evaluate("document.querySelector('main input').focus()");
+    await cdp.send("Input.insertText", { text: "without:targets" });
+    await waitFor(
+      "document.querySelector('main [role=status]')?.textContent === 'Loading features'",
+      "The rows wait for the Targets",
+    );
+    assert.equal(await evaluate("document.activeElement.value"), "without:targets");
     await clickText("aside a", "History");
     await waitFor(
       "document.querySelector('main [role=status]')?.textContent === 'Loading history'",
@@ -1807,7 +1815,7 @@ async function runStart() {
     await waitFor(has("Catalog change 0") + " && " + footer("Refreshed"));
 
     await clickText("aside a", "Features");
-    await waitFor(has("As first written"));
+    await waitFor("location.search.includes('targets') && " + has("As first written"));
     edit("As changed since");
     await waitFor(has("As changed since"), "An edit shows in place");
     edit("");
@@ -2890,6 +2898,20 @@ async function runEditorial() {
     await waitFor(has("Segment hobbits does not exist"), "Without a change it is only gone");
     rmSync(file("segments"), { recursive: true });
     rmSync(file("attributes", "member.yml"));
+
+    // A list by what a Target delivers, whose menu stays where it is once one is on
+    await cdp.send("Page.navigate", { url: origin + "/features" });
+    await clickText("button", "Targets");
+    const menu = "document.querySelector('[role=dialog][aria-label=\"Targets filters\"]')";
+    await waitFor("Boolean(" + menu + ")");
+    const place = "JSON.stringify(" + menu + ".getBoundingClientRect().toJSON(), ['x', 'y'])";
+    const before = await evaluate(place);
+    await click('[data-option="target:web"]');
+    await waitFor("location.search === '?q=target%3Aweb' && " + has("Reset"));
+    await waitFor("Boolean(document.querySelector('main a[href=\"/features/checkout\"]'))");
+    assert.equal(await evaluate(place), before);
+    await input("main input", "without:targets");
+    await waitFor(has("No features match"));
 
     // A definition of its own, from nothing to gone
     await cdp.send("Page.navigate", { url: origin + "/features" });
