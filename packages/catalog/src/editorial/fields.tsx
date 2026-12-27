@@ -25,8 +25,8 @@ import { nullableOf, variantsOf } from "../components/schemaRules";
 import { ChoicesInput } from "./choices";
 import { listChoices } from "./choiceModel";
 import {
-  type Action,
   ActionMenu,
+  ADD_CLASS,
   AddButton,
   focusFirst,
   ICON_BUTTON_CLASS,
@@ -35,6 +35,7 @@ import {
   Picker,
   REMOVE_KEYS,
   TypedText,
+  type Action,
 } from "./parts";
 import { getReadActions } from "./reads";
 import { getRuleSchema, listRules, MESSAGES, VOCABULARIES } from "./rules";
@@ -71,7 +72,7 @@ import {
 import { NameInput } from "./texts";
 import { ValueInput } from "./valueEditor";
 import { RemoveButton } from "./valueInputs";
-import { changeAt, equal, getAt, isObject, omit, type Path, type Value } from "./values";
+import { changeAt, equal, getAt, has, isObject, omit, type Path, type Value } from "./values";
 import { getItems } from "./variables";
 
 /**
@@ -378,10 +379,10 @@ function Annotations(props: { own: PartProps; inner?: PartProps }) {
   const isNaming = next === idOf(at, "annotation");
   if (Object.keys(rest).length === 0 && !isNaming) return null;
   const schemas = getRuleSchema("annotations", schema, root, read)?.properties as Value;
-  const known = Object.keys(rest).filter((name) => name in schemas);
+  const known = Object.keys(rest).filter((name) => has(schemas, name));
   const change = (next: Value) => {
     const changed = withoutEmpty(next, added);
-    const isOfItems = (name: string) => name in ofItems;
+    const isOfItems = (name: string) => has(ofItems, name);
     const names = Object.keys(changed);
     const pick = (keep: (name: string) => boolean) =>
       Object.fromEntries(names.filter(keep).map((name) => [name, changed[name]]));
@@ -569,7 +570,7 @@ function SayMenu(
   ];
   if (actions.filter(Boolean).length === 0) return null;
   return props.hasWords ? (
-    <ActionMenu label={props.label} className={SAY_CLASS} actions={actions}>
+    <ActionMenu label={props.label} className={ADD_CLASS} actions={actions}>
       <Icon name="plus" className="h-3.5 w-3.5" />
       Add a rule or a text
     </ActionMenu>
@@ -584,9 +585,6 @@ function SayMenu(
     </ActionMenu>
   );
 }
-
-const SAY_CLASS =
-  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-faint outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent aria-expanded:bg-raised aria-expanded:text-text pointer-coarse:h-10";
 
 /** The fields of an object, and those that each of its forms has besides */
 function Fields(props: Scoped & { isNested?: boolean }) {

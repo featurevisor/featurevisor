@@ -19,7 +19,7 @@ import {
   withSettings,
   writePiece,
 } from "./pieces";
-import { getValueKind, resolveSchema, type Read, type Schema } from "./schemas";
+import { getProperties, getValueKind, resolveSchema, type Read, type Schema } from "./schemas";
 import { drafts, useChange, useFormat, useRead } from "./state";
 import { isObject, type Value } from "./values";
 
@@ -425,7 +425,7 @@ export function useTakeSettings(at: Path) {
 export function isValueOf(schema: Schema | undefined, piece: unknown, read: Read) {
   const resolved = resolveSchema(schema, read);
   const kind = getValueKind(resolved);
-  const properties = isObject(resolved?.properties) ? Object.keys(resolved.properties) : [];
+  const properties = Object.keys(getProperties(resolved));
   if (kind === "object" && isObject(piece) && properties.length > 0) {
     return Object.keys(piece).every((name) => properties.includes(name));
   }

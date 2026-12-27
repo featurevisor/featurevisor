@@ -19,6 +19,8 @@ import { readRemote } from "./remote";
 /** What the repository has, along with what it takes to commit it */
 export interface Repository {
   state: RepositoryState;
+  /** Where Git keeps what it knows of it */
+  gitDirectory: string;
   /** By file of the state, all the paths that a commit of it is about, as Git is given them */
   paths: Map<string, string[]>;
   /** Those of these paths that Git does not know of yet */
@@ -148,6 +150,10 @@ const UNDERWAY: Array<[string, string]> = [
   ["CHERRY_PICK_HEAD", "A cherry-pick is not finished yet. Continue or abort it with Git first."],
   ["REVERT_HEAD", "A revert is not finished yet. Continue or abort it with Git first."],
 ];
+
+/** Why nothing else can be done until something is over that Git is in the middle of */
+export const findUnderway = (gitDirectory: string) =>
+  UNDERWAY.find(([name]) => fs.existsSync(path.join(gitDirectory, name)))?.[1];
 
 /** Windows line endings are how a file is checked out, and no change of it */
 const unixLines = (text: string) => text.replace(/\r\n/g, "\n");
@@ -368,12 +374,11 @@ export async function readRepository(
     });
   }
 
-  const underway = UNDERWAY.find(([name]) => fs.existsSync(path.join(gitDirectory, name)));
   const conflicted = found.filter(({ isConflicted }) => isConflicted);
   const blocked =
     conflicted.length > 0
       ? `Git has conflicts in ${conflicted.map(({ file }) => toProject(file)).join(" and ")}. Settle them first.`
-      : underway?.[1];
+      : findUnderway(gitDirectory);
   return {
     state: {
       ...(branch !== undefined && { branch }),
@@ -382,6 +387,7 @@ export async function readRepository(
       files,
       others,
     },
+    gitDirectory,
     paths,
     untracked: new Set(
       [...changed.values()].filter(({ isUntracked }) => isUntracked).map(({ file }) => file),

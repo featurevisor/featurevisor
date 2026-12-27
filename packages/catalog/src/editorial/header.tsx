@@ -55,6 +55,7 @@ export function KeyControl(props: { children?: React.ReactNode }) {
   const navigate = useNavigate();
   const [typed, setTyped] = React.useState<string>();
   const [check, setCheck] = React.useState<{ problem?: string; files?: number }>();
+  const isRenaming = React.useRef(false);
   useOpened(TITLE, () => setTyped(detail.key));
 
   React.useEffect(() => {
@@ -74,8 +75,11 @@ export function KeyControl(props: { children?: React.ReactNode }) {
   if (typed === undefined) return props.children;
 
   async function finish(kept: boolean) {
+    if (isRenaming.current) return;
     if (!kept || !typed || typed === detail.key) return setTyped(undefined);
+    isRenaming.current = true;
     const { ok, errors, files: count, undo } = await rename(files, typed);
+    isRenaming.current = false;
     if (!ok) return setCheck({ problem: errors[0]?.message });
     const renamed = files.map((file) => ({ ...file, key: typed }));
     // What is unsaved stays so, by the new name

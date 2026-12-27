@@ -5,6 +5,7 @@ import { usePresence } from "../components/presence";
 import { isMac } from "../platform";
 import { BranchPicker, NextStep, StopButton } from "./branch";
 import { PRIMARY_CLASS } from "./create";
+import { keepSelected } from "./parts";
 import { committing, useCommitting } from "./repository";
 import { Aloud, LEAVE, Said, tellNotice, useIsSlow, useNoticeTime } from "./SaveBar";
 import { drafts, useNotice } from "./state";
@@ -133,6 +134,7 @@ export function CommitBar() {
                       onChange={({ target }) =>
                         committing.type({ subject: target.value.replace(/\s*\n\s*/g, " ") })
                       }
+                      onPointerDown={keepSelected}
                       // What is suggested is typed over, and what somebody wrote is gone on with
                       onFocus={({ target }) => typed === undefined && target.select()}
                       onBlur={() => !subject.trim() && committing.type({ subject: undefined })}

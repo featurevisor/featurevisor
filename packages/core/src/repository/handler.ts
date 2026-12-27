@@ -61,7 +61,7 @@ export function createRepositoryHandler(options: {
   const { git, stop } = createGit(rootDirectoryPath, onWorking);
   // The configuration is as whoever serves instructions beside this loaded it last
   const readConfig = () => getProjectConfig(rootDirectoryPath);
-  const read = () => readRepository(git, rootDirectoryPath, readConfig());
+  const read = async () => readRepository(git, rootDirectoryPath, readConfig());
   /** What takes back what was done here, and only that is ever taken back */
   const done = new Map<string, (before: Repository) => Promise<Outcome>>();
   const madeBranches = new Set<string>();
@@ -112,7 +112,9 @@ export function createRepositoryHandler(options: {
     const before = await read();
     if (!before) return refuse("The project is not in a Git repository.");
     const outcome = await act(before, request);
-    return { ...outcome, repository: (await read())?.state };
+    // What was done is done, also where the project cannot be read any more after it
+    const after = await read().catch(() => undefined);
+    return { ...outcome, repository: after?.state };
   }
 
   async function handler(request: IncomingMessage, response: ServerResponse) {

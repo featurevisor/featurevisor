@@ -160,8 +160,8 @@ export function pairItems(
 ): Array<number | undefined> {
   const pairs: Array<number | undefined> = from.map(() => undefined);
   const isFree = (position: number) => !pairs.includes(position);
-  const names = getNames(from, list);
-  const others = getNames(to, list);
+  const names = namesOf(from, list);
+  const others = namesOf(to, list);
   if (names && others) {
     names.forEach((name, index) => {
       const position = others.indexOf(name);
@@ -275,7 +275,7 @@ export function pairSame(from: unknown[], to: unknown[]) {
 }
 
 /** The name of each item, when every one has a name of its own */
-function getNames(items: unknown[], list?: string) {
+function namesOf(items: unknown[], list?: string) {
   const names = items.map((item) => identityOf(item, list));
   return names.every((name) => name !== undefined) && new Set(names).size === names.length
     ? names

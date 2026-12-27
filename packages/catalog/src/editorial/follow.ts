@@ -1,7 +1,7 @@
 import { findItem, readSelector } from "../components/mutationPath";
 import { isPlain } from "../components/valueShape";
 import { reshapeSet } from "./reshape";
-import { equal, getAt, isObject, type Path, type Value } from "./values";
+import { equal, getAt, has, isObject, type Path, type Value } from "./values";
 
 /**
  * Overrides find a part of a value by its name, such as `nl.price`, or by what an item says of
@@ -53,8 +53,8 @@ function getFollow(before: unknown, after: unknown): Follow | undefined {
 }
 
 function followProperty(before: Value, after: Value): Follow | undefined {
-  const gone = Object.keys(before).filter((key) => !(key in after));
-  const added = Object.keys(after).filter((key) => !(key in before));
+  const gone = Object.keys(before).filter((key) => !has(after, key));
+  const added = Object.keys(after).filter((key) => !has(before, key));
   if (gone.length === 1 && added.length === 1 && equal(before[gone[0]], after[added[0]])) {
     return ([first, ...rest]) => [first === gone[0] ? added[0] : first, ...rest];
   }

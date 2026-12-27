@@ -9,7 +9,7 @@ import {
   type Read,
   type Schema,
 } from "./schemas";
-import { changeAt, equal, getAt, isObject, omit, type Path, type Value } from "./values";
+import { changeAt, equal, getAt, has, isObject, omit, type Path, type Value } from "./values";
 
 /** A value, or what a mutation puts somewhere in one */
 interface Part {
@@ -156,7 +156,7 @@ function describeValues(values: unknown[]): Schema {
     const names = [...new Set(objects.flatMap(Object.keys))];
     const properties = names.map((name) => [
       name,
-      describeValues(objects.filter((each) => name in each).map((each) => each[name])),
+      describeValues(objects.filter((each) => has(each, name)).map((each) => each[name])),
     ]);
     return { type: "object", properties: Object.fromEntries(properties) };
   }

@@ -27,7 +27,7 @@ import {
 import { MissingInput, ReadInput, useNamed } from "./readInput";
 import { isRead } from "./reads";
 import { getRuleSchema, getWords, listRules, VOCABULARIES, type Rule } from "./rules";
-import { getChoices, getValueKind, type Read, type Schema } from "./schemas";
+import { getChoices, getProperties, getValueKind, type Read, type Schema } from "./schemas";
 import { openAt } from "./state";
 import { ValueInput } from "./valueEditor";
 import { changeAt, getAt, isObject, omit, type Path } from "./values";
@@ -95,7 +95,7 @@ export const getForms = (schema: Schema) =>
 
 /** Every schema there is within one */
 export function listParts(schema: Schema): Schema[] {
-  const properties = isObject(schema.properties) ? Object.values(schema.properties) : [];
+  const properties = Object.values(getProperties(schema));
   return [schema.items, schema.additionalProperties, ...properties, ...(getForms(schema) || [])]
     .filter((part) => isObject(part) || part === true)
     .flatMap((part) =>
@@ -133,12 +133,9 @@ const getOrder = (schema: Schema): string[] | undefined => {
   return Array.isArray(order) ? order.map(String) : undefined;
 };
 
-const getOwn = (schema: Schema) =>
-  (isObject(schema.properties) ? schema.properties : {}) as Record<string, Schema>;
-
 /** The names of its properties as forms have them: in the order it asks for, then as written */
 function listNames(schema: Schema): string[] {
-  const names = Object.keys(getOwn(schema));
+  const names = Object.keys(getProperties(schema));
   const order = (getOrder(schema) ?? []).filter((name) => names.includes(name));
   return [...new Set([...order, ...names])];
 }
@@ -172,7 +169,7 @@ function insertAfter(all: string[], after: string | undefined, name: string) {
 
 /** What is inside a value: its properties, any others it takes, and its forms */
 export function getInside({ at, schema, onChange }: PartProps) {
-  const properties = getOwn(schema);
+  const properties = getProperties(schema);
   const names = listNames(schema);
   const required = Array.isArray(schema.required) ? schema.required.map(String) : [];
   const forms = getForms(schema);
@@ -581,7 +578,7 @@ export function Rules(props: PartProps & { isAlone?: boolean; without?: string }
   );
 }
 
-/** A limit that is about to be read from elsewhere, for `next` */
+/** A description that is about to be written, for `next` */
 const describing = (at: Path) => idOf(at, "description");
 /** Whether something is being said of any of them, which takes the column for it */
 export const isDescribing = (next: string | undefined) => Boolean(next?.endsWith(":description"));

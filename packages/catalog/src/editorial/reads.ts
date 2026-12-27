@@ -2,6 +2,7 @@ import { READ_KEYWORDS } from "../components/schemaNodes";
 import type { CatalogIndex } from "../types";
 import type { Action, Option } from "./parts";
 import {
+  getProperties,
   getPropertySchema,
   getValueKind,
   listProperties,
@@ -138,7 +139,7 @@ export function listPartsOf(
   const paths = listProperties(source, read).filter((path) =>
     fits(key, getPropertySchema(source, path.split("."), read)?.type),
   );
-  const own = Object.values(isObject(source?.properties) ? source.properties : {}) as Schema[];
+  const own = Object.values(getProperties(source));
   const others = isObject(source?.additionalProperties) ? [source.additionalProperties] : [];
   const isMap = [...own, ...others].some((each) => fits(key, resolveSchema(each, read)?.type));
   const by = (kind: string, value: Value, detail?: string): Option => ({

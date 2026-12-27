@@ -5,7 +5,7 @@ import { readKey } from "../components/mutationPath";
 import type { Listed } from "../editable";
 import { getSetting, withSetting } from "./ownSettings";
 import { getFreeName, getNames, NAMED_BY } from "./names";
-import { isObject, omit, type Value } from "./values";
+import { has, isObject, omit, type Value } from "./values";
 
 /*
  * What is copied and pasted: a piece of a file, as text in the file's own format. So whatever is
@@ -44,37 +44,37 @@ export function readPiece(text: string): unknown {
 }
 
 /** With anything at all, under any name that says what it is */
-const has = (item: Value, ...names: string[]) => names.some((name) => item[name] !== undefined);
-const isForSome = (item: Value) => has(item, "conditions", "segments");
+const says = (item: Value, ...names: string[]) => names.some((name) => item[name] !== undefined);
+const isForSome = (item: Value) => says(item, "conditions", "segments");
 const isOverride = (item: Value) =>
-  isForSome(item) && has(item, "value", "mutate", "overrides") && !has(item, "percentage");
+  isForSome(item) && says(item, "value", "mutate", "overrides") && !says(item, "percentage");
 
 const isSituation = (item: Value) =>
   !isForSome(item) && Object.keys(item).some((name) => /^(context$|expected)/.test(name));
 
 /** What each of a list is told from the others by */
 const FITS: Record<Exclude<Listed, "variable">, (item: Value) => boolean> = {
-  rule: (item) => isForSome(item) && has(item, "percentage"),
+  rule: (item) => isForSome(item) && says(item, "percentage"),
   force: (item) =>
-    isForSome(item) && has(item, "enabled", "variation", "variables") && !has(item, "percentage"),
+    isForSome(item) && says(item, "enabled", "variation", "variables") && !says(item, "percentage"),
   override: isOverride,
   variableOverride: isOverride,
-  mutation: (item) => has(item, "conditions") && has(item, "mutate"),
-  issue: (item) => has(item, "conditions") && has(item, "message"),
-  variation: (item) => has(item, "value") && has(item, "weight"),
+  mutation: (item) => says(item, "conditions") && says(item, "mutate"),
+  issue: (item) => says(item, "conditions") && says(item, "message"),
+  variation: (item) => says(item, "value") && says(item, "weight"),
   assertion: isSituation,
   child: isSituation,
   check: (item) =>
     !isForSome(item) &&
     (Object.keys(item).some((name) => ["and", "or", "not"].includes(name)) ||
-      (has(item, "segment") && has(item, "matches")) ||
-      (has(item, "variable", "path") && has(item, "operator")) ||
-      (has(item, "feature") &&
+      (says(item, "segment") && says(item, "matches")) ||
+      (says(item, "variable", "path") && says(item, "operator")) ||
+      (says(item, "feature") &&
         Object.keys(item).some((name) => /^(enabled|variation)$/.test(name)))),
 };
 
 const isDefinition = (value: unknown): value is Value =>
-  isObject(value) && has(value, "type", "schema", "oneOf");
+  isObject(value) && says(value, "type", "schema", "oneOf");
 
 /** Whatever is wanted, there or under headings that have nothing else, as it was in its file */
 function findUnder<Found>(value: unknown, find: (value: unknown) => Found | undefined) {
@@ -114,7 +114,7 @@ export const findSettings = (feature: unknown, value: unknown): Value | undefine
   if (names.length === 0) return undefined;
   if (names.every((name) => SETTINGS.includes(name) && isObject(value[name]))) return value;
   // A variable that was copied from where it is defined says what it is, not what it gets here
-  if (Object.values(value).every((each) => isDefinition(each) && has(each, "defaultValue"))) {
+  if (Object.values(value).every((each) => isDefinition(each) && says(each, "defaultValue"))) {
     return undefined;
   }
   return names.every((name) => readKey(feature, name)) ? { variables: value } : undefined;
@@ -125,7 +125,7 @@ function leaveUnknown(feature: Value, row: Value): { row: Value; missing: string
   const schemas = isObject(feature.variablesSchema) ? feature.variablesSchema : {};
   const missing = getSettings(feature, row)
     .map(({ name }) => name)
-    .filter((name) => !(name in schemas));
+    .filter((name) => !has(schemas, name));
   let kept = missing.reduce((rest, name) => withSetting(feature, rest, name), row);
 
   const variations = getNames(feature.variations, "value");

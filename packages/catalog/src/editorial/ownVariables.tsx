@@ -36,7 +36,7 @@ import { getSettingPiece } from "./pieces";
 import { getFirstValue, type Schema } from "./schemas";
 import { openAt, useField, usePutBack, useRead, useReader } from "./state";
 import { getNames } from "./names";
-import { changeAt, getAt, isObject, omit, type Value } from "./values";
+import { changeAt, getAt, has, isObject, omit, type Value } from "./values";
 
 /*
  * The variables of a variation, a rule or a force entry: what sets one more, and what is to be
@@ -293,7 +293,7 @@ function SetterList(props: React.ComponentProps<typeof Setter> & { onDone: () =>
     isForSome
       ? []
       : names
-          .filter((name) => !(name in set))
+          .filter((name) => !has(set, name))
           .flatMap((name) =>
             offerPlaces(schemas[name], read, name)
               .map((place) => ({ ...place, value: toKey(name, place.value) }))

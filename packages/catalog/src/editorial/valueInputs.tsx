@@ -29,7 +29,7 @@ import {
   type Schema,
 } from "./schemas";
 import { SortableWord } from "./sortable";
-import { changeAt, equal, readLoose, writeLoose } from "./values";
+import { changeAt, equal, getOwn, readLoose, writeLoose } from "./values";
 
 type Focus = boolean | number | "all";
 
@@ -58,20 +58,23 @@ export function LooseInput(props: {
   autoFocus?: Focus;
 }) {
   const { value, onChange } = props;
-  const [typed, setTyped] = React.useState<string>();
+  // How it is written, for as long as the value is what that says
+  const [written, setWritten] = React.useState<{ text: string; says: unknown }>();
+  const typed = written && equal(written.says, value) ? written.text : undefined;
   return (
     <span className={INLINE_FIELD_CLASS}>
       <TypedText
         label={props.label}
         value={typed ?? writeLoose(value)}
         onChange={(text) => {
-          setTyped(text);
           const read = readLoose(text);
           // What has parts takes the place of this field, so only once it is all there
-          onChange(isPlain(read) ? read : text);
+          const says = isPlain(read) ? read : text;
+          setWritten({ text, says });
+          onChange(says);
         }}
         onBlur={() => {
-          setTyped(undefined);
+          setWritten(undefined);
           if (typed !== undefined) onChange(readLoose(typed));
         }}
         placeholder="empty"
@@ -478,7 +481,7 @@ export function PlainList(props: {
   /** What was typed, as the list has its values */
   const parse = (text: string): unknown => {
     if (kind === "number") return parseNumber(text, schema?.type === "integer");
-    if (kind === "boolean") return { true: true, false: false }[text.toLowerCase()];
+    if (kind === "boolean") return getOwn({ true: true, false: false }, text.toLowerCase());
     if (kind === "any") return readLoose(text);
     // A place in a list among names
     if (Array.isArray(schema?.type) && /^\d+$/.test(text)) return Number(text);
@@ -489,7 +492,10 @@ export function PlainList(props: {
       .split(separator)
       .map((part) => part.trim())
       .filter(Boolean);
-    const next = parts.map(parse).filter((value) => value !== undefined && !isChoice(items, value));
+    const next = parts
+      .map(parse)
+      .filter((value) => value !== undefined && !isChoice(items, value))
+      .filter((value, index, all) => all.findIndex((each) => equal(each, value)) === index);
     if (next.length > 0) onChange([...items, ...next]);
     // What is none of its kind stays, to be typed over
     setDraft(parts.filter((part) => parse(part) === undefined).join(" "));

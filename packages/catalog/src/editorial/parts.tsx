@@ -11,6 +11,7 @@ import { keepInPlace } from "../viewChoice";
 import { isWalkedTo } from "./arrows";
 import { EditIcon, type EditIconName } from "./icons";
 import { ChangeMark, type Marked } from "./marks";
+import { getPressed } from "./pressed";
 import type { Field } from "./state";
 
 const GAP = 6;
@@ -730,6 +731,19 @@ const isTypedOver = (field: HTMLElement) =>
   field.inputMode === "decimal" || field.closest("[data-same]") !== null;
 
 /**
+ * For a field that has all of it selected as it is entered. Once the press that entered it is over
+ * Safari puts the caret where that was instead.
+ */
+export function keepSelected({ currentTarget: field }: React.PointerEvent<HTMLTextAreaElement>) {
+  if (document.activeElement === field) return;
+  const keep = (event: MouseEvent) => {
+    const isAll = field.selectionStart === 0 && field.selectionEnd === field.value.length;
+    if (isAll) event.preventDefault();
+  };
+  field.addEventListener("mouseup", keep, { once: true });
+}
+
+/**
  * What reads as text on the page and takes typing, as wide or as tall as what is in it. Where Enter
  * leads nowhere else the field stays the one in use, with all of it to type over, so that whoever
  * goes on from the keyboard does so from there.
@@ -782,21 +796,21 @@ export function TypedText(props: {
     });
   }
 
+  const said = value || props.placeholder || "";
   return (
     <span
       className={`inline-grid min-w-0 max-w-full [&>*]:[grid-area:1/1] ${props.className || ""}`}
     >
-      {/* Takes the room the text needs, which a field by itself does not */}
+      {/* Takes the room the text needs, which a field by itself does not. A last line has it too. */}
       <span
         aria-hidden="true"
         className="invisible min-w-[1ch] whitespace-pre-wrap [overflow-wrap:anywhere]"
       >
-        {(value || props.placeholder || "") + "\u200b"}
+        {said + (/\n$|^$/.test(said) ? "\u200b" : "")}
       </span>
       <textarea
         ref={ref}
         rows={1}
-        // As narrow as a field can be, since what is above gives it its width
         cols={1}
         value={value}
         aria-label={props.label}
@@ -813,8 +827,9 @@ export function TypedText(props: {
           // Whoever goes from one to the next types over it, as in any field of one line
           if (getLastKey() === "Tab") event.currentTarget.select();
         }}
-        onPointerDown={({ currentTarget }) => {
-          isEntering.current = document.activeElement !== currentTarget;
+        onPointerDown={(event) => {
+          isEntering.current = document.activeElement !== event.currentTarget;
+          keepSelected(event);
         }}
         // Once the press is over, as it is what puts the caret somewhere. The next one does so.
         onClick={({ currentTarget: field }) => {
@@ -848,7 +863,8 @@ export function TypedText(props: {
           }
         }}
         {...(multiline ? { "data-1p-ignore": "" } : SEARCH_INPUT)}
-        className="block h-full w-full resize-none overflow-hidden whitespace-pre-wrap bg-transparent text-inherit outline-none [font:inherit] [letter-spacing:inherit] placeholder:text-faint [overflow-wrap:anywhere]"
+        // What is above gives it its width, as a field by itself is never as narrow as a letter
+        className="block h-full w-0 min-w-full resize-none overflow-hidden whitespace-pre-wrap bg-transparent text-inherit outline-none [font:inherit] [letter-spacing:inherit] placeholder:text-faint [overflow-wrap:anywhere]"
       />
     </span>
   );
@@ -994,15 +1010,6 @@ const findFirst = (element: Element) =>
     "button:not([data-put-back]):not([data-grip]), input, textarea, [tabindex='0']",
   );
 
-/** The text that was pressed, and how far into it */
-function getPressed(x: number, y: number) {
-  const caret = document.caretPositionFromPoint?.(x, y);
-  const range = caret ? undefined : document.caretRangeFromPoint?.(x, y);
-  const node = caret?.offsetNode ?? range?.startContainer;
-  if (node?.nodeType !== Node.TEXT_NODE) return undefined;
-  return { node, text: node.textContent ?? "", offset: caret?.offset ?? range?.startOffset ?? 0 };
-}
-
 /** Whatever says the same in an element, be it to read or to type in, which has no quotes */
 function listSaying(text: string, within: Element) {
   const unquote = (each: string) => each.replace(/^"(.*)"$/s, "$1").trim();
@@ -1034,7 +1041,7 @@ function getMiddle(node: Node) {
  */
 export function openInPlace(event: React.MouseEvent, open: () => void) {
   const { clientX: x, clientY: y, currentTarget } = event;
-  const pressed = getPressed(x, y);
+  const pressed = getPressed(event);
   const { parentElement } = currentTarget;
   const alike = pressed && parentElement ? listSaying(pressed.text, parentElement) : [];
   const index = pressed ? alike.indexOf(pressed.node) : -1;

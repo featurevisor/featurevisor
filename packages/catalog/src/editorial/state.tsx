@@ -262,7 +262,7 @@ function getKind(type: CatalogEntityType, entity?: Value): Definition["kind"] {
  * The files a page is made of. It is one, except where each environment has a set of its own: the
  * rules of an environment are then in its set, and the rest is as the environment shown has it.
  */
-export function getFiles(shown: Shown, manifest: CatalogManifest | undefined): Definition[] {
+function getFiles(shown: Shown, manifest: CatalogManifest | undefined): Definition[] {
   const { detail, setKey } = shown;
   const kind = getKind(detail.type, detail.entity);
   const lanes = getLanes(manifest);
@@ -407,7 +407,7 @@ export function useFiles(): Definition[] {
 }
 
 /** Changes whatever is at a place of the definition a page shows */
-export type ChangeAt = (at: Path, change: (value: unknown) => unknown, step?: string) => void;
+type ChangeAt = (at: Path, change: (value: unknown) => unknown, step?: string) => void;
 
 export function useChange(): ChangeAt {
   const locateAt = useLocate();
@@ -608,16 +608,16 @@ const NO_PROBLEMS: InstructionIssue[] = [];
 function getProblemsAt(entry: Entry | undefined, path: Path): InstructionIssue[] {
   const problems = entry?.lastCheck?.problems;
   if (!entry?.draft || !problems?.length) return NO_PROBLEMS;
-  const names = getNames(entry.draft.value, path);
+  const parts = getPointerParts(entry.draft.value, path);
   return problems.filter((issue) => {
     if (!issue.path) return false;
     const tokens = fromPointer(issue.path);
-    return names.every((candidates, index) => candidates.includes(tokens[index]));
+    return parts.every((candidates, index) => candidates.includes(tokens[index]));
   });
 }
 
 /** What each part of a path may be called in a pointer: its position, and its name if it has one */
-export function getNames(value: Value, path: Path): string[][] {
+function getPointerParts(value: Value, path: Path): string[][] {
   return path.map((part, index) => {
     const list = getAt(value, path.slice(0, index));
     if (!Array.isArray(list)) return [String(part)];

@@ -3,7 +3,7 @@ import { completeFql, type CompletionSource } from "../query/complete";
 import { completeExpression, type Names } from "./completeExpression";
 import { followGrammar, getInputs, type Choice, type Grammar, type Shape } from "./grammar";
 import { findPlace, toOffset, toPosition, type FileFormat, type Place } from "./outline";
-import { equal, getAt, isObject } from "./values";
+import { equal, getAt, has, isObject } from "./values";
 
 /** What a file of the project can say, and the names that its conditions and queries can */
 export interface SourceProject {
@@ -303,7 +303,7 @@ function listItems(shape: Shape, others: unknown[], writer: Writer): CompletionI
 function listWhole(shape: Shape, said: unknown, writer: Writer): CompletionItem[] {
   const keys = shape.keys?.() || {};
   const missing = (shape.needs || []).filter(
-    (key) => key in keys && !(isObject(said) && key in said),
+    (key) => has(keys, key) && !(isObject(said) && has(said, key)),
   );
   if (missing.length < (writer.isJson ? 1 : 2)) return [];
   const { isJson, line } = writer;
@@ -330,14 +330,14 @@ function listKeys(
   place: { own?: string; hasColon?: boolean; isPart?: boolean } = {},
 ): CompletionItem[] {
   const keys = shape.keys?.() || {};
-  const has = isObject(said) ? Object.keys(said).filter((key) => key !== place.own) : [];
-  const missing = (shape.needs || []).filter((key) => key in keys && !has.includes(key));
+  const others = isObject(said) ? Object.keys(said).filter((key) => key !== place.own) : [];
+  const missing = (shape.needs || []).filter((key) => has(keys, key) && !others.includes(key));
   const names = [...missing, ...Object.keys(keys).filter((key) => !missing.includes(key))];
-  const isNew = has.length === 0 && !place.hasColon && !place.isPart;
+  const isNew = others.length === 0 && !place.hasColon && !place.isPart;
   return [
     ...(isNew ? listWhole(shape, said, writer).filter(() => !writer.isJson) : []),
     ...names
-      .filter((key) => !has.includes(key))
+      .filter((key) => !others.includes(key))
       .map((key): CompletionItem => {
         const inner = keys[key](undefined);
         return {

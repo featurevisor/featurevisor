@@ -140,16 +140,18 @@ export function useIsSlow(active: boolean, after = SLOW) {
   return isSlow;
 }
 
-/** Whether what is unsaved goes with the page, which the browser asks about before it does */
-function useIsFragile() {
-  const isFragile = React.useSyncExternalStore(drafts.subscribe, drafts.isFragile);
+/** Whether what is unsaved goes with the page */
+const useIsFragile = () => React.useSyncExternalStore(drafts.subscribe, drafts.isFragile);
+
+/** Has the browser ask before what is unsaved goes with the page */
+export function useAskBefore() {
+  const isFragile = useIsFragile();
   React.useEffect(() => {
     if (!isFragile) return;
     const ask = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", ask);
     return () => window.removeEventListener("beforeunload", ask);
   }, [isFragile]);
-  return isFragile;
 }
 
 /** Whether a notice is about to be read or pressed, or nobody is there to have read it yet */

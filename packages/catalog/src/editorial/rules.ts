@@ -2,6 +2,7 @@ import { RULE_CHOICES, RULE_WORDS } from "../components/ruleWords";
 import {
   anything,
   getChoices,
+  getProperties,
   getValueKind,
   listProperties,
   resolveSchema,
@@ -157,9 +158,6 @@ const list = (items: Schema, suggestions?: string[]): Schema => ({
   ...(suggestions ? { suggestions } : {}),
 });
 
-const propertiesOf = (schema: Schema | undefined) =>
-  (isObject(schema?.properties) ? schema.properties : {}) as Record<string, Schema>;
-
 /** What a rule takes, for the schema that has it and the root whose vocabulary it goes by */
 export function getRuleSchema(
   key: string,
@@ -195,7 +193,7 @@ export function getRuleSchema(
     case "enum":
       return list(scalar);
     case "required":
-      return list(STRING, Object.keys(propertiesOf(schema)));
+      return list(STRING, Object.keys(getProperties(schema)));
     case "oneOf":
       return getChoices(schema) && !schema.enum ? getChoiceList(schema, root, read) : anything([]);
     case "annotations":
@@ -203,7 +201,7 @@ export function getRuleSchema(
     case "messages":
       return getMessagesSchema(schema, read);
     case "dependentRequired": {
-      const names = Object.keys(propertiesOf(schema));
+      const names = Object.keys(getProperties(schema));
       return {
         type: "object",
         properties: Object.fromEntries(names.map((name) => [name, list(STRING, names)])),
@@ -227,14 +225,14 @@ function getChoiceList(schema: Schema, root: Schema, read: Read): Schema {
 
 export function getChoiceSchema(schema: Schema, root: Schema, read: Read): Schema {
   const own = resolveSchema((schema.optionSchema ?? root.optionSchema) as Schema, read);
-  return { type: "object", properties: { title: STRING, ...propertiesOf(own) } };
+  return { type: "object", properties: { title: STRING, ...getProperties(own) } };
 }
 
 function getAnnotationsSchema(schema: Schema, root: Schema, read: Read): Schema {
   const resolved = resolveSchema(schema, read) || {};
   const plain = omit(resolved, "annotations");
   const vocabulary = resolveSchema(root.annotationsSchema as Schema | undefined, read);
-  const names = Object.keys(propertiesOf(resolved));
+  const names = Object.keys(getProperties(resolved));
   const describe = (each: Schema, description: string): Schema => ({ ...each, description });
   return {
     type: "object",
@@ -263,7 +261,7 @@ function getAnnotationsSchema(schema: Schema, root: Schema, read: Read): Schema 
       examples: describe(list(plain), "values it may have"),
       readOnly: describe(BOOLEAN, "shown without being asked for"),
       deprecated: describe(BOOLEAN, "about to go"),
-      ...propertiesOf(vocabulary),
+      ...getProperties(vocabulary),
     },
   };
 }
@@ -308,7 +306,7 @@ function getMessagesSchema(schema: Schema | undefined, read: Read, depth = 3): S
     depth === 0
       ? []
       : [
-          ...Object.entries(propertiesOf(resolved)),
+          ...Object.entries(getProperties(resolved)),
           ...(isObject(resolved?.items) ? [["[]", resolved.items as Schema] as const] : []),
         ];
   return {
@@ -338,7 +336,7 @@ export function resolveRulePath(schema: Schema | undefined, notation: string, re
     const part = parts[index];
     const isLast = index === parts.length - 1;
     if (part === "properties" && !isLast) {
-      node = resolveSchema(propertiesOf(node)[parts[index + 1]], read);
+      node = resolveSchema(getProperties(node)[parts[index + 1]], read);
       index += 2;
     } else if ((part === "items" || part === "additionalProperties") && !isLast) {
       node = resolveSchema(isObject(node?.[part]) ? (node[part] as Schema) : undefined, read);
@@ -362,7 +360,7 @@ export function getMutatedRuleSchema(
   const { node, rule, operation } = resolveRulePath(schema, notation, read);
   if (!node || rule.length === 0) return anything({});
   let result = getRuleSchema(rule[0], node, root, read);
-  for (const part of rule.slice(1)) result = propertiesOf(result)[part];
+  for (const part of rule.slice(1)) result = getProperties(result)[part];
   const takesItem = operation && operation !== "remove" && isObject(result?.items);
   if (!takesItem) return result;
   const items = result!.items as Schema;

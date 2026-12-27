@@ -258,4 +258,47 @@ describe("a commit that is being made", () => {
     expect(repository.asked[0]).toEqual({ stop: true });
     expect(committing.get().busy).toBeUndefined();
   });
+
+  test("takes back what was done once whatever came after it is over", async () => {
+    const { repository, committing } = createRepository(edited("one"));
+    repository.unpushed = 1;
+    await committing.refresh();
+    await committing.commit();
+    const [{ undo } = {} as Notice] = repository.said as Notice[];
+    let letGo = () => undefined as void;
+    repository.held = new Promise((resolve) => (letGo = resolve));
+    const pushing = committing.push();
+    const undone = undo!();
+    expect(repository.asked).toHaveLength(1);
+    letGo();
+    await Promise.all([pushing, undone]);
+    expect(repository.asked.map((request) => Object.keys(request)[0])).toEqual([
+      "commit",
+      "push",
+      "undo",
+    ]);
+    expect(committing.get().state?.files).toHaveLength(1);
+  });
+
+  test("tells a repository that cannot be read from none at all", async () => {
+    const answers: RepositoryResponse[] = [
+      { error: { message: "Unexpected end of input" } },
+      { repository: { files: [], others: [] } },
+      { error: { message: "Unexpected end of input" } },
+      {},
+    ];
+    const committing = createCommitting(
+      async () => answers.shift()!,
+      () => undefined,
+    );
+    await committing.refresh();
+    expect(committing.get()).toMatchObject({ isKnown: true, unread: "Unexpected end of input" });
+    await committing.refresh();
+    expect(committing.get()).toMatchObject({ unread: undefined, state: { files: [] } });
+    // What was known stays until there is something else to go by
+    await committing.refresh();
+    expect(committing.get().state).toBeDefined();
+    await committing.refresh();
+    expect(committing.get()).toMatchObject({ unread: undefined, state: undefined });
+  });
 });

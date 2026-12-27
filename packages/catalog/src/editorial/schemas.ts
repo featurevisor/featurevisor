@@ -23,6 +23,9 @@ export type ValueKind =
   /** A value of any kind, typed as JSON */
   | "any";
 
+export const getProperties = (schema: Schema | undefined) =>
+  (isObject(schema?.properties) ? schema.properties : {}) as Record<string, Schema>;
+
 /** What nothing describes any further, with what there is to begin with */
 export const anything = (first: unknown): Schema => ({ type: "any", first });
 
@@ -86,9 +89,10 @@ export function askForSchemas(schema: unknown, read: Read, asked: Set<string> = 
     if (asked.has(schema.schema)) return;
     asked.add(schema.schema);
   }
-  const { properties, items, additionalProperties, oneOf } = resolveSchema(schema, read) ?? {};
+  const resolved = resolveSchema(schema, read) ?? {};
+  const { items, additionalProperties, oneOf } = resolved;
   for (const each of [
-    ...(isObject(properties) ? Object.values(properties) : []),
+    ...Object.values(getProperties(resolved)),
     ...(Array.isArray(oneOf) ? oneOf : []),
     items,
     additionalProperties,
@@ -139,20 +143,18 @@ export function getBranches(schema: Schema | undefined, read: Read): Schema[] | 
   const { oneOf, ...own } = schema || {};
   if (!Array.isArray(oneOf) || oneOf.length === 0 || getChoices(schema)) return undefined;
   const branches = oneOf.map((branch) => resolveSchema(branch as Schema, read) || {});
-  const propertiesOf = (each: Schema) =>
-    (isObject(each.properties) ? each.properties : {}) as Record<string, Schema>;
   // What tells them apart is one choice, which leads from any of them to the others
   const told: Record<string, unknown[]> = {};
   for (const branch of branches) {
-    for (const [name, { const: value }] of Object.entries(propertiesOf(branch))) {
+    for (const [name, { const: value }] of Object.entries(getProperties(branch))) {
       if (value !== undefined) told[name] = [...(told[name] || []), value];
     }
   }
   return branches.map((branch) => {
     if (!isObjectSchema(branch)) return { ...own, ...branch };
-    const properties = { ...propertiesOf(own), ...propertiesOf(branch) };
+    const properties = { ...getProperties(own), ...getProperties(branch) };
     for (const [name, values] of Object.entries(told)) {
-      if (name in properties) {
+      if (has(properties, name)) {
         properties[name] = { ...omit(properties[name], "const"), enum: [...new Set(values)] };
       }
     }
@@ -189,7 +191,7 @@ export function settleBranch(schema: Schema, before: unknown, after: unknown, re
   const [from, to] = [before, after].map((value) => findBranch(schema, value, read));
   if (!branches || from === to || !isObject(before) || !isObject(after)) return after;
   const [left, next] = [from, to].map((index) => (branches[index].properties || {}) as Value);
-  const others = Object.keys(left).filter((name) => !(name in next));
+  const others = Object.keys(left).filter((name) => !has(next, name));
   return completeValue(omit(after, ...others), branches[to], read);
 }
 
@@ -201,8 +203,7 @@ export function getPropertySchema(
 ): Schema | undefined {
   let current = resolveSchema(schema, read);
   for (const key of path) {
-    const properties = current?.properties;
-    const next = isObject(properties) ? getOwn(properties, key) : undefined;
+    const next = getOwn(getProperties(current), key);
     const other = isObject(current?.additionalProperties)
       ? current.additionalProperties
       : undefined;
@@ -254,11 +255,11 @@ export function getFirstValue(schema: Schema | undefined, read: Read, depth = 4)
       return "{}";
     case "object": {
       const required = Array.isArray(resolved?.required) ? resolved.required.map(String) : [];
-      const properties = isObject(resolved?.properties) ? resolved.properties : {};
+      const properties = getProperties(resolved);
       return Object.fromEntries(
         (depth > 0 ? required : []).map((key) => [
           key,
-          getFirstValue(properties[key] as Schema, read, depth - 1),
+          getFirstValue(getOwn(properties, key), read, depth - 1),
         ]),
       );
     }
@@ -275,19 +276,16 @@ export function getFirstItem(schema: Schema | undefined, items: unknown[], read:
     read,
   );
   if (!isObject(first)) return first;
-  const properties = (isObject(resolved?.properties) ? resolved.properties : {}) as Record<
-    string,
-    Schema
-  >;
+  const properties = getProperties(resolved);
   const isOpen = !isObject(resolved?.properties) || resolved.additionalProperties !== undefined;
   const [example, ...others] = items.filter(isObject);
   const shared = Object.keys(example || {}).filter(
-    (key) => (isOpen || key in properties) && others.every((item) => key in item),
+    (key) => (isOpen || has(properties, key)) && others.every((item) => has(item, key)),
   );
   const next: Value = {};
   // In the order the others have them, or else in the order its schema does
   for (const key of [...shared, ...Object.keys(first)]) {
-    if (key in next) continue;
+    if (has(next, key)) continue;
     next[key] =
       first[key] ??
       (has(properties, key) ? getFirstValue(properties[key], read) : getBlank(example?.[key]));
@@ -316,10 +314,7 @@ export function completeValue(value: unknown, schema: Schema | undefined, read: 
     return value.map((item) => completeValue(item, items as Schema, read));
   }
   if (!isObject(value) || !resolved) return value;
-  const properties = (isObject(resolved.properties) ? resolved.properties : {}) as Record<
-    string,
-    Schema
-  >;
+  const properties = getProperties(resolved);
   const required = Array.isArray(resolved.required) ? resolved.required.map(String) : [];
   const next: Value = {};
   for (const key of Object.keys(value))

@@ -455,14 +455,23 @@ describe("the repository of a project", () => {
     });
   });
 
-  it("pulls what others pushed, and leaves everything as it was where it cannot", async () => {
-    await startWithCommit();
+  /** Stops what is being done once its hook runs */
+  const stopOnce = async (asked: Promise<RepositoryResponse>) => {
+    while (!fs.existsSync(path.join(root, "started"))) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await ask({ stop: true });
+    remove("started");
+    return asked;
+  };
+
+  /** Has a remote, and what pushes to it as somebody else does, unknown here until it is asked for */
+  const shareWithOthers = () => {
     const remote = path.join(directory, "remote.git");
     git("clone", "--quiet", "--bare", root, remote);
     git("remote", "add", "origin", remote);
     git("fetch", "--quiet");
-    /** As somebody else does it, so that it is only known here once it is asked for */
-    const push = (file: string, text: string) => {
+    return (file: string, text: string) => {
       const env = { ...process.env, GIT_INDEX_FILE: path.join(directory, "index") };
       const other = (args: string[], input = "") =>
         execFileSync("git", args, { cwd: root, env, input, encoding: "utf8" }).trim();
@@ -473,6 +482,11 @@ describe("the repository of a project", () => {
       const made = other(["commit-tree", other(["write-tree"]), "-p", parent, "-m", file]);
       other(["push", "--quiet", remote, `${made}:refs/heads/main`]);
     };
+  };
+
+  it("pulls what others pushed, and leaves everything as it was where it cannot", async () => {
+    await startWithCommit();
+    const push = shareWithOthers();
     const log = () => git("log", "--format=%s").trim().split("\n");
     expect(await ask({ pull: "main" })).toMatchObject({ pulled: 0 });
 
@@ -504,6 +518,59 @@ describe("the repository of a project", () => {
     expect(refused.repository).toMatchObject({ files: [], remote: { unpulled: 1, unpushed: 1 } });
     expect(refused.repository).not.toHaveProperty("blocked");
     expect(git("rev-parse", "HEAD~1")).toBe(head);
+  });
+
+  it("says what kept a pull from being done, and what was done of it", async () => {
+    await startWithCommit();
+    const push = shareWithOthers();
+    const more = (percentage: number) =>
+      write("features/checkout.yml", FEATURE.replace("percentage: 5", `percentage: ${percentage}`));
+    push("attributes/city.yml", ATTRIBUTE);
+    more(10);
+    await commit("Reach more");
+
+    // Neither of these is about lines that both changed
+    hook("pre-merge-commit", ["echo tests failed", "exit 1"]);
+    const refused = await ask({ pull: "main" });
+    expect(refused.error).toMatchObject({
+      message: "Nothing was pulled, as Git or one of its hooks did not take it.",
+      output: expect.stringContaining("tests failed"),
+    });
+    expect(refused.repository).not.toHaveProperty("blocked");
+    hook("pre-merge-commit", []);
+
+    git("config", "pull.rebase", "true");
+    // It is left behind by one that was settled long ago
+    git("update-ref", "REBASE_HEAD", "HEAD");
+    more(20);
+    expect((await ask({ pull: "main" })).error?.message).toMatch(/pulling rebases here/);
+    expect(await listChanges()).toEqual({ "features/checkout.yml": "update" });
+    git("config", "pull.rebase", "false");
+
+    // All of it is here by the time that this one runs
+    hook("post-merge", ["touch started", "sleep 30"]);
+    const before = git("rev-parse", "HEAD");
+    const { pulled, undo, error } = await stopOnce(ask({ pull: "main" }));
+    expect([pulled, error]).toEqual([1, undefined]);
+    expect(git("rev-parse", "HEAD")).not.toBe(before);
+    expect((await ask({ undo })).repository).not.toHaveProperty("blocked");
+    expect(git("rev-parse", "HEAD")).toBe(before);
+    expect(await listChanges()).toEqual({ "features/checkout.yml": "update" });
+  });
+
+  it("does what it is asked, also where it cannot read the project any more after it", async () => {
+    await startWithCommit();
+    hook("post-commit", [`echo "module.exports = {" > featurevisor.config.js`, "touch started"]);
+    write("attributes/city.yml", ATTRIBUTE);
+    const committing = commit("Add city");
+    // Its configuration is as good as loaded again by whoever serves instructions beside it
+    while (!fs.existsSync(path.join(root, "started"))) {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    jest.resetModules();
+    const { committed, undo, repository } = await committing;
+    expect([committed, undo]).toEqual(Array(2).fill(git("rev-parse", "HEAD").trim()));
+    expect(repository).toBeUndefined();
   });
 
   it("puts a file back as it is committed, and takes that back", async () => {
@@ -545,14 +612,6 @@ describe("the repository of a project", () => {
 
   it("ends what waits, and says what came of it", async () => {
     await startWithCommit();
-    const stopOnce = async (asked: Promise<RepositoryResponse>) => {
-      while (!fs.existsSync(path.join(root, "started"))) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      await ask({ stop: true });
-      remove("started");
-      return asked;
-    };
     hook("pre-commit", ["echo waiting", "touch started", "sleep 30"]);
     write("attributes/city.yml", ATTRIBUTE);
     expect((await stopOnce(commit("Add city"))).error).toEqual({

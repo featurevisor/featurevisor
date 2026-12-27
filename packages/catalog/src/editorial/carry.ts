@@ -9,7 +9,7 @@ import {
   withRequired,
   type Reshape,
 } from "./reshape";
-import type { Read, Schema } from "./schemas";
+import { getProperties, type Read, type Schema } from "./schemas";
 import { equal, getAt, isObject, omit, type Path, type Value } from "./values";
 
 /**
@@ -36,7 +36,7 @@ function reshapeWithin(
     const found = reshapeWithin(part, key, reshape, read, passed);
     return found ? [lift(found)] : [];
   };
-  const properties = isObject(schema.properties) ? schema.properties : {};
+  const properties = getProperties(schema);
   const names = Object.keys(properties);
   const all = [
     ...names.flatMap((name) => inner(properties[name], (each) => inProperty(name, each))),

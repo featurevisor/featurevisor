@@ -39,7 +39,7 @@ import {
 import { getTargetsNow, goesByTags, isSelectable } from "./targets";
 import { getFreeName } from "./names";
 import { NameInput } from "./texts";
-import { equal, isObject, omit, type Value } from "./values";
+import { equal, has, isObject, omit, type Value } from "./values";
 import { DateInput } from "./valueInputs";
 
 /** Which of its facts is being given for the first time */
@@ -87,7 +87,7 @@ export function FactsControl(props: { children?: React.ReactNode }) {
   };
   // Those the project names, and any other where it takes one
   const named = Object.keys(fields)
-    .filter((name) => !SHOWN_APART.includes(name) && !(name in metadata))
+    .filter((name) => !SHOWN_APART.includes(name) && !has(metadata, name))
     .map(
       (name): Action => ({
         label: name,

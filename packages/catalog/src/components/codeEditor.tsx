@@ -297,6 +297,8 @@ export function CodeEditor(props: {
   const pendingCaret = React.useRef<number | null>(null);
   // Set while a completion goes in through the browser's editing, which reports it as typing
   const accepting = React.useRef(false);
+  /** The text as a completion left it with a space at the caret, which whoever types one means */
+  const spaced = React.useRef<{ text: string; at: number }>(undefined);
   const listId = React.useId();
 
   const found = React.useMemo(
@@ -374,6 +376,8 @@ export function CodeEditor(props: {
     if (autoFocus === false || !textarea) return;
     const start = autoFocus === true ? value.length : autoFocus;
     textarea.setSelectionRange(start, start);
+    // What was chosen to begin with has its space already
+    if (autoFocus === true && value.endsWith(" ")) spaced.current = { text: value, at: start };
     // Where there is something to say first, it is offered right away
     setCaret(start);
     setOpen("needed");
@@ -396,6 +400,7 @@ export function CodeEditor(props: {
       return;
     }
     pendingCaret.current = target;
+    spaced.current = next[target - 1] === " " ? { text: next, at: target } : undefined;
     // Through the browser's own editing, so Undo takes the completion back as it does typing. Only
     // what is missing goes in, as Undo would otherwise select what was typed, to be typed over.
     const typed = value.slice(completion.from, completion.to);
@@ -502,6 +507,11 @@ export function CodeEditor(props: {
             // It was asked for, so its first is there to be taken
             setChosen(0);
             return;
+          }
+          if (event.key === " " && spaced.current?.text === value) {
+            const isThere = caretOf(event.currentTarget) === spaced.current.at;
+            spaced.current = undefined;
+            if (isThere) return event.preventDefault();
           }
           // The caret goes elsewhere, and the list is not for there
           const isUp = event.key === "ArrowUp" && active === -1;

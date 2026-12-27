@@ -29,7 +29,7 @@ import {
   STRING,
   type Project,
 } from "./shapes";
-import { getAt, isObject, omit, type Value } from "./values";
+import { getAt, has, isObject, omit, type Value } from "./values";
 
 /**
  * What the assertions of a spec may say, told as schemas, so that they are changed as any other
@@ -113,7 +113,7 @@ export const CHECK_FIELDS = [
 /** With what it did not say before in its place, in whichever order that was said */
 export const inPlace = (before: Value, next: Value, order: string[]): Value =>
   Object.keys(next)
-    .filter((name) => !(name in before))
+    .filter((name) => !has(before, name))
     .reduce((value, name) => withField(omit(value, name), name, next[name], order), next);
 
 /** What one assertion of a spec may say, by what the spec is for */

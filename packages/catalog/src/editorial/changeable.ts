@@ -4,7 +4,7 @@ import { readRuleChange, RULE_CHOICES } from "../components/ruleWords";
 import { tellNow } from "./places";
 import { isReadable } from "./reads";
 import { getMutatedRuleSchema, getRuleSchema, listRules, MESSAGES } from "./rules";
-import { getFirstValue, resolveSchema, type Read, type Schema } from "./schemas";
+import { getFirstValue, getProperties, resolveSchema, type Read, type Schema } from "./schemas";
 import { getAt, isObject, type Path } from "./values";
 
 /** What the mutations of a schema can change of it: which field, and what of that */
@@ -49,9 +49,6 @@ function tellWay(path: string, value: unknown): string {
   const said = choices?.find(({ isSaid }) => isSaid);
   return said?.label ?? [before, name, "…", after].filter(Boolean).join(" ");
 }
-
-const propertiesOf = (schema: Schema) =>
-  (isObject(schema.properties) ? schema.properties : {}) as Record<string, Schema>;
 
 /** A name of what an object holds goes into it where that is there, and makes it where not */
 const inObject = (holder: unknown, at: string, name: string, value: unknown) =>
@@ -186,7 +183,7 @@ export function listChangeable(schema: Schema | undefined, root: Schema, read: R
     const variants = variantsOf(part);
     const forms = Array.isArray(part.oneOf) ? (part.oneOf as Schema[]) : [];
     return [
-      ...Object.entries(propertiesOf(part)).flatMap(([name, property]): Changeable[] => {
+      ...Object.entries(getProperties(part)).flatMap(([name, property]): Changeable[] => {
         const own = resolveSchema(property, read) || property;
         const items = isObject(own.items) ? resolveSchema(own.items as Schema, read) : undefined;
         const way = [...names, name];

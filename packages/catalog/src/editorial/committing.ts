@@ -6,6 +6,7 @@ import type {
 } from "../repository";
 import type { Notice } from "./drafts";
 import { suggestMessage } from "./suggest";
+import { plural } from "./values";
 
 /*
  * What of the project is not committed, and the commit that is being made of it. It is kept here
@@ -16,6 +17,8 @@ export interface Committing {
   /** Nothing where there is no repository, and `isKnown` once that has been asked */
   state?: RepositoryState;
   isKnown: boolean;
+  /** Why it could not be read the last time that it was asked */
+  unread?: string;
   /** Files that are to be left out of the commit */
   left: ReadonlySet<string>;
   /** What was typed, in place of what is suggested */
@@ -30,8 +33,6 @@ type Ask = (request?: RepositoryRequest) => Promise<RepositoryResponse>;
 type Say = (notice: Notice | undefined) => void;
 
 const NOBODY = "The Catalog’s server does not answer. Is it still running?";
-
-const countOf = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /** What tells one state of the repository from another */
 const identify = (state: RepositoryState | undefined) =>
@@ -58,6 +59,7 @@ export function createCommitting(ask: Ask, say: Say) {
     put({
       state,
       isKnown: true,
+      unread: undefined,
       // What went wrong is about how it was
       ...(identify(state) !== identify(now.state) && { error: undefined }),
       // One that is there again was changed anew
@@ -79,9 +81,20 @@ export function createCommitting(ask: Ask, say: Say) {
     return answer;
   }
 
-  /** From wherever somebody went on to by then, so what keeps it from being so is told there */
+  const nextChange = () =>
+    new Promise<void>((resolve) => {
+      const leave = store.subscribe(() => {
+        leave();
+        resolve();
+      });
+    });
+
+  /**
+   * It waits for whatever is being done, as its button is gone by the time that is over. Somebody
+   * may be anywhere by then, so what keeps it from being so is told there.
+   */
   async function takeBack(request: RepositoryRequest, then?: () => void) {
-    if (now.busy) return;
+    while (now.busy) await nextChange();
     const { error } = await act(request.branch ? "branch" : "commit", request);
     if (!error) return then?.();
     put({ error: undefined });
@@ -105,7 +118,9 @@ export function createCommitting(ask: Ask, say: Say) {
       if (now.busy) return;
       const order = ++asked;
       const answer = await ask().catch(() => undefined);
-      if (answer && order === asked) take(answer.repository);
+      if (!answer || order !== asked) return;
+      if (answer.error) put({ isKnown: true, unread: answer.error.message });
+      else take(answer.repository);
     },
 
     /** Leaves files out, or takes them in again */
@@ -132,7 +147,7 @@ export function createCommitting(ask: Ask, say: Say) {
       if (!committed) return false;
       put({ subject: undefined, body: "" });
       say({
-        text: `Committed ${countOf(chosen.length, "file")} as ${committed.slice(0, 7)}`,
+        text: `Committed ${plural(chosen.length, "file")} as ${committed.slice(0, 7)}`,
         // As it was, to go on from there
         undo: () => takeBack({ undo }, () => put({ subject: typed, body, left })),
       });
@@ -176,7 +191,7 @@ export function createCommitting(ask: Ask, say: Say) {
       if (now.busy || !branch || !remote) return false;
       const { error } = await act("push", { push: branch });
       if (error) return false;
-      say({ text: `Pushed ${countOf(remote.unpushed, "commit")} to ${remote.name}` });
+      say({ text: `Pushed ${plural(remote.unpushed, "commit")} to ${remote.name}` });
       return true;
     },
 
@@ -188,7 +203,7 @@ export function createCommitting(ask: Ask, say: Say) {
       say(
         pulled > 0
           ? {
-              text: `Pulled ${countOf(pulled, "commit")} from ${remote.name}`,
+              text: `Pulled ${plural(pulled, "commit")} from ${remote.name}`,
               undo: () => takeBack({ undo }),
             }
           : { text: `Nothing new on ${remote.name}` },

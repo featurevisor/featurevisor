@@ -7,6 +7,7 @@ import { checkExpression, type Finding } from "./checkExpression";
 import { completeExpression, type Names } from "./completeExpression";
 import type { WriteSettings } from "./conditionModel";
 import { highlightExpression } from "./highlightSource";
+import { getPressed, measureUpTo } from "./pressed";
 import { equal, expandTree, isObject } from "./values";
 
 /** How long nothing is typed before what is wrong with it is said */
@@ -142,20 +143,13 @@ export function useSettled(text: string) {
 }
 
 /** How far into an expression a press on its lines was */
-export function getPressed({ target, clientX, clientY }: React.MouseEvent): number | undefined {
-  const lines = (target as Element).closest("pre")?.children;
-  const caret = document.caretPositionFromPoint?.(clientX, clientY);
-  const range = caret ? undefined : document.caretRangeFromPoint?.(clientX, clientY);
-  const node = caret?.offsetNode ?? range?.startContainer;
-  if (!lines || !node) return undefined;
+export function getPressedAt(event: React.MouseEvent): number | undefined {
+  const lines = (event.target as Element).closest("pre")?.children;
+  const pressed = getPressed(event);
+  if (!lines || !pressed) return undefined;
   let length = 0;
   for (const line of lines) {
-    if (line.contains(node)) {
-      const before = document.createRange();
-      before.setStart(line, 0);
-      before.setEnd(node, caret?.offset ?? range?.startOffset ?? 0);
-      return length + before.toString().length;
-    }
+    if (line.contains(pressed.node)) return length + measureUpTo(line, pressed);
     length += line.textContent!.length + 1;
   }
   return undefined;

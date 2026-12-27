@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { Instruction, InstructionIssue } from "@featurevisor/types";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { Icon, KindIcon } from "../components/icons";
 import type { Command } from "../components/search";
@@ -200,6 +200,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
   const { manifest } = useCatalog();
   const config = useConfig();
   const navigate = useNavigate();
+  const location = useLocation();
   const lanes = manifest.projectConfig.environmentSets
     ? manifest.projectConfig.environments
     : undefined;
@@ -341,6 +342,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     const isStaying = Boolean(props.onCreated) && !isUnsaid;
     // Whatever was unsaved of one that had this name before is not about this one
     drafts.forget(definition);
+    let page = "";
     // A project that is kept elsewhere has none
     const files = response.changes.flatMap(({ file }) => file ?? []);
     drafts.setNotice({
@@ -348,7 +350,10 @@ function Dialog(props: Wanted & { onClose: () => void }) {
       undo: async () => {
         const made = [refer(definition), ...missing.map((attribute) => ({ attribute }))];
         const gone = made.map((each) => ({ op: "delete", ...each })) as Instruction[];
-        if ((await drafts.run(gone, { set })).ok && !isStaying) navigate(-1);
+        const { ok } = await drafts.run(gone, { set });
+        // By then somebody may be on another page, which stays
+        const isThere = page !== "" && `${window.location.href}/`.startsWith(`${page}/`);
+        if (ok && isThere) navigate(location, { replace: true });
       },
     });
     props.onCreated?.(name);
@@ -360,6 +365,7 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     if (isBlank(value)) openAt(["structure"], "properties");
     if (value.oneOf) openAt(["structure"]);
     navigate(getRoute(type, name, setKey));
+    page = window.location.href;
   }
 
   const focus = (label: string) =>

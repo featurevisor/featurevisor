@@ -1,6 +1,6 @@
 import type { DescribedConfig, MetadataKind } from "@featurevisor/types";
 
-import type { Schema } from "./schemas";
+import { getProperties, type Schema } from "./schemas";
 import { isObject } from "./values";
 
 /** What a project says of the metadata its definitions have */
@@ -13,7 +13,7 @@ export interface MetadataFields {
 
 export function getMetadataFields(config: DescribedConfig | undefined): MetadataFields {
   const schema = config?.metadataSchema || {};
-  const fields = (isObject(schema.properties) ? schema.properties : {}) as Record<string, Schema>;
+  const fields = getProperties(schema);
   return {
     fields,
     required: Array.isArray(schema.required) ? schema.required.map(String) : [],

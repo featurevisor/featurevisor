@@ -367,26 +367,6 @@ export function useSortable(options: {
   };
 }
 
-/** A part of something that is edited as a whole, such as a property or an item of a list */
-export function SortableRow(
-  props: Parameters<typeof useSortable>[0] & {
-    /** Whether there is another place to move it to */
-    canMove: boolean;
-    /** What it is among the parts of a value: see `with-part` */
-    part?: string;
-    className?: string;
-    children: React.ReactNode;
-  },
-) {
-  const { item, grip } = useSortable({ look: "loose", ...props });
-  return (
-    <div {...item} data-part={props.part} className={`relative ${props.className || ""}`}>
-      {props.canMove && <Grip {...grip} className="-left-4" />}
-      {props.children}
-    </div>
-  );
-}
-
 /**
  * A word among others, taken by any part of it that is not being typed in, as there is no room
  * beside it for anything to take it by

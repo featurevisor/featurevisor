@@ -1,6 +1,6 @@
 import { withField } from "../components/assertionParts";
 import { getPropertySchema, type Read, type Schema } from "./schemas";
-import { changeAt, equal, getAt, isObject, type Value } from "./values";
+import { changeAt, equal, getAt, has, isObject, type Value } from "./values";
 
 /*
  * A matrix has the same evaluated for several values. In a file each has a name in the matrix, and
@@ -98,7 +98,7 @@ export function getMatrixSchema(assertion: Value, properties: Value, read: Read)
     type: "object",
     properties: Object.fromEntries(
       names
-        .filter((name) => name in own)
+        .filter((name) => has(own, name))
         .map((name) => [name, { type: "array", items: own[name] }]),
     ),
     additionalProperties: { type: "array", items: {} },

@@ -202,18 +202,20 @@ function Words(props: { items: unknown[]; base?: Base }) {
 }
 
 /** The first of very many, as a page of thousands would take long to draw and longer to read */
-export function useMost<Item>(items: Item[], most: number): [Item[], React.ReactNode] {
+export function useMost<Item>(items: Item[], most: number): [Item[], React.ReactNode, () => void] {
   const [isWhole, setWhole] = React.useState(false);
-  if (isWhole || items.length <= most * 1.5) return [items, undefined];
+  const showAll = () => setWhole(true);
+  if (isWhole || items.length <= most * 1.5) return [items, undefined, showAll];
   return [
     items.slice(0, most),
     <button
       type="button"
-      onClick={() => setWhole(true)}
+      onClick={showAll}
       className="cursor-pointer rounded font-sans text-ui leading-6 text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
     >
       All {items.length.toLocaleString()}
     </button>,
+    showAll,
   ];
 }
 

@@ -15,6 +15,7 @@ import {
   WITH_ROW_CLASS,
 } from "./parts";
 import { getNames, NAMED_BY, toName } from "./names";
+import { getPressed, measureUpTo } from "./pressed";
 import { renameKey, renameNamed } from "./references";
 import { getRoute } from "./routes";
 import {
@@ -170,16 +171,8 @@ function WordsControl(props: Places["text"] & { children?: React.ReactNode }) {
 export function getOffset(event: React.MouseEvent | undefined, text: unknown): number | undefined {
   const target = event?.currentTarget;
   if (!event || !target || target.textContent !== text) return undefined;
-  const { clientX, clientY } = event;
-  const caret = document.caretPositionFromPoint?.(clientX, clientY);
-  const range = caret ? undefined : document.caretRangeFromPoint?.(clientX, clientY);
-  const node = caret?.offsetNode ?? range?.startContainer;
-  if (!node || node.nodeType !== Node.TEXT_NODE || !target.contains(node)) return undefined;
-  // A text may be in several parts, such as one for each of its words
-  const before = document.createRange();
-  before.setStart(target, 0);
-  before.setEnd(node, caret?.offset ?? range?.startOffset ?? 0);
-  return before.toString().length;
+  const pressed = getPressed(event);
+  return pressed && target.contains(pressed.node) ? measureUpTo(target, pressed) : undefined;
 }
 
 /** Reads as it always does, and opens at a press that is not on a link */
@@ -343,7 +336,7 @@ export function NameControl(props: Places["name"] & { children?: React.ReactNode
   );
 }
 
-/** Adds one more, and has it named at once */
+/** Has something named, such as one that was just added */
 export function openName(at: Path) {
   openAt([...at, "name"]);
 }

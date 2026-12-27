@@ -43,7 +43,7 @@ export function getContextSchema({ index, read }: Project, value: unknown): Sche
     if (attribute) properties[key] = attribute;
   }
   for (const entity of index?.entities.attribute || []) {
-    if (entity.archived || entity.key in properties) continue;
+    if (entity.archived || properties[entity.key]) continue;
     properties[entity.key] = {
       type: entity.attributeType,
       format: entity.attributeFormat,

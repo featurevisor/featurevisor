@@ -69,6 +69,7 @@ import {
   getChoices,
   getFirstItem,
   getFirstValue,
+  getProperties,
   getValueKind,
   resolveSchema,
   settleBranch,
@@ -131,14 +132,12 @@ const takesObject = (schema: Schema | undefined) =>
 const getText = (value: unknown) => (typeof value === "string" ? value : undefined);
 const additional = (schema: Schema | undefined) =>
   isObject(schema?.additionalProperties) ? (schema.additionalProperties as Schema) : undefined;
-const getProperties = (schema: Schema | undefined) =>
-  (isObject(schema?.properties) ? schema.properties : {}) as Record<string, Schema>;
 const getRequired = (schema: Schema | undefined) =>
   Array.isArray(schema?.required) ? schema.required.map(String) : [];
 const isOpenEnded = (schema: Schema | undefined) =>
   !isObject(schema?.properties) || schema?.additionalProperties !== undefined;
 const canSay = (schema: Schema | undefined, name: string) =>
-  name in getProperties(schema) || isOpenEnded(schema);
+  has(getProperties(schema), name) || isOpenEnded(schema);
 
 /**
  * What changes a value, by what its schema takes: a switch, a list to choose from, a number, a
@@ -581,7 +580,9 @@ function Rows(
               ? undefined
               : () => onChange(changeAt(value, [key], () => undefined))
           }
-          onRename={key in properties ? undefined : (name) => onChange(renameKey(value, key, name))}
+          onRename={
+            has(properties, key) ? undefined : (name) => onChange(renameKey(value, key, name))
+          }
           taken={Object.keys(value)}
           read={props.read}
           base={partOf(props.base, key)}
@@ -865,9 +866,10 @@ function ItemsInput(props: ValueInputProps & { items: unknown[]; itemSchema?: Sc
   const { items, itemSchema, read, onChange, label } = props;
   const [ref, goTo] = useNextItem<HTMLOListElement>();
   const noun = getText(props.schema?.noun) ?? "item";
-  const [shown, more] = useMost(items, 50);
+  const [shown, more, showAll] = useMost(items, 50);
   const insert = (index: number, ...more: unknown[]) => {
     const place = ref.current?.parentElement;
+    showAll();
     onChange([...items.slice(0, index), ...more, ...items.slice(index)]);
     goTo(index);
     // The first of them may have the list be laid out as another
@@ -1037,7 +1039,9 @@ function getNest(schema: Schema | undefined, read: Read): string | undefined {
   const nested = Object.keys(properties).filter((key) => {
     const list = resolveSchema(properties[key], read);
     const inner = getProperties(resolveSchema(list?.items as Schema | undefined, read));
-    return getValueKind(list) === "array" && Object.keys(inner).some((name) => name in properties);
+    return (
+      getValueKind(list) === "array" && Object.keys(inner).some((name) => has(properties, name))
+    );
   });
   return nested.length === 1 ? nested[0] : undefined;
 }
@@ -1050,7 +1054,7 @@ function getFirstLine(schema: Schema | undefined, items: Value[], read: Read): V
   const item = getFirstItem(schema, items, read) as Value;
   const said = findSchema(schema, item, read);
   const [properties, required] = [getProperties(said), getRequired(said)];
-  const canWait = (key: string) => key in properties && !required.includes(key);
+  const canWait = (key: string) => has(properties, key) && !required.includes(key);
   return Object.fromEntries(
     Object.entries(item).filter(([key], index) => index === 0 || !canWait(key)),
   );
@@ -1074,16 +1078,18 @@ function TableInput(props: ValueInputProps & { shape: TableShape }) {
   const everything = listNested(items, nest);
   const numeric = columns.map((column) => isNumeric(everything, column));
   const noun = getText(schema?.noun) ?? "item";
-  const setItems = (next: Value[]) =>
-    onChange(names ? Object.fromEntries(next.map((item, index) => [names[index], item])) : next);
   const required = getRequired(schema);
   const branches = getBranches(itemSchema, read);
   const by = goBy(itemSchema, read);
   const schemaOf = (item: Value, name?: string) =>
-    name !== undefined && name in properties
+    name !== undefined && has(properties, name)
       ? resolveSchema(properties[name], read)
       : by.schemaOf(item);
-  const [shown, more] = useMost(items, 50);
+  const [shown, more, showAll] = useMost(items, 50);
+  const setItems = (next: Value[]) => {
+    if (next.length > items.length) showAll();
+    onChange(names ? Object.fromEntries(next.map((item, index) => [names[index], item])) : next);
+  };
   const schemas =
     names || branches ? shown.map((item, index) => schemaOf(item, names?.[index])) : [itemSchema];
   const own: Record<string, Schema> = Object.assign({}, ...schemas.map(getProperties));
@@ -1100,7 +1106,7 @@ function TableInput(props: ValueInputProps & { shape: TableShape }) {
     nest,
     noun,
     names,
-    isFixed: (name) => name in properties,
+    isFixed: (name) => has(properties, name),
     canStay: (name) => required.includes(name),
     onRename: (index, name) => onChange(renameKey(value as Value, names![index], name)),
   };
@@ -1183,6 +1189,7 @@ function TableInput(props: ValueInputProps & { shape: TableShape }) {
             offered={Object.keys(properties).filter((name) => !names.includes(name))}
             canName={isOpenEnded(schema)}
             onAdd={(name) => {
+              showAll();
               onChange({ ...(value as Value), [name]: getFirstLine(itemSchema, items, read) });
               goTo(items.length);
             }}
@@ -1191,7 +1198,7 @@ function TableInput(props: ValueInputProps & { shape: TableShape }) {
           <AddButton
             className="-ml-1.5"
             onClick={() => {
-              onChange([...items, getFirstLine(itemSchema, items, read)]);
+              setItems([...items, getFirstLine(itemSchema, items, read)]);
               goTo(items.length);
             }}
           >
@@ -1369,9 +1376,9 @@ function TableRow(props: {
             key={column}
             name={column}
             label={getPartLabel(label, column)}
-            schema={properties[column] ?? additional(schema)}
+            schema={getOwn(properties, column) ?? additional(schema)}
             value={item[column]}
-            isLeftOut={!(column in item)}
+            isLeftOut={!has(item, column)}
             canSay={canSay(schema, column)}
             isRequired={required.includes(column)}
             isNumeric={numeric[position]}
@@ -1506,9 +1513,7 @@ const hasParts = (value: unknown) => {
 };
 
 /** A value too large for its place, as short as there is room for, and in full in a layer over it */
-export function LargeValue(
-  props: Omit<ValueInputProps, "block"> & { initiallyOpen?: boolean; isText?: boolean },
-) {
+export function LargeValue(props: Omit<ValueInputProps, "block"> & { initiallyOpen?: boolean }) {
   const { initiallyOpen, ...input } = props;
   const floating = useFloating(initiallyOpen);
   const { kind } = getShape(readJson(props.value) ?? props.value);

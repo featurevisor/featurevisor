@@ -30,7 +30,7 @@ import {
   type LeafNode,
   type WriteSettings,
 } from "./conditionModel";
-import { ExpressionEditor, fromText, getPressed } from "./expressionEditor";
+import { ExpressionEditor, fromText, getPressedAt } from "./expressionEditor";
 import { NewContext } from "./marks";
 import {
   ActionMenu,
@@ -174,7 +174,7 @@ export function ConditionsControl(props: ConditionsPlace) {
       setOpen={(next, event) => {
         setOpen(next);
         setSubject(undefined);
-        setCaret(event && getPressed(event));
+        setCaret(event && getPressedAt(event));
       }}
       onDone={isInNew ? () => openNext(rowAt, (read(rowAt) || {}) as Value) : undefined}
       editor={() => (

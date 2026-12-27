@@ -13,6 +13,7 @@ export async function copyText(value: string) {
     }
   }
 
+  const active = document.activeElement as HTMLElement | null;
   const textarea = document.createElement("textarea");
   textarea.value = value;
   textarea.setAttribute("readonly", "");
@@ -27,6 +28,7 @@ export async function copyText(value: string) {
     copied = document.execCommand("copy");
   } finally {
     document.body.removeChild(textarea);
+    active?.focus({ preventScroll: true });
   }
 
   if (!copied) {

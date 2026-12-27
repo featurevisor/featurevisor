@@ -6,6 +6,7 @@ import {
   findBranch,
   getBranches,
   getChoices,
+  getFirstItem,
   getFirstValue,
   getOperandSchema,
   getOperators,
@@ -237,5 +238,15 @@ describe("operators", () => {
     expect(getOperandSchema(tags, "includes", read)).toEqual(country);
     expect(getOperandSchema(country, "startsWith", read)).toEqual({ type: "string" });
     expect(getOperandSchema(country, "equals", read)).toBe(country);
+  });
+
+  test("takes a name that every object has for none of its own", () => {
+    const [name, own] = ["constructor", { type: "string" }];
+    const open = { type: "object", properties: { title: own }, additionalProperties: true };
+    expect(getPropertySchema({ type: "object", properties: {} }, [name], read)).toBeUndefined();
+    expect(getFirstItem(open, [{ title: "a" }, { [name]: "b" }], read)).toEqual({ title: "" });
+    const named = { type: "object", properties: { [name]: own }, required: [name] };
+    expect(getFirstValue(named, read)).toEqual({ [name]: "" });
+    expect(completeValue({}, named, read)).toEqual({ [name]: "" });
   });
 });

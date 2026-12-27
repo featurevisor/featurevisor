@@ -2,7 +2,7 @@ import type { RepositoryState } from "@featurevisor/catalog";
 
 import type { Git } from "./git";
 import { readCommit, refuse, type Outcome } from "./outcome";
-import type { Repository } from "./read";
+import { findUnderway, type Repository } from "./read";
 
 const readCount = async (git: Git, ...range: string[]) => {
   const { ok, output } = await git(["rev-list", "--count", ...range]);
@@ -104,7 +104,7 @@ async function isRebased(git: Git, branch: string) {
  */
 export async function pullBranch(
   git: Git,
-  { state, paths }: Repository,
+  { state, gitDirectory, paths }: Repository,
   branch: string,
 ): Promise<Outcome & { before?: string }> {
   if (state.blocked !== undefined) return refuse(state.blocked);
@@ -141,8 +141,16 @@ export async function pullBranch(
     { writes: true },
   );
   if (answer.ok) return { pulled, before };
-  const isUnderway = await readCommit(git, rebases ? "REBASE_HEAD" : "MERGE_HEAD");
+  const { output: conflicted } = await git(["diff", "--name-only", "--diff-filter=U"]);
+  const isUnderway = findUnderway(gitDirectory) !== undefined;
   if (isUnderway) await git([rebases ? "rebase" : "merge", "--abort"], { writes: true });
+  // A hook that comes after all of it can be stopped too
+  if ((await readCommit(git)) !== before) return { pulled, before };
+  if (rebases && !isUnderway && !answer.stopped && !(await git(["diff", "--quiet", "HEAD"])).ok) {
+    return refuse(
+      "Nothing was pulled, as pulling rebases here, which Git only does once everything is committed. Commit or discard your changes first.",
+    );
+  }
   const { output } = await git(["diff", "--name-only", "--no-renames", "-z", `HEAD...${there}`]);
   const theirs = output.toString("utf8").split("\0");
   const inTheWay = state.files.find(({ file }) =>
@@ -155,9 +163,9 @@ export async function pullBranch(
   }
   const why =
     answer.stopped ??
-    (isUnderway
+    (conflicted.length > 0
       ? "both sides changed the same lines. Pull with Git, which lets you choose"
-      : "Git could not bring both together");
+      : "Git or one of its hooks did not take it");
   return refuse(`Nothing was pulled, as ${why}.`, answer);
 }
 

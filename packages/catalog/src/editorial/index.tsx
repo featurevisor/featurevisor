@@ -25,7 +25,7 @@ import { QueryControl, useQueryDraft, useUnsaved } from "./query";
 import { SettingControl } from "./ownVariables";
 import { CHANGES_ROUTE } from "./routes";
 import { AddControl, EnvironmentControl, RowControl } from "./rows";
-import { SaveBar } from "./SaveBar";
+import { SaveBar, useAskBefore } from "./SaveBar";
 import { SourceControl } from "./source";
 import { ConfigProvider, drafts, ShownDefinition, useDraft } from "./state";
 import { StructureControl } from "./structure";
@@ -53,6 +53,7 @@ function Provider(props: { children: React.ReactNode }) {
 
 function Page(props: { children?: React.ReactNode }) {
   const { pathname } = useLocation();
+  useAskBefore();
   React.useEffect(() => {
     document.addEventListener("keydown", onArrowKey);
     document.addEventListener("focusin", onArrive);

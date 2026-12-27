@@ -10,6 +10,7 @@ import {
   getChoices,
   getOperandSchema,
   getOperators,
+  getProperties,
   getPropertySchema,
   getValueKind,
   listProperties,
@@ -324,7 +325,7 @@ export function getGrammar(kind: Definition["kind"], key: string, vocabulary: Vo
     const owner = getOwnerSchema(fields, owners);
     const types = fields.fields.deadlines?.properties;
     const deadline = (type?: unknown): Grammar => {
-      const own = isObject(type) && isObject(type.properties) ? type.properties : {};
+      const own = isObject(type) ? getProperties(type) : {};
       return () => ({
         about: isObject(type) && typeof type.description === "string" ? type.description : "",
         keys: () => ({
@@ -377,7 +378,7 @@ export function getGrammar(kind: Definition["kind"], key: string, vocabulary: Vo
     const said = isObject(value) ? value : {};
     const { type } = said;
     const inner = schemaNode(place);
-    const properties = isObject(said.properties) ? Object.keys(said.properties) : [];
+    const properties = Object.keys(getProperties(said));
     const own = fromSchema(omit(said, "description"), vocabulary);
     const isDeep = place !== "attribute";
     const all: Array<[string, Grammar, types?: string[]]> = [

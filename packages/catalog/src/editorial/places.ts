@@ -5,6 +5,7 @@ import type { Option } from "./parts";
 import {
   getFirstItem,
   getFirstValue,
+  getProperties,
   getPropertySchema,
   getValueKind,
   resolveSchema,
@@ -52,7 +53,7 @@ export function listPlaces(
   if (!resolved || way.length > DEPTH) return [];
   if (getValueKind(resolved) === "array") return listItemPlaces(resolved, value, read, way);
 
-  const properties = isObject(resolved.properties) ? resolved.properties : {};
+  const properties = getProperties(resolved);
   const has = isObject(value) ? value : {};
   // Objects by names of their own have places by what is there
   const names = [...new Set([...Object.keys(properties), ...Object.keys(has)])];

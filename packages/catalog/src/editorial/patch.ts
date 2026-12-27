@@ -62,8 +62,8 @@ export function createPatch(before: unknown, after: unknown): PatchOperation[] {
   }
 
   function visitList(from: unknown[], to: unknown[], tokens: string[], property?: string) {
-    const fromNames = getNames(from, property);
-    const toNames = getNames(to, property);
+    const fromNames = namesOf(from, property);
+    const toNames = namesOf(to, property);
     if (fromNames && toNames) {
       visitNamed(from, fromNames, to, toNames, tokens);
     } else {
@@ -178,7 +178,7 @@ function keepsOrder(from: Value, to: Value) {
 }
 
 /** The name of each item, when every one has a name of its own and none reads as a sentence */
-function getNames(items: unknown[], property?: string): string[] | undefined {
+function namesOf(items: unknown[], property?: string): string[] | undefined {
   const names = items.map((item) => identityOf(item, property));
   return names.every((name) => name !== undefined && !/\s/.test(name)) &&
     new Set(names).size === names.length

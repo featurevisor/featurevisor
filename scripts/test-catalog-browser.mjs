@@ -2461,6 +2461,8 @@ async function runEditorial() {
     await press("Enter");
     const expression = "document.querySelector('" + named("Conditions, as an expression") + "')";
     await waitFor(expression + "?.value === 'country '", "It goes on with what was chosen");
+    // Whoever types a space means the one that is there already
+    await press("Space");
     await type("== ");
     await waitFor("document.querySelector('[role=option]')?.innerText.includes('nl')");
     await press("Enter");

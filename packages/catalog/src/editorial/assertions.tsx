@@ -51,7 +51,7 @@ import { ASSERTION_FIELDS, getAssertionSchema, getPartSchema, NEW_CHECK } from "
 import { Rest } from "./texts";
 import { getPartLabel, sayPart, ValueInput } from "./valueEditor";
 import { RemoveButton } from "./valueInputs";
-import { equal, getAt, isObject, stepOf, type Value } from "./values";
+import { equal, getAt, has, isObject, stepOf, type Value } from "./values";
 
 const isTemplate = (value: unknown): value is string =>
   typeof value === "string" && value.includes("${{");
@@ -395,7 +395,7 @@ function AssertionSetterList(props: { at: Path; first?: Mode; onDone: () => void
   const { read } = project;
   const [mode, setMode] = React.useState(start);
   const properties = getProperties();
-  const has = (name: string) => value[name] !== undefined;
+  const says = (name: string) => value[name] !== undefined;
   const set = (of: PartOf, next: unknown, step?: string) =>
     field.update((now) => withPart(now || {}, of, next, ASSERTION_FIELDS), step);
 
@@ -405,7 +405,7 @@ function AssertionSetterList(props: { at: Path; first?: Mode; onDone: () => void
     const said = isObject(part) ? part : {};
     const listOf = (schema: Schema | undefined, own: Value, path: string[]): Option[] =>
       Object.entries((resolveSchema(schema, read)?.properties as Record<string, Schema>) || {})
-        .filter(([name, each]) => each && !(name in own))
+        .filter(([name, each]) => each && !has(own, name))
         .map(([name, each]) => ({
           value: JSON.stringify([...path, name]),
           label: name,
@@ -473,7 +473,7 @@ function AssertionSetterList(props: { at: Path; first?: Mode; onDone: () => void
     return [
       ...listLeft(EXPECTED, "expected"),
       ...toList("checks"),
-      ...WHERE.filter((name) => properties[name] && !has(name)).map((name) => ({
+      ...WHERE.filter((name) => properties[name] && !says(name)).map((name) => ({
         value: name,
         label: NAMES[name] ?? name,
         detail: String(properties[name].description ?? ""),
@@ -490,7 +490,7 @@ function AssertionSetterList(props: { at: Path; first?: Mode; onDone: () => void
             },
           ]
         : []),
-      ...(properties.description && !has("description")
+      ...(properties.description && !says("description")
         ? [
             {
               value: "description",

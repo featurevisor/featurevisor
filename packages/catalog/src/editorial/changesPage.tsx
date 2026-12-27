@@ -398,7 +398,7 @@ function Unpushed({ state: { remote } }: { state: RepositoryState }) {
 }
 
 export function ChangesPage() {
-  const { state, isKnown, left, busy } = useCommitting();
+  const { state, isKnown, unread, left, busy } = useCommitting();
   useGoOn(busy);
   const files = state?.files ?? NO_FILES;
   const problems = useProblems(files);
@@ -406,6 +406,9 @@ export function ChangesPage() {
   useDocumentTitle("Uncommitted changes");
 
   if (!isKnown) return <PageSkeleton label="Reading what is not committed" variant="list" />;
+  if (!state && unread !== undefined) {
+    return <EmptyState title="What is not committed could not be read" description={unread} />;
+  }
   if (!state) {
     return (
       <EmptyState
