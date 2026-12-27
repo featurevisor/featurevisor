@@ -4191,6 +4191,8 @@ export async function createCatalogDevSession(
     ? path.resolve(rootDirectoryPath, options.outDir)
     : projectConfig.catalogDirectoryPath;
   const before = known || loadHistory(outputDirectoryPath);
+  // Before the history is read, so that what is committed meanwhile still counts as a change
+  const gitFingerprint = getGitFingerprint(rootDirectoryPath);
   // Git works on it while the rest is found out
   const history = getGitHistoryIndex(projectConfig, datasource, rootDirectoryPath, {
     known: before,
@@ -4205,7 +4207,7 @@ export async function createCatalogDevSession(
     links: getRepoLinks(repositoryRootDirectoryPath, options.branch),
     repositoryRootDirectoryPath,
     repositorySourceRootDirectoryPath,
-    gitFingerprint: getGitFingerprint(rootDirectoryPath),
+    gitFingerprint,
     setIndexes: Object.create(null),
     definitions: createCatalogDefinitionCache(),
     realPaths: new Map(),
@@ -4526,6 +4528,10 @@ export async function startCatalogDevMode(
       if (configChanged || gitChanged || statePathsChanged) {
         gitWatchPaths = getGitWatchPaths(rootDirectoryPath);
         configureWatcher();
+        // Nobody told of a commit to another branch from before that was watched
+        exportQueued ||=
+          nextDevSession !== undefined &&
+          nextDevSession.gitFingerprint !== getGitFingerprint(rootDirectoryPath);
       }
       if (stopped) return;
 

@@ -138,14 +138,27 @@ export function Uncommitted() {
   );
 }
 
+type Problem = { issue: InstructionIssue; set?: string };
+
+/** What is wrong with each of these files, by the definition it is, and what is wrong elsewhere */
+function sortOut(problems: Problem[], files: UncommittedFile[]) {
+  const byFile = new Map<string, InstructionIssue[]>();
+  for (const { definition } of files) if (definition) byFile.set(idOf(definition), []);
+  const elsewhere = problems.filter(({ issue, set }) => {
+    const about = definitionOf(issue);
+    const own = about && byFile.get(idOf({ ...about, set }));
+    own?.push(issue);
+    return !own;
+  });
+  return { byFile, elsewhere };
+}
+
 /** What is wrong with the project as its files are, by set, which is looked at after they are shown */
 function useProblems(files: UncommittedFile[]) {
   const { manifest } = useCatalog();
   const sets = getLanes(manifest) ?? (manifest.sets ? manifest.setKeys : [undefined]);
   const asked = JSON.stringify([sets, files.map(({ file, hash }) => [file, hash])]);
-  const [problems, setProblems] = React.useState<Array<{ issue: InstructionIssue; set?: string }>>(
-    [],
-  );
+  const [problems, setProblems] = React.useState<Problem[]>([]);
   React.useEffect(() => {
     let isActive = true;
     const all = sets.map(async (set) => {
@@ -169,7 +182,11 @@ const MOST_LINES = 40;
 /** Files that show what changed in them right away */
 const MOST_OPEN = 30;
 
-function FileChange(props: {
+const NONE: InstructionIssue[] = [];
+const NO_FILES: UncommittedFile[] = [];
+
+/** Drawn anew only for what is about it, as there can be hundreds, and a message is typed below */
+const FileChange = React.memo(function FileChange(props: {
   file: UncommittedFile;
   isIn: boolean;
   isOpenAtFirst: boolean;
@@ -303,7 +320,7 @@ function FileChange(props: {
       </div>
     </section>
   );
-}
+});
 
 /** What was changed here and is not saved, so it is in no file yet and cannot be committed */
 function Unsaved() {
@@ -383,8 +400,9 @@ function Unpushed({ state: { remote } }: { state: RepositoryState }) {
 export function ChangesPage() {
   const { state, isKnown, left, busy } = useCommitting();
   useGoOn(busy);
-  const files = state?.files ?? [];
+  const files = state?.files ?? NO_FILES;
   const problems = useProblems(files);
+  const { byFile, elsewhere } = React.useMemo(() => sortOut(problems, files), [problems, files]);
   useDocumentTitle("Uncommitted changes");
 
   if (!isKnown) return <PageSkeleton label="Reading what is not committed" variant="list" />;
@@ -400,16 +418,6 @@ export function ChangesPage() {
   const chosen = files.filter(({ file }) => !left.has(file));
   const isAll: boolean | "mixed" =
     chosen.length > 0 && chosen.length < files.length ? "mixed" : chosen.length > 0;
-  const isAbout = (file: UncommittedFile, { issue, set }: (typeof problems)[number]) => {
-    const about = definitionOf(issue);
-    return (
-      file.definition &&
-      about &&
-      idOf({ ...file.definition, set }) === idOf({ ...about, set }) &&
-      (set === undefined || file.definition.set === set)
-    );
-  };
-  const elsewhere = problems.filter((each) => !files.some((file) => isAbout(file, each)));
   const setsElsewhere = [...new Set(elsewhere.map(({ set }) => set))];
 
   return (
@@ -448,7 +456,7 @@ export function ChangesPage() {
               file={file}
               isIn={!left.has(file.file)}
               isOpenAtFirst={index < MOST_OPEN && file.change !== "delete"}
-              problems={problems.filter((each) => isAbout(file, each)).map(({ issue }) => issue)}
+              problems={(file.definition && byFile.get(idOf(file.definition))) ?? NONE}
             />
           ))}
         </div>

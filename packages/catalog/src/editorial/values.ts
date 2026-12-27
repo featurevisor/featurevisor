@@ -26,6 +26,7 @@ export const isOrdered = (key: string | undefined) => key === "properties";
 /** Whether two values say the same. The order of an object's keys says nothing, mostly. */
 export function equal(left: unknown, right: unknown, name?: string): boolean {
   if (left === right) return true;
+  if (typeof left !== "object") return false;
   if (Array.isArray(left)) {
     return (
       Array.isArray(right) &&

@@ -126,7 +126,7 @@ async function waitFor(expression, label = expression) {
     return await until(() => evaluate("document.body !== null && (" + expression + ")"), label);
   } catch (error) {
     const page = await evaluate(
-      "({url: location.href, text: document.body.innerText.slice(0, 6000)})",
+      "({url: location.href, keyboard: document.activeElement.outerHTML.slice(0, 200), text: document.body.innerText.slice(0, 6000)})",
     ).catch(() => null);
     throw new Error(error.message + "\n" + JSON.stringify(page, null, 2), { cause: error });
   }
@@ -638,6 +638,13 @@ async function runCase({ base, hash, sets, environments }, index) {
     await waitFor(ready);
   };
   try {
+    if (index === 0) {
+      // A server that still reads its project answers late, and until then the frame is there
+      await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*manifest*" }] });
+      await navigate(entity, "document.body.innerText.includes('Reading the project')");
+      await cdp.send("Fetch.disable");
+      await waitFor(loadedEntity);
+    }
     // A fresh direct deep link fetches the entry, lazy chunks and data from the mount.
     await navigate(entity, loadedEntity);
     assert.equal(await evaluate("document.querySelector('base') === null"), true);

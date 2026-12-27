@@ -113,25 +113,70 @@ function holdsFor(node: unknown, way: Way): boolean | undefined {
   return each.every(Boolean) ? true : each.some(Boolean) ? undefined : false;
 }
 
-/** The place of the first entry above one that is for all of its users, where there is one */
-export function findTaker(
-  items: unknown[],
-  index: number,
-  read: Read,
-  settings: ExpressionSettings,
-): number | undefined {
-  const conditionsOf = (item: unknown) =>
+/** Says of each entry which is the first one above it that is for all of its users, if any */
+function createFindTaker(items: unknown[], read: Read, settings: ExpressionSettings) {
+  const resolved = items.map((item) =>
     isObject(item) && item.conditions !== undefined && item.conditions !== ""
       ? resolve(item.conditions, read, settings)
-      : undefined;
-  const own = conditionsOf(items[index]);
-  const ways = own === undefined ? undefined : listWays(own);
-  if (!ways || ways.length === 0) return undefined;
-  const taker = items.slice(0, index).findIndex((item) => {
-    // One that goes on after it decided leaves the rest to those below it
-    if (!isObject(item) || item.continue === true) return false;
-    const conditions = conditionsOf(item);
-    return conditions !== undefined && ways.every((way) => holdsFor(conditions, way) === true);
+      : undefined,
+  );
+  return (index: number): number | undefined => {
+    const own = resolved[index];
+    const ways = own === undefined ? undefined : listWays(own);
+    if (!ways || ways.length === 0) return undefined;
+    const taker = resolved.slice(0, index).findIndex(
+      (conditions, at) =>
+        conditions !== undefined &&
+        // One that goes on after it decided leaves the rest to those below it
+        (items[at] as { continue?: unknown }).continue !== true &&
+        ways.every((way) => holdsFor(conditions, way) === true),
+    );
+    return taker === -1 ? undefined : taker;
+  };
+}
+
+/** The places of entries that are never reached, by the place of the one that takes their users */
+export type Unreached = Map<number, number[]>;
+
+/** Each row of a list asks for the same, which is only worked out once for as long as it holds */
+const found = new WeakMap<
+  unknown[],
+  { before: unknown; segments: Map<string, unknown>; unreached: Unreached }
+>();
+
+/** What is never reached in a list, other than what was so already in the file */
+export function findUnreached(
+  items: unknown[],
+  before: unknown,
+  read: Read,
+  settings: ExpressionSettings,
+): Unreached {
+  const known = found.get(items);
+  // Asked for again by whoever this is for, so that it hears of what becomes of them
+  const isSame = ([key, value]: [string, unknown]) => read("segment", key) === value;
+  if (known && known.before === before && [...known.segments].every(isSame)) return known.unreached;
+
+  const segments = new Map<string, unknown>();
+  const reading = ((kind: "segment", key: string) => {
+    const value = read(kind, key);
+    segments.set(key, value);
+    return value;
+  }) as Read;
+  const unreached: Unreached = new Map();
+  const findTaker = createFindTaker(items, reading, settings);
+  const were = new Map<string, number>();
+  if (Array.isArray(before)) before.forEach((item, at) => were.set(JSON.stringify(item), at));
+  let findTakerBefore: ReturnType<typeof createFindTaker> | undefined;
+  items.forEach((item, index) => {
+    const taker = findTaker(index);
+    if (taker === undefined) return;
+    const was = were.get(JSON.stringify(item));
+    if (was !== undefined) {
+      findTakerBefore ??= createFindTaker(before as unknown[], reading, settings);
+      if (findTakerBefore(was) !== undefined) return;
+    }
+    unreached.set(taker, [...(unreached.get(taker) ?? []), index]);
   });
-  return taker === -1 ? undefined : taker;
+  found.set(items, { before, segments, unreached });
+  return unreached;
 }

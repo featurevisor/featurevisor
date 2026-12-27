@@ -52,7 +52,7 @@ import {
   type Field,
 } from "./state";
 import { getFreeName, getNames, NAMED_BY } from "./names";
-import { findTaker } from "./reached";
+import { findUnreached } from "./reached";
 import { getOnlyName, replaceSame } from "./sameConditions";
 import { startConditions } from "./conditions";
 import { openCreate } from "./wanted";
@@ -63,7 +63,7 @@ import { useExpecting } from "./testsOf";
 import { useSwitch } from "./rollout";
 import { getDisabledActions, getExposeActions, getPromotableActions } from "./settings";
 import { Grip, useSortable, type Shift } from "./sortable";
-import { equal, isObject, omit, type Value } from "./values";
+import { isObject, omit, type Value } from "./values";
 import { useShares } from "./outcome";
 import { round, splitEvenly } from "./weights";
 
@@ -331,12 +331,12 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
 }
 
 /**
- * That another one above takes everyone an entry is for, as nothing on the page looks wrong then. It
- * is only news where that is not how the file has it already.
+ * That one entry takes everyone another one is for, as nothing on the page looks wrong then. It is
+ * said by the one that is never reached, or once by the one that takes the users of several.
  */
 function NeverReached(props: {
   items: unknown[];
-  before: unknown[] | undefined;
+  before: unknown;
   index: number;
   what: Listed;
   set: string | undefined;
@@ -346,11 +346,15 @@ function NeverReached(props: {
   const ref = React.useRef<HTMLParagraphElement | null>(null);
   const read = useReader(props.set);
   const settings = { namespaceCharacter: useConfig()?.namespaceCharacter };
-  const taker = findTaker(items, index, read, settings);
-  if (taker === undefined) return null;
-  const was = Array.isArray(before) ? before.findIndex((each) => equal(each, items[index])) : -1;
-  if (was !== -1 && findTaker(before!, was, read, settings) !== undefined) return null;
-  const { key } = items[taker] as Value;
+  const unreached = findUnreached(items, before, read, settings);
+  const below = unreached.get(index) ?? [];
+  const isAbove = below.length < 2;
+  const to = isAbove
+    ? [...unreached].find(([, rows]) => rows.length === 1 && rows[0] === index)?.[0]
+    : below[below.length - 1];
+  if (to === undefined) return null;
+  const nameOf = (at: number) => (items[at] as Value).key;
+  const isNamed = below.every((at) => typeof nameOf(at) === "string");
   return (
     <p
       ref={ref}
@@ -358,24 +362,45 @@ function NeverReached(props: {
       className="flex flex-wrap items-baseline gap-x-2 px-4 pb-3 text-xs leading-5 text-warning"
     >
       <span className="min-w-0 [overflow-wrap:anywhere]">
-        {typeof key === "string" ? (
-          <code className="font-mono">{key}</code>
+        {isAbove ? (
+          <>
+            {typeof nameOf(to) === "string" ? (
+              <code className="font-mono">{nameOf(to) as string}</code>
+            ) : (
+              `The ${NOUNS[what]} above`
+            )}{" "}
+            decides for all of these users already, so this is never reached.
+          </>
         ) : (
-          `The ${NOUNS[what]} above`
-        )}{" "}
-        decides for all of these users already, so this is never reached.
+          <>
+            {isNamed ? (
+              <>
+                <code className="font-mono">{nameOf(below[0]) as string}</code>
+                {below.length > 2 ? ", " : " and "}
+                <code className="font-mono">{nameOf(below[1]) as string}</code>
+                {below.length > 2 && ` and ${below.length - 2} more`}
+              </>
+            ) : (
+              `${nameRows(
+                what,
+                below.map((at) => items[at]),
+              )} below`
+            )}{" "}
+            are never reached, as this decides for all of their users already.
+          </>
+        )}
       </span>
       <button
         type="button"
         onClick={() => {
           const row = ref.current?.closest("[data-row]");
-          props.onMove(taker);
+          props.onMove(to);
           // Its own button is gone then
           if (getLastKey() !== undefined) window.setTimeout(() => focusFirst(row));
         }}
         className="cursor-pointer rounded-sm text-text underline decoration-line underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent"
       >
-        Move it above
+        {isAbove ? "Move it above" : "Move this below them"}
       </button>
     </p>
   );

@@ -250,22 +250,24 @@ export function pairSame(from: unknown[], to: unknown[]) {
   }
   const rows = from.slice(start, from.length - end);
   const columns = to.slice(start, to.length - end);
-  // The longest they have in common, from each place on
-  const lengths = Array.from({ length: rows.length + 1 }, () =>
-    new Array<number>(columns.length + 1).fill(0),
+  // The longest they have in common, from each place on. Files can have thousands of lines, so this
+  // is as small as it can be.
+  const lengths = Array.from(
+    { length: rows.length + 1 },
+    () => new Uint32Array(columns.length + 1),
   );
-  const same = rows.map((row) => columns.map((column) => equal(row, column)));
   for (let row = rows.length - 1; row >= 0; row--) {
+    const [own, next] = [lengths[row], lengths[row + 1]];
     for (let column = columns.length - 1; column >= 0; column--) {
-      lengths[row][column] = same[row][column]
-        ? lengths[row + 1][column + 1] + 1
-        : Math.max(lengths[row + 1][column], lengths[row][column + 1]);
+      own[column] = equal(rows[row], columns[column])
+        ? next[column + 1] + 1
+        : Math.max(next[column], own[column + 1]);
     }
   }
   let row = 0;
   let column = 0;
   while (row < rows.length && column < columns.length) {
-    if (same[row][column]) pairs[start + row++] = start + column++;
+    if (equal(rows[row], columns[column])) pairs[start + row++] = start + column++;
     else if (lengths[row + 1][column] >= lengths[row][column + 1]) row++;
     else column++;
   }

@@ -397,6 +397,36 @@ describe("a draft", () => {
     await settle();
     expect(read().value).toEqual({ rules: [everyone(20)], description: "Page" });
   });
+
+  test("is looked at once at a time, however long that takes", async () => {
+    const project = createProject({ "feature:checkout": { rules: [everyone(10)] } });
+    let isSlow = false;
+    const drafts = createDrafts({
+      storage: createStorage().storage,
+      execute: async (request) => {
+        if (isSlow) await new Promise((resolve) => setTimeout(resolve, 5000));
+        return project.execute(request);
+      },
+    });
+    drafts.watch(checkout);
+    await settle();
+    project.requests.length = 0;
+
+    isSlow = true;
+    project.lint = (_id, value) =>
+      (value.rules as [Value])[0].percentage === 50 ? "Too much" : undefined;
+    for (const percentage of [20, 30, 40, 50]) {
+      drafts.change(checkout, setPercentage(percentage));
+      await settle();
+    }
+    // The first of them, and then what it came to
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(project.requests).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(10000);
+    expect(drafts.get(checkout)!.check!.problems).toHaveLength(1);
+    const patches = project.requests.flatMap(getWrites).map((each) => (each as Value).patch);
+    expect(patches).toEqual([20, 50].map((value) => [expect.objectContaining({ value })]));
+  });
 });
 
 describe("saving", () => {

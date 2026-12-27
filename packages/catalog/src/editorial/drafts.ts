@@ -201,6 +201,8 @@ export function createDrafts(options: {
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** What is being checked, each with what to check next */
+  const checking = new Map<string, Definition | undefined>();
   /** How many pages show each definition, as only those and drafts are kept up to date */
   const watched = new Map<string, number>();
   let lastStep: { id: string; step: string; at: number } | undefined;
@@ -273,8 +275,25 @@ export function createDrafts(options: {
     clearTimeout(timers.get(id));
     timers.set(
       id,
-      setTimeout(() => void check(definition), CHECK_DELAY),
+      setTimeout(() => void checkNext(id, definition), CHECK_DELAY),
     );
+  }
+
+  /**
+   * Checks one after another, and of those that came meanwhile only the last. Where they take longer
+   * than the pauses in someone's typing, saving would otherwise have to wait for all of them.
+   */
+  async function checkNext(id: string, definition: Definition): Promise<void> {
+    if (checking.has(id)) return void checking.set(id, definition);
+    checking.set(id, undefined);
+    let next: Definition | undefined;
+    try {
+      await check(definition);
+    } finally {
+      next = checking.get(id);
+      checking.delete(id);
+    }
+    if (next) return checkNext(id, next);
   }
 
   const valueOf = (entry: Entry | undefined) => entry?.draft?.value ?? entry?.file?.value;

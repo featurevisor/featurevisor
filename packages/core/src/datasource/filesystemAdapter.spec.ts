@@ -94,8 +94,24 @@ describe("core: filesystemAdapter", () => {
       for (const key of keys) {
         await datasource.readTest(key);
         datasource.getTestSourcePath(key);
+        // One name is asked about as a test and as a scenario, and only one of them has it
+        datasource.getScenarioSourcePath(key);
       }
-      expect(discovery.mock.calls.filter(([refresh]) => refresh === true)).toHaveLength(1);
+      const countListings = () => discovery.mock.calls.filter(([refresh]) => refresh).length;
+      expect(countListings()).toBe(1);
+
+      // What a file turned into since is noticed, in either direction
+      const file = path.join(root, "tests", "entity-1.spec.yml");
+      writeFile(file, "checks:\n  - feature: ready\n    enabled: true\n");
+      expect(datasource.getScenarioSourcePath("entity-1")).toBe(file);
+      expect(countListings()).toBe(2);
+      datasource.getTestSourcePath("entity-1");
+      expect(countListings()).toBe(2);
+      expect(await datasource.listTests()).not.toContain("entity-1");
+      writeFile(file, "feature: ready\nassertions: []\n");
+      expect(datasource.getTestSourcePath("entity-1")).toBe(file);
+      expect(await datasource.listScenarios()).toEqual([]);
+
       writeFile(path.join(root, "tests", "entity-0.yml"), "feature: ready\nassertions: []\n");
       expect(() => datasource.getTestSourcePath("entity-0")).toThrow("share a test key");
     } finally {

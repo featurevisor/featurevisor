@@ -273,15 +273,17 @@ export class FilesystemAdapter extends Adapter {
       ...parts.slice(0, -1),
       `${parts[parts.length - 1]}.spec.${this.parser.extension}`,
     );
-    this.scenarioPaths();
+    const known = this.scenarioPaths().get(key);
     let existing = this.testPathIndex?.get(key);
     const stillEntity =
       existing !== undefined && fs.existsSync(existing) && !this.isScenarioFile(existing);
-    if (
-      (existing && !stillEntity) ||
-      (direct !== existing && fs.existsSync(direct)) ||
-      (withSpec !== existing && fs.existsSync(withSpec))
-    ) {
+    // A file that is a scenario, as it was, says nothing new. Listing all of them again for each
+    // key that is asked about takes seconds in a project with hundreds.
+    const isNew = (filePath: string) =>
+      filePath !== existing &&
+      fs.existsSync(filePath) &&
+      !(filePath === known && this.isScenarioFile(filePath));
+    if ((existing && !stillEntity) || isNew(direct) || isNew(withSpec)) {
       this.scenarioPaths(true);
       existing = this.testPathIndex?.get(key);
     }
@@ -303,13 +305,12 @@ export class FilesystemAdapter extends Adapter {
       fs.existsSync(filePath) && this.isScenarioFile(filePath);
     let existing = this.scenarioPaths().get(key);
     if (existing && !isScenarioPath(existing)) existing = this.scenarioPaths(true).get(key);
-    const directMatches = direct !== existing && isScenarioPath(direct);
-    const specMatches = withSpec !== existing && isScenarioPath(withSpec);
-    if (
-      directMatches ||
-      specMatches ||
-      (!existing && (fs.existsSync(direct) || fs.existsSync(withSpec)))
-    ) {
+    // Nor does a file that is a test, as it was
+    const known = this.testPathIndex?.get(key);
+    const isNew = (filePath: string) =>
+      filePath !== existing &&
+      (isScenarioPath(filePath) || (!existing && filePath !== known && fs.existsSync(filePath)));
+    if (isNew(direct) || isNew(withSpec)) {
       existing = this.scenarioPaths(true).get(key);
     }
     return existing || withSpec;

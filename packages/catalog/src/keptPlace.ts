@@ -43,6 +43,9 @@ const PRESSES = ["Enter", "Escape", " "];
 /** What deletes the one that a button is of, where in a field it is only for a character */
 const DELETES = ["Backspace", "Delete"];
 
+/** For how long what was pressed may still be about to go, which is half a second */
+const MOST_FRAMES = 30;
+
 /** What has the keyboard, or the button on the page whose menu has it for now */
 function getHolder(page: HTMLElement): HTMLElement | null {
   const focused = document.activeElement as HTMLElement | null;
@@ -79,6 +82,7 @@ function listOwn(controls: HTMLElement[], list: Element): HTMLElement[] {
  */
 export function useKeptPlace() {
   React.useEffect(() => {
+    let presses = 0;
     function keep({ key }: KeyboardEvent) {
       const page = document.getElementById("main-content");
       // The keys on a screen would only come back up
@@ -87,13 +91,12 @@ export function useKeptPlace() {
       if (isOnScreen || !page || !(isDeleting || PRESSES.includes(key))) return;
       const from = getHolder(page);
       if (!from || (isDeleting && !from.matches("button"))) return;
+      const press = ++presses;
       const before = listControls(page);
       const isMenu = from.getAttribute("aria-haspopup") === "menu";
       const around = isMenu ? listAround(from) : [];
       const { pathname } = window.location;
       const goOn = () => {
-        const isLost = !from.isConnected && document.activeElement === document.body;
-        if (!isLost || window.location.pathname !== pathname) return;
         const now = listControls(page);
         const list = around.find((each) => each.isConnected);
         const isAlike = (control: HTMLElement) => getUse(control) === getUse(from);
@@ -103,8 +106,17 @@ export function useKeptPlace() {
           (getNext(before, from, now, alike) ?? getPlace(before, from, now));
         (place || page).focus();
       };
-      // Once whatever else gives it to something has done so
-      window.requestAnimationFrame(() => window.requestAnimationFrame(goOn));
+      // What a key does can take a while on a busy computer, though no longer than until the next
+      // one. For a frame it is left to whatever else gives the keyboard to something.
+      let [frames, wasLost] = [MOST_FRAMES, false];
+      const look = () => {
+        if (press !== presses || frames-- === 0 || window.location.pathname !== pathname) return;
+        const isLost = !from.isConnected && document.activeElement === document.body;
+        if (isLost && wasLost) return goOn();
+        wasLost = isLost;
+        window.requestAnimationFrame(look);
+      };
+      window.requestAnimationFrame(look);
     }
     document.addEventListener("keydown", keep, { capture: true });
     // Space does what a button is for as it is let go

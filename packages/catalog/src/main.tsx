@@ -5,6 +5,8 @@ import { BrowserRouter, HashRouter } from "react-router-dom";
 import { fetchManifest, setCatalogCacheTtl, setCatalogRouterMode, setCatalogStorage } from "./api";
 import { App } from "./App";
 import { getCatalogBasePath } from "./basePath";
+import { EmptyShell } from "./components/shell";
+import { PageSkeleton } from "./components/ui";
 import type { Editorial } from "./editable";
 import { setPromotionOrder } from "./environmentOrder";
 import { applyTheme, watchSystemTheme } from "./theme";
@@ -69,8 +71,19 @@ async function load() {
   render(manifest);
 }
 
+// Watch mode may still be reading a large project, and a page that stays blank looks broken
+setTimeout(() => {
+  if (shown || failed) return;
+  root.render(
+    <EmptyShell>
+      <PageSkeleton label="Reading the project" variant="list" />
+    </EmptyShell>,
+  );
+}, 200);
+
 let loading = false;
 let outdated = false;
+let failed = false;
 
 /** Shows the newest Catalog in place, so scroll, search and everything open stay as they are */
 function refresh() {
@@ -81,6 +94,7 @@ function refresh() {
   loading = true;
   load()
     .catch((error: Error) => {
+      failed = true;
       if (!shown) root.render(<div className="p-8 text-danger">{error.message}</div>);
     })
     .finally(() => {

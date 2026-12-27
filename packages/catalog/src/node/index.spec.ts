@@ -1105,6 +1105,58 @@ describe("catalog compact integration", () => {
     }
   });
 
+  it("reads the history again for what was committed while it was read", async () => {
+    jest.useFakeTimers();
+    const commit = (message: string) =>
+      git(root, ["commit", "-q", "--allow-empty", "--no-verify", "-m", message]);
+    git(root, ["init", "-q"]);
+    git(root, ["config", "user.name", "Frodo"]);
+    git(root, ["config", "user.email", "frodo@example.com"]);
+    commit("First");
+    // Git has begun to read by the time that the next commit is made
+    const readSince = jest.fn(() => {
+      commit("Third");
+      return [];
+    });
+    const datasource = { ...createDatasource(), listHistoryEntriesSince: readSince };
+    const history = jest.spyOn(datasource, "listHistoryEntries");
+    let onChange: (files: string[]) => void;
+    jest.mocked(watchCatalogInputs).mockImplementation((_root, _config, _ignored, callback) => {
+      onChange = callback;
+      return () => undefined;
+    });
+    const server = {
+      close: jest.fn(async () => {}),
+      setOutputDirectoryPath: jest.fn(),
+      setBasePath: jest.fn(),
+      show: jest.fn(),
+      triggerReload: jest.fn(),
+    };
+    const api: any = {
+      previewCatalog: jest.fn(async () => ({ manifest: {}, blocks: new Map() })),
+      exportCatalog: jest.fn(async () => ({ manifest: {} })),
+      serveCatalog: jest.fn(async () => server),
+    };
+    const controller = await startCatalogDevMode(
+      createRuntime(),
+      api,
+      root,
+      createProjectConfig(root),
+      datasource,
+      { _: [] },
+    );
+    try {
+      commit("Second");
+      onChange!([path.join(root, ".git/HEAD")]);
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(readSince).toHaveBeenCalledTimes(1);
+      // All of it, as nobody knows whether the third was among it
+      expect(history).toHaveBeenCalledTimes(2);
+    } finally {
+      await controller.stop();
+    }
+  });
+
   it("refreshes custom set spec history and drains an active export when stopped", async () => {
     jest.useFakeTimers();
     const config = {
