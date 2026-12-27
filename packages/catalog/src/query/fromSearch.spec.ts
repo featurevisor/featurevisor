@@ -57,6 +57,53 @@ describe("searchToFql", () => {
     expect(searchToFql("attribute", "")).toBe("FROM attributes");
   });
 
+  it("keeps a list's order, with who is behind the date it goes by", () => {
+    const created = searchToFql("feature", "tag:web", "created");
+    expect(created).toBe(
+      [
+        "FROM features",
+        "WHERE tags includes 'web'",
+        "SELECT key, createdBy, created",
+        "ORDER BY created DESC",
+      ].join("\n"),
+    );
+    expect(parseFql(created, { environments: [] }).errors).toEqual([]);
+    expect(searchToFql("segment", "", "modified")).toBe(
+      "FROM segments\nSELECT key, updatedBy, updated\nORDER BY updated DESC",
+    );
+    expect(searchToFql("segment", "", "-name")).toBe("FROM segments\nORDER BY key DESC");
+    expect(searchToFql("segment", "", "name")).toBe("FROM segments");
+  });
+
+  it("names what a list found where FQL has no property for its filter", () => {
+    const fql = searchToFql("feature", "tag:web rollout:production=partial", "created", [
+      "darkMode",
+      "liveChat",
+    ]);
+    expect(fql).toBe(
+      [
+        "# What rollout:production=partial finds today",
+        "FROM features",
+        "WHERE key in ['darkMode', 'liveChat']",
+        "SELECT key, createdBy, created",
+        "ORDER BY created DESC",
+      ].join("\n"),
+    );
+    expect(parseFql(fql, { environments: [] }).errors).toEqual([]);
+
+    const keys = Array.from({ length: 12 }, (_, index) => `checkout.feature-${index}`);
+    const several = searchToFql("feature", "rollout:off", "name", keys);
+    expect(Math.max(...several.split("\n").map((line) => line.length))).toBeLessThan(84);
+    expect(parseFql(several, { environments: [] }).errors).toEqual([]);
+    for (const key of keys) expect(several).toContain(`'${key}'`);
+
+    // More than an address should carry stays a comment
+    const many = Array.from({ length: 201 }, (_, index) => `feature-${index}`);
+    expect(searchToFql("feature", "rollout:off", "name", many)).toBe(
+      "# Not in FQL: rollout:off\nFROM features",
+    );
+  });
+
   it("asks for what an environment is without only of what is written by environment", () => {
     const fql = searchToFql("variable", "missing:production");
     expect(fql).toBe("FROM variables\nWHERE not environments includes 'production'");

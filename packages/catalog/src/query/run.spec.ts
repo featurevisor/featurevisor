@@ -95,12 +95,14 @@ const index: CatalogIndex = {
         deadlines: [encodeDeadline({ type: "remove", by: "2026-11-01T09:00:00Z" })],
         metadataTerms: ["jira=GROWTH-42"],
         lastModified: { commit: "a", author: "Ada", timestamp: "2026-11-10T10:00:00Z" },
+        created: { commit: "c", author: "Carol", timestamp: "2026-10-02T09:00:00+02:00" },
       }),
       summary("search", {
         owners: ["platform-team"],
         tags: ["web"],
         bucketBy: "deviceId",
         lastModified: { commit: "b", author: "Bo", timestamp: "2026-11-14T10:00:00Z" },
+        created: { commit: "d", author: "Ada", timestamp: "2026-10-02T08:30:00+02:00" },
       }),
       summary("legacy", {
         owners: ["growth-team"],
@@ -192,6 +194,24 @@ describe("runReport, definitions", () => {
     expect(run("FROM features\nSELECT updatedBy\nORDER BY updated DESC\nLIMIT 1").rows).toEqual([
       "search | Bo",
     ]);
+  });
+
+  it("knows who introduced what and when, and what has no commit yet comes last", () => {
+    expect(run("FROM features\nSELECT createdBy, created\nORDER BY created DESC").rows).toEqual([
+      "checkout | Carol | 2026-10-02T09:00:00+02:00",
+      "search | Ada | 2026-10-02T08:30:00+02:00",
+      "legacy |  | ",
+      "pricing |  | ",
+    ]);
+    expect(run("FROM features\nWHERE createdBy = 'Ada'\nSELECT key").rows).toEqual(["search"]);
+    expect(run("FROM features\nWHERE created after '2026-10-02T06:45:00Z'").rows).toHaveLength(1);
+    // A date is on a day, or the same moment however its timezone is written
+    const count = (where: string) => run(`FROM features\nWHERE ${where}`).rows.length;
+    expect(count("created = '2026-10-02'")).toBe(2);
+    expect(count("created = '2026-10-01'")).toBe(0);
+    expect(count("created = '2026-10-02T07:00:00Z'")).toBe(1);
+    expect(count("created != '2026-10-02'")).toBe(count("key exists") - 2);
+    expect(count("created in ['2026-10-01', '2026-10-02']")).toBe(2);
   });
 });
 

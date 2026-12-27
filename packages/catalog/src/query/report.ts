@@ -529,6 +529,18 @@ export const PROPERTIES: Record<string, Property> = {
     },
     order: ["overdue", "today", "upcoming", "later", "done"],
   },
+  created: {
+    type: "date",
+    about: "when the commit that introduced it was made",
+    subjects: ALL,
+    get: (entity) => entity.created?.timestamp,
+  },
+  createdBy: {
+    type: "text",
+    about: "who introduced it",
+    subjects: ALL,
+    get: (entity) => entity.created?.author,
+  },
   updated: {
     type: "date",
     about: "when it last changed",

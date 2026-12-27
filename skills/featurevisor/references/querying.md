@@ -49,6 +49,7 @@ npx featurevisor query "FROM features WHERE differs ENVIRONMENT * SELECT feature
 | How many does each team own?                 | `FROM features, variables SELECT owner, count() GROUP BY owner`                                                                    |
 | What lacks an owner, a description or tests? | `FROM features, variables WHERE owner notExists or description notExists or not tested SELECT kind, key, owner`                    |
 | Which deadlines are due?                     | `FROM features, variables, segments WHERE deadlineStatus in ['overdue', 'today'] SELECT kind, key, owner, deadlineType, deadline`  |
+| What was introduced lately, and by whom?     | `FROM features, variables, segments, attributes SELECT kind, key, createdBy, created ORDER BY created DESC LIMIT 10`               |
 | Which flags are candidates for cleanup?      | `FROM features WHERE variations empty and rollout(feature(key)) = 100 SELECT key, owner, updated ORDER BY updated`                 |
 
 Adapt the keys, attributes and environments to the project, and read the answers from the output rather than predicting them. Each value in `--json` carries `why`, with the reason and the rule. Keep using `evaluate --explain` for every condition and bucket behind one answer, and `find-usage` for dependencies at any depth, since FQL's `segments`, `attributes` and `requires` are direct.

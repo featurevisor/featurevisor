@@ -20,6 +20,7 @@ import {
   PageSkeleton,
   pillClass,
 } from "../components/ui";
+import { formatDate, formatFullTimestamp, formatTime } from "../dates";
 import { getDeadlineClock } from "../metadata";
 import { Editable, useQueryDraft } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
@@ -38,7 +39,8 @@ import {
   searchWithoutQuery,
 } from "../query/link";
 import { toMarkdown } from "../query/markdown";
-import { evaluates, type Report } from "../query/report";
+import { orderFql, orderOf, orderWords, startsDescending } from "../query/order";
+import { evaluates, type Report, type ReportColumn } from "../query/report";
 import { useComparedValues } from "../query/useComparedValues";
 import { summaryOf } from "../query/summary";
 import { QueryCheatSheet } from "./QueryCheatSheet";
@@ -151,14 +153,14 @@ export function QueryPage() {
 
   const where = React.useRef(location);
   where.current = location;
-  const isKept = React.useRef(false);
-  isKept.current = Boolean(kept);
+  const keeping = React.useRef(kept);
+  keeping.current = kept;
   const run = React.useCallback(
     (query: string, isAnother = false) => {
       setRan(query);
       shown.current = query;
       // The URL goes on naming the saved query that this is a draft of
-      if (isKept.current && !isAnother) return;
+      if (keeping.current && !isAnother) return;
       // Keeps the rest of the URL, such as the full view, and moves an older link's `?q=`
       const { pathname, search } = where.current;
       navigate(
@@ -276,6 +278,16 @@ export function QueryPage() {
     (query: string, caret: number) => completeFql(query, caret, completions),
     [completions],
   );
+  // A heading writes ORDER BY for its column, which also says how it is written
+  const order = React.useCallback(
+    (column: ReportColumn, descending: boolean) => {
+      const query = orderFql(typed.current, column, descending);
+      setDraft(query);
+      keeping.current?.change(query);
+      run(query);
+    },
+    [run],
+  );
   const [lastGood, setLastGood] = React.useState<Report | undefined>(parsed.report);
   React.useEffect(() => {
     if (parsed.report) setLastGood(parsed.report);
@@ -320,7 +332,14 @@ export function QueryPage() {
       />
       {report && (
         <div className={`transition-opacity ${stale ? "opacity-40" : ""}`} inert={stale}>
-          <Results report={report} index={index} setKey={setKey} name={saved?.key} stale={stale} />
+          <Results
+            report={report}
+            index={index}
+            setKey={setKey}
+            name={saved?.key}
+            stale={stale}
+            onOrder={order}
+          />
         </div>
       )}
     </>
@@ -677,6 +696,7 @@ const Results = React.memo(function Results(props: {
   name?: string;
   /** The query that ran has errors, so these are the last good query's results */
   stale?: boolean;
+  onOrder: (column: ReportColumn, descending: boolean) => void;
 }) {
   const { report, index, setKey, stale } = props;
   const { manifest } = useCatalog();
@@ -717,8 +737,10 @@ const Results = React.memo(function Results(props: {
         <EmptyState title="Nothing matches" />
       ) : (
         <ResultTable
+          report={report}
           result={result}
           setKey={setKey}
+          onOrder={props.onOrder}
           onWhy={(title, cell) => setWhy({ title, cell })}
         />
       )}
@@ -890,18 +912,22 @@ function ValueView(props: {
       <span className="text-muted">No</span>
     );
   if (value.type === "date") {
-    // The day is what a table compares, and the moment shows on hover
-    const day = /^\d{4}-\d{2}-\d{2}/.exec(value.text)?.[0];
+    // The day is what a table compares, and the time tells those of one day apart
     return (
-      <span className="whitespace-nowrap tabular-nums" data-tip={value.text} data-tip-cut="">
-        {day ?? value.text}
-      </span>
+      <time
+        dateTime={value.text}
+        data-tip={formatFullTimestamp(value.text)}
+        className="whitespace-nowrap tabular-nums"
+      >
+        {formatDate(value.text)}
+        <span className="text-faint">, {formatTime(value.text)}</span>
+      </time>
     );
   }
   if (value.type === "number") return <span className="tabular-nums">{value.text}</span>;
-  // One short word, such as an owner like `checkout-team`, is a name, so it never breaks at a hyphen
+  // A name stays on one line: a person's, or one word such as `checkout-team`, with its hyphen
   const word =
-    value.type === "text" && value.text.length <= 40 && !/\s/.test(value.text)
+    value.type === "text" && value.text.length <= (/\s/.test(value.text) ? 24 : 40)
       ? " whitespace-nowrap"
       : "";
   return (
@@ -915,16 +941,41 @@ function ValueView(props: {
 
 /** A heading cell. Headings that show keys keep their case, the rest are small capitals. */
 const thBase = "border-b border-border px-4 py-2 text-left text-xs font-medium text-faint";
-const tdClass = "border-b border-border px-4 py-2 align-top text-ui leading-5";
+const tdClass = "border-b border-border px-4 py-2 align-baseline text-ui leading-5";
 const sticky = "sticky left-0 bg-elevated";
 /** Keys stay wide enough to read, and a long one breaks between its words */
-const keyClass = "min-w-[12rem]";
+const keyClass = "min-w-[12rem] max-w-[22rem]";
 const isKey = (column: ResultColumn) =>
   column.column.expr.kind === "property" && column.column.expr.name === "key";
 
-function Heading(props: { column: ResultColumn; setKey?: string }) {
-  const { heading } = props.column;
-  if (!heading.entity || props.column.column.alias !== undefined) return <>{heading.text}</>;
+function Heading(props: {
+  column: ResultColumn;
+  order: ReturnType<typeof orderOf>;
+  onOrder?: (column: ReportColumn, descending: boolean) => void;
+  setKey?: string;
+}) {
+  const { order, onOrder } = props;
+  const { heading, column } = props.column;
+  if (!heading.entity || column.alias !== undefined) {
+    if (!onOrder) return <>{heading.text}</>;
+    const descending = order ? order === "ascending" : startsDescending(column);
+    return (
+      <button
+        type="button"
+        onClick={() => onOrder(column, descending)}
+        data-tip={orderWords(column, descending)}
+        className={`-mx-1 inline-flex cursor-pointer items-center gap-1 rounded px-1 outline-none transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-accent ${order ? "text-text" : ""}`}
+      >
+        {heading.text}
+        {order && (
+          <Icon
+            name="arrowRight"
+            className={`h-3 w-3 ${order === "ascending" ? "-rotate-90" : "rotate-90"}`}
+          />
+        )}
+      </button>
+    );
+  }
   return (
     <>
       <Link
@@ -952,8 +1003,10 @@ function variationsOf(result: Result) {
  * matrix, each read column splits into one per environment, or with BY CONTEXT one per context.
  */
 function ResultTable(props: {
+  report: Report;
   result: Result;
   setKey?: string;
+  onOrder: (column: ReportColumn, descending: boolean) => void;
   onWhy: (title: string, cell: Cell) => void;
 }) {
   const { result } = props;
@@ -1006,10 +1059,17 @@ function ResultTable(props: {
               <th
                 key={index}
                 className={`${headingClass(column)} ${index === 0 ? sticky : ""}`}
+                aria-sort={orderOf(props.report, column.column) ?? undefined}
                 rowSpan={split && !column.spread ? 2 : 1}
                 colSpan={split && column.spread ? result.across.length : 1}
               >
-                <Heading column={column} setKey={props.setKey} />
+                <Heading
+                  column={column}
+                  order={orderOf(props.report, column.column)}
+                  // A column of its own for each environment or context has no one order
+                  onOrder={column.spread ? undefined : props.onOrder}
+                  setKey={props.setKey}
+                />
               </th>
             ))}
           </tr>

@@ -447,6 +447,22 @@ const CONTROL_CLASS =
 /** A button, or a link that acts as one */
 export const BUTTON_CLASS = `${CONTROL_CLASS} pressable h-8 gap-2 whitespace-nowrap border border-border bg-elevated px-3 text-ui text-text hover:border-edge hover:bg-raised`;
 
+/** To the page of the documentation about what there is none of yet */
+export function ReadAboutLink(props: { docs: string; what: string }) {
+  return (
+    <a
+      href={`https://featurevisor.com/docs/${props.docs}/`}
+      target="_blank"
+      rel="noreferrer"
+      className={BUTTON_CLASS}
+    >
+      Read about {props.what}
+      <Icon name="external" className="h-3.5 w-3.5 text-faint" />
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
 /** One of several choices, such as an environment or a filter. The chosen one takes the accent. */
 export function pillClass(active: boolean) {
   return `${CONTROL_CLASS} pressable h-8 gap-1.5 border px-2.5 text-ui ${
@@ -645,6 +661,7 @@ export function SearchField(
       <Icon name="search" className="h-3.5 w-3.5" />
       <input
         {...SEARCH_INPUT}
+        aria-label={input.placeholder}
         {...input}
         className="h-full min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint max-sm:text-base [&::-webkit-search-cancel-button]:appearance-none"
       />
@@ -673,14 +690,14 @@ export function PageHeader(props: {
   return (
     <div className="page-x flex flex-wrap items-start justify-between gap-4 pb-5 pt-7 sm:flex-nowrap">
       <div className="min-w-0 max-w-full grow sm:flex-1">
-        <div className="group flex min-w-0 items-center gap-2">
+        <div className="group flex min-w-0 items-baseline gap-2">
           <h1 className="page-title min-w-0 [overflow-wrap:anywhere]">{props.title}</h1>
           {props.count !== undefined && (
-            <span className="mt-1.5 text-lead tabular-nums leading-6 text-faint">
-              {props.count}
-            </span>
+            <span className="text-lead tabular-nums leading-6 text-faint">{props.count}</span>
           )}
-          {props.titleAction ? <div className="shrink-0">{props.titleAction}</div> : null}
+          {props.titleAction ? (
+            <div className="shrink-0 self-center">{props.titleAction}</div>
+          ) : null}
         </div>
         {props.lead && (
           <p className="mt-1 max-w-[75ch] text-lead leading-6 text-text [overflow-wrap:anywhere] [text-wrap:pretty]">

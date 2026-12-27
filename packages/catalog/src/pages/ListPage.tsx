@@ -27,6 +27,7 @@ import {
   SearchField,
   Notice,
   getPlainLine,
+  ReadAboutLink,
 } from "../components/ui";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { getDependencyNodes, getDependentNodes } from "../dependencyIndex";
@@ -90,7 +91,7 @@ type SortOrder = "name" | "-name" | "modified" | "created";
 const SORT_LABELS: Record<SortOrder, string> = {
   name: "Name, A to Z",
   "-name": "Name, Z to A",
-  modified: "Recently modified",
+  modified: "Recently changed",
   created: "Recently created",
 };
 
@@ -102,18 +103,18 @@ function getSortOrder(sortValue: string | null): SortOrder {
   return "name";
 }
 
-/** The commit a row shows and a date sort orders by: when it was created, or last modified */
+/** The commit a row shows and a date sort orders by: when it was created, or last changed */
 type RowDate = "lastModified" | "created";
 
 function getRowDate(sortOrder: SortOrder): RowDate {
   return sortOrder === "created" ? "created" : "lastModified";
 }
 
+/** What has no commit yet is newer than anything that has one */
 function getTime(entity: EntitySummary, date: RowDate) {
-  const commit = entity[date];
-  const time = commit ? Date.parse(commit.timestamp) : NaN;
+  const time = Date.parse(entity[date]?.timestamp || "");
 
-  return Number.isNaN(time) ? 0 : time;
+  return Number.isNaN(time) ? Infinity : time;
 }
 
 function setSearchParam(searchParams: URLSearchParams, key: string, value?: string) {
@@ -210,7 +211,11 @@ export function getFilterChips(
   if (entityPath === "variables") {
     pushInheritedChips();
     sortValuesOf(entities.map((entity) => entity.variableType)).forEach((variableType) =>
-      chips.push({ label: variableType, token: `type:${variableType}`, group: "Type" }),
+      chips.push({
+        label: formatVariableType(variableType)!,
+        token: `type:${variableType}`,
+        group: "Type",
+      }),
     );
     if (entities.some((entity) => entity.isComposed))
       chips.push({ label: "Composed", token: "with:composition", group: "Type" });
@@ -218,7 +223,11 @@ export function getFilterChips(
 
   if (entityPath === "attributes") {
     sortValuesOf(entities.map((entity) => entity.attributeType)).forEach((attributeType) =>
-      chips.push({ label: attributeType, token: `type:${attributeType}`, group: "Type" }),
+      chips.push({
+        label: formatVariableType(attributeType)!,
+        token: `type:${attributeType}`,
+        group: "Type",
+      }),
     );
     sortValuesOf(entities.map((entity) => entity.attributeFormat)).forEach((attributeFormat) =>
       chips.push({ label: attributeFormat, token: `format:${attributeFormat}`, group: "Format" }),
@@ -813,7 +822,7 @@ const COLUMNS = {
       <code className="font-mono text-xs">
         {entity.attributeFormat
           ? `${entity.attributeType} · ${entity.attributeFormat}`
-          : entity.attributeType}
+          : formatVariableType(entity.attributeType)}
       </code>
     ),
   },
@@ -901,7 +910,15 @@ function getListColumns(type: CatalogEntityType, index: CatalogIndex, environmen
   ].filter((column) => entities.some((entity) => column.cell(entity)));
 }
 
-const DATE_COLUMN_CLASS = "hidden w-24 shrink-0 whitespace-nowrap text-right @lg:block";
+/**
+ * A narrow list has room for one column beside the name. In the order of a date that is the date,
+ * as a list whose order cannot be seen reads as one without any.
+ */
+const NARROW = {
+  date: (isByDate: boolean) =>
+    `${isByDate ? "" : "hidden @lg:block"} w-24 shrink-0 whitespace-nowrap text-right`,
+  column: (isByDate: boolean) => (isByDate ? "@max-lg:hidden" : ""),
+};
 
 /** Row details that are useful but too noisy to show on every row, as hover text. */
 function getRowHint(entity: EntitySummary) {
@@ -932,8 +949,8 @@ function ColumnValue(props: { column: ListColumn; entity: EntitySummary }) {
 }
 
 /**
- * A definition's key and, after it on the same line, what it is. The key goes first: where too
- * little room is left for a description it wraps out of sight. A narrow list puts it below. The
+ * A definition's key and, after it on the same line, its badges and what it is. The key goes first:
+ * whatever has too little room left wraps out of sight. A narrow list puts them below. The
  * namespace the row's group already names recedes.
  */
 function RowName(props: {
@@ -945,11 +962,11 @@ function RowName(props: {
   const { namespace, entityKey } = props;
   const rest = namespace ? entityKey.slice(namespace.length) : entityKey;
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-x-3 @3xl:max-h-5 @3xl:flex-row @3xl:flex-wrap @3xl:content-start @3xl:items-center @3xl:gap-y-2 @3xl:overflow-hidden">
-      <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1 @3xl:flex-nowrap">
+    <div className="flex min-w-0 flex-1 flex-col gap-x-2.5 @3xl:max-h-5 @3xl:flex-row @3xl:flex-wrap @3xl:content-start @3xl:items-center @3xl:gap-y-2 @3xl:overflow-hidden">
+      <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1 @3xl:contents">
         <span
           translate="no"
-          className="min-w-0 font-mono text-ui font-medium leading-5 text-text [overflow-wrap:anywhere] @3xl:truncate @3xl:[&_wbr]:hidden"
+          className="min-w-0 max-w-full font-mono text-ui font-medium leading-5 text-text [overflow-wrap:anywhere] @3xl:shrink-0 @3xl:truncate @3xl:[&_wbr]:hidden"
         >
           {namespace && <span className="font-normal text-faint">{namespace}</span>}
           <EntityKey value={rest} />
@@ -973,10 +990,20 @@ const ListRow = React.memo(function ListRow(props: {
   columns: ListColumn[];
   /** The date on the row's right, the one the list is sorted by when it sorts by a date */
   date: RowDate;
+  isByDate: boolean;
+  /** Whether others in the list have commits, so that one without is told apart */
+  hasCommits: boolean;
   namespace?: string;
 }) {
   const { entity, type, setKey } = props;
-  const when = <RowDateValue entity={entity} date={props.date} />;
+  const when = (
+    <RowDateValue
+      entity={entity}
+      date={props.date}
+      isByDate={props.isByDate}
+      hasCommits={props.hasCommits}
+    />
+  );
 
   if (type === "test") {
     return <TestListRow entity={entity} setKey={setKey} when={when} namespace={props.namespace} />;
@@ -1010,7 +1037,7 @@ const ListRow = React.memo(function ListRow(props: {
       {props.columns.map((column) => (
         <span
           key={column.label}
-          className={`${column.className} shrink-0 truncate text-ui leading-5 text-muted`}
+          className={`${column.className} ${NARROW.column(props.isByDate)} shrink-0 truncate text-ui leading-5 text-muted`}
         >
           <ColumnValue column={column} entity={entity} />
         </span>
@@ -1102,16 +1129,21 @@ function TestListRow(props: {
 const KIND_ICONS: Record<string, true> = { feature: true, segment: true, variable: true };
 
 const ROW_DATE_LABELS: Record<RowDate, string> = {
-  lastModified: "Modified",
+  lastModified: "Changed",
   created: "Created",
 };
 
 /** When the commit a row is about was made: its last change, or the one that created it */
-function RowDateValue(props: { entity: EntitySummary; date: RowDate }) {
+function RowDateValue(props: {
+  entity: EntitySummary;
+  date: RowDate;
+  isByDate: boolean;
+  hasCommits: boolean;
+}) {
   const commit = props.entity[props.date];
 
   return (
-    <span className={`${DATE_COLUMN_CLASS} text-ui tabular-nums leading-5 text-muted`}>
+    <span className={`${NARROW.date(props.isByDate)} text-ui tabular-nums leading-5 text-muted`}>
       {commit && (
         <time
           dateTime={commit.timestamp}
@@ -1119,6 +1151,11 @@ function RowDateValue(props: { entity: EntitySummary; date: RowDate }) {
         >
           {formatRelative(commit.timestamp)}
         </time>
+      )}
+      {!commit && props.hasCommits && (
+        <span className="text-faint" data-tip="Its file has no commit in Git yet">
+          uncommitted
+        </span>
       )}
     </span>
   );
@@ -1384,13 +1421,15 @@ export function ListPage() {
   const visible = filtered.slice(0, loadAll ? rendered : LIST_INITIAL_LIMIT);
   const hasHiddenEntities = filtered.length > LIST_INITIAL_LIMIT && !loadAll;
   const rowDate = getRowDate(sortOrder);
+  const isByDate = sortOrder === "created" || sortOrder === "modified";
   // The column keeps its heading while history is read, as its dates are on their way
-  const hasTimestamps = pending.includes("history") || visible.some((entity) => entity[rowDate]);
+  const isReadingHistory = pending.includes("history");
+  const hasCommits = !isReadingHistory && index.entities[type].some((entity) => entity[rowDate]);
 
   const total = index.entities[type].length;
   const plural = entityLabels[type].plural.toLowerCase();
-  // Features keep a column with a heading at every width
-  const headed = type === "feature";
+  // Features keep a column with a heading at every width, and so does the order of a date
+  const headed = type === "feature" || isByDate;
   const groups = getListGroups(visible, sortOrder, manifest.projectConfig.namespaceCharacter);
   const setSearch = (key: string, value?: string) =>
     setSearchParams(setSearchParam(searchParams, key, value), { replace: true });
@@ -1434,10 +1473,15 @@ export function ListPage() {
               <Link
                 to={queryHref(
                   getBasePath(setKey && decodeRouteSegment(setKey)),
-                  searchToFql(type as QuerySubject, query),
+                  searchToFql(
+                    type as QuerySubject,
+                    query,
+                    sortOrder,
+                    filtered.length < total ? filtered.map((entity) => entity.key) : [],
+                  ),
                 )}
                 className={BUTTON_CLASS}
-                data-tip="This list as an FQL report, its search written as conditions"
+                data-tip="This list as an FQL report, with its search and its order"
               >
                 <KindIcon kind="query" className="h-3.5 w-3.5 text-faint" />
                 Open in Query
@@ -1494,17 +1538,7 @@ export function ListPage() {
                 kind={type}
                 title={`No ${plural} yet`}
                 description={TYPE_INTRODUCTIONS[type].text}
-                action={
-                  <a
-                    href={`https://featurevisor.com/docs/${TYPE_INTRODUCTIONS[type].docs}/`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={BUTTON_CLASS}
-                  >
-                    Read about {plural}
-                    <Icon name="external" className="h-3.5 w-3.5 text-faint" />
-                  </a>
-                }
+                action={<ReadAboutLink docs={TYPE_INTRODUCTIONS[type].docs} what={plural} />}
               />
             ) : query.trim().toLowerCase() === "without:usage" && USAGE_OWNERS[type] ? (
               <EmptyState
@@ -1536,11 +1570,16 @@ export function ListPage() {
               <span className="hidden w-16 shrink-0 text-right @xl:block">Cases</span>
             )}
             {columns.map((column) => (
-              <span key={column.label} className={`${column.className} shrink-0 truncate`}>
+              <span
+                key={column.label}
+                className={`${column.className} ${NARROW.column(isByDate)} shrink-0 truncate`}
+              >
                 {column.label}
               </span>
             ))}
-            <span className={DATE_COLUMN_CLASS}>{hasTimestamps && ROW_DATE_LABELS[rowDate]}</span>
+            <span className={NARROW.date(isByDate)}>
+              {(isReadingHistory || hasCommits) && ROW_DATE_LABELS[rowDate]}
+            </span>
           </div>
         )}
         <div ref={rowsRef}>
@@ -1566,6 +1605,8 @@ export function ListPage() {
                     setKey={setKey}
                     columns={columns}
                     date={rowDate}
+                    isByDate={isByDate}
+                    hasCommits={hasCommits}
                     namespace={group.namespace}
                   />
                 ))}

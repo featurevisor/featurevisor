@@ -186,6 +186,7 @@ describe("completeFql", () => {
     ]);
     expect(labels("FROM features\nWHERE usedBy |")).toEqual(["=", "!=", ">", ">=", "<", "<="]);
     expect(labels("FROM features\nWHERE deadline |")).toEqual([
+      "=",
       "before",
       "after",
       "exists",

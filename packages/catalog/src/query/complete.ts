@@ -149,6 +149,7 @@ export const OPERATORS: Record<PropertyType, Array<[string, string]>> = {
     ["<=", "at most"],
   ],
   date: [
+    ["=", "on a day"],
     ["before", "earlier than a date"],
     ["after", "later than a date"],
     ["exists", "has a date"],
