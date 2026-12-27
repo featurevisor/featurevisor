@@ -32,18 +32,6 @@ This package contains the UI assets used by the CLI. See the documentation of
 the [Catalog](https://featurevisor.com/docs/catalog/), with static exports and
 hosting, and of the [editor](https://featurevisor.com/docs/editor/).
 
-## Development
-
-`npm run dev` in this package serves the UI from its sources, with the data of
-an example project or of the one that `--project=<path>` names. Add
-`--editor` to change that project from it.
-
-What edits is in `src/editorial`, and joins the pages through
-`src/editable.tsx` alone. The build keeps it apart in `dist/editorial`, which
-only the server of `featurevisor editor` serves, and no export has. The same
-server alone answers `/instructions`, which writes files, and `/repository`,
-which is Git. Without the editor, a Catalog answers nothing but reads.
-
 ## Browser checks
 
 From the monorepo root, build Catalog and run the isolated Chrome suite:
