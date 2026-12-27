@@ -56,4 +56,13 @@ describe("searchToFql", () => {
     );
     expect(searchToFql("attribute", "")).toBe("FROM attributes");
   });
+
+  it("asks for what an environment is without only of what is written by environment", () => {
+    const fql = searchToFql("variable", "missing:production");
+    expect(fql).toBe("FROM variables\nWHERE not environments includes 'production'");
+    expect(parseFql(fql, { environments: ["production"] }).errors).toEqual([]);
+    expect(searchToFql("segment", "missing:production with:drift")).toBe(
+      "# Not in FQL: missing:production with:drift\nFROM segments",
+    );
+  });
 });

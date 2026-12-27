@@ -516,6 +516,22 @@ describe("mapLimit", () => {
     expect(await mapLimit([1, 2], (n) => n * 2)).toEqual([2, 4]);
   });
 
+  it("lets what else waits on the thread go first now and then", async () => {
+    const order: string[] = [];
+    setImmediate(() => order.push("waiting"));
+    await mapLimit(
+      Array.from({ length: 4 }, (_, index) => index),
+      (index) => {
+        const until = performance.now() + 15;
+        while (performance.now() < until);
+        order.push(`${index}`);
+      },
+      1,
+    );
+    expect(order.indexOf("waiting")).toBeGreaterThan(0);
+    expect(order.indexOf("waiting")).toBeLessThan(4);
+  });
+
   it("does not invoke the mapper for empty input", async () => {
     const mapper = jest.fn();
     expect(await mapLimit([], mapper)).toEqual([]);

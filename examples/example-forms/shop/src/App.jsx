@@ -16,7 +16,7 @@ const messages = {
   schemaNotFound: 'errors.unavailable',
 }
 
-const profile = { id: 7, displayName: 'Ada', interests: ['books'] }
+const profile = { id: 7, displayName: 'Frodo', interests: ['books'] }
 
 const company = {
   name: 'Acme',

@@ -34,7 +34,7 @@ assertions:
 
   - description: Only the listed interests
     value:
-      displayName: Ada
+      displayName: Frodo
       interests:
         - cooking
     expectedIssues:
@@ -45,7 +45,7 @@ assertions:
 
   - description: Text messages need a phone number
     value:
-      displayName: Ada
+      displayName: Frodo
       textMessages: true
     expectedIssues:
       - path:
@@ -54,6 +54,6 @@ assertions:
 
   - description: A phone number is optional without them
     value:
-      displayName: Ada
+      displayName: Frodo
       textMessages: false
     expectedToBeValid: true

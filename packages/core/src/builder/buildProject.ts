@@ -7,6 +7,7 @@ import { Datasource } from "../datasource";
 import { getNextRevision } from "./revision";
 import { buildDatafile, getCustomDatafile } from "./buildDatafile";
 import { applyContextToDatafile } from "./applyContextToDatafile";
+import type { BuildCache } from "./buildCache";
 import { SCHEMA_V2, toSchemaV2 } from "./schemaV2";
 import { generateHashForDatafile } from "./hashes";
 import { Dependencies } from "../dependencies";
@@ -102,6 +103,7 @@ export async function buildTargetDatafile({
   inflate,
   featurevisorVersion,
   dependencyGraph,
+  cache,
 }: {
   projectConfig: ProjectConfig;
   datasource: Datasource;
@@ -113,6 +115,7 @@ export async function buildTargetDatafile({
   inflate?: number;
   featurevisorVersion?: string;
   dependencyGraph?: Map<string, Set<string>>;
+  cache?: BuildCache;
 }): Promise<DatafileContent> {
   const datafileContent = await buildDatafile(
     projectConfig,
@@ -136,6 +139,7 @@ export async function buildTargetDatafile({
       inflate,
       featurevisorVersion,
       dependencyGraph,
+      cache,
     },
     existingState,
   );

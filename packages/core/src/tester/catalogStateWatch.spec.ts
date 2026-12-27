@@ -11,7 +11,7 @@ import { testProject } from "./testProject";
 import { getTestInputFingerprint, getTestInputStatePaths } from "./provenance";
 
 // Exercise sibling source without including it in Core's declaration root.
-const { exportCatalog, startCatalogDevMode } = require("../../../catalog/src/node");
+const { exportCatalog, previewCatalog, startCatalogDevMode } = require("../../../catalog/src/node");
 
 describe("Catalog live allocation state provenance", () => {
   let root: string;
@@ -93,9 +93,11 @@ describe("Catalog live allocation state provenance", () => {
         close: jest.fn(async () => {}),
         setOutputDirectoryPath: jest.fn(),
         setBasePath: jest.fn(),
+        show: jest.fn(),
         triggerReload: jest.fn(),
       };
       const api = {
+        previewCatalog: (...args: any[]) => previewCatalog(runtime, ...args),
         exportCatalog: async (...args: any[]) => {
           const result = await exportCatalog(runtime, ...args);
           published.push(result.manifest);

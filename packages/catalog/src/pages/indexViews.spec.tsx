@@ -17,6 +17,7 @@ import { findNamespacedKey, getExtraKeySegments } from "./EntityDetailPage";
 import type {
   CatalogIndex,
   CatalogManifest,
+  CatalogPart,
   EntityPath,
   EntitySummary,
   HistoryEntry,
@@ -45,10 +46,10 @@ function withIndex(entities: Partial<Record<string, Array<Partial<EntitySummary>
   } as unknown as CatalogIndex;
 }
 
-function render(route: string) {
+function render(route: string, dev?: CatalogManifest["dev"]) {
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[route]}>
-      <CatalogProvider initialManifest={manifest}>
+      <CatalogProvider manifest={{ ...manifest, dev }}>
         <Routes>
           <Route path="/" element={<OverviewPage />} />
           <Route path="/:entityPath" element={<ListPage />} />
@@ -88,8 +89,8 @@ describe("Catalog index views", () => {
     expect(keys("type:object with:composition")).toEqual(["screen"]);
     expect(keys("without:composition")).toEqual(["legacy", "settings"]);
     expect(render("/variables?q=with%3Acomposition")).not.toContain(">settings<");
-    expect(textContent(render("/variables?q=with%3Acomposition"))).toContain("1 of 3 variables");
-    expect(textContent(render("/variables?q=missing"))).toContain("0 of 3 variables");
+    expect(textContent(render("/variables?q=with%3Acomposition"))).toContain("Variables1 of 3");
+    expect(textContent(render("/variables?q=missing"))).toContain("Variables0 of 3");
     withIndex({ variable: [entities[1]] });
     expect(
       getFilterChips(mockIndex as CatalogIndex, "variables").map((chip) => chip.token),
@@ -132,7 +133,7 @@ describe("Catalog index views", () => {
     expect(html.match(/>json, decoded<\/code>/g)).toHaveLength(2);
     expect(html.match(/>json<\/code>/g)).toHaveLength(1);
     expect(html).toContain(
-      'title="The alias receives the evaluated, decoded JSON value, which may be an object, array, scalar or null."',
+      'data-tip="The alias receives the evaluated, decoded JSON value, which may be an object, array, scalar or null."',
     );
     expect(getFilterChips(mockIndex as CatalogIndex, "variables")).toContainEqual({
       label: "json",
@@ -160,9 +161,11 @@ describe("Catalog index views", () => {
       ],
     });
     const filtered = render("/variables?q=type%3Aobject");
-    expect(textContent(filtered)).toContain("1000 of 1002 variables (1001 matches)");
+    expect(textContent(filtered)).toContain("Variables1001 of 1002");
+    expect(textContent(filtered)).toContain("Showing the first 1000 of 1001");
     expect(textContent(filtered)).toContain("Load all 1001 variables");
-    expect(textContent(render("/variables"))).toContain("1000 of 1002 variables");
+    expect(textContent(render("/variables"))).toContain("Variables1002");
+    expect(textContent(render("/variables"))).toContain("Showing the first 1000 of 1002");
   });
 
   it("shows the date a list is sorted by: the last change, or when it was created", () => {
@@ -178,15 +181,31 @@ describe("Catalog index views", () => {
     });
 
     const modified = render("/features?sort=modified");
-    expect(textContent(modified)).toContain("Last modified");
+    expect(textContent(modified)).toContain("Modified");
     expect(modified).toContain('dateTime="2026-03-01T00:00:00Z"');
-    expect(modified).toContain('<option value="created">Recently created</option>');
+    expect(modified).toContain("Recently modified");
 
     const created = render("/features?sort=created");
     expect(textContent(created)).toContain("Created");
-    expect(textContent(created)).not.toContain("Last modified");
+    expect(textContent(created)).not.toContain("Modified");
     expect(created).toContain('dateTime="2026-01-01T00:00:00Z"');
-    expect(created).toMatch(/title="Created [^"]* by Alice"/);
+    expect(created).toMatch(/data-tip="Created [^"]* by Alice"/);
+  });
+
+  it("waits only where what is still being read decides the answer", () => {
+    withIndex({ feature: [{ key: "checkout", href: "" }] });
+    const list = (query: string, pending: CatalogPart[]) =>
+      textContent(render(`/features${query}`, { editors: [], pending }));
+    const early: CatalogPart[] = ["history", "targets", "datafiles"];
+    expect(list("", early)).toContain("Features1");
+    // Its column keeps its place for the dates on their way
+    expect(list("", early)).toContain("Modified");
+    expect(list("", [])).not.toContain("Modified");
+    for (const query of ["?sort=-modified", "?q=target:web", "?q=in:targets"]) {
+      expect(list(query, early)).toContain("Loading features");
+      expect(list(query, ["datafiles"])).not.toContain("Loading features");
+    }
+    expect(list("?sort=-name", early)).toContain("checkout");
   });
 
   it("shows one filter menu per kind of filter, with small kinds sharing Properties", () => {
@@ -256,7 +275,7 @@ describe("Catalog index views", () => {
     expect(keys("without:usage")).toEqual(["unused"]);
     withIndex({ [type]: [entities[0]] });
     expect(render(`/${entityPath}?q=without%3Ausage`)).toContain(`No unused ${entityPath}`);
-    expect(render(`/${entityPath}?q=without%3Ausage%20x`)).toContain("No results found");
+    expect(render(`/${entityPath}?q=without%3Ausage%20x`)).toContain(`No ${entityPath} match`);
 
     // Types without a usage count never match either.
     expect(getListEntities([{ key: "x", href: "" }], "with:usage", "name")).toEqual([]);
@@ -270,7 +289,7 @@ describe("Catalog index views", () => {
           key: "features.checkout",
           testKind: "feature",
           testSubject: "checkout",
-          assertionCount: 3,
+          caseCount: 13,
           testPassed: true,
           testReportStatus: "13 cases passed. 2 skipped by the runner",
         },
@@ -278,15 +297,43 @@ describe("Catalog index views", () => {
           key: "legacy-spec",
           testKind: "segment",
           testSubject: "netherlands",
-          assertionCount: 1,
+          caseCount: 1,
         },
       ],
     });
     const html = render("/tests");
-    expect(html).toContain("✓ 13 cases passed");
+    // Its cases have a column, so the outcome does not count them again
+    expect(html).toMatch(/<\/svg>Passed</);
+    expect(html).toContain('data-tip="13 cases"');
+    expect(html).not.toContain("13 cases passed");
     expect(html).toContain("2 skipped by the runner");
     expect(html).not.toContain("Tests feature checkout");
     expect(html).toContain("Tests segment netherlands");
+  });
+
+  it("says what a target delivers and what uses a schema", () => {
+    withIndex({
+      target: [{ key: "web" }, { key: "ios" }],
+      feature: [
+        { key: "checkout", targets: ["web"] },
+        { key: "search", targets: ["web", "ios"] },
+      ],
+      variable: [{ key: "limit", targets: ["web"] }],
+      schema: [
+        { key: "address", targets: ["web"], usedByCount: 1 },
+        { key: "country", usedByCount: 1 },
+        { key: "price", usedInFeatureCount: 2, usedByCount: 2 },
+      ],
+    });
+    const targets = render("/targets");
+    expect(targets).toContain("Contents");
+    expect(targets).toContain("2 features · 1 variable");
+    expect(targets).toContain("1 feature<");
+    const schemas = render("/schemas");
+    // No definition refers to a schema that applications load to check values with
+    expect(schemas).toContain("applications<");
+    expect(schemas).toContain("other schemas<");
+    expect(schemas).toContain("2 features<");
   });
 
   it("lists unused segments, attributes and schemas and failing specs on the Overview", () => {

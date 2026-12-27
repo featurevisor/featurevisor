@@ -29,10 +29,20 @@ const WITH: Record<string, [string, string]> = {
 };
 
 /** One list filter as an FQL condition, or undefined when FQL has no property for it */
-export function filterToCondition(key: string, value: string): string | undefined {
+export function filterToCondition(
+  key: string,
+  value: string,
+  subject: Subject = "feature",
+): string | undefined {
   const name = key.toLowerCase();
+  // Only what is written by environment has these in FQL
+  if ((name === "in" || name === "missing") && subject !== "feature" && subject !== "variable")
+    return undefined;
+  if (name.startsWith("with") && value.toLowerCase() === "drift" && subject !== "feature")
+    return undefined;
   if (name === "tag") return `tags includes ${quote(value)}`;
   if (name === "in") return `environments includes ${quote(value)}`;
+  if (name === "missing") return `not environments includes ${quote(value)}`;
   if (name === "archived" || name === "deprecated")
     return value.toLowerCase() === "true" ? name : `not ${name}`;
   if (name === "type") return `type = ${quote(value)}`;
@@ -90,7 +100,7 @@ export function searchToFql(subject: Subject, search: string): string {
       conditions.push(`(key contains ${word} or description contains ${word})`);
       continue;
     }
-    const condition = filterToCondition(token.key, token.value);
+    const condition = filterToCondition(token.key, token.value, subject);
     if (condition) conditions.push(condition);
     else left.push(token.text);
   }

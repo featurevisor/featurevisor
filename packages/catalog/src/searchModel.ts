@@ -10,7 +10,7 @@ export interface SearchResult {
   description?: string;
   score: number;
   /** Set when the best evidence is an authored value rather than the key or description. */
-  match?: { kind: string; value: string };
+  match?: { kind: string; value: string; environments?: string[] };
 }
 
 const termKindLabels: Record<string, string> = {
@@ -27,6 +27,7 @@ const termKindLabels: Record<string, string> = {
   attribute: "Attribute",
   path: "Path",
   owner: "Owner",
+  description: "Description",
 };
 
 /** Metadata matches name their own key, such as "jira" */
@@ -110,12 +111,33 @@ type SearchableEntity = Pick<
   | "variableKeys"
   | "owners"
   | "metadataTerms"
+  | "elsewhere"
 >;
 
 interface PreparedEntity {
   key: PreparedText;
   description?: PreparedText;
-  authored: Array<{ kind: string; value: string; text: PreparedText }>;
+  authored: Array<AuthoredText & { text: PreparedText }>;
+}
+
+interface AuthoredText {
+  kind: string;
+  value: string;
+  /** The environments that say so, when the definition shown does not */
+  environments?: string[];
+}
+
+function getAuthored(entity: Partial<SearchableEntity>): AuthoredText[] {
+  return [
+    ...(entity.searchTerms || []).map(splitTerm),
+    ...(entity.variationValues || []).map((value) => ({ kind: "variation", value })),
+    ...(entity.variableKeys || []).map((value) => ({ kind: "variable", value })),
+    ...(entity.owners || []).map((value) => ({ kind: "owner", value })),
+    ...(entity.metadataTerms || []).map((term) => {
+      const { path, value } = splitMetadataTerm(term);
+      return { kind: `${METADATA_KIND}${path}`, value };
+    }),
+  ];
 }
 
 // Index summaries never change once loaded, so each is lowercased and tokenized only once
@@ -126,14 +148,13 @@ function prepareEntity(entity: SearchableEntity): PreparedEntity {
   let prepared = preparedEntities.get(entity);
   if (!prepared) {
     const authored = [
-      ...(entity.searchTerms || []).map(splitTerm),
-      ...(entity.variationValues || []).map((value) => ({ kind: "variation", value })),
-      ...(entity.variableKeys || []).map((value) => ({ kind: "variable", value })),
-      ...(entity.owners || []).map((value) => ({ kind: "owner", value })),
-      ...(entity.metadataTerms || []).map((term) => {
-        const { path, value } = splitMetadataTerm(term);
-        return { kind: `${METADATA_KIND}${path}`, value };
-      }),
+      ...getAuthored(entity),
+      ...(entity.elsewhere || []).flatMap(({ environments, description, ...other }) =>
+        [
+          ...(description ? [{ kind: "description", value: description }] : []),
+          ...getAuthored(other),
+        ].map((item) => ({ ...item, environments })),
+      ),
     ];
     prepared = {
       key: prepare(entity.key),
@@ -170,7 +191,11 @@ export function scoreEntity(
       const candidateScore = termScores[strength];
       if (candidateScore > best) {
         best = candidateScore;
-        bestTerm = { kind: candidate.kind, value: candidate.value };
+        bestTerm = {
+          kind: candidate.kind,
+          value: candidate.value,
+          ...(candidate.environments && { environments: candidate.environments }),
+        };
       }
     }
 

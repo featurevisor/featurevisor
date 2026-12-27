@@ -1,0 +1,472 @@
+import * as fs from "fs";
+import http from "http";
+import * as path from "path";
+import { Worker } from "worker_threads";
+
+export interface CatalogServerSettings {
+  outputDirectoryPath: string;
+  port: number;
+  basePath: string;
+  liveReload?: boolean;
+  /** Hold requests for the manifest until `show` says which one, rather than read the last one */
+  waiting?: boolean;
+}
+
+/** A Catalog kept in memory, for the time until the output directory has a newer one */
+export interface CatalogShown {
+  /** The manifest as JSON */
+  manifest: string;
+  /** Blocks it names that are not in the output directory, by path, as JSON */
+  blocks?: Map<string, string>;
+}
+
+export interface CatalogServerHandle {
+  close: () => Promise<void>;
+  setOutputDirectoryPath: (outputDirectoryPath: string) => void;
+  setBasePath: (basePath: string) => void;
+  /** Serve this instead of the output directory's manifest, or that one again without it */
+  show: (shown?: CatalogShown) => void;
+  /** Tell open pages that there is something newer */
+  triggerReload: () => void;
+}
+
+const IMMUTABLE = "public, max-age=31536000, immutable";
+
+function getContentType(filePath: string) {
+  const extension = path.extname(filePath);
+
+  switch (extension) {
+    case ".js":
+      return "text/javascript";
+    case ".css":
+      return "text/css";
+    case ".json":
+      return "application/json";
+    case ".png":
+      return "image/png";
+    case ".svg":
+      return "image/svg+xml";
+    case ".ico":
+      return "image/x-icon";
+    default:
+      return "text/html";
+  }
+}
+
+/**
+ * Follows the server from the page. The app takes a newer Catalog in place, and says so by
+ * cancelling the event. A Catalog that moved, or a page without the app, loads again, but not one
+ * still loading, which has read nothing yet.
+ */
+function getCatalogLiveReloadClientScript() {
+  return `<script>
+(() => {
+  const base = document.querySelector('meta[name="featurevisor-catalog-base"]');
+  const oldBase = base ? base.getAttribute("content") : "/";
+  const source = new EventSource(oldBase + "__featurevisor_catalog_reload");
+  const tell = (name) =>
+    window.dispatchEvent(new CustomEvent("featurevisor-catalog:" + name, { cancelable: true }));
+  source.onopen = () => tell("connect");
+  source.addEventListener("reload", (event) => {
+    const nextBase = event.data;
+    const { pathname, search, hash } = window.location;
+    if (/^\\/(?:[A-Za-z0-9_-]+\\/)*$/.test(nextBase) && nextBase !== oldBase) {
+      window.location.assign(nextBase + pathname.slice(oldBase.length) + search + hash);
+    } else if (tell("refresh") && document.readyState === "complete") {
+      window.location.reload();
+    }
+  });
+  source.onerror = () => {
+    source.close();
+    tell("disconnect");
+    // What is on screen stays until the server is back
+    const wait = () =>
+      setTimeout(() => fetch(oldBase, { cache: "no-store" }).then(() => window.location.reload(), wait), 1000);
+    wait();
+  };
+})();
+</script>`;
+}
+
+function injectCatalogLiveReloadClient(html: string) {
+  const script = getCatalogLiveReloadClientScript();
+
+  if (html.includes("</body>")) {
+    return html.replace("</body>", `${script}</body>`);
+  }
+
+  return `${html}${script}`;
+}
+
+export function isPathWithinDirectory(directoryPath: string, candidatePath: string) {
+  const relativePath = path.relative(directoryPath, candidatePath);
+  return (
+    relativePath === "" ||
+    (!path.isAbsolute(relativePath) &&
+      relativePath !== ".." &&
+      !relativePath.startsWith(`..${path.sep}`))
+  );
+}
+
+async function resolveWithinRealDirectory(directoryPath: string, candidatePath: string) {
+  let realDirectoryPath: string;
+
+  try {
+    realDirectoryPath = await fs.promises.realpath(directoryPath);
+  } catch {
+    return undefined;
+  }
+
+  let existingPath = candidatePath;
+  const missingPathSegments: string[] = [];
+  while (true) {
+    try {
+      const realExistingPath = await fs.promises.realpath(existingPath);
+      const resolvedCandidatePath = path.resolve(
+        realExistingPath,
+        ...missingPathSegments.reverse(),
+      );
+      return isPathWithinDirectory(realDirectoryPath, resolvedCandidatePath)
+        ? resolvedCandidatePath
+        : undefined;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") {
+        return undefined;
+      }
+
+      const parentPath = path.dirname(existingPath);
+      if (parentPath === existingPath) {
+        return undefined;
+      }
+      missingPathSegments.push(path.basename(existingPath));
+      existingPath = parentPath;
+    }
+  }
+}
+
+/** Host names that resolve to this machine, with or without a port. */
+export function isLoopbackHost(host: string | undefined): boolean {
+  if (!host) return false;
+  const name = (host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.split(":")[0])
+    .toLowerCase()
+    .replace(/\.$/, "");
+  return (
+    name === "localhost" ||
+    name.endsWith(".localhost") ||
+    name === "[::1]" ||
+    /^127(?:\.\d{1,3}){3}$/.test(name)
+  );
+}
+
+export async function resolveCatalogRequestPath(outputDirectoryPath: string, requestUrl: string) {
+  let requestedUrl: string;
+
+  try {
+    requestedUrl = decodeURIComponent(requestUrl.split("?")[0]);
+  } catch {
+    return { status: "invalid" as const };
+  }
+
+  if (requestedUrl.includes("\0")) {
+    return { status: "invalid" as const };
+  }
+
+  const portableUrl = requestedUrl.replace(/\\/g, "/");
+  const requestedPath = portableUrl === "/" ? "/index.html" : portableUrl;
+  const assetPath = requestedPath === "/favicon.ico" ? "/favicon.png" : requestedPath;
+  const resolvedOutputDirectoryPath = path.resolve(outputDirectoryPath);
+  const filePath = path.resolve(resolvedOutputDirectoryPath, assetPath.replace(/^\/+/, ""));
+  const resolvedFilePath = isPathWithinDirectory(resolvedOutputDirectoryPath, filePath)
+    ? await resolveWithinRealDirectory(resolvedOutputDirectoryPath, filePath)
+    : undefined;
+
+  if (!resolvedFilePath) {
+    return { status: "unsafe" as const };
+  }
+
+  return { status: "ok" as const, requestedPath, filePath: resolvedFilePath };
+}
+
+/** Serves the output directory on this machine alone, in the thread that calls it */
+export async function startCatalogServer(
+  settings: CatalogServerSettings,
+  onError: (error: Error) => void,
+): Promise<CatalogServerHandle> {
+  const { port, liveReload } = settings;
+  let { outputDirectoryPath, basePath, waiting } = settings;
+  let shown: CatalogShown | undefined;
+  // Kept once shown, since a page may still be reading them when the next manifest is out
+  let blocks: Map<string, string> | undefined;
+  let release: Array<() => void> = [];
+  const liveReloadClients = new Set<http.ServerResponse>();
+
+  function triggerReload() {
+    liveReloadClients.forEach((client) => {
+      client.write("event: reload\n");
+      client.write(`data: ${basePath}\n\n`);
+    });
+  }
+
+  const server = http.createServer(async (request, response) => {
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    if (!isLoopbackHost(request.headers.host)) {
+      // The server only listens on loopback. Rejecting other names stops DNS rebinding pages.
+      response.writeHead(421, { "Content-Type": "text/plain" });
+      response.end("421 Misdirected Request");
+      return;
+    }
+    let requestUrl = request.url || "/";
+    if (basePath !== "/") {
+      if (requestUrl.split("?")[0] === basePath.slice(0, -1)) {
+        const search = requestUrl.includes("?") ? requestUrl.slice(requestUrl.indexOf("?")) : "";
+        response.writeHead(308, { Location: basePath + search });
+        response.end();
+        return;
+      }
+      if (!requestUrl.startsWith(basePath)) {
+        response.writeHead(404);
+        response.end("404 Not Found");
+        return;
+      }
+      requestUrl = "/" + requestUrl.slice(basePath.length);
+    }
+    let requestedUrl: string;
+
+    try {
+      requestedUrl = decodeURIComponent(requestUrl.split("?")[0]);
+    } catch {
+      response.writeHead(400, { "Content-Type": "text/plain" });
+      response.end("400 Bad Request");
+      return;
+    }
+
+    if (liveReload && requestedUrl === "/__featurevisor_catalog_reload") {
+      response.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+      });
+      response.write("\n");
+      liveReloadClients.add(response);
+      request.on("close", () => liveReloadClients.delete(response));
+      return;
+    }
+
+    if (requestedUrl === "/data/manifest.json") {
+      if (waiting) await new Promise<void>((resolve) => release.push(resolve));
+      if (shown) {
+        response.writeHead(200, {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-cache",
+        });
+        response.end(shown.manifest);
+        return;
+      }
+    }
+    const block = blocks?.get(requestedUrl.slice(1));
+    if (block !== undefined) {
+      response.writeHead(200, {
+        "Content-Type": "application/json",
+        "Cache-Control": IMMUTABLE,
+      });
+      response.end(block);
+      return;
+    }
+
+    const resolution = await resolveCatalogRequestPath(outputDirectoryPath, requestUrl);
+    if (resolution.status !== "ok") {
+      response.writeHead(resolution.status === "invalid" ? 400 : 404, {
+        "Content-Type": "text/plain",
+      });
+      response.end(resolution.status === "invalid" ? "400 Bad Request" : "404 Not Found");
+      return;
+    }
+
+    const { requestedPath, filePath: safeFilePath } = resolution;
+    const cacheControl = /^\/data\/blocks\/[a-f0-9]{64}\.json$/.test(requestedPath)
+      ? IMMUTABLE
+      : "no-cache";
+    response.setHeader("Cache-Control", cacheControl);
+
+    fs.readFile(safeFilePath, (error, content) => {
+      if (!error) {
+        if (liveReload && path.basename(safeFilePath) === "index.html") {
+          response.writeHead(200, { "Content-Type": "text/html" });
+          response.end(injectCatalogLiveReloadClient(content.toString("utf8")));
+          return;
+        }
+
+        response.writeHead(200, { "Content-Type": getContentType(safeFilePath) });
+        response.end(content);
+        return;
+      }
+
+      if (
+        requestedPath.startsWith("/assets/") ||
+        requestedPath.startsWith("/data/") ||
+        requestedPath === "/favicon.ico"
+      ) {
+        response.setHeader("Cache-Control", "no-cache");
+        response.writeHead(404, { "Content-Type": "text/plain" });
+        response.end("404 Not Found");
+        return;
+      }
+
+      void resolveCatalogRequestPath(outputDirectoryPath, "/index.html").then(
+        (indexResolution) => {
+          if (indexResolution.status !== "ok") {
+            response.writeHead(500, { "Content-Type": "text/plain" });
+            response.end("Catalog index.html not found.");
+            return;
+          }
+
+          fs.readFile(indexResolution.filePath, (indexError, indexContent) => {
+            if (indexError) {
+              response.writeHead(500, { "Content-Type": "text/plain" });
+              response.end("Catalog index.html not found.");
+              return;
+            }
+
+            response.writeHead(200, { "Content-Type": "text/html" });
+            response.end(
+              liveReload
+                ? injectCatalogLiveReloadClient(indexContent.toString("utf8"))
+                : indexContent,
+            );
+          });
+        },
+        () => {
+          response.writeHead(500, { "Content-Type": "text/plain" });
+          response.end("Catalog index.html not found.");
+        },
+      );
+    });
+  });
+
+  server.on("error", onError);
+
+  await new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      server.off("error", failed);
+      server.off("listening", ready);
+    };
+    const failed = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+    const ready = () => {
+      cleanup();
+      resolve();
+    };
+    server.once("error", failed);
+    try {
+      server.listen(port, "127.0.0.1", ready);
+    } catch (error) {
+      failed(error as Error);
+    }
+  });
+
+  let closing: Promise<void> | undefined;
+  return {
+    close: () => {
+      if (closing) return closing;
+      release.forEach((resolve) => resolve());
+      release = [];
+      for (const client of liveReloadClients) client.end();
+      liveReloadClients.clear();
+      closing = new Promise<void>((resolve, reject) => {
+        server.close((error) => {
+          if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") {
+            reject(error);
+            return;
+          }
+
+          resolve();
+        });
+        // Closing the Catalog also releases browser preconnections and unfinished requests.
+        server.closeAllConnections?.();
+      });
+      return closing;
+    },
+    setOutputDirectoryPath: (nextOutputDirectoryPath: string) => {
+      outputDirectoryPath = path.resolve(nextOutputDirectoryPath);
+    },
+    show: (next) => {
+      shown = next;
+      if (next?.blocks) blocks = next.blocks;
+      waiting = false;
+      release.forEach((resolve) => resolve());
+      release = [];
+    },
+    setBasePath: (nextBasePath: string) => {
+      basePath = nextBasePath;
+    },
+    triggerReload,
+  };
+}
+
+/** What the thread says to the one that started it */
+export type CatalogServerMessage =
+  | { type: "listening" }
+  | { type: "error"; message: string; code?: string; listening: boolean };
+
+export type CatalogServerCall = {
+  [Method in keyof CatalogServerHandle]: {
+    method: Method;
+    args: Parameters<CatalogServerHandle[Method]>;
+  };
+}[keyof CatalogServerHandle];
+
+const THREAD_FILE = path.join(__dirname, "serverThread.js");
+
+/** Whether this is the built package, as a thread runs no TypeScript */
+export function canServeFromThread() {
+  return fs.existsSync(THREAD_FILE);
+}
+
+/**
+ * The same server in a thread of its own. Building a Catalog keeps the main one busy for seconds
+ * at a time in a large project, and a page should never wait for that.
+ */
+export async function startCatalogServerThread(
+  settings: CatalogServerSettings,
+  onError: (error: Error) => void,
+): Promise<CatalogServerHandle> {
+  const worker = new Worker(THREAD_FILE, { workerData: settings });
+  const toError = (message: Extract<CatalogServerMessage, { type: "error" }>) =>
+    Object.assign(new Error(message.message), message.code ? { code: message.code } : {});
+
+  await new Promise<void>((resolve, reject) => {
+    const fail = (error: Error) => {
+      onError(error);
+      void worker.terminate();
+      reject(error);
+    };
+    worker.once("error", fail);
+    worker.once("message", (message: CatalogServerMessage) => {
+      worker.off("error", fail);
+      if (message.type === "error") fail(toError(message));
+      else resolve();
+    });
+  });
+  worker.on("error", onError);
+  worker.on("message", (message: CatalogServerMessage) => {
+    if (message.type === "error") onError(toError(message));
+  });
+
+  // From the start, as it may be gone before anyone asks it to close
+  const exited = new Promise<void>((resolve) => worker.once("exit", () => resolve()));
+
+  const call = (message: CatalogServerCall) => worker.postMessage(message);
+  return {
+    close: () => {
+      call({ method: "close", args: [] });
+      return exited;
+    },
+    setOutputDirectoryPath: (...args) => call({ method: "setOutputDirectoryPath", args }),
+    setBasePath: (...args) => call({ method: "setBasePath", args }),
+    show: (...args) => call({ method: "show", args }),
+    triggerReload: () => call({ method: "triggerReload", args: [] }),
+  };
+}

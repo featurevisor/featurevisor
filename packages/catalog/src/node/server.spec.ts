@@ -149,18 +149,38 @@ describe("Catalog server startup", () => {
         root,
         { catalogDirectoryPath: root },
         {},
-        { _: [], outDir: root, port: "0" },
+        { _: [], outDir: root, port: "0", assets: false },
       );
       const rejected = expect(pending).rejects.toBe(error);
-      await Promise.resolve();
-      expect(server.listen).toHaveBeenCalledTimes(1);
+      while (!server.listen.mock.calls.length)
+        await jest.requireActual("timers/promises").setTimeout(1);
       if (mode === "event") server.emit("error", error);
       await rejected;
       await jest.advanceTimersByTimeAsync(5000);
-      expect(exportCatalog).toHaveBeenCalledTimes(1);
+      // Nothing is read for a page that cannot be served
+      expect(exportCatalog).not.toHaveBeenCalled();
       expect(watchCatalogInputs).not.toHaveBeenCalled();
       expect(process.listeners("exit")).toEqual(exitListeners);
       expect(jest.getTimerCount()).toBe(0);
     },
   );
+
+  it("closes the server when the project cannot be watched", async () => {
+    server.listen.mockImplementation((_port, _host, callback) => callback());
+    const error = new Error("too many files");
+    jest.mocked(watchCatalogInputs).mockImplementation(() => {
+      throw error;
+    });
+    await expect(
+      startCatalogDevMode(
+        runtime,
+        createCatalogApi(runtime),
+        root,
+        { catalogDirectoryPath: root },
+        {},
+        { _: [], outDir: root, port: "0", assets: false },
+      ),
+    ).rejects.toBe(error);
+    expect(server.close).toHaveBeenCalledTimes(1);
+  });
 });

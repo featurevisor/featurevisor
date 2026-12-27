@@ -73,9 +73,10 @@ describe("what the dot says", () => {
 });
 
 describe("the dot", () => {
-  it("pulses green when users can get the feature, and labels itself", () => {
+  it("is green when users can get the feature, and pulses on the page about it", () => {
     const html = renderToStaticMarkup(
       <EnvironmentDot
+        pulse
         summary={{ environmentStatus: "production", environmentStatusEnvironment: "production" }}
       />,
     );
@@ -83,11 +84,11 @@ describe("the dot", () => {
     expect(html).toContain('aria-label="Enabled in production"');
     expect(html).toContain("animate-ping");
     expect(html).toContain("motion-reduce:hidden");
-    expect(html).toContain("h-3 w-3");
+    expect(html).toContain("h-2 w-2");
   });
 
-  it("is amber or grey without a halo otherwise, and smaller when asked", () => {
-    const amber = renderToStaticMarkup(<EnvironmentDot summary={outsideProduction} size="sm" />);
+  it("is amber or grey without a halo otherwise", () => {
+    const amber = renderToStaticMarkup(<EnvironmentDot summary={outsideProduction} />);
     expect(amber).toContain("bg-amber-500");
     expect(amber).toContain("h-2 w-2");
     expect(amber).not.toContain("animate-ping");
@@ -100,27 +101,20 @@ describe("the dot", () => {
     expect(grey).toContain("bg-slate-400");
   });
 
-  it("turns grey light on a dark fill, and keeps still when asked", () => {
-    const grey = {
-      environmentStatus: "disabled" as const,
-      environmentStatusEnvironment: "production",
-    };
-    expect(renderToStaticMarkup(<EnvironmentDot summary={grey} inverse />)).toContain(
-      "bg-white/45",
+  it("keeps still wherever there are many", () => {
+    const html = renderToStaticMarkup(
+      <EnvironmentDot summary={{ environmentStatus: "enabled" }} />,
     );
-    expect(
-      renderToStaticMarkup(
-        <EnvironmentDot summary={{ environmentStatus: "enabled" }} pulse={false} />,
-      ),
-    ).not.toContain("animate-ping");
+    expect(html).toContain("bg-emerald-500");
+    expect(html).not.toContain("animate-ping");
   });
 
   it("sits on a line set like its key, centred on the key's lowercase letters", () => {
     // `vertical-align: middle` puts the dot's centre at the baseline plus half the x-height of an
     // invisible line set like the key, so it lines up with lowercase keys in any font
-    const map = renderToStaticMarkup(<EnvironmentDot summary={outsideProduction} size="sm" />);
+    const map = renderToStaticMarkup(<EnvironmentDot summary={outsideProduction} />);
     expect(map).toContain(
-      '<span class="block whitespace-nowrap text-sm leading-5">\u200b<span class="relative inline-block align-middle h-2 w-2">',
+      '<span class="block whitespace-nowrap text-sm leading-5">\u200b<span class="relative inline-block h-2 w-2 align-middle">',
     );
 
     const list = renderToStaticMarkup(
@@ -148,7 +142,7 @@ describe("the dot where features are listed", () => {
     withIndex({ feature: features });
     const html = renderToStaticMarkup(
       <MemoryRouter initialEntries={["/features"]}>
-        <CatalogProvider initialManifest={manifest}>
+        <CatalogProvider manifest={manifest}>
           <Routes>
             <Route path="/:entityPath" element={<ListPage />} />
           </Routes>
@@ -171,8 +165,7 @@ describe("the dot where features are listed", () => {
       </MemoryRouter>,
     );
     expect(html).toContain('aria-label="Enabled outside production only"');
-    expect(html).toContain("bg-green-500");
-    expect(html).not.toContain("emerald");
+    expect(html).toContain("bg-emerald-500");
     expect(html).toContain("h-2 w-2");
   });
 });
@@ -220,7 +213,7 @@ describe("the dot in the dependency map", () => {
     const html = render();
     expect(html).toContain('aria-label="Disabled everywhere"');
     expect(html).toContain('aria-label="Enabled outside production only"');
-    expect(html).toContain('title="liveChatForCustomersNow\nDisabled everywhere"');
+    expect(html).toContain('data-tip="liveChatForCustomersNow\nDisabled everywhere"');
   });
 
   it("leaves room for a dot in every box of a column holding a feature, so keys start level", () => {

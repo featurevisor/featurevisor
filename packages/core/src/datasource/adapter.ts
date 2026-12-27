@@ -61,6 +61,11 @@ export abstract class Adapter {
 
   // history
   abstract listHistoryEntries(entityType?: EntityType, entityKey?: string): Promise<HistoryEntry[]>;
+  /**
+   * The entries `listHistoryEntries` has now and did not have when `commit` was the last one, or
+   * undefined when it cannot be told from them alone and everything has to be read again.
+   */
+  listHistoryEntriesSince?(commit: CommitHash): Promise<HistoryEntry[] | undefined>;
   abstract readCommit(
     commit: CommitHash,
     entityType?: EntityType,

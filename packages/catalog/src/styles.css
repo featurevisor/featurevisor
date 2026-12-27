@@ -1,89 +1,135 @@
 @import "tailwindcss";
 @config "../tailwind.config.mts";
 
-/* `data-theme` on <html> is always resolved to "light" or "dark" by theme.ts. */
+/*
+ * `data-theme` on <html> is always resolved to "light" or "dark" by theme.ts. An element can also
+ * set it for itself: the sidebar and the top bar are dark in both themes.
+ */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-:root {
-  color-scheme: light;
+/*
+ * One scale for type and one for motion, shared by every component.
+ *
+ * Inter is drawn a little loose, for small sizes, so it needs tightening as it grows and none at
+ * 12px. The spacing follows the font's own curve, -0.0223 + 0.185 * e^(-0.1745 * px). It belongs
+ * to a size, never to `body`, where an em becomes a length that every smaller text inherits.
+ *
+ *   2xs   11px  an axis, a key of the keyboard
+ *   xs    12px  a caption, a count, a second line
+ *   ui    13px  almost everything
+ *   sm    14px  prose
+ *   lead  15px  a sentence that opens a page
+ */
+@theme {
+  --text-2xs: 0.6875rem;
+  --text-2xs--letter-spacing: 0.005em;
+  --text-xs--letter-spacing: 0em;
+  --text-ui: 0.8125rem;
+  --text-ui--letter-spacing: -0.003em;
+  --text-sm--letter-spacing: -0.006em;
+  --text-lead: 0.9375rem;
+  --text-lead--letter-spacing: -0.009em;
+  --text-base--letter-spacing: -0.011em;
 
-  --mv-color-background: #e5e7eb;
-  --mv-color-surface: #ffffff;
-  --mv-color-elevated: #f8fafc;
-  --mv-color-border: #e5e7eb;
-  --mv-color-text: #374151;
-  --mv-color-muted: #6b7280;
-  --mv-color-primary: #475569;
-  --mv-color-success: #16a34a;
-  --mv-color-warning: #ea580c;
-  --mv-color-danger: #dc2626;
-  --mv-color-header: #1f2937;
-  --mv-color-header-active: #374151;
-  --mv-color-header-text: #f9fafb;
-  --mv-color-pill: #cbd5e1;
-  --mv-color-faint: #767e8c;
-  --mv-color-success-surface: #bbf7d0;
-  --mv-color-warning-surface: #fed7aa;
-  --mv-color-danger-surface: #fee2e2;
-  --mv-shadow-soft: 0 10px 30px rgb(15 23 42 / 0.08);
+  /* Out for what arrives and leaves, in and out for what moves while on screen */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /*
- * Dark theme. Besides the Catalog tokens, the Tailwind palette shades the UI uses
- * are remapped here, so tinted badges and slate chips invert without per-component
- * dark classes: slate runs dark to light, and each hue's pale tint becomes a
- * translucent wash with light text.
+ * The palette is the website's: Tailwind's slate in small steps of lightness, sky for the accent,
+ * and emerald, amber and rose for status. Depth comes from the step, not from a hue.
+ *
+ *   background  the sidebar and the top bar
+ *   surface     the page
+ *   elevated    a card on the page, a menu, a dialog
+ *   raised      a chip, a hovered row, a chosen control
  */
-:root[data-theme="dark"] {
+:root {
+  color-scheme: light;
+
+  --mv-color-background: #0a0c12;
+  --mv-color-surface: #f8fafc;
+  --mv-color-elevated: #ffffff;
+  --mv-color-raised: #f1f5f9;
+  --mv-color-border: #e2e8f0;
+  --mv-color-edge: #cbd5e1;
+  --mv-color-text: #0f172a;
+  --mv-color-muted: #475569;
+  --mv-color-faint: #5f6f87;
+  /* Sky as text, and sky as a mark, which can be brighter */
+  --mv-color-primary: #0369a1;
+  --mv-color-accent: #0284c7;
+  --mv-color-accent-surface: #e0f2fe;
+  --mv-color-success: #047857;
+  --mv-color-warning: #a34a07;
+  --mv-color-danger: #be123c;
+  --mv-shadow-soft: 0 1px 2px rgb(15 23 42 / 0.05);
+  --mv-shadow-pop:
+    0 0 0 1px rgb(15 23 42 / 0.08), 0 4px 12px rgb(15 23 42 / 0.06),
+    0 16px 40px rgb(15 23 42 / 0.14);
+  /* A tooltip sits right on what it is about, so its shadow must not dim it */
+  --mv-shadow-tip: 0 1px 4px rgb(15 23 42 / 0.16);
+}
+
+/*
+ * The dark theme, which the Catalog opens in. Besides its tokens, the Tailwind palette shades
+ * the UI uses are remapped here, so tinted badges and slate chips invert without per-component
+ * dark classes: slate runs dark to light, and each hue's pale tint becomes a translucent wash
+ * with light text.
+ */
+[data-theme="dark"] {
   color-scheme: dark;
 
-  --mv-color-background: #0b0f16;
-  --mv-color-surface: #121822;
-  --mv-color-elevated: #181f2b;
-  --mv-color-border: #263041;
-  --mv-color-text: #e2e8f0;
-  --mv-color-muted: #a0aabb;
-  --mv-color-faint: #7f8a9c;
-  --mv-color-primary: #cbd5e1;
-  --mv-color-success: #4ade80;
-  --mv-color-warning: #fb923c;
-  --mv-color-danger: #f87171;
-  --mv-color-header: #0f141d;
-  --mv-color-header-active: #3a4557;
-  --mv-color-header-text: #f8fafc;
-  --mv-color-pill: #334155;
-  --mv-color-success-surface: rgb(74 222 128 / 0.15);
-  --mv-color-warning-surface: rgb(251 146 60 / 0.15);
-  --mv-color-danger-surface: rgb(248 113 113 / 0.15);
-  --mv-shadow-soft: 0 10px 30px rgb(0 0 0 / 0.4);
+  --mv-color-surface: #11151d;
+  --mv-color-elevated: #161b25;
+  --mv-color-raised: #1f2632;
+  --mv-color-border: rgb(148 163 184 / 0.13);
+  --mv-color-edge: rgb(148 163 184 / 0.26);
+  --mv-color-text: #e6ebf2;
+  --mv-color-muted: #a1adc0;
+  --mv-color-faint: #8491a6;
+  --mv-color-primary: #38bdf8;
+  --mv-color-accent: #38bdf8;
+  --mv-color-accent-surface: rgb(56 189 248 / 0.13);
+  --mv-color-success: #34d399;
+  --mv-color-warning: #fbbf24;
+  --mv-color-danger: #fb7185;
+  --mv-shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3);
+  --mv-shadow-pop:
+    0 0 0 1px rgb(148 163 184 / 0.16), 0 8px 24px rgb(0 0 0 / 0.3), 0 24px 64px rgb(0 0 0 / 0.45);
+  --mv-shadow-tip: 0 0 0 1px rgb(148 163 184 / 0.18), 0 1px 4px rgb(0 0 0 / 0.4);
 
-  --color-slate-50: #161d28;
-  --color-slate-100: #1e2634;
-  --color-slate-200: #2a3343;
+  --color-slate-50: #161b25;
+  --color-slate-100: #1f2632;
+  --color-slate-200: #2a3342;
   --color-slate-300: #3a4557;
-  --color-slate-400: #556176;
-  --color-slate-500: #8b96a8;
-  --color-slate-600: #a7b0bf;
-  --color-slate-700: #c5ccd7;
-  --color-slate-800: #dfe4eb;
+  --color-slate-400: #5b687d;
+  --color-slate-500: #8491a6;
+  --color-slate-600: #a1adc0;
+  --color-slate-700: #c5cfdc;
+  --color-slate-800: #e6ebf2;
 
   --color-sky-50: rgb(56 189 248 / 0.12);
   --color-sky-100: rgb(56 189 248 / 0.2);
   --color-sky-200: rgb(56 189 248 / 0.3);
+  --color-sky-600: #38bdf8;
   --color-sky-800: #7dd3fc;
 
-  --color-emerald-50: rgb(52 211 153 / 0.12);
+  --color-emerald-50: rgb(52 211 153 / 0.11);
   --color-emerald-200: rgb(52 211 153 / 0.3);
+  --color-emerald-500: #34d399;
   --color-emerald-700: #6ee7b7;
   --color-emerald-800: #6ee7b7;
 
-  --color-amber-50: rgb(251 191 36 / 0.1);
-  --color-amber-100: rgb(251 191 36 / 0.22);
+  --color-amber-50: rgb(251 191 36 / 0.09);
+  --color-amber-100: rgb(251 191 36 / 0.2);
   --color-amber-200: rgb(251 191 36 / 0.3);
   --color-amber-800: #fcd34d;
   --color-amber-900: #fde68a;
 
-  --color-rose-50: rgb(251 113 133 / 0.12);
+  --color-rose-50: rgb(251 113 133 / 0.11);
   --color-rose-200: rgb(251 113 133 / 0.3);
   --color-rose-700: #fda4af;
   --color-rose-800: #fda4af;
@@ -94,25 +140,338 @@
   --color-violet-800: #c4b5fd;
 }
 
-:root[data-theme="dark"] header.bg-header {
-  box-shadow: inset 0 -1px 0 var(--mv-color-border);
+/* The one box on a page. Nothing inside it is boxed again: see `well`. */
+@utility card {
+  border-radius: 0.5rem;
+  background: var(--mv-color-elevated);
+  border: 1px solid var(--mv-color-border);
+}
+
+/*
+ * A block of its own, such as a value or a set of conditions. On the page it is a card. Inside a
+ * card it has no box, as the card is already around it.
+ */
+@utility well {
+  border-radius: 0.5rem;
+  background: var(--mv-color-elevated);
+  border: 1px solid var(--mv-color-border);
+
+  .card & {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+}
+
+/*
+ * Twenty ticks, one for every twentieth of the users: see `Ticks`. The mask cuts them out of
+ * whatever fills the element, so a fill of whole steps always ends between two ticks.
+ */
+@utility ticks {
+  --tick-step: calc(var(--tick) + var(--tick-gap));
+  width: calc(var(--tick-step) * 20 - var(--tick-gap));
+  mask-image: repeating-linear-gradient(
+    to right,
+    #000 0 var(--tick),
+    transparent var(--tick) var(--tick-step)
+  );
+}
+
+/* Ticks light up one after another, as a rollout goes out */
+@utility ticks-light {
+  animation: ticks-light 480ms steps(20) both;
+}
+
+@keyframes ticks-light {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+/*
+ * What floats beside its button: a menu, a filter, a tooltip. It grows from where it was asked
+ * for and fades when it leaves, which takes less time, since the reader has moved on. Asked for
+ * with the keyboard, it is there and gone at once: see `Popover` and `TooltipLayer`.
+ */
+@utility pop-in {
+  animation: pop-in 140ms var(--ease-out) both;
+}
+
+@utility pop-out {
+  animation: fade-out 90ms ease-out both;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* For a placeholder, so that one a reader would only glimpse never shows */
+@utility appear-late {
+  animation: fade-in 160ms ease-out 220ms both;
+}
+
+/* The sidebar on a phone comes in from the edge it belongs to, and the page dims behind it */
+@utility drawer {
+  transition: transform 180ms var(--ease-out);
+
+  @starting-style {
+    transform: translateX(-100%);
+  }
+
+  &[data-open="true"] {
+    transition: transform 320ms var(--ease-drawer);
+  }
+
+  &[data-open="false"] {
+    transform: translateX(-100%);
+  }
+
+  &[data-dragging="true"] {
+    transition: none;
+  }
+}
+
+@utility drawer-backdrop {
+  transition: opacity 180ms ease-out;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  &[data-open="true"] {
+    transition-duration: 320ms;
+  }
+
+  &[data-open="false"] {
+    opacity: 0;
+  }
+}
+
+/*
+ * How heavy an icon's lines are, in the units of its grid of 16. A regular one is as wide on screen
+ * as the stem of the letters beside it at every size, as a typeface draws its small sizes stronger.
+ */
+@utility icon-regular {
+  stroke-width: 1.125;
+
+  &.h-3\.5 {
+    stroke-width: 1.25;
+  }
+
+  &.h-3 {
+    stroke-width: 1.4;
+  }
+
+  &.h-8 {
+    stroke-width: 0.75;
+  }
+}
+
+@utility icon-bold {
+  stroke-width: 1.5;
+
+  &.h-8 {
+    stroke-width: 1;
+  }
+}
+
+/*
+ * A button gives a little under the pointer, which says the press was heard before anything
+ * else can. Rows and links do not, since a page of text that moves is hard to read.
+ */
+@utility pressable {
+  transition:
+    color var(--fade, 150ms) ease,
+    background-color var(--fade, 150ms) ease,
+    border-color var(--fade, 150ms) ease,
+    scale 160ms var(--ease-out);
+
+  &:hover {
+    --fade: 0s;
+  }
+
+  &:active:not(:disabled) {
+    scale: 0.97;
+  }
+}
+
+/* The page's side margins, one value for the header, the tabs and the body alike */
+@utility page-x {
+  padding-inline: clamp(1rem, 2.4vw, 2.25rem);
+}
+
+@utility page-mx {
+  margin-inline: clamp(1rem, 2.4vw, 2.25rem);
+}
+
+/*
+ * Type. Lexend names pages and their sections, as on the website. Inter says everything else,
+ * and JetBrains Mono shows whatever is written in a definition: keys, paths and values.
+ */
+@utility page-title {
+  font-family: var(--mv-font-display);
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 500;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+  color: var(--mv-color-text);
+}
+
+@utility section-title {
+  font-family: var(--mv-font-display);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  font-weight: 500;
+  letter-spacing: -0.006em;
+  text-wrap: balance;
+  color: var(--mv-color-text);
+}
+
+/* The small label over a value or a table column */
+@utility caption {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--mv-color-faint);
+}
+
+:root {
+  --mv-font-sans:
+    "Inter Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  --mv-font-display: "Lexend Variable", var(--mv-font-sans);
+  --mv-font-mono:
+    "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  scrollbar-color: var(--color-slate-300) transparent;
+  /* Permalinks land below the top bar and an entity's tabs, which stay in view */
+  scroll-padding-top: 8rem;
 }
 
 body {
   margin: 0;
   background: var(--mv-color-background);
   color: var(--mv-color-text);
-  font-family:
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--mv-font-sans);
+  /* A tap acts at once, as nothing here zooms on a second one, and leaves no grey flash */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-a {
-  color: inherit;
+/* In the base layer, where a utility on the element still wins */
+@layer base {
+  /* A column's heading weighs what its row says, as `caption` does */
+  th {
+    font-weight: inherit;
+  }
+
+  /* The same chevron as every other part that opens, in place of the browser's triangle */
+  summary {
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::before {
+      content: "";
+      display: inline-block;
+      width: 0.375rem;
+      height: 0.375rem;
+      margin: 0 0.5rem 0 0.125rem;
+      border: solid var(--mv-color-faint);
+      border-width: 0 1.5px 1.5px 0;
+      vertical-align: 0.1em;
+      transform: rotate(-45deg);
+      transition: transform 150ms;
+    }
+
+    details[open] > &::before {
+      transform: translateY(-0.1em) rotate(45deg);
+    }
+  }
+
+  /* Every character of code as it is typed: no ligatures, and no tightened spacing */
+  code,
+  kbd,
+  pre,
+  .font-mono {
+    font-family: var(--mv-font-mono);
+    font-feature-settings:
+      "calt" 0,
+      "liga" 0;
+  }
+}
+
+/* Out of every layer, since a size brings its own spacing, which is Inter's */
+code,
+kbd,
+pre,
+.font-mono {
+  letter-spacing: 0;
+}
+
+.prose {
+  letter-spacing: -0.006em;
+}
+
+/*
+ * Colour answers the pointer at once and fades once it leaves, so moving down a list never
+ * trails behind the hand.
+ */
+@media (hover: hover) and (pointer: fine) {
+  .transition-colors:hover {
+    transition-duration: 0s;
+  }
+
+  /* The page ends where it ends. Sideways stays, since that is how a trackpad goes back. */
+  html {
+    overscroll-behavior-y: none;
+  }
+}
+
+/* Without a pointer to hover with, a touch says itself what it is about to open */
+@media (hover: none) {
+  :is(a, button):active {
+    opacity: 0.6;
+  }
+}
+
+/* The theme changes as one picture. Without this, whatever fades by itself would lag behind. */
+[data-theme-changing] * {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--mv-color-accent) 30%, transparent);
 }
 
 .variable-schema-col-path {
@@ -131,14 +490,38 @@ a {
   width: 28%;
 }
 
-/* Honour the system setting for reduced motion across every animation and transition. */
+/*
+ * With reduced motion nothing travels, grows or lights up. Colour and opacity still fade, since
+ * they move nothing and a page that only jumps is harder to follow, not easier.
+ */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
   ::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-property:
+      color, background-color, border-color, text-decoration-color, fill, stroke, opacity !important;
     scroll-behavior: auto !important;
+  }
+
+  .pop-in {
+    animation-name: fade-in;
+  }
+
+  .ticks-light {
+    animation: none;
+  }
+
+  .drawer,
+  .drawer[data-open="false"] {
+    transform: none;
+    opacity: 0;
+
+    &[data-open="true"] {
+      opacity: 1;
+    }
+  }
+
+  .pressable:active:not(:disabled) {
+    scale: none;
   }
 }

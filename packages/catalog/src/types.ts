@@ -1,4 +1,5 @@
 import type { EntityType, Test } from "@featurevisor/types";
+import type { RolloutState } from "./rolloutState";
 import type { CatalogStorageDescriptor } from "./storage";
 
 /** Entity types with pages of their own. Saved queries are listed on the Query page instead. */
@@ -24,6 +25,14 @@ export interface LastModified {
   author: string;
   timestamp: string;
 }
+
+/**
+ * How far a feature is rolled out in one environment, as `[everyone, highest]` percentages. The
+ * first is the share of users no narrower rule decides for, so 0 when only some contexts can get
+ * it. The second is the largest share any rule gives the users it matches. Both count what the
+ * features it depends on let through.
+ */
+export type Rollout = readonly [everyone: number, highest: number];
 
 export interface EntitySummary {
   key: string;
@@ -55,6 +64,11 @@ export interface EntitySummary {
   environments?: string[];
   /** Environments whose rules or overrides come from another, for `inherited:` */
   inheritedEnvironments?: string[];
+  /**
+   * Features only: how far it is rolled out in each of the project's environments, in the
+   * project's order, or once in a project without environments.
+   */
+  rollouts?: Rollout[];
   /** Features only: what it buckets by, in words, such as `userId and deviceId` */
   bucketBy?: string;
   variationValues?: string[];
@@ -66,7 +80,8 @@ export interface EntitySummary {
   hasTests?: boolean;
   testKind?: "feature" | "segment" | "variable" | "scenario";
   testSubject?: string;
-  assertionCount?: number;
+  /** How many cases a test comes to, or how many checks a scenario has */
+  caseCount?: number;
   childCount?: number;
   /** Whole spec outcome only when current results cover every exact case identity. */
   testPassed?: boolean;
@@ -75,8 +90,26 @@ export interface EntitySummary {
   attributeType?: string;
   /** Attributes only: the string format, such as date-time or semver. */
   attributeFormat?: string;
-  /** Features only: rules, force or exposure differ between environments. */
+  /** Features: rules, force or exposure differ between environments. Any type: `versions` do. */
   environmentsDiffer?: boolean;
+  /**
+   * Only where each environment has a set of its own and does not have the same definition as the
+   * others: a number for each environment, in the project's order. Environments share a number
+   * when theirs is the same, a feature's rules and a variable's overrides aside. It is 0 where
+   * there is none, and -1 where there was one until it was taken out there alone.
+   */
+  versions?: number[];
+  /** Of those, the ones whose definition, or a change in it, is still to reach the last one */
+  underway?: string[];
+  /** Of those, the ones with a change of their own that a promotion would undo, rules included */
+  undone?: string[];
+  /** `versions` differ, and there is too little history to tell which of them is newer */
+  unsure?: boolean;
+  /**
+   * What the definitions of environments other than the one shown say differently, of all that
+   * lists filter and search by, each with the `environments` that say so.
+   */
+  elsewhere?: Array<Partial<EntitySummary>>;
   /** Authored names and values for search, as "kind:value" strings. */
   searchTerms?: string[];
   /** Owners from the definition's metadata. */
@@ -107,6 +140,17 @@ export interface CatalogIndex {
   queries?: SavedQuery[];
 }
 
+/** What one of the project's sets comes to, so the page about them all reads no index of theirs */
+export interface SetOverview {
+  /** How many features are in each state where they end up, leaving archived ones out */
+  rollouts: Record<RolloutState, number>;
+  /** The last commit that changed the set */
+  lastModified?: Pick<LastModified, "timestamp" | "author">;
+}
+
+/** What a Catalog is made of, in the order watch mode has it ready */
+export type CatalogPart = "definitions" | "history" | "targets" | "datafiles";
+
 export interface CatalogManifest {
   schemaVersion: string;
   generatedAt: string;
@@ -117,6 +161,11 @@ export interface CatalogManifest {
   projectConfig: {
     tags: string[];
     environments?: string[];
+    /**
+     * Each environment is a set of its own in the project, listed as promotions lead through them,
+     * and the project asks for them to be shown as one with `catalogSetsAsEnvironments`.
+     */
+    environmentSets?: boolean;
     /** Environments that use another environment's lists where a definition leaves theirs out */
     inheritEnvironments?: Record<string, { from: string }>;
     /** Whether the project writes conditions as expressions, which offers that view of them */
@@ -125,8 +174,17 @@ export interface CatalogManifest {
     deadlineTypes?: Record<string, { description?: string }>;
     namespaceCharacter?: string;
   };
+  /** Watch mode, where the Catalog is made again on every change to the project */
   dev?: {
     editors: DevEditor[];
+    /** What it was made with. A later session shows it at once only when it would do the same. */
+    signature?: string;
+    /** What is still being read, which pages wait for rather than say there is none */
+    pending?: CatalogPart[];
+    /** A newer one is being made, and takes its place when it is done */
+    updating?: boolean;
+    /** Why making a newer one failed. This is the last that did not. */
+    error?: string;
   };
   /** Present when the Catalog was exported with a `featurevisor test --json` report. */
   testReport?: {
@@ -156,12 +214,16 @@ export interface CatalogManifest {
     sets?: Record<string, string>;
   };
   counts: Record<string, Record<CatalogEntityType, number>>;
+  /** For a project that keeps sets apart, by set */
+  setOverviews?: Record<string, SetOverview>;
 }
 
 export interface HistoryEntity {
   type: EntityType;
   key: string;
   set?: string;
+  /** Where each environment has a set of its own, those a commit changed it in, unless in all */
+  environments?: string[];
 }
 
 export interface HistoryEntry {
@@ -177,9 +239,16 @@ export interface HistoryPage {
   pageSize: number;
   totalPages: number;
   entries: HistoryEntry[];
+  /** First page of a project's or a set's history only: every day with commits, oldest first */
+  activity?: ActivityDay[];
 }
 
+/** A day of the whole history, so a chart of it needs no other page */
+export type ActivityDay = [day: string, commits: number, definitions: number];
+
 export interface TestReportResult {
+  /** Where each environment has a set of its own, the one these results are from */
+  environment?: string;
   verification?: "current" | "stale" | "unverified";
   passed: boolean;
   cases: Array<{
@@ -225,6 +294,39 @@ export interface DirectDependency extends EntityReference {
 export interface IndirectDependency extends EntityReference {
   /** Entities between the two, ordered from the one that depends towards the one depended on. */
   via: EntityReference[];
+}
+
+/** One place in a definition that a promotion would change in the set it goes to */
+export interface PromotionChange {
+  /** Names on the way there, such as `["rules", "everyone", "percentage"]`, none for all of it */
+  path: string[];
+  /** What the set it goes to has there, and what it would have */
+  current?: unknown;
+  next?: unknown;
+  /** The same entries in another order, which `current` and `next` name */
+  order?: boolean;
+  /** Whether it would undo what was changed there alone. Left out when history does not tell. */
+  undoes?: boolean;
+}
+
+/** What a promotion from one set to the next would change in one definition */
+export interface EntityPromotion {
+  from: string;
+  to: string;
+  changes: PromotionChange[];
+}
+
+/** A definition in one environment, where each has a set of its own */
+export interface EnvironmentDefinition {
+  /**
+   * What it says there, without what the Catalog shows for every environment at once, such as a
+   * feature's rules. Left out when it is the same as in the environment shown.
+   */
+  entity?: Record<string, unknown>;
+  sourcePath?: string;
+  editLinks?: Partial<Record<DevEditorId, string>>;
+  /** Tests only: the results from there */
+  report?: TestReportResult;
 }
 
 export interface EntityDetail<T = Record<string, unknown>> {
@@ -291,6 +393,16 @@ export interface EntityDetail<T = Record<string, unknown>> {
     via: Array<{ type: "feature" | "variable" | "segment"; key: string }>;
   }>;
   environments?: string[];
+  /** Where each environment has a set of its own: which one this is from, and what others have. */
+  perEnvironment?: {
+    /** The last environment that has the definition, which the rest of this detail is from */
+    shown: string;
+    /** As `versions` of its summary, also when every environment has the same one */
+    versions: number[];
+    others: Record<string, EnvironmentDefinition>;
+    /** Changes an environment made for itself that a promotion would undo, by where it leads */
+    undone?: EntityPromotion[];
+  };
   historyPath?: string;
   /** Targets only: size of each environment's built datafile. */
   datafiles?: Array<{ environment: string | null; bytes: number; gzipBytes: number }>;

@@ -983,6 +983,43 @@ describe("catalog compact integration", () => {
     expect(lookup[0][2]).toMatchObject({ input: "bbb123" });
   });
 
+  it("sums the whole history by day on the first page alone", async () => {
+    const entities = [
+      { type: "feature" as const, key: "checkout" },
+      { type: "segment" as const, key: "everyone" },
+    ];
+    const datasource = {
+      ...createDatasource(),
+      listHistoryEntries: async () => [
+        ...Array.from({ length: 50 }, (_, index) => ({
+          commit: `aaa${index}`,
+          author: "Author",
+          timestamp: "2026-01-05T09:00:00Z",
+          subject: "Same day",
+          entities,
+        })),
+        {
+          commit: "bbb",
+          author: "Author",
+          timestamp: "2026-01-02T23:30:00-05:00",
+          subject: "Earlier",
+          entities: [entities[0]],
+        },
+      ],
+    };
+    await exportCatalog(createRuntime(), root, createProjectConfig(root), datasource, {
+      compactStorage: false,
+      copyAssets: false,
+    });
+    for (const history of ["project/history", "root/history"]) {
+      expect(read(path.join(root, `catalog/data/${history}/page-1.json`)).activity).toEqual([
+        ["2026-01-03", 1, 1],
+        ["2026-01-05", 50, 100],
+      ]);
+      expect(read(path.join(root, `catalog/data/${history}/page-2.json`)).activity).toBeUndefined();
+    }
+  });
+
   it("watches exact Git and report paths, refreshes spec history and stops once", async () => {
     jest.useFakeTimers();
     git(root, ["init", "-q"]);
@@ -999,10 +1036,12 @@ describe("catalog compact integration", () => {
       close: jest.fn(async () => {}),
       setOutputDirectoryPath: jest.fn(),
       setBasePath: jest.fn(),
+      show: jest.fn(),
       triggerReload: jest.fn(),
     };
     const api: any = {
-      exportCatalog: jest.fn(async () => {}),
+      previewCatalog: jest.fn(async () => ({ manifest: {}, blocks: new Map() })),
+      exportCatalog: jest.fn(async () => ({ manifest: {} })),
       serveCatalog: jest.fn(async () => server),
     };
     const report = path.join(root, ".featurevisor/report.json");
@@ -1084,10 +1123,12 @@ describe("catalog compact integration", () => {
       close: jest.fn(async () => {}),
       setOutputDirectoryPath: jest.fn(),
       setBasePath: jest.fn(),
+      show: jest.fn(),
       triggerReload: jest.fn(),
     };
     const api: any = {
-      exportCatalog: jest.fn(async () => {}),
+      previewCatalog: jest.fn(async () => ({ manifest: {}, blocks: new Map() })),
+      exportCatalog: jest.fn(async () => ({ manifest: {} })),
       serveCatalog: jest.fn(async () => server),
     };
     const controller = await startCatalogDevMode(createRuntime(), api, root, config, datasource, {
@@ -1095,8 +1136,9 @@ describe("catalog compact integration", () => {
     });
     let release!: () => void;
     api.exportCatalog.mockImplementationOnce(
-      () => new Promise<void>((resolve) => (release = resolve)),
+      () => new Promise((resolve) => (release = () => resolve({ manifest: {} }))),
     );
+    server.show.mockClear();
     onChange!([path.join(config.setsDirectoryPath, "dev/custom/test.yml")]);
     await jest.advanceTimersByTimeAsync(250);
     expect(history).toHaveBeenCalledTimes(2);
@@ -1111,7 +1153,9 @@ describe("catalog compact integration", () => {
     release();
     await stopping;
     expect(api.exportCatalog).toHaveBeenCalledTimes(2);
-    expect(server.triggerReload).not.toHaveBeenCalled();
+    // It said that a rebuild goes on, and what came of it after stopping is not shown
+    expect(server.show).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(server.show.mock.calls[0][0].manifest).dev.updating).toBe(true);
     expect(stopWatching).toHaveBeenCalledTimes(1);
     expect(controller.stop()).toBe(stopping);
   });
@@ -1151,10 +1195,12 @@ describe("catalog compact integration", () => {
         close: jest.fn(async () => {}),
         setOutputDirectoryPath: jest.fn(),
         setBasePath: jest.fn(),
+        show: jest.fn(),
         triggerReload: jest.fn(),
       };
       const api: any = {
-        exportCatalog: jest.fn(async () => {}),
+        previewCatalog: jest.fn(async () => ({ manifest: {}, blocks: new Map() })),
+        exportCatalog: jest.fn(async () => ({ manifest: {} })),
         serveCatalog: jest.fn(async () => server),
       };
       const controller = await startCatalogDevMode(runtime, api, root, config, datasource, {
@@ -1588,10 +1634,11 @@ describe("catalog export", () => {
       close: jest.fn(async () => undefined),
       setOutputDirectoryPath: jest.fn(),
       setBasePath: jest.fn(),
+      show: jest.fn(),
       triggerReload: jest.fn(),
     };
     const api: any = {
-      exportCatalog: jest.fn(async () => undefined),
+      exportCatalog: jest.fn(async () => ({ manifest: {} })),
       serveCatalog: jest.fn(async () => server),
     };
     const controller = await startCatalogDevMode(runtime, api, root, firstConfig, firstDatasource, {
@@ -1634,7 +1681,8 @@ describe("catalog export", () => {
         }),
       );
       expect(api.exportCatalog.mock.calls[2][3].devSession).toBeUndefined();
-      expect(server.triggerReload).toHaveBeenCalledTimes(2);
+      // The first Catalog and both rebuilds
+      expect(server.triggerReload).toHaveBeenCalledTimes(3);
 
       nextConfig.catalogBasePath = "/moved/";
       onChange!([configPath]);
@@ -1648,7 +1696,7 @@ describe("catalog export", () => {
       );
       expect(server.setBasePath).toHaveBeenLastCalledWith("/moved/");
       expect(server.setBasePath.mock.invocationCallOrder[2]).toBeLessThan(
-        server.triggerReload.mock.invocationCallOrder[2],
+        server.triggerReload.mock.invocationCallOrder[3],
       );
     } finally {
       await controller.stop();
@@ -2064,6 +2112,25 @@ describe("catalog export", () => {
       options,
     );
     expect(read()).not.toHaveProperty("query");
+  });
+
+  it("exports a saved query without the line break its YAML block ends in", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "featurevisor-catalog-query-"));
+    await exportCatalog(
+      createRuntime(),
+      root,
+      createProjectConfig(root),
+      {
+        ...createDatasource(),
+        listQueries: async () => ["owned"],
+        readQuery: async () => ({ query: "FROM features\nSELECT key, owner\n" }),
+      },
+      { copyAssets: false, compactStorage: false },
+    );
+    const index = findFile(path.join(root, "catalog", "data"), "index.json");
+    expect(JSON.parse(fs.readFileSync(index, "utf8")).queries).toEqual([
+      { key: "owned", query: "FROM features\nSELECT key, owner" },
+    ]);
   });
 
   it("writes the datafiles Core builds beside the index, for the Query page", async () => {
@@ -2573,7 +2640,7 @@ describe("catalog export", () => {
     ).toMatchObject({
       testKind: "feature",
       testSubject: "checkout",
-      assertionCount: 1,
+      caseCount: 1,
     });
     expect(index.entities.variable[0]).toMatchObject({ variableType: "object", hasTests: true });
     expect(index.entities.test[0].testPassed).toBeUndefined();

@@ -474,7 +474,7 @@ export const PROPERTIES: Record<string, Property> = {
   },
   differs: {
     type: "boolean",
-    about: "whether its rules differ between environments",
+    about: "whether it differs between environments",
     subjects: ["feature"],
     get: (entity) => entity.environmentsDiffer === true,
   },

@@ -42,6 +42,23 @@ describe("CatalogStorageWriter", () => {
     expect(await read(path.join(data, "root/index.json"))).toEqual({ count: 1 });
   });
 
+  it("keeps everything in memory on request, with nothing written", async () => {
+    const memory = new Map<string, string>();
+    const instance = new CatalogStorageWriter(data, { compactStorage: true, memory });
+    await instance.write(path.join(data, "root/index.json"), { count: 1 });
+    await instance.write(path.join(data, "root/entities/feature/flag.json"), { key: "flag" });
+    const { storage } = await instance.publish(manifestPath, { generatedAt: "fixed" });
+    expect(fs.existsSync(data)).toBe(false);
+    for (const [key, value] of [
+      ["data/root/index.json", { count: 1 }],
+      ["data/root/entities/feature/flag.json", { key: "flag" }],
+    ] as const) {
+      const resolution = resolveCatalogStorage(storage as CatalogStorageDescriptor, key)!;
+      const block = JSON.parse(memory.get(resolution.blockURL)!);
+      expect(readCatalogStorageEntry(block, resolution)).toEqual(value);
+    }
+  });
+
   it("creates deterministic bounded blocks, reuses files and retains old snapshots", async () => {
     const entries = Array.from(
       { length: 50 },

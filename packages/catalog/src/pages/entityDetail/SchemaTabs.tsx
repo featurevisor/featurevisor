@@ -2,20 +2,26 @@ import * as React from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { EmptyState, EntityKey, MarkdownContent } from "../../components/ui";
-import { ConditionTree } from "../../components/trees";
+import {
+  ConditionTree,
+  SharedConditionView,
+  ConditionViewToggle,
+  useConditionViews,
+} from "../../components/trees";
 import { isNode, mutateEntries, walkSchemaNodes } from "../../components/schemaNodes";
 import type { Node } from "../../components/schemaNodes";
-import { VariableValueView } from "../../components/variables";
+import { MutationEntry } from "../../components/mutations";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import { getEntityRoute } from "../../entityTypes";
 import { getEmbeddedByEnvironment } from "../../environmentInheritance";
 import { RulePermalink, slugifyFragment, useEntityDetail, useScrollToHash } from "./shared";
 import {
+  EnvironmentCount,
   EnvironmentPills,
-  sortEnvironmentKeys,
   useInheritEnvironments,
   useSelectedEnvironment,
 } from "./environments";
+import { compareEnvironments } from "../../environmentOrder";
 
 /**
  * For a schema that embeds, the schema an environment embeds: its key, the
@@ -166,19 +172,12 @@ export function countSchemaIssues(schema: unknown, embedded?: Record<string, unk
 
 function Changes(props: { mutate: unknown }) {
   const changes = mutateEntries(props.mutate);
-  if (changes.length === 0) return <p className="text-sm text-muted">Changes nothing.</p>;
+  if (changes.length === 0) return <p className="text-muted">Changes nothing.</p>;
   return (
-    <ul className="space-y-2">
+    <ul className="space-y-1.5">
       {changes.map(([path, value], index) => (
-        // As the file writes it, `path: value`, with a structured value below its path.
-        <li key={index} className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-          <code className="font-mono text-xs text-text [overflow-wrap:anywhere]">
-            {path}
-            <span className="text-faint">:</span>
-          </code>
-          <div className="min-w-0 max-w-full">
-            <VariableValueView value={value} />
-          </div>
+        <li key={index}>
+          <MutationEntry path={path} value={value} />
         </li>
       ))}
     </ul>
@@ -201,12 +200,9 @@ function EntryCard(props: {
   children: React.ReactNode;
 }) {
   return (
-    <section
-      id={props.id}
-      className="group scroll-mt-24 rounded-xl border border-border bg-elevated p-4"
-    >
-      <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h3 className="text-sm font-semibold text-text">
+    <section id={props.id} className="card group @container p-4">
+      <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="font-mono text-ui font-medium leading-6 text-text">
           <EntityKey value={props.title} />
         </h3>
         <RulePermalink targetId={props.id} />
@@ -217,21 +213,32 @@ function EntryCard(props: {
           <MarkdownContent value={props.description} quiet />
         </div>
       )}
-      <div className="space-y-4">{props.children}</div>
+      <div className="space-y-2.5">{props.children}</div>
     </section>
   );
 }
 
 function Labelled(props: { label: string; children: React.ReactNode }) {
   return (
-    <div>
-      <h4 className="mb-1.5 text-sm font-semibold text-muted">{props.label}</h4>
-      {props.children}
+    <div className="grid gap-x-3 gap-y-1 @lg:grid-cols-[6.5rem_minmax(0,1fr)]">
+      <h4 className="caption leading-6">{props.label}</h4>
+      <div className="flex min-h-6 min-w-0 flex-col justify-center text-ui">{props.children}</div>
     </div>
   );
 }
 
 type SetKey = ReturnType<typeof useEntityDetail>["setKey"];
+
+/** What a tab's list is, with the one switch for how all its conditions show */
+function ListIntro(props: { switchable: boolean; children: React.ReactNode }) {
+  const views = useConditionViews();
+  return (
+    <div className="flex items-start justify-between gap-6">
+      <p className="max-w-3xl text-ui leading-5 text-muted">{props.children}</p>
+      {views && props.switchable && <ConditionViewToggle className="-my-0.5" />}
+    </div>
+  );
+}
 
 /** An entry's key, or its place in its list when it has none. */
 function entryKey(record: Node, index: number): string {
@@ -245,9 +252,12 @@ function NestedEntries(props: {
 }) {
   if (!Array.isArray(props.entries) || props.entries.length === 0) return null;
   return (
-    <Labelled label="Then, when these also match">
-      <div className="space-y-3">{props.entries.map(props.render)}</div>
-    </Labelled>
+    <div className="pt-1">
+      <h4 className="caption mb-2">Then, when these also match</h4>
+      <div className="space-y-4 border-l border-edge pl-4 [&>.card]:border-0 [&>.card]:p-0">
+        {props.entries.map(props.render)}
+      </div>
+    </div>
   );
 }
 
@@ -308,7 +318,7 @@ function IssueCard(props: { issue: unknown; path: string; index: number; setKey:
             </code>
           </Labelled>
           <Labelled label="Message">
-            <p className="text-sm text-text">{record.message}</p>
+            <p className="leading-5 text-text">{record.message}</p>
           </Labelled>
         </>
       )}
@@ -344,9 +354,11 @@ export function SchemaMutationsTab() {
   // A schema that embeds shows the mutations of the schema each environment embeds.
   const environments =
     embeds || rootByEnvironment
-      ? [...(configured || Object.keys(rootByEnvironment || {}))].sort(sortEnvironmentKeys)
+      ? [...(configured || Object.keys(rootByEnvironment || {}))].sort(
+          compareEnvironments(configured),
+        )
       : [];
-  const selected = useSelectedEnvironment(environments, environmentKey);
+  const selected = useSelectedEnvironment(environments, environmentKey, rootByEnvironment);
   useScrollToHash([detail.key]);
   const embedded = useEmbeddedSchema(detail, embeds ? selected : undefined);
   const schema = embeds ? embedded?.schema || {} : root;
@@ -367,53 +379,64 @@ export function SchemaMutationsTab() {
     return (
       <EmptyState
         title="No mutations"
-        description="This schema's rules are the same in every environment and for every value."
+        description="This schema’s rules are the same in every environment and for every value."
       />
     );
   }
 
   return (
-    <section className="space-y-4">
-      <p className="text-sm text-muted">
-        Every mutation whose conditions match changes the schema's rules, in order, when a value is
-        validated. Those that always apply, before any others, are applied when the datafile is
-        built.
-      </p>
-      {(embeds || byEnvironment) && (
-        <>
-          <EnvironmentPills
-            base="mutations"
-            environments={environments}
-            selectedEnvironment={selected}
+    <SharedConditionView.Provider value>
+      <section className="space-y-4">
+        <ListIntro switchable={mutations.length > 0}>
+          Every mutation whose conditions match changes the schema’s rules, in order, when a value
+          is validated. Those that always apply, before any others, are applied when the datafile is
+          built.
+        </ListIntro>
+        {(embeds || byEnvironment) && (
+          <>
+            <EnvironmentPills
+              base="mutations"
+              environments={environments}
+              selectedEnvironment={selected}
+              detailOf={
+                embeds
+                  ? undefined
+                  : (environment) => (
+                      <EnvironmentCount
+                        rows={rootListFor(byEnvironment, environment, inherit).list}
+                      />
+                    )
+              }
+            />
+            {embeds && (
+              <EmbeddedSchemaLine
+                embedded={embedded}
+                what="mutations"
+                empty={mutations.length === 0}
+                setKey={setKey}
+              />
+            )}
+            {byEnvironment && (
+              <RootListNote
+                selected={selected}
+                listFrom={listFrom}
+                empty={rootList.length === 0}
+                what="mutations"
+              />
+            )}
+          </>
+        )}
+        {mutations.map(({ path, mutation }, index) => (
+          <MutationCard
+            key={`${path}:${index}`}
+            mutation={mutation}
+            path={path}
+            index={index}
+            setKey={setKey}
           />
-          {embeds && (
-            <EmbeddedSchemaLine
-              embedded={embedded}
-              what="mutations"
-              empty={mutations.length === 0}
-              setKey={setKey}
-            />
-          )}
-          {byEnvironment && (
-            <RootListNote
-              selected={selected}
-              listFrom={listFrom}
-              empty={rootList.length === 0}
-              what="mutations"
-            />
-          )}
-        </>
-      )}
-      {mutations.map(({ path, mutation }, index) => (
-        <MutationCard
-          key={`${path}:${index}`}
-          mutation={mutation}
-          path={path}
-          index={index}
-          setKey={setKey}
-        />
-      ))}
-    </section>
+        ))}
+      </section>
+    </SharedConditionView.Provider>
   );
 }
 
@@ -433,9 +456,11 @@ export function SchemaIssuesTab() {
   // A schema that embeds shows the issues of the schema each environment embeds.
   const environments =
     embeds || rootByEnvironment
-      ? [...(configured || Object.keys(rootByEnvironment || {}))].sort(sortEnvironmentKeys)
+      ? [...(configured || Object.keys(rootByEnvironment || {}))].sort(
+          compareEnvironments(configured),
+        )
       : [];
-  const selected = useSelectedEnvironment(environments, environmentKey);
+  const selected = useSelectedEnvironment(environments, environmentKey, rootByEnvironment);
   useScrollToHash([detail.key]);
   const embedded = useEmbeddedSchema(detail, embeds ? selected : undefined);
   const schema = embeds ? embedded?.schema || {} : root;
@@ -452,51 +477,62 @@ export function SchemaIssuesTab() {
     return (
       <EmptyState
         title="No issues"
-        description="Nothing checks this schema's fields against each other."
+        description="Nothing checks this schema’s fields against each other."
       />
     );
   }
 
   return (
-    <section className="space-y-4">
-      <p className="text-sm text-muted">
-        Each issue is reported when its conditions match, after the object's own rules, so its
-        conditions say when a value fails.
-      </p>
-      {(embeds || byEnvironment) && (
-        <>
-          <EnvironmentPills
-            base="issues"
-            environments={environments}
-            selectedEnvironment={selected}
+    <SharedConditionView.Provider value>
+      <section className="space-y-4">
+        <ListIntro switchable={issues.length > 0}>
+          Each issue is reported when its conditions match, after the object’s own rules, so its
+          conditions say when a value fails.
+        </ListIntro>
+        {(embeds || byEnvironment) && (
+          <>
+            <EnvironmentPills
+              base="issues"
+              environments={environments}
+              selectedEnvironment={selected}
+              detailOf={
+                embeds
+                  ? undefined
+                  : (environment) => (
+                      <EnvironmentCount
+                        rows={rootListFor(byEnvironment, environment, inherit).list}
+                      />
+                    )
+              }
+            />
+            {embeds && (
+              <EmbeddedSchemaLine
+                embedded={embedded}
+                what="issues"
+                empty={issues.length === 0}
+                setKey={setKey}
+              />
+            )}
+            {byEnvironment && (
+              <RootListNote
+                selected={selected}
+                listFrom={listFrom}
+                empty={rootList.length === 0}
+                what="issues"
+              />
+            )}
+          </>
+        )}
+        {issues.map(({ path, issue }, index) => (
+          <IssueCard
+            key={`${path}:${index}`}
+            issue={issue}
+            path={path}
+            index={index}
+            setKey={setKey}
           />
-          {embeds && (
-            <EmbeddedSchemaLine
-              embedded={embedded}
-              what="issues"
-              empty={issues.length === 0}
-              setKey={setKey}
-            />
-          )}
-          {byEnvironment && (
-            <RootListNote
-              selected={selected}
-              listFrom={listFrom}
-              empty={rootList.length === 0}
-              what="issues"
-            />
-          )}
-        </>
-      )}
-      {issues.map(({ path, issue }, index) => (
-        <IssueCard
-          key={`${path}:${index}`}
-          issue={issue}
-          path={path}
-          index={index}
-          setKey={setKey}
-        />
-      ))}
-    </section>
+        ))}
+      </section>
+    </SharedConditionView.Provider>
   );
 }

@@ -71,7 +71,7 @@ assertions:
       payment:
         method: bank
         iban: DE89370400440532013000
-        holder: Ada Lovelace
+        holder: Frodo Baggins
     expectedIssues:
       - path:
           - payment

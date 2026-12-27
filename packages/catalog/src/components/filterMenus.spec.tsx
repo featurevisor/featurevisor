@@ -71,7 +71,6 @@ describe("filter menus", () => {
     expect(idle.match(/aria-haspopup="dialog"/g)).toHaveLength(3);
     expect(idle).toContain('aria-expanded="false"');
     expect(idle).not.toContain('role="dialog"');
-    expect(idle).toContain("border-dashed");
     expect(idle).not.toContain(">Reset");
 
     const two = render("in:production tag:web tag:ios");

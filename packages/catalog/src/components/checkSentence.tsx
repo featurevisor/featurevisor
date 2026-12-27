@@ -97,7 +97,7 @@ function EntityLink(props: { to: string; children: React.ReactNode }) {
   return (
     <Link
       to={props.to}
-      className="font-mono text-xs font-semibold text-primary hover:underline [overflow-wrap:anywhere]"
+      className="font-mono text-xs font-medium text-primary hover:underline [overflow-wrap:anywhere]"
     >
       {props.children}
     </Link>

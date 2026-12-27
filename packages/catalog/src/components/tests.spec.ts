@@ -447,7 +447,7 @@ describe("catalog test presentation", () => {
       )}`,
     );
     expect(html).toContain('aria-label="Link to check availability"');
-    expect(html).toContain('title="Link to this check"');
+    expect(html).toContain('data-tip="Link to this check"');
   });
 
   it.each(["quality/gate.spec", "constructor.spec"])(
@@ -474,8 +474,8 @@ describe("catalog test presentation", () => {
 
       expect(html).toContain(`assertion-${encodeURIComponent(`test:${key}:1`)}`);
       expect(html).toContain(`assertion-${encodeURIComponent(`scenario:${key}:1`)}`);
-      expect(html).toContain("Assertion 1</button></h3>");
-      expect(html).toContain("Case 1</button></h3>");
+      expect(html).toContain("Assertion 1</span></button></h3>");
+      expect(html).toContain("Case 1</span></button></h3>");
       expect(html).toContain('aria-label="Link to assertion 1"');
       expect(html).toContain('aria-label="Link to case 1"');
     },

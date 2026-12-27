@@ -4,7 +4,7 @@ import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 
 import { getEntityRoute } from "../../entityTypes";
 import type { CatalogEntityType, EntityDetail } from "../../types";
-import { UsageTab, formatUsageLocation } from "./UsageTab";
+import { Usage, formatUsageLocation } from "./UsageTab";
 
 const cases: Array<{
   name: string;
@@ -136,7 +136,7 @@ describe.each([undefined, "release/eu"])("condition usage targets in Set %s", (s
       <MemoryRouter>
         <Routes>
           <Route element={<Outlet context={{ detail, setKey }} />}>
-            <Route path="*" element={<UsageTab />} />
+            <Route path="*" element={<Usage />} />
           </Route>
         </Routes>
       </MemoryRouter>,
@@ -190,7 +190,7 @@ describe("dependencies on the Usage tab", () => {
       <MemoryRouter>
         <Routes>
           <Route element={<Outlet context={{ detail }} />}>
-            <Route path="*" element={<UsageTab />} />
+            <Route path="*" element={<Usage />} />
           </Route>
         </Routes>
       </MemoryRouter>,
@@ -235,7 +235,7 @@ describe("dependencies on the Usage tab", () => {
               />
             }
           >
-            <Route path="*" element={<UsageTab />} />
+            <Route path="*" element={<Usage />} />
           </Route>
         </Routes>
       </MemoryRouter>,

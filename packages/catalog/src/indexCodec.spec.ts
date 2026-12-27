@@ -27,6 +27,11 @@ const complete: Required<EntitySummary> = {
   references: ["segment:shared", "feature:checkout/日本語", "attribute:shared"],
   dependsOnDeprecated: true,
   environments: ["production"],
+  rollouts: [
+    [100, 100],
+    [12.5, 50],
+    [0, 0],
+  ],
   bucketBy: "userId and deviceId",
   variationValues: ["", "shared"],
   variableKeys: ["shared"],
@@ -37,13 +42,26 @@ const complete: Required<EntitySummary> = {
   hasTests: true,
   testKind: "scenario",
   testSubject: "checkout/日本語",
-  assertionCount: 42,
+  caseCount: 42,
   childCount: 0,
   testPassed: false,
   testReportStatus: "1 of 2 cases in report. 1 failed",
   attributeType: "string",
   attributeFormat: "date-time",
   environmentsDiffer: true,
+  versions: [2, 1, -1],
+  underway: ["dev"],
+  undone: ["staging"],
+  unsure: true,
+  elsewhere: [
+    {
+      description: "Elsewhere",
+      tags: ["shared"],
+      archived: true,
+      environments: ["dev"],
+      lastModified: { commit: "c", author: "a", timestamp: "2026-01-01T00:00:00.000Z" },
+    },
+  ],
   inheritedEnvironments: ["dev"],
   searchTerms: ["rule:shared", "value:shared", "assertion:日本語"],
   owners: ["shared", "checkout-team"],
@@ -156,6 +174,12 @@ describe("Catalog index codec", () => {
     },
     (wire: any) => {
       wire.entities.feature.columns.href = [];
+    },
+    (wire: any) => {
+      wire.entities.feature.columns.elsewhere[0][0].invented = 0;
+    },
+    (wire: any) => {
+      wire.entities.feature.columns.elsewhere[0][0].description = 10000;
     },
     (wire: any) => {
       wire.entities.feature.columns.archived[0] = 0;

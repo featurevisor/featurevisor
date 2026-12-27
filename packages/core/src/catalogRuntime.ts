@@ -4,6 +4,7 @@ import {
   reloadCatalogProject,
   resolveCatalogOverrideValue,
 } from "./catalog";
+import { previewPromotions } from "./promoter/preview";
 import { getProjectSetExecutions } from "./sets";
 import { getTestInputFingerprint, getTestInputStatePaths } from "./tester/provenance";
 
@@ -16,4 +17,5 @@ export const catalogRuntime = {
   getCatalogDatafiles,
   reloadCatalogProject,
   resolveOverrideValue: resolveCatalogOverrideValue,
+  previewPromotions,
 };

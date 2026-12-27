@@ -1,10 +1,12 @@
-import type { TestFeature, TestScenario, TestVariable } from "@featurevisor/types";
+import type { Test, TestFeature, TestScenario, TestVariable } from "@featurevisor/types";
 
 import {
+  countTestCases,
   expandTestAssertions,
   findTestReportCase,
   getTestReportCoverage,
   getTestReportStatus,
+  describeTestFailure,
 } from "./testModel";
 import type { TestReportResult } from "./types";
 
@@ -140,6 +142,26 @@ describe("report completeness", () => {
 });
 
 describe("catalog test model", () => {
+  it("counts the cases it expands to without expanding them", () => {
+    const matrices = [
+      undefined,
+      {},
+      { country: [] },
+      { country: ["nl"] },
+      { country: ["nl", "de"], tier: ["free", "paid", "trial"] },
+      { country: ["nl", "de"], tier: [] },
+    ];
+    for (const matrix of matrices) {
+      const test = {
+        key: "limit",
+        variable: "limit",
+        assertions: [{ matrix, expectedValue: 10 }, { expectedValue: 20 }],
+      } as TestVariable;
+      expect(countTestCases(test)).toBe(expandTestAssertions(test).length);
+    }
+    expect(countTestCases({ key: "limit", variable: "limit" } as TestVariable)).toBe(0);
+  });
+
   it("does not confuse numeric keys, assertion indices, Sets, test kinds or matrix cases", () => {
     const test: TestVariable = {
       key: "limit",
@@ -324,5 +346,113 @@ describe("catalog test model", () => {
         },
       ],
     });
+  });
+});
+
+describe("a schema spec's results", () => {
+  it("are found by the identity the runner gives them", () => {
+    const spec = { key: "schemas.signUp", schema: "signUp", assertions: [{ value: {} }] } as Test;
+    const saved: TestReportResult = {
+      verification: "current",
+      passed: true,
+      cases: [
+        {
+          id: JSON.stringify([null, "schema", "schemas.signUp", 0, null]),
+          passed: true,
+          errors: [],
+        },
+      ],
+    };
+    expect(getTestReportCoverage(saved, spec)).toMatchObject({
+      executed: 1,
+      unmatched: 0,
+      complete: true,
+    });
+    expect(getTestReportStatus(saved, spec)).toBe("1 case passed");
+  });
+});
+
+describe("describeTestFailure", () => {
+  const compared = (
+    type: string,
+    path: Array<string | number>,
+    expected: unknown,
+    actual: unknown,
+  ) =>
+    describeTestFailure({ message: `${type} expectation did not match`, path, expected, actual });
+
+  it.each([
+    [["assertions", 1, "expectedToBeEnabled"], "enabled", undefined],
+    [["assertions", 0, "expectedVariation"], "variation", undefined],
+    [["assertions", 0, "expectedToMatch"], "matches", undefined],
+    [["assertions", 0, "expectedValue"], "value", undefined],
+    [["assertions", 0, "expectedVariables", "label"], "label", undefined],
+    [["assertions", 0, "expectedEvaluation", "reason"], "reason", undefined],
+    [["assertions", 0, "expectedEvaluations", "flag", "ruleKey"], "flag ruleKey", undefined],
+    [
+      ["assertions", 0, "expectedEvaluations", "variables", "label", "reason"],
+      "label reason",
+      undefined,
+    ],
+    [["assertions", 0, "children", 1, "expectedToBeEnabled"], "enabled", "Child 2"],
+    [["somewhere", 2], "somewhere.2", undefined],
+  ])("names %j", (path, name, scope) => {
+    expect(compared("flag", path, "a", "b")).toEqual([
+      { name, scope, compared: { expected: "a", actual: "b" } },
+    ]);
+  });
+
+  it("goes down to the parts of an object that differ", () => {
+    expect(
+      compared(
+        "variable",
+        ["assertions", 0, "expectedVariables", "layout"],
+        { width: 10, header: { bold: true, size: 2 } },
+        { width: 10, header: { bold: false }, extra: 1 },
+      ),
+    ).toEqual([
+      { name: "layout.header.bold", compared: { expected: true, actual: false } },
+      { name: "layout.header.size", compared: { expected: 2, actual: undefined } },
+      { name: "layout.extra", compared: { expected: undefined, actual: 1 } },
+    ]);
+  });
+
+  it("reads what a report writes for values JSON cannot hold", () => {
+    const path = ["assertions", 0, "expectedValue"];
+    expect(compared("variable", path, 1, { $type: "undefined" })[0].compared).toEqual({
+      expected: 1,
+      actual: undefined,
+    });
+    expect(compared("variable", path, 1, { $type: "NaN" })[0].compared).toEqual({
+      expected: 1,
+      actual: NaN,
+    });
+    expect(compared("variable", path, [1], [{ $type: "undefined" }])[0].compared).toEqual({
+      expected: [1],
+      actual: [undefined],
+    });
+  });
+
+  it("keeps what the runner wrote", () => {
+    expect(
+      describeTestFailure({ message: "Unknown reason", path: ["assertions", 0], expected: 1 }),
+    ).toEqual([{ message: "Unknown reason" }]);
+    expect(describeTestFailure({ message: "Failed" })).toEqual([{ message: "Failed" }]);
+  });
+
+  it("says which check failed, or that a comparison did when neither side is known", () => {
+    const check = { message: "Check did not match", expected: true, actual: false };
+    expect(describeTestFailure({ ...check, path: ["checks", 0] })).toEqual([
+      { scope: "Check 1", message: "did not match" },
+    ]);
+    expect(
+      describeTestFailure({ ...check, path: ["assertions", 0, "children", 0, "checks", 2] }),
+    ).toEqual([{ scope: "Child 1, Check 3", message: "did not match" }]);
+    expect(
+      describeTestFailure({
+        message: "flag expectation did not match",
+        path: ["assertions", 0, "expectedToBeEnabled"],
+      }),
+    ).toEqual([{ name: "enabled", message: "did not match" }]);
   });
 });
