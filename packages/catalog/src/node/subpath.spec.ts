@@ -71,7 +71,7 @@ describe("Catalog subpath server", () => {
             resolve(result);
           },
         };
-        handler({ url, headers: { host } }, response).catch(reject);
+        handler({ method: "GET", url, headers: { host } }, response).catch(reject);
       },
     );
   }

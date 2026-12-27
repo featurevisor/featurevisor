@@ -1384,7 +1384,8 @@ describe("catalog compact integration", () => {
           },
           end: () => resolve(response),
         };
-        Promise.resolve(handler({ url, headers: { host: "127.0.0.1:3000" } }, response)).catch(
+        const headersSent = { host: "127.0.0.1:3000" };
+        Promise.resolve(handler({ method: "GET", url, headers: headersSent }, response)).catch(
           reject,
         );
       });

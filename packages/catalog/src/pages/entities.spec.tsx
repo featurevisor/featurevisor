@@ -9,6 +9,7 @@ import { AppShell } from "../components/shell";
 import { ConditionTree } from "../components/trees";
 import { AttributeConditionValues } from "../components/insights";
 import { EditLink } from "../components/editLink";
+import { EditorialProvider, type Editorial } from "../editable";
 import { describeConditions, parseEntityConditions } from "../components/conditionExpression";
 import {
   EntityDetailPage,
@@ -861,6 +862,28 @@ describe("Catalog entity surfaces", () => {
     expect(html).toContain('aria-label="More ways to open this file"');
     // The menu, and Propose change with it, only renders once the caret is opened.
     expect(html).not.toContain("Propose change");
+  });
+
+  it("proposes a change on the Git host only where the page cannot make it", () => {
+    const edit = "https://github.com/acme/flags/edit/main/{{path}}";
+    const link = (
+      <MemoryRouter>
+        <CatalogProvider
+          manifest={{
+            ...manifest,
+            links: { provider: "github", edit } as CatalogManifest["links"],
+          }}
+        >
+          <EditLink sourcePath="features/checkout.yml" />
+        </CatalogProvider>
+      </MemoryRouter>
+    );
+    const editorial = { Provider: (props: { children?: unknown }) => props.children };
+    const inEditor = (
+      <EditorialProvider editorial={editorial as unknown as Editorial}>{link}</EditorialProvider>
+    );
+    expect(renderToStaticMarkup(link)).toContain("Propose change");
+    expect(renderToStaticMarkup(inEditor)).toBe("");
   });
 
   it("encodes source paths and only calls an origin HEAD branch the default", () => {

@@ -119,9 +119,16 @@ describe("a Catalog that edits", () => {
   test("is only for reading without the option", async () => {
     const ask = await serve(false);
     expect(getMark((await ask("/")).body)).toBeUndefined();
-    expect((await ask("/instructions", "POST")).body).not.toContain(root);
-    expect((await ask("/repository")).body).not.toContain(root);
-    expect((await ask("/editorial/index.js")).status).toBe(404);
+    for (const address of ["/instructions", "/repository", "/editorial/index.js"]) {
+      expect(await ask(address)).toEqual({ status: 404, body: "404 Not Found" });
+    }
+    // Whatever it is asked for, there is nothing that it changes
+    for (const address of ["/", "/instructions", "/repository", "/features/checkout"]) {
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+        expect((await ask(address, method)).status).toBe(405);
+      }
+    }
+    expect((await ask("/features/checkout", "HEAD")).status).toBe(200);
   });
 
   test("is refused by what cannot run instructions", async () => {

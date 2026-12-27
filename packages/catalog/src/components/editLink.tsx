@@ -1,4 +1,5 @@
 import { useCatalog } from "../context/CatalogContext";
+import { useIsEditorial } from "../editable";
 import type { EntityDetail } from "../types";
 import { Icon } from "./icons";
 import { MENU_ITEM_CLASS, Popover, useMenu } from "./menu";
@@ -47,7 +48,9 @@ export function EditLink(props: {
       ? template.replace("{{path}}", sourcePath.split("/").map(encodeURIComponent).join("/"))
       : undefined;
   const viewHref = fill(manifest.links?.source);
-  const proposeHref = fill(manifest.links?.edit);
+  // Where the page itself can change it, there is no need for the one of the Git host
+  const isEditorial = useIsEditorial();
+  const proposeHref = isEditorial ? undefined : fill(manifest.links?.edit);
   const provider = manifest.links?.provider ? providerNames[manifest.links.provider] : undefined;
   const viewLabel = provider ? `View on ${provider}` : "View source";
   const proposeTitle = getProposeTitle(

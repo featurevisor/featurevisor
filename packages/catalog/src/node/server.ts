@@ -36,6 +36,9 @@ type Handler = ((request: http.IncomingMessage, response: http.ServerResponse) =
   close: () => Promise<void>;
 };
 
+/** What only an editor answers, which are no pages anywhere else */
+const EDITOR_ADDRESSES = ["/instructions", "/repository"];
+
 /** Where the editing code is, in the package and in the address alike */
 export const EDITORIAL_DIRECTORY = "editorial";
 
@@ -333,6 +336,19 @@ export async function startCatalogServer(
 
     if (repository && requestedUrl === "/repository") {
       void repository(request, response);
+      return;
+    }
+
+    // All that is left is for reading, and without an editor that is all there is
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      request.resume();
+      response.writeHead(405, { "Content-Type": "text/plain", Allow: "GET, HEAD" });
+      response.end("405 Method Not Allowed");
+      return;
+    }
+    if (EDITOR_ADDRESSES.includes(requestedUrl)) {
+      response.writeHead(404, { "Content-Type": "text/plain" });
+      response.end("404 Not Found");
       return;
     }
 
