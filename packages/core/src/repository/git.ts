@@ -18,6 +18,8 @@ export interface GitOptions {
   settles?: boolean;
   /** The index it goes by, in place of the one of the repository */
   index?: string;
+  /** Nobody asked for it, so it asks nobody for anything, and is not waited for as long */
+  isQuiet?: boolean;
 }
 
 export type Git = (args: string[], options?: GitOptions) => Promise<GitAnswer>;
@@ -25,6 +27,10 @@ export type Git = (args: string[], options?: GitOptions) => Promise<GitAnswer>;
 /** Hooks may run every test there is, and one that waits for an answer would wait forever */
 const WRITE_MINUTES = 10;
 const READ_MINUTES = 1;
+const QUIET_MINUTES = 0.5;
+
+/** What has Git, SSH and Git's own credential manager open no window to ask for a password in */
+const ASKS_NOBODY = { GIT_ASKPASS: "", SSH_ASKPASS_REQUIRE: "never", GCM_INTERACTIVE: "never" };
 /** How long what a hook left running may hold on to what Git writes to, after Git has ended */
 const LEFT_OPEN_MS = 500;
 /** What a hook prints may be more than anybody reads, and its last words say what went wrong */
@@ -39,8 +45,9 @@ export function createGit(directory: string): { git: Git; stop: () => void } {
   const running = new Set<(why: string) => void>();
   let ended: string | undefined;
 
-  const git: Git = (args, { input = "", writes = false, settles = false, index } = {}) =>
+  const git: Git = (args, options = {}) =>
     new Promise((resolve) => {
+      const { input = "", writes = false, settles = false, index, isQuiet = false } = options;
       if (writes && !settles && ended !== undefined) {
         return resolve({ ok: false, output: Buffer.alloc(0), said: "", stopped: ended });
       }
@@ -52,6 +59,7 @@ export function createGit(directory: string): { git: Git; stop: () => void } {
           ...process.env,
           GIT_TERMINAL_PROMPT: "0",
           ...(index !== undefined && { GIT_INDEX_FILE: index }),
+          ...(isQuiet && ASKS_NOBODY),
           // Looking must not get in the way of whoever is at work in the same repository, and what
           // goes wrong is told apart by what Git says of it
           ...(!writes && { GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" }),
@@ -79,7 +87,7 @@ export function createGit(directory: string): { git: Git; stop: () => void } {
         stopped = why;
         end();
       };
-      const minutes = writes ? WRITE_MINUTES : READ_MINUTES;
+      const minutes = isQuiet ? QUIET_MINUTES : writes ? WRITE_MINUTES : READ_MINUTES;
       const timer = setTimeout(() => {
         stop(`it was not done after ${minutes} minute${minutes === 1 ? "" : "s"}`);
         // What it left behind may hold on to its output for good

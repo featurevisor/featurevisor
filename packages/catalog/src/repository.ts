@@ -50,7 +50,23 @@ export interface RepositoryState {
     messages: string[];
     /** How many are there to pull and not here, as of when Git asked last */
     unpulled: number;
+    /** What the latest of those say in their first line, and who made them */
+    arriving: Array<{ message: string; author: string }>;
   };
+  /**
+   * The branch that others are made from and merged to, as its remote has it, and how far apart that
+   * and what is checked out are. Nothing where no remote is known to have one.
+   */
+  main?: {
+    remote: string;
+    branch: string;
+    /** How many commits it has that are not here, as of when Git asked last */
+    missing: number;
+    /** How many there are here that it does not have */
+    own: number;
+  };
+  /** When Git last asked a remote what there is, wherever that was asked for */
+  askedAt?: string;
   /** Why nothing can be committed as things are */
   blocked?: string;
   files: UncommittedFile[];
@@ -64,6 +80,9 @@ export interface RepositoryBranch {
   name: string;
   /** The remote that has it, where it is not here yet */
   remote?: string;
+  /** When it was committed to last, and by whom */
+  at: string;
+  author: string;
 }
 
 /** One thing to do at a time */
@@ -83,6 +102,8 @@ export interface RepositoryRequest {
     name: string;
     /** Makes it first, from what is checked out */
     isNew?: boolean;
+    /** Makes it from the main branch as its remote has it, in place of what is checked out */
+    from?: Pick<NonNullable<RepositoryState["main"]>, "remote" | "branch">;
     /** Makes it first, from the one that this remote has */
     remote?: string;
     /** Removes the one that was made here, which is how making it is taken back */
@@ -90,8 +111,16 @@ export interface RepositoryRequest {
   };
   /** Pushes the branch as it was seen to this remote, to one of the same name */
   push?: string;
-  /** Takes what this remote has on the branch of the same name */
-  pull?: string;
+  /**
+   * Takes what this remote has on a branch, which is the one that is checked out, or the main one
+   * for that to have what others did since
+   */
+  pull?: { remote: string; branch: string };
+  /**
+   * Asks the remotes what there is by now, which changes nothing of what is here. Nobody waits for
+   * one that is done `quietly`, so it asks nobody for a password either, and gives up soon.
+   */
+  fetch?: { quietly?: boolean };
   /** Takes back what was done here, by the `undo` that was answered for it */
   undo?: string;
   /** Ends what was asked for by this id, such as where a hook waits for something */

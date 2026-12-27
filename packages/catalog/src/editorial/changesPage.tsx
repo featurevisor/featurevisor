@@ -20,16 +20,17 @@ import { joinWords } from "../environmentSets";
 import { getLastKey, isMac } from "../platform";
 import type { RepositoryState, UncommittedFile } from "../repository";
 import { useDocumentTitle } from "../useDocumentTitle";
-import { BranchPicker, NextStep, PullButton, StopButton } from "./branch";
+import { BRANCHES, BranchMenu, NextStep, StopButton, SyncButton } from "./branch";
+import { isBehindMain, nameMain } from "./committing";
 import { definitionOf, execute, idOf, refer, type Definition } from "./client";
 import { useOffer } from "./commands";
 import { Diff, readDiff } from "./diff";
 import { PLAIN_HINTS } from "./drafts";
-import { EditIcon } from "./icons";
+import { EditIcon, type EditIconName } from "./icons";
 import { ICON_BUTTON_CLASS, WITH_ROW_CLASS } from "./parts";
 import { committing, useCommitting, useRepository } from "./repository";
 import { CHANGES_ROUTE, getRoute } from "./routes";
-import { drafts, getLanes, useDrafted } from "./state";
+import { drafts, getLanes, openAt, useDrafted } from "./state";
 import { useIsSlow } from "./SaveBar";
 import { Elsewhere, Reach, Told, Way, WAY_CLASS } from "./told";
 import { plural } from "./values";
@@ -62,84 +63,61 @@ function countKinds(files: UncommittedFile[]) {
     .join(", ");
 }
 
-/** In the top bar: the branch that is checked out, what of it is not committed, and the way there */
+/** In the top bar: the branch that is checked out, and the way to what of it is not committed */
 export function Uncommitted() {
   const { state } = useCommitting();
   const navigate = useNavigate();
   useRepository(useRevision());
-  const { files = [], branch, remote } = state ?? {};
+  const { files = [], branch, remote, main } = state ?? {};
   const { unpushed = 0, unpulled = 0 } = remote ?? {};
-  const icon = { kind: "history" } as const;
+  const from = remote?.from ?? remote?.name ?? main?.remote;
+  const offer = (isOffered: boolean, label: string, icon: EditIconName, run: () => void) =>
+    isOffered ? [{ label, icon: (props: object) => <EditIcon name={icon} {...props} />, run }] : [];
+  // What is done to a branch is told where the branches are, so that is opened along with it
+  const open = (hint?: string) => () => openAt(BRANCHES, hint);
   useOffer("repository", [
-    ...(files.length > 0
-      ? [
-          {
-            label: `Commit ${plural(files.length, "file")}`,
-            icon,
-            run: () => navigate(CHANGES_ROUTE),
-          },
-        ]
-      : []),
-    ...(unpushed > 0
-      ? [
-          {
-            label: `Push ${plural(unpushed, "commit")} to ${remote!.name}`,
-            icon,
-            run: () => {
-              navigate(CHANGES_ROUTE);
-              void committing.push();
-            },
-          },
-        ]
-      : []),
-    ...(remote?.from !== undefined
-      ? [
-          {
-            label: `Pull ${unpulled > 0 ? plural(unpulled, "commit") : "what is new"} from ${remote.from}`,
-            icon,
-            run: () => {
-              navigate(CHANGES_ROUTE);
-              void committing.pull();
-            },
-          },
-        ]
-      : []),
+    ...offer(files.length > 0, `Commit ${plural(files.length, "file")}`, "commit", () =>
+      navigate(CHANGES_ROUTE),
+    ),
+    ...offer(
+      from !== undefined,
+      unpulled > 0 ? `Pull ${plural(unpulled, "commit")} from ${from}` : `Sync with ${from}`,
+      unpulled > 0 ? "pull" : "sync",
+      open("sync"),
+    ),
+    ...offer(
+      unpushed > 0 && unpulled === 0,
+      `Push ${plural(unpushed, "commit")} to ${remote?.name}`,
+      "push",
+      open("push"),
+    ),
+    ...offer(
+      state !== undefined && isBehindMain(state),
+      `Update ${branch} from ${state && nameMain(state)}`,
+      "pull",
+      open("update"),
+    ),
+    ...offer(state !== undefined, "Switch branch, or make a new one", "branch", open()),
   ]);
   if (!state) return null;
-  // What there is to do next, or else only where this is
-  const [count, what] =
-    files.length > 0
-      ? [files.length, "uncommitted"]
-      : unpulled > 0
-        ? [unpulled, "to pull"]
-        : [unpushed, "to push"];
   return (
-    <NavLink
-      to={CHANGES_ROUTE}
-      data-tip={
-        files.length > 0 ? countKinds(files) : count > 0 ? undefined : "Everything is committed"
-      }
-      data-tip-side="bottom"
-      className="pressable mr-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui text-muted outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:bg-raised aria-[current=page]:text-text pointer-coarse:h-10"
-    >
-      <EditIcon name="branch" />
-      <span
-        className={`max-w-28 truncate xl:max-w-48 ${count > 0 ? "max-lg:sr-only" : "max-sm:sr-only"}`}
-      >
-        {branch ?? "No branch"}
-      </span>
-      {count > 0 && (
-        <>
-          <span aria-hidden="true" className="text-faint max-lg:hidden">
-            ·
+    <span className="mr-1 inline-flex shrink-0 items-center gap-0.5">
+      <BranchMenu inTopBar />
+      {files.length > 0 && (
+        <NavLink
+          to={CHANGES_ROUTE}
+          data-tip={countKinds(files)}
+          data-tip-side="bottom"
+          className="pressable inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-ui text-text outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:bg-raised pointer-coarse:h-10"
+        >
+          <EditIcon name="pencil" className="h-3.5 w-3.5 text-muted sm:hidden" />
+          <span className="tabular-nums">
+            {files.length}
+            <span className="max-sm:sr-only"> uncommitted</span>
           </span>
-          <span className="tabular-nums text-text">
-            {count}
-            <span className="max-sm:sr-only"> {what}</span>
-          </span>
-        </>
+        </NavLink>
       )}
-    </NavLink>
+    </span>
   );
 }
 
@@ -506,6 +484,8 @@ export function ChangesPage() {
   const needed = useNeeded(files, left);
   const { byFile, elsewhere } = React.useMemo(() => sortOut(problems, files), [problems, files]);
   useDocumentTitle("Uncommitted changes");
+  // Whoever is about to commit or push is told of what others did before that is in the way
+  React.useEffect(() => void committing.look(), [isKnown]);
 
   if (!isKnown) return <PageSkeleton label="Reading what is not committed" variant="list" />;
   if (!state && unread !== undefined) {
@@ -613,9 +593,9 @@ export function ChangesPage() {
           details={<Unpushed state={state} />}
           action={
             <>
-              <BranchPicker className="max-w-72" />
+              <BranchMenu className="max-w-72" />
               <NextStep isPrimary />
-              <PullButton />
+              {!state.remote?.unpulled && <SyncButton />}
               <Link to="/history" className={`${BUTTON_CLASS} pointer-coarse:h-10`}>
                 History
               </Link>

@@ -3,7 +3,7 @@ import * as React from "react";
 import { Icon } from "../components/icons";
 import { usePresence } from "../components/presence";
 import { isMac } from "../platform";
-import { BranchPicker, NextStep, StopButton } from "./branch";
+import { BranchMenu, Failed, NextStep, StopButton, useFailure } from "./branch";
 import { PRIMARY_CLASS } from "./create";
 import { keepSelected } from "./parts";
 import { committing, useCommitting } from "./repository";
@@ -40,13 +40,14 @@ const NO_BRANCH = "No branch is checked out, so a commit could get lost.";
  * known already it is filled in, so that one press is enough.
  */
 export function CommitBar() {
-  const { state, subject: typed, body, busy, error } = useCommitting();
+  const { state, subject: typed, body, busy } = useCommitting();
+  const failure = useFailure("bar");
   const isCommitting = busy === "commit";
   const notice = useNotice();
   const chosen = committing.getChosen();
   const subject = committing.getSubject();
   const { blocked, branch, files = [] } = state ?? {};
-  const isShown = files.length > 0 || Boolean(notice || error);
+  const isShown = files.length > 0 || Boolean(notice || failure);
   const { present, leaving } = usePresence(isShown, LEAVE);
   const isSlow = useIsSlow(isCommitting);
   const barRef = React.useRef<HTMLElement | null>(null);
@@ -78,36 +79,17 @@ export function CommitBar() {
             data-apart=""
             data-open={!leaving}
             className={`save-bar pointer-events-auto flex max-h-[70vh] max-w-full flex-col overflow-hidden rounded-xl bg-elevated shadow-pop ${
-              files.length > 0 || error ? "w-[44rem]" : "sm:min-w-[26rem]"
+              files.length > 0 || failure ? "w-[44rem]" : "sm:min-w-[26rem]"
             }`}
           >
-            {(notice || (files.length === 0 && !error)) && (
+            {(notice || (files.length === 0 && !failure)) && (
               <div className="flex min-h-12 shrink-0 items-center border-b border-border py-2 pl-3 pr-2 last:border-b-0">
                 <Said onDismiss={() => drafts.setNotice(undefined)} />
               </div>
             )}
-            {error && (
-              <div
-                role="alert"
-                className="min-h-0 overflow-y-auto border-b border-border px-4 py-3 last:border-b-0"
-              >
-                <div className="flex gap-2.5 text-ui leading-5 text-text">
-                  <Icon name="warning" className="mt-0.5 h-4 w-4 text-danger" />
-                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{error.message}</span>
-                  <button
-                    type="button"
-                    aria-label="Dismiss"
-                    onClick={committing.forgetError}
-                    className="-my-1.5 -mr-2 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-faint outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    <Icon name="close" className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                {error.output && (
-                  <pre className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap pl-[1.625rem] font-mono text-xs leading-5 text-muted [overflow-wrap:anywhere]">
-                    {error.output}
-                  </pre>
-                )}
+            {failure && (
+              <div className="min-h-0 overflow-y-auto border-b border-border px-4 py-3 last:border-b-0">
+                <Failed failure={failure} />
               </div>
             )}
             {files.length > 0 && why && (
@@ -119,7 +101,7 @@ export function CommitBar() {
                   <Icon name="warning" className="mt-0.5 h-4 w-4 text-warning" />
                   <span className="min-w-0 [overflow-wrap:anywhere]">{why}</span>
                 </span>
-                {!blocked && <BranchPicker />}
+                {!blocked && <BranchMenu />}
               </div>
             )}
             {files.length > 0 && !why && (
@@ -166,7 +148,7 @@ export function CommitBar() {
                   />
                 </div>
                 <div className="flex min-h-12 shrink-0 items-center gap-2 p-2">
-                  <BranchPicker />
+                  <BranchMenu />
                   <NextStep />
                   <span className="ml-auto" />
                   <StopButton />

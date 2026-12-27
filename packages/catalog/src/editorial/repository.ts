@@ -37,19 +37,31 @@ export function useRepository(revision: unknown) {
   }, []);
 }
 
-/** All the branches there are, looked at again whenever the repository is */
+/** As they were the last time, which most of them still are */
+let lastBranches: RepositoryBranch[] = [];
+
+/**
+ * All the branches there are, looked at again whenever the repository is. Until the first time they
+ * are the last ones, which may be without one that was made in a terminal since.
+ */
 export function useBranches() {
   const { state } = useCommitting();
-  const [branches, setBranches] = React.useState<RepositoryBranch[]>([]);
+  const [{ branches, isKnown }, setBranches] = React.useState({
+    branches: lastBranches,
+    isKnown: false,
+  });
   React.useEffect(() => {
     let isActive = true;
     readBranches().then(
-      (found) => isActive && setBranches(found),
+      (found) => {
+        lastBranches = found;
+        if (isActive) setBranches({ branches: found, isKnown: true });
+      },
       () => undefined,
     );
     return () => {
       isActive = false;
     };
   }, [state]);
-  return branches;
+  return { branches, isKnown };
 }

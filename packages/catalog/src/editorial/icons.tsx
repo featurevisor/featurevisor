@@ -8,8 +8,10 @@ const DRAWINGS = {
     `${ring(4.5, 3.75, 1.75)}${ring(4.5, 12.25, 1.75)}M4.5 5.5v5M11.5 6.5c0 2.5-3 2.25-5.5 4`,
     ring(11.5, 4.75, 1.75),
   ] as Drawing,
+  commit: `${ring(8, 8, 2.5)}M1.75 8H5.5M10.5 8h3.75`,
   push: ["M3.25 13h9.5", "M8 10.5V3M4.75 6.25L8 3l3.25 3.25"] as Drawing,
   pull: ["M3.25 13h9.5", "M8 2.75v7.5M4.75 7L8 10.25 11.25 7"] as Drawing,
+  sync: "M3.25 7.25a4.9 4.9 0 0 1 8.7-2.35M12.75 8.75a4.9 4.9 0 0 1-8.7 2.35M12.25 2.5v2.6h-2.6M3.75 13.5v-2.6h2.6",
   // The one that copies, with one more in front
   duplicate: "M5.75 5.75h7.5v7.5h-7.5zM3.5 10.25h-.75v-7.5h7.5v.75M9.5 7.75v3.5M7.75 9.5h3.5",
   grip: [6, 10].flatMap((x) => [4, 8, 12].map((y) => ring(x, y, 0.5))).join(""),

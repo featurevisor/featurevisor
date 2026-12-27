@@ -14,7 +14,7 @@ import { hashText } from "../instructions/hash";
 import { placeOf } from "../instructions/place";
 import { unifiedDiff } from "../rewrite/diff";
 import type { Git, GitAnswer } from "./git";
-import { readRemote } from "./remote";
+import { readRemotes } from "./remote";
 
 /** What the repository has, along with what it takes to commit it */
 export interface Repository {
@@ -191,6 +191,26 @@ export function readUnderway(gitDirectory: string, isRebase: boolean): string | 
   return undefined;
 }
 
+/** When a remote last answered what it has, which Git keeps the answer of. It is empty without one. */
+function readAskedAt(gitDirectory: string): string | undefined {
+  const answer = fs.statSync(path.join(gitDirectory, "FETCH_HEAD"), { throwIfNoEntry: false });
+  return answer?.size ? answer.mtime.toISOString() : undefined;
+}
+
+/**
+ * The first file that is not committed and that a range of commits changes as well, which is what
+ * has Git do nothing at all
+ */
+export async function findInTheWay(
+  git: Git,
+  { state, paths }: Pick<Repository, "state" | "paths">,
+  range: string,
+): Promise<string | undefined> {
+  const { output } = await git(["diff", "--name-only", "--no-renames", "-z", range]);
+  const theirs = new Set(output.toString("utf8").split("\0"));
+  return state.files.find(({ file }) => paths.get(file)!.some((each) => theirs.has(each)))?.file;
+}
+
 /** Windows line endings are how a file is checked out, and no change of it */
 export const unixLines = (text: string) => text.replace(/\r\n/g, "\n");
 
@@ -329,10 +349,11 @@ export async function readRepository(
     )
     .map(toProject);
 
-  const [blobs, remote] = await Promise.all([
+  const [blobs, remotes] = await Promise.all([
     readBlobs(git, [...new Set([...changed.values()].flatMap(({ blob }) => blob ?? []))]),
-    branch === undefined ? undefined : readRemote(git, branch, head),
+    readRemotes(git, branch, head),
   ]);
+  const askedAt = readAskedAt(gitDirectory);
   const found: Found[] = [];
   const stagedApart: string[] = [];
   for (const each of changed.values()) {
@@ -435,7 +456,8 @@ export async function readRepository(
     state: {
       ...(branch !== undefined && { branch }),
       ...(head !== undefined && { head }),
-      ...(remote && { remote }),
+      ...remotes,
+      ...(askedAt !== undefined && { askedAt }),
       ...(blocked !== undefined && { blocked }),
       files,
       others,

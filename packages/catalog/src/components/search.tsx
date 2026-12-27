@@ -29,7 +29,7 @@ function findDescription(index: CatalogIndex | undefined, type: CatalogEntityTyp
 /** Something the palette can do, such as switching the theme */
 export interface Command {
   label: string;
-  icon: IconName | { kind: Kind };
+  icon: IconName | { kind: Kind } | React.ComponentType<{ className?: string }>;
   /** What others may look for it by */
   besides?: string;
   /** What it is about, for one that is about what is on the page */
@@ -405,7 +405,7 @@ function hasDeadlines(index: CatalogIndex) {
 
 /** Of what is done with one definition, which has the same icon a row after another */
 const iconOf = (item?: Item) =>
-  item?.kind === "command" && typeof item.command.icon !== "string"
+  item?.kind === "command" && typeof item.command.icon === "object"
     ? `${item.group}:${item.command.icon.kind}`
     : item?.id;
 
@@ -417,6 +417,8 @@ function PaletteRow(props: {
   repeats?: boolean;
 }) {
   const { item } = props;
+  const icon = item.kind === "command" ? item.command.icon : undefined;
+  const OwnIcon = typeof icon === "function" ? icon : undefined;
   const iconProps = {
     className: `h-4 w-4 ${props.active ? "text-muted" : "text-faint"}`,
     light: props.active ? ("on" as const) : undefined,
@@ -430,10 +432,12 @@ function PaletteRow(props: {
           <span className="w-4 shrink-0" />
         ) : item.kind === "page" ? (
           <KindIcon kind={item.page.kind} {...iconProps} />
-        ) : typeof item.command.icon === "string" ? (
-          <Icon name={item.command.icon} {...iconProps} />
+        ) : OwnIcon ? (
+          <OwnIcon className={iconProps.className} />
+        ) : typeof icon === "string" ? (
+          <Icon name={icon} {...iconProps} />
         ) : (
-          <KindIcon kind={item.command.icon.kind} {...iconProps} />
+          <KindIcon kind={(icon as { kind: Kind }).kind} {...iconProps} />
         )}
         <span className="min-w-0 flex-1 truncate text-text">
           {item.kind === "page" ? item.page.label : item.command.label}

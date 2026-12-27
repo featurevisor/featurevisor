@@ -391,9 +391,9 @@ Serves the Catalog's pages with everything on them open to change, at `http://12
 
 Changes wait in the browser until Save. Until then they are linted, the definition's specs run with them, and changes to the same file from elsewhere merge with them. Save writes them as [instructions](instructions.md), so files keep their comments and layout, and one save writes everything or nothing. A failing spec does not stop a save.
 
-In a Git repository the top bar has the branch and what is uncommitted. Its page shows each file's changes with what they mean for users, takes a message and commits the files that are ticked. It also makes and checks out branches, pulls, pushes and links to a new pull request.
+In a Git repository the top bar has the branch and, beside it, what is uncommitted. The branch opens a menu that says where it stands with its remote, and there the user syncs, pushes, updates the branch from the main one, switches to another branch or makes a new one, from the main branch or from the one they are on. Sync only pulls, so nothing is pushed by it. The page of uncommitted changes shows each file's changes with what they mean for users, takes a message, commits the files that are ticked and links to a new pull request.
 
-`--test-report=<file>` shows results as in the Catalog. An exported Catalog has no editing code in it. The editor is in beta, so it may change in a minor release. Full docs: <https://featurevisor.com/docs/editor/>.
+`--test-report=<file>` shows results as in the Catalog. `featurevisor catalog` and its exports only read: they have no editing code, no Git operations and nothing that writes a file. The editor is in beta, so it may change in a minor release. Full docs: <https://featurevisor.com/docs/editor/>.
 
 ## version
 

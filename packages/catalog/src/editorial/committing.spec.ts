@@ -1,5 +1,10 @@
-import type { RepositoryRequest, RepositoryResponse, UncommittedFile } from "../repository";
-import { createCommitting } from "./committing";
+import type {
+  RepositoryRequest,
+  RepositoryResponse,
+  RepositoryState,
+  UncommittedFile,
+} from "../repository";
+import { createCommitting, isBehindMain } from "./committing";
 import type { Notice } from "./drafts";
 
 const edited = (key: string, hash = "1"): UncommittedFile => ({
@@ -29,20 +34,28 @@ function createRepository(...files: UncommittedFile[]) {
     /** Holds back the next answer until it is let go of */
     held: undefined as Promise<void> | undefined,
     branch: "main" as string | undefined,
+    /** Which remote has the branch that is checked out */
+    from: "upstream" as string | undefined,
     unpushed: 0,
     unpulled: 0,
+    /** How many the main branch has that are not here, and when the remotes were asked last */
+    missing: 0,
+    askedAt: undefined as string | undefined,
   };
   const describeState = (seen = repository.files) => ({
     ...(repository.branch && { branch: repository.branch }),
     head: "abc",
     remote: {
       name: "origin",
-      from: "upstream",
+      ...(repository.from && { from: repository.from }),
       isPushed: true,
       unpushed: repository.unpushed,
       unpulled: repository.unpulled,
       messages: Array.from({ length: repository.unpushed }, () => "Something"),
+      arriving: [],
     },
+    main: { remote: "upstream", branch: "main", missing: repository.missing, own: 0 },
+    ...(repository.askedAt && { askedAt: repository.askedAt }),
     files: seen,
     others: [],
     stagedApart: [],
@@ -60,14 +73,18 @@ function createRepository(...files: UncommittedFile[]) {
       repository.asked.push(request);
       repository.ids.push(id);
       repository.on.push(on);
-      const { commit, discard, branch, push, pull } = request;
+      const { commit, discard, branch, fetch, push, pull } = request;
+      if (fetch && !refusal) repository.askedAt = new Date().toISOString();
+      // Nobody waits for it, so it says nothing of what is here
+      if (fetch?.quietly) return { ...(refusal && { error: refusal }) };
       const rewritten = commit && refusal && repository.rewrites?.map(({ file }) => file);
       if (rewritten) repository.files = repository.rewrites!;
-      const pulled = repository.unpulled;
+      const isUpdate = pull !== undefined && pull.branch !== repository.branch;
+      const pulled = isUpdate ? repository.missing : repository.unpulled;
       if (branch && !refusal) repository.branch = branch.name;
       if (push && !refusal) repository.unpushed = 0;
-      if (pull && !refusal) repository.unpulled = 0;
-      if (!refusal && !branch && !push && !pull) {
+      if (pull && !refusal) repository[isUpdate ? "missing" : "unpulled"] = 0;
+      if (!refusal && !branch && !fetch && !push && !pull) {
         const names = (commit?.files ?? (discard ? [discard] : [])).map(({ file }) => file);
         [repository.files, before] = names.length
           ? [repository.files.filter(({ file }) => !names.includes(file)), repository.files]
@@ -231,8 +248,14 @@ describe("a commit that is being made", () => {
     await repository.said[0]?.undo?.();
     expect(repository.said[1]).toEqual({ text: "Still on other.", tone: "danger" });
     expect(committing.get().error).toBeUndefined();
+    // It is told where somebody is as it goes wrong, all of it where there is room for that
+    const close = committing.tell("menu");
     expect(await committing.switchTo("main")).toBe(false);
-    expect(committing.get().error).toEqual(repository.refusal);
+    expect(committing.get().error).toEqual({ ...repository.refusal, teller: "menu" });
+    close();
+    expect(await committing.switchTo("main")).toBe(false);
+    expect(committing.get().error).toBeUndefined();
+    expect(repository.said[2]).toEqual({ text: "Still on other.", tone: "danger" });
   });
 
   test("pushes the branch that it is on", async () => {
@@ -246,20 +269,97 @@ describe("a commit that is being made", () => {
     expect(committing.get().state?.remote?.unpushed).toBe(0);
   });
 
-  test("pulls what others pushed, and says so where there is nothing", async () => {
+  test("has here what others pushed, and says so where there is nothing", async () => {
     const { repository, committing } = createRepository();
     repository.unpulled = 3;
     await committing.refresh();
-    expect(await committing.pull()).toBe(true);
+    expect(await committing.sync()).toBe(true);
     expect(repository.said[0]?.text).toBe("Pulled 3 commits from upstream");
     await repository.said[0]?.undo?.();
-    expect(await committing.pull()).toBe(true);
+    expect(await committing.sync()).toBe(true);
     expect(repository.said[1]).toEqual({ text: "Nothing new on upstream" });
-    expect(repository.asked).toEqual([
-      { pull: "upstream" },
-      { undo: "pulled" },
-      { pull: "upstream" },
+    const pull = { remote: "upstream", branch: "main" };
+    expect(repository.asked).toEqual([{ pull }, { undo: "pulled" }, { pull }]);
+
+    // Of a branch that no remote has there is nothing to pull, but there may be other branches
+    [repository.branch, repository.from] = ["one", undefined];
+    await committing.refresh();
+    expect(await committing.sync()).toBe(true);
+    expect(repository.asked[3]).toEqual({ fetch: {} });
+    expect(repository.said[2]).toEqual({ text: "Fetched from origin" });
+  });
+
+  test("has on a branch what came to the main one since", async () => {
+    const { repository, committing } = createRepository();
+    [repository.branch, repository.missing] = ["one", 2];
+    await committing.refresh();
+    expect(await committing.update()).toBe(true);
+    expect(repository.asked).toEqual([{ pull: { remote: "upstream", branch: "main" } }]);
+    expect(repository.said[0]?.text).toBe("Pulled 2 commits from main");
+    expect(await committing.switchTo("two", { from: { remote: "upstream", branch: "main" } })).toBe(
+      true,
+    );
+    expect(repository.said[1]?.text).toBe("Switched to the new branch two");
+    await repository.said[1]?.undo?.();
+    expect(repository.asked.slice(1)).toEqual([
+      { branch: { name: "two", from: { remote: "upstream", branch: "main" } } },
+      { branch: { name: "one", remove: "two" } },
     ]);
+  });
+
+  test("looks at the remotes while everything else goes on, and not all the time", async () => {
+    const { repository, committing } = createRepository(edited("one"));
+    // Nothing is known yet that there would be to look at
+    await committing.look();
+    await committing.refresh();
+    let letGo = () => {};
+    repository.held = new Promise((resolve) => (letGo = resolve));
+    const looking = committing.look();
+    expect(committing.get()).toMatchObject({ isLooking: true });
+    expect(committing.get().busy).toBeUndefined();
+    void committing.look();
+    repository.unpulled = 1;
+    expect(await committing.discard(committing.get().state!.files[0])).toBe(true);
+    letGo();
+    await looking;
+    expect(committing.get()).toMatchObject({
+      isLooking: false,
+      state: { remote: { unpulled: 1 } },
+    });
+    await committing.look();
+    expect(repository.asked.filter(({ fetch }) => fetch)).toEqual([{ fetch: { quietly: true } }]);
+  });
+
+  test("says that a remote cannot be asked, for as long as that is so", async () => {
+    const { repository, committing } = createRepository(edited("one"));
+    await committing.refresh();
+    repository.refusal = { message: "origin could not be reached." };
+    await committing.look();
+    expect(committing.get()).toMatchObject({ unreachable: repository.refusal, error: undefined });
+    expect(repository.said).toEqual([]);
+    repository.refusal = undefined;
+    await committing.refresh();
+    expect(committing.get().unreachable).toBeDefined();
+    repository.from = undefined;
+    await committing.refresh();
+    await committing.sync();
+    expect(committing.get().unreachable).toBeUndefined();
+  });
+
+  test("knows whether the main branch has more, which is the own one on the remote it is pulled from", () => {
+    const main = { remote: "origin", branch: "main", missing: 2, own: 0 };
+    const own = { name: "origin", from: "origin" } as RepositoryState["remote"];
+    const isBehind = (change: Partial<RepositoryState>) =>
+      isBehindMain({ branch: "city", main, files: [], ...change } as RepositoryState);
+    expect(isBehind({})).toBe(true);
+    expect(isBehind({ main: { ...main, missing: 0 } })).toBe(false);
+    expect(isBehind({ main: undefined })).toBe(false);
+    expect(isBehind({ branch: undefined })).toBe(false);
+    expect(isBehind({ branch: "main", remote: own })).toBe(false);
+    // As in a fork
+    expect(isBehind({ branch: "main", remote: own, main: { ...main, remote: "upstream" } })).toBe(
+      true,
+    );
   });
 
   test("puts a file back, and takes that back", async () => {

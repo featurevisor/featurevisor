@@ -416,6 +416,8 @@ export interface Option {
   label?: string;
   /** What tells it from others alike, such as a type or a description */
   detail?: string;
+  /** What is told of each of them, at the end of its row */
+  aside?: string;
   /** What finds it besides, though it does not say so */
   words?: string;
   kind?: Kind;
@@ -435,8 +437,10 @@ export function OptionList(props: {
   label: string;
   options: Option[];
   chosen?: string[];
-  onChoose: (value: string) => void;
-  create?: (typed: string) => React.ReactNode;
+  /** Told which way it is to be made where there is more than one to make it */
+  onChoose: (value: string, way?: number) => void;
+  /** What to say of making what was typed, or of each way there is to do that */
+  create?: (typed: string) => React.ReactNode | React.ReactNode[];
   /** What is likely to be made, which comes first for as long as nothing is typed */
   suggested?: string;
   /** Offered besides once something is typed, where they are too many to be read through */
@@ -478,13 +482,14 @@ export function OptionList(props: {
     return words.length > 0 ? matches.sort((a, b) => starts(a) - starts(b)) : matches;
   }, [props.options, deeper, typed]);
   const wanted = typed.trim() || props.suggested;
-  const made = wanted && !options.some(({ value }) => value === wanted);
-  const create = made ? props.create?.(wanted) : undefined;
+  const isMissing = wanted && !options.some(({ value }) => value === wanted);
+  const created = isMissing ? props.create?.(wanted) : undefined;
+  const ways = (Array.isArray(created) ? created : [created]).filter(Boolean) as React.ReactNode[];
   const shown = found.slice(0, MOST_OPTIONS);
-  const count = shown.length + (create ? 1 : 0);
+  const count = shown.length + ways.length;
   // Where the one to make stands, and with it where the others begin
   const at = isTyped ? shown.length : 0;
-  const first = create && at === 0 ? 1 : 0;
+  const first = at === 0 ? ways.length : 0;
   const active = Math.min(position, count - 1);
   // Names alone need little, and what is told from others by a description has room to be read
   const isDescribed = React.useMemo(
@@ -497,10 +502,11 @@ export function OptionList(props: {
   }, [active]);
 
   const choose = (index: number) => {
-    const option = create && index === at ? undefined : shown[index - first];
-    const value = create && index === at ? wanted : option?.value;
+    const way = ways.length > 0 && index >= at && index < at + ways.length ? index - at : undefined;
+    const option = way === undefined ? shown[index - first] : undefined;
+    const value = way === undefined ? option?.value : wanted;
     if (value === undefined) return;
-    props.onChoose(value);
+    props.onChoose(value, way);
     setTyped("");
     if (option?.isMode) setPosition(0);
   };
@@ -516,12 +522,12 @@ export function OptionList(props: {
     }`,
   });
 
-  const making = create && (
-    <div aria-selected={false} {...optionProps(at)}>
+  const making = ways.map((way, index) => (
+    <div key={`new ${index}`} aria-selected={false} {...optionProps(at + index)}>
       <Icon name="plus" className="h-3.5 w-3.5 text-faint" />
-      {create}
+      {way}
     </div>
-  );
+  ));
 
   return (
     <div
@@ -592,7 +598,7 @@ export function OptionList(props: {
         aria-label={props.label}
         className="max-h-72 overflow-y-auto overscroll-contain p-1"
       >
-        {first === 1 && making}
+        {at === 0 && making}
         {shown.map((option, index) => {
           const isChosen = chosen.includes(option.value);
           return (
@@ -609,11 +615,21 @@ export function OptionList(props: {
                 <span className="min-w-0 truncate text-xs text-faint">{option.detail}</span>
               )}
               {option.kind && <span className="sr-only">{option.kind}</span>}
-              {isChosen && <Icon name="check" className="ml-auto h-3.5 w-3.5 text-accent" />}
+              {option.aside && (
+                <span className="ml-auto shrink-0 pl-2 text-xs tabular-nums text-faint">
+                  {option.aside}
+                </span>
+              )}
+              {isChosen && (
+                <Icon
+                  name="check"
+                  className={`h-3.5 w-3.5 text-accent ${option.aside ? "" : "ml-auto"}`}
+                />
+              )}
             </div>
           );
         })}
-        {first === 0 && making}
+        {at > 0 && making}
         {count === 0 && (
           <p className="px-2 py-5 text-center text-ui text-muted">
             {options.length === 0
@@ -673,10 +689,10 @@ export function Picker(
       <Floating {...floating.layer} label={list.label} align={align} isSteady>
         <OptionList
           {...list}
-          onChoose={(value) => {
+          onChoose={(value, way) => {
             const isMode = list.options.some((option) => option.isMode && option.value === value);
             if (!several && !isMode) floating.layer.onClose(true);
-            onChoose(value);
+            onChoose(value, way);
           }}
           onPaste={(text) => {
             const isTaken = Boolean(list.onPaste?.(text));

@@ -3644,24 +3644,78 @@ async function runEditorial() {
     await waitFor(has("Pushed 1 commit to origin"));
     assert.equal(there("frodo/reach-more"), git("rev-parse", "HEAD"));
     assert.equal(there("main"), git("rev-parse", "HEAD~1"));
-    assert.equal(
-      await evaluate("document.querySelector(" + json(uncommitted) + ").innerText"),
-      "frodo/reach-more",
+    const topBranches = "header button[aria-haspopup=dialog]";
+    const readBranch = "document.querySelector(" + json(topBranches) + ").innerText";
+    await waitFor(
+      "/^Branch\\s+frodo\\/reach-more$/.test(" + readBranch + ".trim())",
+      "It is all there",
     );
+    assert.equal(await evaluate("document.querySelector(" + json(uncommitted) + ")"), null);
 
     // Back to where it began, with the files as they were there
+    const lists = (name) =>
+      "[...document.querySelectorAll('[role=dialog] [role=option]')].some(el => el.innerText.startsWith(" +
+      json(name) +
+      "))";
     await click("main button[aria-haspopup]");
-    await waitFor(has("New branch") + " || " + has("frodo/reach-more"));
+    await waitFor(lists("main"));
     await type("main");
     await press("Enter");
     await waitFor(has("Switched to main"));
     await until(async () => read("features", "checkout.yml") === written, "Files of main");
 
-    // Once the other one is merged there, this is behind it
+    // Once the other one is merged there, this is behind it, which any page has a way to end
     git("--git-dir", remote, "update-ref", "refs/heads/main", "frodo/reach-more");
-    await commit("Pull");
+    git("--git-dir", remote, "branch", "samwise/look-again", "main~1");
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
+    await waitFor("Boolean(document.querySelector(" + json(topBranches) + "))");
+    await click(topBranches);
+    await waitFor(has("Up to date with origin"));
+    assert.equal(await evaluate(has("samwise/look-again")), false);
+    await click("[role=dialog] " + named("Sync"));
     await waitFor(has("Pulled 1 commit from origin"));
     assert.equal(git("rev-parse", "HEAD"), there("main"));
+    // What else there is by now is there to go on with, and it says where that comes from
+    await waitFor(has("samwise/look-again") + " && " + has("Frodo on origin"));
+    await type("samwise");
+    await press("Enter");
+    await waitFor("location.pathname === '/features/checkout' && " + has("Switched to samwise"));
+    assert.equal(branch(), "samwise/look-again");
+    await waitFor("!document.querySelector('[role=dialog]')");
+    await click(topBranches);
+    await waitFor(has("1 new commit on main"));
+    // A new one is made from the main one, unless it is to go on from here
+    await type("next");
+    await waitFor(has("from main") + " && " + has("from samwise/look-again"));
+    await press("Enter");
+    await waitFor(has("Switched to the new branch next"));
+    assert.equal(git("rev-parse", "HEAD"), there("main"));
+    await commit("Undo");
+    await waitFor(readBranch + ".includes('samwise/look-again')");
+    assert.equal(git("branch", "--list", "next"), "");
+    await click(topBranches);
+    await click("[role=dialog] " + named("Update"));
+    await waitFor(has("Pulled 1 commit from main"));
+    assert.equal(git("rev-parse", "HEAD"), there("main"));
+    await type("main");
+    await press("Enter");
+    await waitFor(has("Switched to main"));
+
+    // What keeps it from being done is told right there, on whichever page
+    writeFileSync(file("features", "checkout.yml"), written);
+    git("--git-dir", remote, "branch", "--quiet", "--force", "samwise/look-again", "main");
+    git("branch", "other", "main~1");
+    writeFileSync(file("features", "checkout.yml"), written.replace("10", "15"));
+    await waitFor(has("1 uncommitted"));
+    await click(topBranches);
+    await waitFor(lists("other"));
+    await type("other");
+    await press("Enter");
+    await waitFor(has("Still on main, as features/checkout.yml is different on other"));
+    await press("Escape");
+    await waitFor("!document.querySelector('[role=dialog]')");
+    git("checkout", "--quiet", "--", "features");
+    git("branch", "--quiet", "--delete", "--force", "other");
 
     // It can be had as it was before that, which is a change like any other
     const committed = read("features", "checkout.yml");
@@ -3715,9 +3769,90 @@ async function runEditorial() {
   assert.equal(exported.status, 0, String(exported.stderr));
   assert.equal(existsSync(file("catalog", "editorial")), false);
   assert.doesNotMatch(read("catalog", "index.html"), /editorial/);
+  // Nor does any of its code know where a change or a commit would be sent
+  const sends = /[`'"](instructions|repository)[`'"]\s*,/;
+  const readCode = (...names) =>
+    readdirSync(join(...names))
+      .filter((name) => name.endsWith(".js"))
+      .map((name) => readFileSync(join(...names, name), "utf8"))
+      .join("\n");
+  assert.doesNotMatch(readCode(directory, "catalog", "assets"), sends);
+  // It is the editor's own that does, or the line above would find nothing whatever there was
+  assert.match(readCode(import.meta.dirname, "../packages/catalog/dist/editorial"), sends);
+  await runReadOnly({ directory, cli, port });
   console.log(
-    "PASS editing, ordering, saving, conflicts, undo, committing and an export that is only for reading",
+    "PASS editing, ordering, saving, conflicts, undo, committing, branches, syncing and a Catalog of the same project that is only for reading",
   );
+}
+
+/** The Catalog of a project that was just edited, which has the same pages and nothing to do there */
+async function runReadOnly({ directory, cli, port }) {
+  const origin = "http://127.0.0.1:" + port;
+  const running = spawn(process.execPath, [cli, "catalog", "--port=" + port], {
+    cwd: directory,
+    stdio: "ignore",
+  });
+  const has = (text) => "document.body.innerText.includes(" + json(text) + ")";
+  // Whatever can be pressed, chosen or typed in, by what it is called
+  const listControls = () =>
+    evaluate(
+      "[...document.querySelectorAll('button, a, input, textarea, select, [role=checkbox], [role=option], [contenteditable]')]" +
+        ".map(el => [el.innerText, el.ariaLabel, el.placeholder, el.dataset.tip].filter(Boolean).join(' '))",
+    );
+  // What does something is called by that, and a key or a link may have any of these words in it
+  const edits =
+    /^(\d+ )?(save|commit|uncommitted|push|pull|sync|branch|switch|update|discard|undo|redo|rename|delete|add|new|create|edit|duplicate|copy to|move|cut|paste|remove|propose)\b/i;
+  try {
+    const answers = () =>
+      fetch(origin + "/data/manifest.json").then(
+        ({ ok }) => ok,
+        () => false,
+      );
+    await until(answers, "The Catalog starts");
+    // As wide as it takes for the navigation to be there as well
+    const size = { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false };
+    await cdp.send("Emulation.setDeviceMetricsOverride", size);
+    for (const address of ["/instructions", "/repository", "/editorial/index.js"]) {
+      assert.equal((await fetch(origin + address)).status, 404, address);
+      assert.equal((await fetch(origin + address, { method: "POST" })).status, 405, address);
+    }
+    for (const [address, text] of [
+      ["/", "Rollouts"],
+      ["/features", "checkout"],
+      ["/features/checkout", "The way to pay"],
+      ["/features/checkout/rules", "everyone"],
+      ["/features/checkout/history", "History"],
+      ["/attributes/country", "Where they are"],
+      ["/targets/web", "For the web"],
+      ["/query", "Query"],
+    ]) {
+      await cdp.send("Page.navigate", { url: origin + address });
+      await waitFor("location.pathname === " + json(address) + " && " + has(text), address);
+      const editing = (await listControls()).filter((control) => edits.test(control));
+      assert.deepEqual(editing, [], "Nothing to edit with on " + address);
+    }
+    // Pages that only editing has lead away
+    await cdp.send("Page.navigate", { url: origin + "/changes" });
+    await waitFor("location.pathname === '/'", "There is nothing to commit");
+    await evaluate(
+      "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, ctrlKey: true, bubbles: true }))",
+    );
+    const palette = "document.querySelector('[role=dialog] input, dialog input')";
+    await waitFor("Boolean(" + palette + ")", "The palette opens");
+    for (const words of ["switch", "sync", "commit", "new"]) {
+      await evaluate(palette + ".select()");
+      await cdp.send("Input.insertText", { text: words });
+      await delay(100);
+      const editing = (await listControls()).filter((control) => edits.test(control));
+      assert.deepEqual(editing, [], "No command for " + words);
+    }
+  } finally {
+    await cdp.send("Emulation.clearDeviceMetricsOverride");
+    await cdp.send("Page.navigate", { url: "about:blank" });
+    const closed = once(running, "exit");
+    running.kill("SIGINT");
+    await closed;
+  }
 }
 
 async function main() {

@@ -25,7 +25,8 @@ npx featurevisor editor
 
 Where the project is in a Git repository, what was changed can be looked at and
 committed there as well, on the branch that is checked out or on a new one.
-Commits stay on your machine until you push them, which can be done there too.
+Commits stay on your machine until you push them, which can be done there too,
+as can taking what others pushed and going on on another branch.
 
 This package contains the UI assets used by the CLI. See the documentation of
 the [Catalog](https://featurevisor.com/docs/catalog/), with static exports and
@@ -39,7 +40,9 @@ an example project or of the one that `--project=<path>` names. Add
 
 What edits is in `src/editorial`, and joins the pages through
 `src/editable.tsx` alone. The build keeps it apart in `dist/editorial`, which
-only the server of `featurevisor editor` serves.
+only the server of `featurevisor editor` serves, and no export has. The same
+server alone answers `/instructions`, which writes files, and `/repository`,
+which is Git. Without the editor, a Catalog answers nothing but reads.
 
 ## Browser checks
 

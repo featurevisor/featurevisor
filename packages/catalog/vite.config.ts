@@ -88,10 +88,9 @@ export default defineConfig({
   server: backend
     ? {
         proxy: Object.fromEntries(
-          ["/data", "/instructions", "/__featurevisor_catalog_reload"].map((path) => [
-            path,
-            backend,
-          ]),
+          ["/data", "/instructions", "/repository", "/__featurevisor_catalog_reload"].map(
+            (path) => [path, backend],
+          ),
         ),
       }
     : undefined,
