@@ -4,6 +4,7 @@ import type { Operator } from "@featurevisor/types";
 
 import { Icon, KindIcon } from "../components/icons";
 import { ConditionViewToggle, toExpression } from "../components/trees";
+import { Message } from "../components/ui";
 import { formatComparisonOperator } from "../components/valueFormat";
 import { useConditionView, type ConditionView } from "../conditionView";
 import { isMac } from "../platform";
@@ -30,6 +31,7 @@ import {
   type WriteSettings,
 } from "./conditionModel";
 import { ExpressionEditor, fromText, getPressed } from "./expressionEditor";
+import { NewContext } from "./marks";
 import {
   ActionMenu,
   AddButton,
@@ -57,6 +59,8 @@ import {
 } from "./schemas";
 import { Grip, useSortable } from "./sortable";
 import {
+  openAt,
+  openNext,
   useConfig,
   useField,
   useLocate,
@@ -69,6 +73,7 @@ import {
 } from "./state";
 import { equal, expandTree, isObject, omit, type Path, type Value } from "./values";
 import { PlainList, ValueInput } from "./valueInputs";
+import { openCreate } from "./wanted";
 
 /** What every part of an editor needs to know of the project */
 interface Project {
@@ -119,6 +124,9 @@ export function ConditionsControl(props: ConditionsPlace) {
   const [isAhead, setAhead] = React.useState(false);
   const { index } = useCatalogIndex(useShown().setKey);
   const { settings, inputs } = useConditionSettings(props.at);
+  const read = useRead();
+  const rowAt = props.at.slice(0, -1);
+  const isInNew = React.useContext(NewContext);
   useOpened(props.at, (hint) => {
     setSubject(hint);
     setOpen(true);
@@ -163,6 +171,7 @@ export function ConditionsControl(props: ConditionsPlace) {
         setSubject(undefined);
         setCaret(event && getPressed(event));
       }}
+      onDone={isInNew ? () => openNext(rowAt, (read(rowAt) || {}) as Value) : undefined}
       editor={() => (
         <ConditionsEditor
           at={props.at}
@@ -227,18 +236,33 @@ export function ConditionsEditor(props: {
           data-problem=""
           className="min-w-0 py-1.5 text-danger [overflow-wrap:anywhere]"
         >
-          {finding.message}
+          <Message>{finding.message}</Message>
           {finding.fix && (
             <>
               {" Did you mean "}
-              <button
-                type="button"
-                onClick={fix}
-                className="cursor-pointer rounded-sm font-mono text-text underline decoration-line underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent"
-              >
+              <button type="button" onClick={fix} className={`font-mono ${FIX_CLASS}`}>
                 {finding.fix.name}
               </button>
               ?
+            </>
+          )}
+          {finding.missing && (
+            <>
+              {" "}
+              <button
+                type="button"
+                onClick={() =>
+                  openCreate({
+                    type: finding.missing!.type,
+                    name: finding.missing!.key,
+                    setKey,
+                    onCreated: () => openAt(props.at),
+                  })
+                }
+                className={FIX_CLASS}
+              >
+                Create it
+              </button>
             </>
           )}
         </p>
@@ -284,6 +308,9 @@ export function ConditionsEditor(props: {
     </div>
   );
 }
+
+const FIX_CLASS =
+  "cursor-pointer rounded-sm text-text underline decoration-line underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-accent";
 
 const isBroken = (value: string, settings: WriteSettings) =>
   checkExpression(value, { index: null }, settings).length > 0;
@@ -507,6 +534,19 @@ const SUBJECT_KINDS = ["attribute", "segment", "feature", "variable"] as const;
 type SubjectKind = (typeof SUBJECT_KINDS)[number] | "input";
 
 const subjectLists = new WeakMap<CatalogIndex, Option[]>();
+const segmentsFirst = new WeakMap<Option[], Option[]>();
+
+/** The same for whoever a rule is for, which is mostly said by a segment */
+export function getAudiences(index: CatalogIndex | null): Option[] {
+  const subjects = getSubjects(index);
+  let audiences = segmentsFirst.get(subjects);
+  if (!audiences) {
+    const rank = ({ kind }: Option) => (kind === "segment" ? 0 : 1);
+    audiences = [...subjects].sort((left, right) => rank(left) - rank(right));
+    segmentsFirst.set(subjects, audiences);
+  }
+  return audiences;
+}
 
 /** Everything a condition can be about, named by its kind and key */
 export function getSubjects(index: CatalogIndex | null, inputs?: Inputs): Option[] {

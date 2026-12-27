@@ -547,10 +547,13 @@ export function VariableValuesTable(props: {
   const compared = names.filter((name) => isEditorial || isSet(name));
   const untouched = names.filter((name) => !compared.includes(name));
   // What is said of the variations themselves, before and after what they set
-  const described = props.variations.some((variation) => typeof variation.description === "string");
   const checked = props.variations.some((variation) =>
     props.checkedBy?.has(String(variation.value)),
   );
+  // Without anything else to say of them, there is room to say what each is
+  const described =
+    props.variations.some((variation) => typeof variation.description === "string") ||
+    (isEditorial && compared.length === 0 && !checked);
   // Where they can be changed, this is where that is done, whether or not they set anything
   const hasTable =
     compared.length > 0 || described || checked || isEditorial || props.whenDisabled !== undefined;

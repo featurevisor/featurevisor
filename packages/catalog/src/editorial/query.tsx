@@ -5,7 +5,7 @@ import { BUTTON_CLASS } from "../components/ui";
 import { useOptionalCatalog } from "../context/CatalogContext";
 import type { Editorial, Places } from "../editable";
 import type { CatalogEntityType, EntityDetail } from "../types";
-import { openCreate } from "./create";
+import { openCreate } from "./wanted";
 import { ActionsControl, KeyControl } from "./header";
 import { drafts, locate, ShownDefinition, useField, useShown, useWatched, valueOf } from "./state";
 import { TextControl } from "./texts";

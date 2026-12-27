@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { Icon, KindIcon, type Kind } from "../components/icons";
 import { MENU_ITEM_CLASS, moveInMenu } from "../components/menu";
 import { usePresence } from "../components/presence";
-import { BUTTON_CLASS, SEARCH_INPUT } from "../components/ui";
+import { BUTTON_CLASS, Message, SEARCH_INPUT } from "../components/ui";
 import { getLastKey } from "../platform";
 import { EditIcon } from "./icons";
 import { ChangeMark, type Marked } from "./marks";
@@ -76,10 +76,12 @@ export function Floating(props: {
   align?: "left" | "right";
   role?: string;
   label: string;
+  /** As what is in it is narrowed down, it stays as tall, so that a field in it stays in place */
+  isSteady?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
-  const { open, onClose, anchor, align = "left" } = props;
+  const { open, onClose, anchor, align = "left", isSteady } = props;
   const ref = React.useRef<HTMLDivElement | null>(null);
   const { present, leaving } = usePresence(open, LEAVE);
   const instant = React.useMemo(() => open && getLastKey() !== undefined, [open]);
@@ -89,20 +91,27 @@ export function Floating(props: {
   React.useLayoutEffect(() => {
     const layer = ref.current;
     if (!open || !layer) return;
+    let isUp = false;
+    let tallest = 0;
     function place() {
       const from = anchor.current?.getBoundingClientRect();
       if (!from || !layer) return;
       const { clientWidth, clientHeight } = document.documentElement;
       const below = clientHeight - from.bottom - GAP - MARGIN;
       const above = from.top - GAP - MARGIN;
-      layer.style.maxHeight = "";
-      const up = layer.offsetHeight > below && above > below;
-      layer.style.maxHeight = `${Math.max(up ? above : below, 120)}px`;
+      layer.style.maxHeight = layer.style.minHeight = "";
+      const height = layer.offsetHeight;
+      // Where it opened is where it stays for as long as it fits there
+      if (isUp ? height > above && below > above : height > below && above > below) isUp = !isUp;
+      const room = Math.max(isUp ? above : below, 120);
+      tallest = Math.max(tallest, height);
+      layer.style.maxHeight = `${room}px`;
+      if (isUp && isSteady) layer.style.minHeight = `${Math.min(tallest, room)}px`;
       const wanted = align === "right" ? from.right - layer.offsetWidth : from.left;
       const left = Math.max(MARGIN, Math.min(wanted, clientWidth - layer.offsetWidth - MARGIN));
       layer.style.left = `${Math.round(left)}px`;
-      layer.style.top = `${Math.round(up ? from.top - GAP - layer.offsetHeight : from.bottom + GAP)}px`;
-      layer.style.transformOrigin = `${align} ${up ? "bottom" : "top"}`;
+      layer.style.top = `${Math.round(isUp ? from.top - GAP - layer.offsetHeight : from.bottom + GAP)}px`;
+      layer.style.transformOrigin = `${align} ${isUp ? "bottom" : "top"}`;
     }
     place();
     const observer = new ResizeObserver(place);
@@ -114,7 +123,7 @@ export function Floating(props: {
       document.removeEventListener("scroll", place, { capture: true });
       window.removeEventListener("resize", place);
     };
-  }, [open, anchor, align]);
+  }, [open, anchor, align, isSteady]);
 
   const noteInside = usePressElsewhere(open, () => onClose(false));
   React.useEffect(() => {
@@ -442,11 +451,15 @@ export function OptionList(props: {
               const step = event.key === "ArrowDown" ? 1 : -1;
               const from = active < 0 && step < 0 ? 0 : active;
               setPosition((from + step + count) % Math.max(count, 1));
-            } else if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
+            } else if (event.key === "Enter") {
               event.preventDefault();
+              const isDone = event.metaKey || event.ctrlKey;
+              // It is done with the list, and not with what that was opened from as well
+              if (isDone) event.stopPropagation();
               if (active < 0 && !typed) return props.onDone?.();
               choose(active);
               if (props.onDone) setPosition(-1);
+              if (isDone) props.onDone?.();
             }
           }}
           {...SEARCH_INPUT}
@@ -523,7 +536,7 @@ export function Picker(
       >
         {children}
       </button>
-      <Floating {...floating.layer} label={list.label} align={align} className="w-80">
+      <Floating {...floating.layer} label={list.label} align={align} isSteady className="w-80">
         <OptionList
           {...list}
           onChoose={(value) => {
@@ -750,7 +763,7 @@ export function Problems(props: { field: Pick<Field, "problems"> }) {
     <ul className="mt-1 space-y-0.5 text-xs leading-4 text-danger" role="alert">
       {props.field.problems.map((issue, index) => (
         <li key={index} className="[overflow-wrap:anywhere]">
-          {issue.message}
+          <Message>{issue.message}</Message>
         </li>
       ))}
     </ul>
@@ -770,6 +783,10 @@ export function EditArea(props: {
   open: boolean;
   /** With the press that opens it, where it was one */
   setOpen: (open: boolean, event?: React.MouseEvent) => void;
+  /** Opened from elsewhere, for what is said next */
+  autoFocus?: boolean;
+  /** Where to go from here once it is said, instead of staying */
+  onDone?: () => void;
   editor: () => React.ReactNode;
   /** Shows where to press besides, as what reads it may be links for the most part */
   hasPencil?: boolean;
@@ -782,17 +799,18 @@ export function EditArea(props: {
   const noteInside = usePressElsewhere(open, close, true);
   // Whoever opened it from the keyboard goes on in it, unless a part of it asked for that itself
   const byKeyboard = React.useRef(false);
+  const { autoFocus = false } = props;
   const openedAt = React.useRef(0);
   React.useEffect(() => {
     openedAt.current = Date.now();
     const editor = editorRef.current;
-    if (!open || !byKeyboard.current || !editor) return;
+    if (!open || !(byKeyboard.current || autoFocus) || !editor) return;
     byKeyboard.current = false;
     if (editor.contains(document.activeElement)) return;
     editor
       .querySelector<HTMLElement>("button:not([data-put-back]), input, textarea, [tabindex='0']")
       ?.focus();
-  }, [open]);
+  }, [open, autoFocus]);
 
   if (open) {
     return (
@@ -810,6 +828,7 @@ export function EditArea(props: {
           if (event.key !== "Escape" && !isDone) return;
           event.stopPropagation();
           close();
+          if (isDone && props.onDone) return props.onDone();
           requestAnimationFrame(() => buttonRef.current?.focus());
         }}
         className={`relative ${props.className || ""}`}

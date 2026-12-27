@@ -2490,6 +2490,21 @@ async function runEditorial() {
     await press("Enter");
     await waitFor("document.activeElement.ariaLabel === 'Key'", "The title is typed over");
     await press("Escape");
+    // Also over a definition that only says the same somewhere
+    writeFileSync(
+      file("features", "checkout.yml"),
+      written.replace("The way to pay", "A new attribute to pay by"),
+    );
+    await waitFor(has("A new attribute to pay by"));
+    await click(named("Search the catalog"));
+    await type("new attribute");
+    await waitFor("document.querySelector('[role=option]')?.innerText === 'New attribute'");
+    await waitFor(
+      "[...document.querySelectorAll('[role=option]')].some(el => el.innerText.includes('checkout'))",
+    );
+    await press("Escape");
+    writeFileSync(file("features", "checkout.yml"), written);
+    await waitFor(has("The way to pay"));
     await click(named("Search the catalog"));
     await type("giftWrap");
     await waitFor(has("Nothing is called “giftWrap” yet"));
@@ -2595,7 +2610,101 @@ async function runEditorial() {
     await cdp.send("Page.navigate", { url: origin + "/attributes/country" });
     await clickText("button", "Cancel");
     await waitFor("!" + save);
+
+    // What cannot be read yet is kept as it was typed, and not written until it can be
+    const saveKeys = undo.replace("'z'", "'s'").replace("document.body", "document.activeElement");
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+    await click(named("Edit conditions"));
+    await waitFor("document.activeElement === " + expression);
+    await evaluate(expression + ".setSelectionRange(1e4, 1e4)");
+    await type(" and ");
+    await waitFor(save);
+    await evaluate(saveKeys);
+    await waitFor("Boolean(document.querySelector('[role=alert]'))", "It says what is missing");
+    await waitFor("document.activeElement === " + expression, "The caret stays where it was");
+    assert.equal(read("features", "checkout.yml"), byCountry);
+    await evaluate("document.activeElement.blur()");
+    await clickText("button", "Cancel");
+    await waitFor("!" + save);
     writeFileSync(file("features", "checkout.yml"), written);
+
+    // Turning a feature off leaves its rules as they were, and turning it on leaves nothing behind
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+    await click(named("More for this feature"));
+    await waitFor("Boolean(" + menuItem("Turn off") + ")");
+    await evaluate(menuItem("Turn off") + ".click()");
+    await waitFor(save + " && document.querySelector('main').innerText.includes('Disabled')");
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("Saved features/checkout.yml"));
+    const off = read("features", "checkout.yml");
+    assert.ok(off.includes("percentage: 10"));
+    assert.match(off, /force:\n {2}- conditions: "\*"\n {4}enabled: false/);
+    await click(named("More for this feature"));
+    await waitFor("Boolean(" + menuItem("Turn back on") + ")");
+    await evaluate(menuItem("Turn back on") + ".click()");
+    await waitFor(save);
+    await evaluate(saveButton + ".click()");
+    await until(() => read("features", "checkout.yml") === written, "The file is as it was");
+
+    // A segment that is missed is made on the way, and so far it is said who is in it
+    await clickText("button", "Add a rule");
+    await waitFor("Boolean(document.activeElement.closest('[role=dialog]'))");
+    await type("hobbits");
+    await waitFor("document.querySelector('[role=option]')?.innerText === 'New segment hobbits'");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'Description'", "It has its name already");
+    await type("Those with hairy feet");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'What tells its people apart?'");
+    await type("country");
+    await press("Enter");
+    await waitFor("document.activeElement.innerText === 'Create'");
+    await press("Enter");
+    await waitFor("location.pathname === '/segments/hobbits'");
+    await waitFor(expression + "?.value === 'country '", "It goes on with who that is");
+    await type("== 'nl'");
+    await evaluate(saveKeys);
+    await waitFor(has("Saved segments/hobbits.yml"));
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+    await waitFor(save + " && " + names + "[0] === 'hobbits'", "The rule for it is there");
+    await clickText("button", "Cancel");
+    await waitFor("!" + save);
+
+    // One that is there by the time it is needed is said right there, with what it gets next
+    writeFileSync(file("attributes", "member.yml"), "type: boolean\ndescription: Of the club\n");
+    await clickText("button", "Add a rule");
+    await waitFor("Boolean(document.activeElement.closest('[role=dialog]'))");
+    await type("members");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'Description'");
+    await type("Those of the club");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'What tells its people apart?'");
+    await type("member");
+    await waitFor("document.querySelector('[role=option]')?.innerText.startsWith('member')");
+    await press("Enter");
+    await waitFor("document.activeElement.innerText === 'Create'");
+    await press("Enter");
+    await waitFor(
+      "document.activeElement.ariaLabel === 'Rollout of members, in percent'",
+      "The rule for it goes on with its percentage",
+    );
+    assert.match(read("segments", "members.yml"), /attribute: member\n/);
+    await clickText("button", "Cancel");
+    await waitFor("!" + save);
+
+    // A file that is gone is not a change that is lost
+    await cdp.send("Page.navigate", { url: origin + "/segments/hobbits" });
+    await describe("Those with a second breakfast");
+    rmSync(file("segments", "hobbits.yml"));
+    await clickText("button", "Put it back");
+    await until(() => existsSync(file("segments", "hobbits.yml")), "Its file is back");
+    assert.match(read("segments", "hobbits.yml"), /description: Those with a second breakfast\n/);
+    await waitFor("!" + save);
+    rmSync(file("segments", "hobbits.yml"));
+    await waitFor(has("Segment hobbits does not exist"), "Without a change it is only gone");
+    rmSync(file("segments"), { recursive: true });
+    rmSync(file("attributes", "member.yml"));
 
     // A definition of its own, from nothing to gone
     await cdp.send("Page.navigate", { url: origin + "/features" });

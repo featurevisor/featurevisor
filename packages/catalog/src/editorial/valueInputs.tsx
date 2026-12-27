@@ -185,6 +185,8 @@ function parseNumber(typed: string, isWhole: boolean) {
   const text = typed.trim();
   if (!/^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text)) return undefined;
   const number = Number(text);
+  // Beyond what a number can hold it would be written down as another one
+  if (/^-?\d+$/.test(text) && !Number.isSafeInteger(number)) return undefined;
   return Number.isFinite(number) && (!isWhole || Number.isInteger(number)) ? number : undefined;
 }
 
@@ -266,6 +268,8 @@ export function DateInput(props: {
   const text = typeof props.value === "string" ? props.value : "";
   const time = Date.parse(text);
   const iso = Number.isNaN(time) ? "" : isLocal ? toLocal(time) : new Date(time).toISOString();
+  // What the field has while it is typed in, until something else becomes the value
+  const [last, setLast] = React.useState<{ typed: string; value: unknown }>();
 
   return (
     <span className={`${INLINE_FIELD_CLASS} items-baseline gap-1 text-xs leading-5`}>
@@ -273,14 +277,17 @@ export function DateInput(props: {
         type={withTime ? "datetime-local" : "date"}
         aria-label={props.label}
         autoFocus={Boolean(props.autoFocus)}
-        value={iso.slice(0, withTime ? 16 : 10)}
+        value={last && last.value === props.value ? last.typed : iso.slice(0, withTime ? 16 : 10)}
         onChange={(event) => {
-          const { value } = event.target;
-          // Taken apart while it is typed, it is no date, and nothing to write down
-          if (!value) return;
-          const written = isLocal ? new Date(value).toISOString().slice(0, 16) : value;
-          props.onChange(withTime ? `${written}:00Z` : value);
+          const typed = event.target.value;
+          // Taken apart, or with only the first digits of its year, it is no date to write down
+          const isWhole = /^[1-9]/.test(typed);
+          const day = isWhole && isLocal ? new Date(typed).toISOString().slice(0, 16) : typed;
+          const value = !isWhole ? props.value : withTime ? `${day}:00Z` : day;
+          setLast({ typed, value });
+          if (isWhole) props.onChange(value as string);
         }}
+        onBlur={() => setLast(undefined)}
         className="bg-transparent font-mono text-text outline-none dark:[color-scheme:dark]"
       />
       {withTime && !isLocal && <span className="text-faint">UTC</span>}
@@ -568,21 +575,22 @@ export function PlainList(props: {
   /** What was typed, as the list has its values */
   const parse = (text: string): unknown => {
     if (kind === "number") return parseNumber(text, schema?.type === "integer");
-    if (kind === "boolean") return text === "true";
+    if (kind === "boolean") return { true: true, false: false }[text.toLowerCase()];
     // A place in a list among names
     if (Array.isArray(schema?.type) && /^\d+$/.test(text)) return Number(text);
     return text;
   };
   const add = (typed: string) => {
-    const next = typed
+    const parts = typed
       .split(/[,\n]/)
       .map((part) => part.trim())
-      .filter(Boolean)
-      .map(parse)
-      .filter((value) => value !== undefined && !isChoice(items, value));
+      .filter(Boolean);
+    const next = parts.map(parse).filter((value) => value !== undefined && !isChoice(items, value));
     if (next.length > 0) onChange([...items, ...next]);
-    setDraft("");
+    // What is none of its kind stays, to be typed over
+    setDraft(parts.filter((part) => parse(part) === undefined).join(" "));
   };
+  const isRefused = draft.trim() !== "" && parse(draft.trim()) === undefined;
   const texts = items.map((item) => (typeof item === "string" ? item : JSON.stringify(item)));
 
   return (
@@ -650,9 +658,12 @@ export function PlainList(props: {
               onChange(items.slice(0, -1));
             }
           }}
-          className={`${INLINE_FIELD_CLASS} !mx-0`}
+          className={`${INLINE_FIELD_CLASS} !mx-0 ${isRefused ? "ring-1 ring-danger focus-within:!ring-danger" : ""}`}
         >
           <TypedText
+            // So that several lines are pasted as such, each of which is one more
+            multiline
+            invalid={isRefused}
             label={`Add to ${props.label}`}
             value={draft}
             placeholder="add"

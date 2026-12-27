@@ -377,7 +377,6 @@ export function CodeEditor(props: {
         autoFocus={props.autoFocus !== undefined && props.autoFocus !== false}
         placeholder={props.placeholder}
         aria-autocomplete="list"
-        aria-expanded={showing}
         aria-controls={showing ? listId : undefined}
         aria-activedescendant={showing ? `${listId}-${active}` : undefined}
         className={`${text} absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent text-transparent caret-text outline-none selection:bg-sky-200/60 placeholder:text-faint`}

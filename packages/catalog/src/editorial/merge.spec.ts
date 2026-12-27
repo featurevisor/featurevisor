@@ -7,6 +7,8 @@ const rule = (key: string, percentage: number, more: Value = {}) => ({ key, perc
 const is = (attribute: string, value: unknown) => ({ attribute, operator: "equals", value });
 const share = (value: string, weight: number) => ({ value, weight });
 
+const said = (description: string, at: number) => ({ description, at });
+
 describe("merge", () => {
   test.each<[string, unknown, unknown, unknown, unknown]>([
     [
@@ -67,6 +69,13 @@ describe("merge", () => {
       { variations: [share("a", 50), share("b", 50)] },
       { variations: [share("a", 50), share("b", 50), share("c", 0)] },
       { variations: [share("a", 50), share("b", 50), share("c", 0)] },
+    ],
+    [
+      "which of several that go by one name",
+      { assertions: [said("rollout", 10), said("rollout", 50), said("team", 90)] },
+      { assertions: [said("rollout", 10), said("team", 90)] },
+      { assertions: [said("team", 90), said("rollout", 50)] },
+      { assertions: [said("team", 90)] },
     ],
     [
       "properties, whose order is seen in a form",

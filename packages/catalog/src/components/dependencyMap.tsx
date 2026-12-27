@@ -550,7 +550,7 @@ function nextZoomStep(zoom: number, direction: 1 | -1) {
 }
 
 const zoomStepClass =
-  "flex w-7 cursor-pointer items-center justify-center outline-none hover:bg-raised hover:text-text focus-visible:bg-raised disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent [&>svg]:h-3.5 [&>svg]:w-3.5";
+  "flex w-7 cursor-pointer items-center justify-center outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent [&>svg]:h-3.5 [&>svg]:w-3.5";
 
 /** The map's own controls, smaller than the full view's close button so they sit quietly */
 const cornerControlClass =
@@ -852,7 +852,7 @@ function MapCanvas(props: {
             aria-label={`Zoom ${percent}%, reset to 100%`}
             data-tip="Reset to 100%"
             data-tip-keys="0"
-            className="min-w-11 cursor-pointer px-1.5 text-2xs font-medium tabular-nums outline-none hover:bg-raised hover:text-text focus-visible:bg-raised"
+            className="min-w-11 cursor-pointer px-1.5 text-2xs font-medium tabular-nums outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
           >
             {percent}%
           </button>

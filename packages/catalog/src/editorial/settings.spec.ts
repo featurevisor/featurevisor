@@ -1,8 +1,59 @@
 import type { Action } from "./parts";
-import { getDisabledActions, getExposeActions, getPromotableActions } from "./settings";
+import {
+  getDisabledActions,
+  getExposeActions,
+  getPromotableActions,
+  getSwitchAction,
+} from "./settings";
 import type { Value } from "./values";
 
 const labels = (actions: Action[]) => actions.map(({ label }) => label);
+
+describe("switching a feature off", () => {
+  const off = { conditions: "*", enabled: false };
+  const tester = { conditions: "userId == 'user-1'", enabled: true };
+  /** What comes of pressing it, for as long as there is something to press */
+  const press = (force: unknown, more: { inherits?: boolean; isOn?: boolean } = {}) => {
+    let written = force;
+    const action = getSwitchAction(force, {
+      isOn: true,
+      where: "production",
+      ...more,
+      write: (change) => (written = change(force)),
+    });
+    action?.run!();
+    return { label: action?.label, written };
+  };
+
+  test("goes above what is forced already, and is taken back from there", () => {
+    expect(press(undefined)).toEqual({ label: "Turn off in production", written: [off] });
+    expect(press([tester]).written).toEqual([off, tester]);
+    expect(press([off, tester])).toEqual({
+      label: "Turn back on in production",
+      written: [tester],
+    });
+    expect(press([off]).written).toBeUndefined();
+  });
+
+  test("leaves an empty list where nothing would have it inherit another", () => {
+    expect(press([off], { inherits: true }).written).toEqual([]);
+  });
+
+  test("is there for whoever gets it, and not for one that nobody does", () => {
+    expect(press([tester], { isOn: false }).label).toBeUndefined();
+    expect(press([off], { isOn: false }).label).toBe("Turn back on in production");
+  });
+
+  test("says which environments go along with it", () => {
+    const action = getSwitchAction([], {
+      isOn: true,
+      where: "staging",
+      along: ["production", "canary"],
+      write: jest.fn(),
+    });
+    expect(action!.detail).toContain("in production and canary as well");
+  });
+});
 
 describe("which datafiles something is in", () => {
   const offer = (expose: unknown, tags = ["web", "ios"]) => {

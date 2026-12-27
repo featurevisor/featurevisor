@@ -1,6 +1,7 @@
 import { compile } from "@featurevisor/expressions";
 
 import { colourExpression, expressionParts } from "../components/expressionTokens";
+import type { CatalogEntityType } from "../types";
 import type { Names } from "./completeExpression";
 
 /** What keeps an expression from meaning something, and where it does */
@@ -10,6 +11,8 @@ export interface Finding {
   message: string;
   /** What was likely meant, to stand there instead */
   fix?: { name: string; text: string };
+  /** What could be made for it to mean something, where nothing is called anything like it */
+  missing?: { type: CatalogEntityType; key: string };
 }
 
 /** The first thing wrong with how an expression is written, or else each name that nothing has */
@@ -42,14 +45,16 @@ function findUnknown(source: string, { index }: Pick<Names, "index">): Finding[]
       if (!reference) continue;
       const { type, key, variable } = reference;
       const end = at;
-      const say = (message: string, names?: string[]) => {
+      const say = (message: string, names?: string[], missing?: Finding["missing"]) => {
         const name = names && findNearest(variable ?? key, names);
         const text = source.slice(start, end);
         findings.push({
           start,
           end,
           message,
-          ...(name && { fix: { name, text: text.replace(variable ?? key, name) } }),
+          ...(name
+            ? { fix: { name, text: text.replace(variable ?? key, name) } }
+            : missing && { missing }),
         });
       };
       const has = (kind: typeof type, name = key) =>
@@ -68,6 +73,7 @@ function findUnknown(source: string, { index }: Pick<Names, "index">): Finding[]
         say(
           `There is no ${type} ${key}.`,
           keys.map((entity) => entity.key),
+          { type, key },
         );
       }
     }

@@ -5,11 +5,13 @@ import { useNavigate } from "react-router-dom";
 import type { Command } from "../components/search";
 import { BUTTON_CLASS } from "../components/ui";
 import type { EntityDetail } from "../types";
+import { useShownSummary } from "../pages/entityDetail/summary";
 import { definitionOf, type Definition } from "./client";
 import { useOffer } from "./commands";
-import { openCreate } from "./create";
+import { openCreate } from "./wanted";
 import { ActionMenu, Floating, INLINE_FIELD_CLASS, TypedText, type Action } from "./parts";
 import { getListRoute, getNoun, getRoute } from "./routes";
+import { useSwitch } from "./rollout";
 import { getExposeActions, getPromotableActions } from "./settings";
 import {
   drafts,
@@ -147,6 +149,15 @@ function DefinitionActions({ entity }: { entity: Value }) {
     if (chosen.length === files.length) navigate(getListRoute(detail.type, setKey));
   }
 
+  const switchIn = useSwitch();
+  const { environmentStatusEnvironment: production } = useShownSummary(detail, setKey) || {};
+  const isMany = (detail.environments?.length || 0) > 2;
+  const switches = (detail.environments?.length ? detail.environments : [undefined])
+    // Of many, the one where it is urgent. Each of the others has its own beside its rules.
+    .filter((environment) => !isMany || environment === production)
+    .map((environment) => switchIn(environment))
+    .filter((action) => action !== undefined);
+
   const actions: Array<Action | false> = [
     { label: "Rename", run: () => openAt(TITLE) },
     {
@@ -158,6 +169,7 @@ function DefinitionActions({ entity }: { entity: Value }) {
           from: { key: detail.key, value: entry?.draft?.value ?? entity },
         }),
     },
+    ...switches,
     canBeDeprecated && {
       label: entity.deprecated === true ? "No longer deprecated" : "Mark as deprecated",
       run: () => toggle("deprecated", entity.deprecated !== true),

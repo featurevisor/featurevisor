@@ -8,6 +8,7 @@ import { useConditionView } from "../conditionView";
 import { getInheritedFrom } from "../environmentInheritance";
 import { useCatalogIndex } from "../useCatalogIndex";
 import {
+  getAudiences,
   getSubjects,
   isExpression,
   nameSubject,
@@ -35,6 +36,7 @@ import { getFirstValue, type Schema } from "./schemas";
 import {
   drafts,
   openAt,
+  openNext,
   useChange,
   useConfig,
   useField,
@@ -46,9 +48,11 @@ import {
 } from "./state";
 import { getFreeName, getNames, NAMED_BY, NameInput, openName } from "./texts";
 import { getFirstAssertion } from "./shapes";
+import { useSwitch } from "./rollout";
 import { getDisabledActions, getExposeActions, getPromotableActions } from "./settings";
 import { Grip, useSortable } from "./sortable";
 import { getAt, isObject, omit, type Value } from "./values";
+import { isKey, openCreate } from "./wanted";
 import { round } from "./weights";
 
 /** What one of each is called in a sentence */
@@ -544,7 +548,7 @@ function startEntry(
   subject: string,
   conditions: unknown,
   items: unknown,
-) {
+): Value {
   const [kind, ...rest] = subject.split(":");
   const key = getFreeName(
     subject === "*" ? "always" : nameSubject(subject),
@@ -585,7 +589,7 @@ function AddEntry({ at, what, first }: Places["add"]) {
       : items.some(isForEveryone)
         ? []
         : [{ value: "*", label: "everyone", detail: "whoever nothing above matches" }]),
-    ...getSubjects(index, inputs),
+    ...(isOfSchema ? getSubjects(index, inputs) : getAudiences(index)),
   ];
 
   return (
@@ -593,9 +597,17 @@ function AddEntry({ at, what, first }: Places["add"]) {
       <Picker
         label={isOfSchema ? "What does it depend on?" : "Who is it for?"}
         options={options}
-        create={(typed) => (isExpression(typed) ? `For ${typed}` : undefined)}
+        create={(typed) =>
+          isExpression(typed)
+            ? `For ${typed}`
+            : !isOfSchema && isKey(typed)
+              ? `New segment ${typed}`
+              : undefined
+        }
         className={first ? BUTTON_CLASS : ADD_CLASS}
-        onChoose={(subject) => {
+        onChoose={(chosen) => {
+          const isNew = !isExpression(chosen) && !options.some(({ value }) => value === chosen);
+          const subject = isNew ? `segment:${chosen}` : chosen;
           const settings = {
             namespaceCharacter: config?.namespaceCharacter,
             conditionExpressions: config?.conditionExpressions,
@@ -606,10 +618,15 @@ function AddEntry({ at, what, first }: Places["add"]) {
             : startConditions(subject, index, { ...settings, view, inputs });
           // What is started in words goes on from there
           const start = view === "expression" && !isTyped ? subject : undefined;
+          const add = (next: unknown[], item: Value) => {
+            const itemAt = [...at, next.indexOf(item)];
+            list.set(next);
+            if (isWhole) openNext(itemAt, item);
+            else openAt([...itemAt, "conditions"], start);
+          };
           if (isOfSchema) {
-            list.set([...items, startEntry(what, subject, conditions, items)]);
-            if (!isWhole) openAt([...at, items.length, "conditions"], start);
-            return;
+            const item = startEntry(what, subject, conditions, items);
+            return add([...items, item], item);
           }
           const key = getFreeName(nameSubject(subject), getNames(items, "key"));
           const schema = getSchemaOf(at, read);
@@ -626,9 +643,14 @@ function AddEntry({ at, what, first }: Places["add"]) {
                       ? { mutate: {} }
                       : { value: schema?.defaultValue ?? getFirstValue(schema, readOther) }),
                   };
-          const next = insert(items, item);
-          list.set(next);
-          if (!isWhole) openAt([...at, next.indexOf(item), "conditions"], start);
+          if (!isNew) return add(insert(items, item), item);
+          // There is a rule for it as soon as there is one, and not where it is left at that
+          openCreate({
+            type: "segment",
+            name: chosen,
+            setKey,
+            onCreated: () => add(insert(items, item), item),
+          });
         }}
       >
         <Icon name="plus" className="h-3.5 w-3.5" />
@@ -758,7 +780,10 @@ export function EnvironmentControl({ at }: Places["environment"]) {
   const hasOwn = environment && !from && read(at) !== undefined;
   const isSet = locate(at).definition.set !== undefined && at.length > 1 && !isObject(authored);
 
+  const switchIn = useSwitch();
+
   const actions: Array<Action | false | undefined | ""> = [
+    switchIn(environment),
     ...(sources.length > 1
       ? [
           {

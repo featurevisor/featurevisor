@@ -8,6 +8,53 @@ import { isObject, omit, type Value } from "./values";
 
 type Update = (change: (value: Value) => Value) => void;
 
+/** A force entry as a kill switch, which is checked before the rules and leaves them as they are */
+const OFF = { conditions: "*", enabled: false };
+
+const isForAll = (entry: unknown) => isObject(entry) && entry.conditions === "*";
+
+/**
+ * Switches a feature off for everyone, or lets its rules decide again. The force entry for it goes
+ * above all others, and once it is gone, everyone who had the feature has it again.
+ */
+export function getSwitchAction(
+  force: unknown,
+  options: {
+    /** Whether anyone gets it as it is */
+    isOn: boolean;
+    where?: string;
+    /** Environments without force entries of their own, which take these */
+    along?: string[];
+    /** Whether having none is said by an empty list, as it would inherit some without one */
+    inherits?: boolean;
+    write: (change: (force: unknown) => unknown) => void;
+  },
+): Action | undefined {
+  const { isOn, where, along = [], write } = options;
+  const place = where ? ` in ${where}` : "";
+  const list = Array.isArray(force) ? force : [];
+  const alongside = along.length > 0 ? `, in ${along.join(" and ")} as well` : "";
+  if (list.find(isForAll)?.enabled === false) {
+    return {
+      label: `Turn back on${place}`,
+      detail: `Its rules decide again${alongside}`,
+      run: () =>
+        write((now) => {
+          const entries = (now as unknown[]) || [];
+          const left = entries.filter((entry) => entry !== entries.find(isForAll));
+          return left.length > 0 || options.inherits ? left : undefined;
+        }),
+    };
+  }
+  return isOn
+    ? {
+        label: `Turn off${place}`,
+        detail: `Its rules stay as they are${alongside}`,
+        run: () => write((now) => [OFF, ...((now as unknown[]) || [])]),
+      }
+    : undefined;
+}
+
 /**
  * Which datafiles a feature is in: all, none, or those of the targets that select some tags.
  * `write` is told nothing for all of them, as that needs no saying.

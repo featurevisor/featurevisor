@@ -183,7 +183,8 @@ function startDrag(
     // Let go of over a button, it is no press of that button
     addEventListener("click", swallow, { capture: true, once: true });
     setTimeout(() => removeEventListener("click", swallow, { capture: true }));
-    const isMoved = isKept && to !== index;
+    // Leaving a field to take this one along may have taken an item out, and moved all after it
+    const isMoved = isKept && to !== index && getRows(parent).length >= rows.length;
     glide(
       parent,
       isMoved ? moveItem(order, index, to) : order,
@@ -225,6 +226,11 @@ export function useSortable(options: {
 }) {
   const { label, layout = "rows", look = layout === "words" ? "loose" : "rows" } = options;
   const ref = React.useRef<HTMLElement | null>(null);
+  // By the time an item is let go, the list may have more in it than when it was taken
+  const onMove = React.useRef(options.onMove);
+  React.useEffect(() => {
+    onMove.current = options.onMove;
+  });
 
   function step(by: number) {
     const row = ref.current;
@@ -262,7 +268,7 @@ export function useSortable(options: {
   function onPointerDown(event: React.PointerEvent<HTMLElement>) {
     const row = ref.current;
     if (event.button !== 0 || !row?.parentElement) return;
-    startDrag(event, { row, layout, look, onMove: options.onMove });
+    startDrag(event, { row, layout, look, onMove: (from, to) => onMove.current(from, to) });
   }
 
   return {
@@ -332,6 +338,7 @@ export function Grip(props: GripProps & { className?: string; dotsClassName?: st
       aria-label={label}
       aria-description="Drag it, or press the arrow keys"
       data-tip="Drag to move"
+      data-tip-keys="↑ ↓"
       onPointerDown={onPointerDown}
       className={`group/grip absolute inset-y-0 flex w-4 cursor-grab touch-none select-none text-faint outline-none transition-[opacity,color] hover:text-text focus-visible:text-text active:cursor-grabbing ${className}`}
     >

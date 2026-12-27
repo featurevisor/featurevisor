@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import type { EntityDetail } from "../../types";
-import { BUTTON_CLASS } from "../../components/ui";
+import { BUTTON_CLASS, SENTENCE_LINK_CLASS } from "../../components/ui";
 import { SelectMenu } from "../../components/menu";
 import { Editable, useEditorial } from "../../editable";
 import { compareEnvironments } from "../../environmentOrder";
@@ -49,7 +49,7 @@ export function InheritanceNotice(props: {
   if (!from && !emptied) return null;
 
   const link = (
-    <Link to={`../${props.base}/${from ?? parent}`} className="text-primary hover:underline">
+    <Link to={`../${props.base}/${from ?? parent}`} className={SENTENCE_LINK_CLASS}>
       {from ?? parent}
     </Link>
   );

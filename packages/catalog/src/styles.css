@@ -515,3 +515,34 @@ pre,
     scale: none;
   }
 }
+
+/*
+ * With colours of the reader's own, as in a high contrast theme, the browser draws no background
+ * and no shadow. What only those told apart has a line around it, and what counts by being filled,
+ * a tick or a dot, stays filled.
+ */
+@media (forced-colors: active) {
+  .ticks,
+  .rounded-full,
+  .w-2.rounded-sm {
+    forced-color-adjust: none;
+  }
+
+  .shadow-pop,
+  .shadow-tip,
+  .shadow-soft,
+  button.bg-primary {
+    outline: 1px solid CanvasText;
+  }
+
+  :is(a, button)[aria-current]:not([aria-current="false"]),
+  button[aria-pressed="true"],
+  [role="option"]:is([data-active="true"], [aria-selected="true"]:not([data-active])) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+  }
+}

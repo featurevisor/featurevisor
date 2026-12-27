@@ -343,6 +343,10 @@ export function OverviewChipLink(props: { to: string; title?: string; children: 
   );
 }
 
+/** A link in a sentence, which its colour alone would not tell from the words around it */
+export const SENTENCE_LINK_CLASS =
+  "text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary";
+
 /** A label and its value side by side, in a panel that says how wide it is */
 export const FACT_ROW_CLASS =
   "grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 @lg:grid-cols-[8rem_minmax(0,1fr)]";
@@ -369,16 +373,23 @@ export function OverviewMetaPanel(props: {
   );
 }
 
+/** What a page that is edited adds to a row of facts, inside it, as a list of them holds only rows */
+export const MetaRowContext = React.createContext<{ className?: string; end?: React.ReactNode }>(
+  {},
+);
+
 export function OverviewMetaRow(props: { label: string; children?: React.ReactNode }) {
+  const { className = "", end } = React.useContext(MetaRowContext);
   if (!props.children) {
     return null;
   }
 
   return (
-    <div className={FACT_ROW_CLASS}>
+    <div className={`${FACT_ROW_CLASS} ${className}`.trim()}>
       <dt className="caption leading-6">{props.label}</dt>
       <dd className="flex min-h-6 min-w-0 flex-wrap items-center gap-1 text-ui">
         {props.children}
+        {end}
       </dd>
     </div>
   );
@@ -480,6 +491,17 @@ export const OVERLAY_CLASS =
   "fixed inset-0 z-50 flex items-start justify-center overscroll-contain bg-slate-950/40 px-4 pt-[12vh] dark:bg-black/60";
 
 export const DIALOG_CLASS = "w-full overflow-hidden rounded-xl bg-elevated shadow-pop";
+
+/** What is wrong with something, in Core's words, with what is code in them set as code */
+export function Message(props: { children: string }) {
+  const parts = props.children.split("`");
+  // They come in pairs, or are what somebody wrote
+  if (parts.length % 2 === 0) return props.children;
+  return parts.map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
+}
+
+/** The same where nothing can be set, as in a tooltip */
+export const toPlainMessage = (message: string) => message.replace(/`([^`]*)`/g, "$1");
 
 /** A key of the keyboard */
 export function Key(props: { children: React.ReactNode; onDark?: boolean }) {
@@ -741,7 +763,7 @@ function moveFocusBetweenLinks(event: React.KeyboardEvent<HTMLElement>) {
 }
 
 const TAB_CLASS =
-  "relative inline-flex h-10 shrink-0 items-center whitespace-nowrap text-ui font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 focus-visible:text-text focus-visible:after:bg-slate-400";
+  "relative inline-flex h-10 shrink-0 items-center whitespace-nowrap text-ui font-medium outline-none transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 before:absolute before:-inset-x-1.5 before:inset-y-1.5 before:rounded focus-visible:text-text focus-visible:before:ring-2 focus-visible:before:ring-accent";
 
 function TabItem(props: { to: string; label: string; count?: number; search?: string }) {
   const resolved = useResolvedPath(props.to);
@@ -842,7 +864,7 @@ export function Tabs(props: {
       >
         <div
           ref={scrollerRef}
-          className="-mb-px flex gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="-mx-2 -mb-px flex gap-5 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           style={fade}
         >
           {props.items.map((item) => (

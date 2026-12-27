@@ -31,7 +31,7 @@ function createProject(files: Record<string, Value>) {
     write: (id: string, value: Value) => sources.set(id, JSON.stringify(value)),
     writeText: (id: string, source: string) => sources.set(id, source),
     remove: (id: string) => sources.delete(id),
-    read: (id: string) => JSON.parse(sources.get(id)!) as Value,
+    read: (id: string) => JSON.parse(sources.get(id) ?? "null") as Value,
     /** What was asked for to be written, without what is only looked at */
     getWritten: () => requests.filter(({ dryRun }) => !dryRun).flatMap(getWrites),
     async execute(request: InstructionsRequest): Promise<InstructionsResponse> {
@@ -52,6 +52,7 @@ function createProject(files: Record<string, Value>) {
           results.push({ failures: project.test().map((message) => ({ message, [kind]: key })) });
           continue;
         }
+        if (op === "create") stage.set(id, source);
         const now = stage.get(id);
         if (now === undefined) {
           errors.push({ code: "not_found", message: "Not found", [kind]: key });
@@ -595,29 +596,74 @@ describe("a file that changes while there is a draft of it", () => {
     expect(drafts.getDrafted()).toEqual([]);
   });
 
-  test("takes it along when it goes, and brings it back", async () => {
+  test("is not put back to what there was room to keep", async () => {
+    const { drafts, storage, items } = await open();
+    drafts.change(checkout, setPercentage(20));
+    const { setItem } = storage;
+    storage.setItem = () => {
+      throw new Error("Full");
+    };
+    drafts.change(checkout, setPercentage(30));
+    // Another window kept something
+    drafts.restore();
+    expect(drafts.get(checkout)!.draft!.value).toEqual({ rules: [everyone(30)] });
+
+    storage.setItem = setItem;
+    drafts.change(checkout, setPercentage(40));
+    items.clear();
+    drafts.restore();
+    expect(drafts.getDrafted()).toEqual([]);
+  });
+
+  test("asks what is to become of it once its file is gone", async () => {
     const { drafts, project, storage } = await open();
     drafts.change(checkout, setPercentage(20));
     project.remove("feature:checkout");
     drafts.refresh();
     await settle();
-    expect(drafts.getDrafted()).toEqual([]);
-    expect(drafts.get(checkout)!.missing).toBe(true);
-    // Whoever loads the page meanwhile is none the wiser
+    // Whoever loads the page meanwhile is asked as well
     const next = createDrafts({ execute: project.execute, storage });
     next.watch(checkout);
     await settle();
-    expect(next.getDrafted()).toEqual([]);
+    const conflicts = [{ path: [], mine: { rules: [everyone(20)] }, theirs: undefined }];
+    for (const each of [drafts, next]) {
+      expect(each.getDrafted()).toMatchObject([{ missing: true, conflicts }]);
+      expect(await each.save([checkout])).toBe(false);
+    }
+    expect(project.read("feature:checkout")).toBeNull();
 
+    // It is back, as when the branch it is on is
     project.write("feature:checkout", { description: "Again", rules: [everyone(10)] });
     for (const each of [drafts, next]) {
       each.refresh();
       await settle();
+      expect(each.get(checkout)!.conflicts).toBeUndefined();
       expect(each.get(checkout)!.draft!.value).toEqual({
         description: "Again",
         rules: [everyone(20)],
       });
     }
+  });
+
+  test("writes a file that is gone again, or is gone with it", async () => {
+    const { drafts, project } = await open();
+    const lose = async () => {
+      drafts.change(checkout, setPercentage(20));
+      project.remove("feature:checkout");
+      drafts.refresh();
+      await settle();
+    };
+    await lose();
+    // It can still be changed
+    drafts.change(checkout, setPercentage(30));
+    await drafts.resolve(checkout, true);
+    expect(project.read("feature:checkout")).toEqual({ rules: [everyone(30)] });
+    expect(drafts.getDrafted()).toEqual([]);
+
+    await lose();
+    await drafts.resolve(checkout, false);
+    expect(project.read("feature:checkout")).toBeNull();
+    expect(drafts.getDrafted()).toEqual([]);
   });
 
   test("stays as it is while the file cannot be read, and is saved once it can be", async () => {

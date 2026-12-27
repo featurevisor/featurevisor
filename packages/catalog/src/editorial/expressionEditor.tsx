@@ -9,7 +9,7 @@ import { completeExpression, expectsMore, type Names } from "./completeExpressio
 import type { WriteSettings } from "./conditionModel";
 import { equal, expandTree, isObject } from "./values";
 
-/** How long nothing is typed before what is wrong with it is said, and kept as it is */
+/** How long nothing is typed before what is wrong with it is said */
 const PAUSE = 700;
 
 const LAYOUT = { indent: 2, input: true };
@@ -89,28 +89,20 @@ export function ExpressionEditor(props: {
     return () => setAhead?.(false);
   }, [isAhead, setAhead]);
 
-  function keep(next: string) {
+  // Also what cannot be read yet, as its beginning may well mean something else that could be saved
+  function change(next: string) {
+    isTyped.current = true;
     const written = fromText(next, origin, settings) ?? props.empty;
     setState({ text: next, written });
     props.write(written, "expression");
-    isKept.current = true;
   }
-  function change(next: string) {
-    isTyped.current = true;
-    isKept.current = false;
-    setState({ ...state, text: next });
-    if (!next.trim() || compile(next, settings).errors.length === 0) keep(next);
-  }
-  // What cannot be read yet is kept after a while too, and whatever there is once this closes
-  const isKept = React.useRef(true);
   const isTyped = React.useRef(false);
   const close = React.useRef<() => void>(undefined);
   React.useEffect(() => {
     close.current = () => {
-      if (isTyped.current) keep(layOut(text.trim(), settings));
+      if (isTyped.current) change(layOut(text.trim(), settings));
       isTyped.current = false;
     };
-    if (isSettled && !isKept.current) keep(text);
   });
   React.useEffect(() => () => close.current?.(), []);
 

@@ -3,11 +3,12 @@ import type { InstructionIssue } from "@featurevisor/types";
 import { Link } from "react-router-dom";
 import { Icon } from "../components/icons";
 import { usePresence } from "../components/presence";
-import { BUTTON_CLASS } from "../components/ui";
+import { BUTTON_CLASS, Message, toPlainMessage } from "../components/ui";
 import { useCatalog } from "../context/CatalogContext";
 import { isMac } from "../platform";
 import { definitionOf, idOf, type Definition } from "./client";
 import { useOffer } from "./commands";
+import { PRIMARY_CLASS } from "./create";
 import { Diff } from "./diff";
 import type { Entry, Notice } from "./drafts";
 import type { Conflict } from "./merge";
@@ -42,10 +43,19 @@ const tellPath = (path: Array<string | number>) =>
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 
-/** Puts whatever is being typed where it belongs, before it is saved or taken back */
+/**
+ * Puts whatever is being typed where it belongs, before it is saved or taken back. What it gives
+ * back is for going on typing there, where there still is something to type in.
+ */
 function finishTyping() {
   const active = document.activeElement;
-  if (active instanceof HTMLElement && active.matches("input, textarea")) active.blur();
+  if (!(active instanceof HTMLElement && active.matches("input, textarea"))) return () => false;
+  active.blur();
+  return () => {
+    if (!active.isConnected || document.activeElement !== document.body) return false;
+    active.focus({ preventScroll: true });
+    return true;
+  };
 }
 
 /** Whether something has been so for long enough to say it */
@@ -125,10 +135,11 @@ export function SaveBar() {
   }, [changes]);
 
   const save = React.useCallback(async (which: Definition[]) => {
-    finishTyping();
+    const goOnTyping = finishTyping();
     const saved = await drafts.save(which);
+    const isTyping = goOnTyping();
     if (saved) return setOpen(false);
-    if (goToProblem()) return;
+    if (!isTyping && goToProblem()) return;
     setOpen(true);
     // It may be about one that is not on the page, which is at the end of the review
     requestAnimationFrame(() =>
@@ -233,7 +244,7 @@ export function SaveBar() {
               {firstProblem ? (
                 <button
                   type="button"
-                  data-tip={open ? undefined : firstProblem.message}
+                  data-tip={open ? undefined : toPlainMessage(firstProblem.message)}
                   onClick={() => goToProblem() || setOpen(true)}
                   className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-danger outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
                 >
@@ -273,12 +284,12 @@ export function SaveBar() {
                         : undefined
                   }
                   onClick={() => void save(definitions)}
-                  className="pressable inline-flex h-8 cursor-pointer items-center gap-2 rounded-md bg-accent px-3 text-ui font-medium text-white outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-elevated dark:text-slate-950"
+                  className={PRIMARY_CLASS}
                 >
                   {isSlow ? "Saving" : needed.length > 0 ? `Save ${saveCount}` : "Save"}
                   <kbd
                     aria-hidden="true"
-                    className="font-sans text-xs font-normal opacity-70 pointer-coarse:hidden"
+                    className="font-sans text-xs font-normal opacity-85 pointer-coarse:hidden"
                   >
                     {isMac() ? "⌘S" : "Ctrl S"}
                   </kbd>
@@ -376,7 +387,11 @@ const isShort = (value: unknown) =>
 /** What is different where both changed the same, as far as there is room to say */
 function tellConflict({ path, mine, theirs }: Conflict): string {
   const name = path[path.length - 1];
-  if (name === undefined) return "The file was changed as well";
+  if (name === undefined) {
+    return theirs === undefined
+      ? "The file is gone, and what you changed is not saved"
+      : "The file was changed as well";
+  }
   if (theirs === undefined) return `${name} was changed here, and is gone from the file`;
   if (mine === undefined) return `${name} is gone here, and was changed in the file`;
   return isShort(mine) && isShort(theirs)
@@ -417,17 +432,22 @@ function Sides({ conflicts }: { conflicts: Conflict[] }) {
   );
 }
 
-const isToldInALine = ([first, ...others]: Conflict[]) =>
-  others.length === 0 && first.path.length > 0 && isShort(first.mine) && isShort(first.theirs);
+/** Of a file that is gone there is nothing to be seen beside what the page shows */
+const isToldInALine = ([{ path, mine, theirs }, ...others]: Conflict[]) =>
+  path.length === 0
+    ? theirs === undefined
+    : others.length === 0 && isShort(mine) && isShort(theirs);
 
 function Conflicting(props: { entry: Entry }) {
-  const { definition, conflicts = [] } = props.entry;
+  const { definition, conflicts = [], missing } = props.entry;
   const [first, ...others] = conflicts;
+  // Typed as a whole, it takes the place of all there is, and not only of what both changed
+  const isWhole = first.path.length === 0;
   return (
     <div role="alert" className="flex flex-1 flex-wrap items-center gap-2 pl-1 text-ui text-text">
       <Icon name="warning" className="h-4 w-4 text-warning" />
       <span
-        data-tip={isToldInALine(conflicts) ? tellPath(first.path) : undefined}
+        data-tip={!isWhole && isToldInALine(conflicts) ? tellPath(first.path) : undefined}
         className="mr-auto min-w-0 pr-2 [overflow-wrap:anywhere]"
       >
         {tellConflict(first)}
@@ -435,19 +455,27 @@ function Conflicting(props: { entry: Entry }) {
       </span>
       <button
         type="button"
-        data-tip="What else you changed stays"
-        onClick={() => drafts.resolve(definition, false)}
+        data-tip={
+          missing ? undefined : isWhole ? "Without what you typed" : "What else you changed stays"
+        }
+        onClick={() => void drafts.resolve(definition, false)}
         className={BUTTON_CLASS}
       >
-        Use the file
+        {missing ? "Discard" : "Use the file"}
       </button>
       <button
         type="button"
-        data-tip="What else changed in the file stays"
-        onClick={() => drafts.resolve(definition, true)}
+        data-tip={
+          missing
+            ? "Writes the file again, as it is here"
+            : isWhole
+              ? "Without what changed in the file"
+              : "What else changed in the file stays"
+        }
+        onClick={() => void drafts.resolve(definition, true)}
         className={BUTTON_CLASS}
       >
-        Keep mine
+        {missing ? "Put it back" : "Keep mine"}
       </button>
     </div>
   );
@@ -471,7 +499,7 @@ function Review(props: {
             </h2>
             {(lastCheck?.problems || []).map((issue, index) => (
               <Told key={index} tone="text-danger" path={issue.path}>
-                {issue.message}
+                <Message>{issue.message}</Message>
               </Told>
             ))}
             <Elsewhere issues={lastCheck?.elsewhere || []} set={definition.set} />
@@ -481,7 +509,7 @@ function Review(props: {
                 tone="text-warning"
                 path={String(issue.details?.assertion || "") || undefined}
               >
-                {issue.message}
+                <Message>{issue.message}</Message>
               </Told>
             ))}
             {lastCheck?.diff && <Diff diff={lastCheck.diff} />}

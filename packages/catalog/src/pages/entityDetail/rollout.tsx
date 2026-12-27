@@ -10,9 +10,8 @@ import {
   Ticks,
 } from "../../components/rollout";
 import { useConditionLine } from "../../components/trees";
-import { Badge, EntityKey, OverviewSection } from "../../components/ui";
+import { Badge, EntityKey, OverviewSection, SENTENCE_LINK_CLASS } from "../../components/ui";
 import { Icon } from "../../components/icons";
-import { useSummaryLookup } from "../../components/dependencies";
 import { useCatalog } from "../../context/CatalogContext";
 import { Editable } from "../../editable";
 import { getInheritedFrom, withInheritedEntries } from "../../environmentInheritance";
@@ -21,40 +20,51 @@ import { compareEnvironments } from "../../environmentOrder";
 import type { EntityDetail } from "../../types";
 import { useInheritEnvironments } from "./environments";
 import { getEnvironmentMap, isEveryoneSelector } from "./shared";
-
-interface RuleRow {
-  key?: string;
-  conditions?: unknown;
-  percentage?: number;
-  variation?: unknown;
-}
+import { getForced, isExposedIn, readRules, useShownSummary, type RuleRow } from "./summary";
 
 /** Rules an environment shows before the rest are left to the Rules tab */
 const RULE_LIMIT = 6;
 
-/** What the rules alone give, for a reader whose index has not arrived or says nothing */
-function readRollout(rules: RuleRow[], gated: boolean): Rollout {
-  const highest = Math.max(0, ...rules.map((rule) => rule.percentage || 0));
-  const last = rules.find((rule) => isEveryoneSelector(rule.conditions));
-  return [gated ? 0 : last?.percentage || 0, highest];
-}
-
 /**
  * How far a feature is rolled out in each environment, by the index's own reading, which counts
- * what the features it requires let through.
+ * what the features it requires let through, or by its rules alone where that has not arrived.
  */
 export function useRollouts(detail: EntityDetail, setKey?: string) {
   const { manifest } = useCatalog();
-  const summary = useSummaryLookup(setKey)(detail);
+  const summary = useShownSummary(detail, setKey);
   const environments = manifest.projectConfig.environments;
 
   return (environment: string | undefined, rules: RuleRow[]): Rollout => {
     const position = environment ? (environments?.indexOf(environment) ?? -1) : 0;
     return (
-      (!detail.draft && summary?.rollouts?.[position]) ||
-      readRollout(rules, (detail.entity as { conditions?: unknown }).conditions !== undefined)
+      summary?.rollouts?.[position] ||
+      readRules(rules, (detail.entity as { conditions?: unknown }).conditions !== undefined)
     );
   };
+}
+
+/** Why rules do not decide, where something before them does */
+function Overruled(props: { className?: string; children: React.ReactNode }) {
+  return (
+    <p className={`flex items-start gap-2 text-ui leading-5 text-muted ${props.className || ""}`}>
+      <Icon name="warning" className="mt-0.5 h-4 w-4 text-warning" />
+      <span>{props.children}</span>
+    </p>
+  );
+}
+
+/** That a force entry has switched a feature on or off for everyone, above rules that wait */
+export function ForcedNote(props: { forced?: boolean; to: string; className?: string }) {
+  if (props.forced === undefined) return null;
+  return (
+    <Overruled className={props.className}>
+      {props.forced ? "On" : "Off"} for everyone by{" "}
+      <Link to={props.to} className={SENTENCE_LINK_CLASS}>
+        a force entry
+      </Link>
+      , whatever its rules say.
+    </Overruled>
+  );
 }
 
 /** Says who a rule is for. After other rules, everyone is whoever they left. */
@@ -101,13 +111,6 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
       .map((environment): [string, unknown] => [environment, undefined]),
   ].sort(([left], [right]) => compare(left, right));
   const forceByEnvironment = new Map(getEnvironmentMap(entity.force));
-  const isExposed = (environment?: string) => {
-    const expose = entity.expose as Record<string, unknown> | boolean | undefined;
-    return !(
-      expose === false ||
-      (environment && expose && typeof expose === "object" && expose[environment] === false)
-    );
-  };
 
   if (rulesByEnvironment.length === 0) return null;
 
@@ -126,9 +129,12 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
           const force = forceByEnvironment.get(environment);
           const forced = Array.isArray(force) ? force.length : 0;
           const inheritedFrom = getInheritedFrom(authored.rules, environment, inherit);
-          const exposed = isExposed(environment);
+          const exposed = isExposedIn(entity, environment);
+          const isOut = !exposed || Boolean(entity.archived);
+          const forcedTo = isOut ? undefined : getForced(entity, environment);
           // Its own rules would let users in, so what it requires is what keeps them out
-          const heldBack = exposed && rollout[1] === 0 && readRollout(rules, false)[1] > 0;
+          const heldBack =
+            !isOut && forcedTo === undefined && rollout[1] === 0 && readRules(rules)[1] > 0;
           const rulesPath = environment ? `rules/${environment}` : "rules";
           const shown = rules.slice(0, RULE_LIMIT);
 
@@ -177,14 +183,20 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
               </div>
 
               <div className="min-w-0">
+                <ForcedNote
+                  forced={forcedTo}
+                  to={environment ? `force/${environment}` : "force"}
+                  className="mb-2"
+                />
                 {heldBack && (
-                  <p className="mb-2 flex items-start gap-2 text-ui leading-5 text-muted">
-                    <Icon name="warning" className="mt-0.5 h-4 w-4 text-warning" />
+                  <Overruled className="mb-2">
                     Off whatever its rules say, as something it requires is never met here.
-                  </p>
+                  </Overruled>
                 )}
                 {rules.length === 0 ? (
-                  <p className="text-ui leading-6 text-faint">No rules, so nobody gets it.</p>
+                  <p className="text-ui leading-6 text-faint">
+                    {forcedTo ? "No rules." : "No rules, so nobody gets it."}
+                  </p>
                 ) : (
                   <ol className="space-y-1.5">
                     {shown.map((rule, index) => (

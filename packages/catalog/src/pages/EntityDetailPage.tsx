@@ -25,7 +25,7 @@ import {
 } from "../components/ui";
 import { DependencyMapFullView } from "../components/dependencyMap";
 import { DeprecatedDependencies, LifecycleBanner } from "../components/insights";
-import { useEntityDependencies, useSummaryLookup } from "../components/dependencies";
+import { useEntityDependencies } from "../components/dependencies";
 import { describeDeadline } from "../components/metadata";
 import {
   getDeadlineClock,
@@ -47,6 +47,7 @@ import { describePresence } from "../environmentSets";
 import { ENVIRONMENT_PARAM, EnvironmentSwitch, useDetailIn } from "./entityDetail/differences";
 import { countItems } from "./entityDetail/shared";
 import { countSchemaIssues, countSchemaMutations } from "./entityDetail/SchemaTabs";
+import { useShownSummary } from "./entityDetail/summary";
 import { countUsage } from "./entityDetail/UsageTab";
 
 // Tabs live in entityDetail/. The router and tests import them from this page.
@@ -332,7 +333,7 @@ export function EntityDetailPage() {
  */
 function EntityByline(props: { detail: EntityDetail; setKey?: string }) {
   const { detail } = props;
-  const summary = useSummaryLookup(props.setKey)(detail);
+  const summary = useShownSummary(detail, props.setKey);
   const status = detail.type === "feature" ? describeEnvironmentStatus(summary) : undefined;
   // A feature's rollout says so for each environment
   const presence =
@@ -473,8 +474,11 @@ function EntityDetailView() {
       })
       .catch((err: Error) => {
         if (!active) return;
-        if (err instanceof CatalogNotFoundError) setNotFound(true);
-        else setError(err.message);
+        if (err instanceof CatalogNotFoundError) {
+          // Also of one that was here until now
+          setDetail(null);
+          setNotFound(true);
+        } else setError(err.message);
       });
     return () => {
       active = false;

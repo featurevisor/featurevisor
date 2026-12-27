@@ -1,7 +1,7 @@
 import * as React from "react";
 
 import { Icon } from "../components/icons";
-import { OverviewMetaRow } from "../components/ui";
+import { MetaRowContext, OverviewMetaRow } from "../components/ui";
 import { getStructure } from "../components/variables";
 import type { Fact, Places } from "../editable";
 import { getDeadlineLabel, getOwners } from "../metadata";
@@ -342,18 +342,12 @@ export function FactControl({ name, label, children }: Places["fact"] & React.Pr
     field.set(ownerType === "array" && next.length > 0 ? next : write(next, field.value));
   }
 
-  return (
-    // With room at the end for the pencil, which what is chosen would be under otherwise
-    <div className="group/row relative pr-7">
+  const end = (
+    <>
       <ChangeMark
         field={field}
         was={read(field.original).join(isObject(field.original) ? " or " : ", ")}
       />
-      {children || (
-        <OverviewMetaRow label={label}>
-          <span className="text-faint">choose</span>
-        </OverviewMetaRow>
-      )}
       <Picker
         label={PROMPTS[name]}
         tip={`Edit ${label.toLowerCase()}`}
@@ -374,8 +368,20 @@ export function FactControl({ name, label, children }: Places["fact"] & React.Pr
       >
         <EditIcon name="pencil" className="h-3.5 w-3.5" />
       </Picker>
-      <Problems field={field} />
-    </div>
+      <div className="basis-full empty:hidden">
+        <Problems field={field} />
+      </div>
+    </>
+  );
+  return (
+    // With room at the end for the pencil, which what is chosen would be under otherwise
+    <MetaRowContext.Provider value={{ className: "group/row relative pr-7", end }}>
+      {children || (
+        <OverviewMetaRow label={label}>
+          <span className="text-faint">choose</span>
+        </OverviewMetaRow>
+      )}
+    </MetaRowContext.Provider>
   );
 }
 

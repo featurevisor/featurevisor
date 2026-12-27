@@ -46,7 +46,18 @@ test("a name that nothing has is said with the one that was likely meant", () =>
   expect(fix("country == 'nl'\nand feature('chekout')")).toBe(
     "country == 'nl'\nand feature('checkout')",
   );
-  expect(check("hobbits")[0].fix).toBeUndefined();
+});
+
+test("a name that is like none there is can be made", () => {
+  const missing = (source: string) => check(source)[0].missing;
+  expect(missing("hobbits")).toEqual({ type: "segment", key: "hobbits" });
+  expect(missing("height < 120")).toEqual({ type: "attribute", key: "height" });
+  expect(missing("feature('secondBreakfast')")).toEqual({
+    type: "feature",
+    key: "secondBreakfast",
+  });
+  // One that was meant to be another is not
+  expect(missing("contry == 'nl'")).toBeUndefined();
 });
 
 test("a variable is looked for in its feature", () => {

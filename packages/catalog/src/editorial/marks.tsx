@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { toPlainMessage } from "../components/ui";
 import type { Path } from "../editable";
 import { compareLists, orderLike } from "./lists";
 import { removeNamed } from "./references";
@@ -59,7 +60,12 @@ export function ChangeMark(props: {
 
   if (isWrong) {
     return (
-      <span data-mark="" data-tip={problems[0].message} data-problem="" className={className}>
+      <span
+        data-mark=""
+        data-tip={toPlainMessage(problems[0].message)}
+        data-problem=""
+        className={className}
+      >
         <span className="w-0.5 rounded-full bg-danger" />
         <span className="sr-only">Problem</span>
       </span>

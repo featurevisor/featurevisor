@@ -21,8 +21,9 @@ const Dot = ({ isWrong, className = "" }: { isWrong: boolean; className?: string
  */
 export function UnsavedIn({ at }: Places["unsavedIn"]) {
   const { changed, problems } = useField(at);
-  const isWrong = problems.length > 0;
-  const isUnsaved = changed || isWrong;
+  const isUnsaved = changed || problems.length > 0;
+  const isWriting = useIsWriting();
+  const isWrong = !isWriting && problems.length > 0;
   const ref = React.useRef<HTMLSpanElement | null>(null);
   const widest = React.useRef(0);
   React.useLayoutEffect(() => {

@@ -1,15 +1,11 @@
 import { getCommands } from "./commands";
-import { openCreate } from "./create";
 
-jest.mock("./create", () => {
-  const openCreate = jest.fn();
-  return {
-    openCreate,
-    getCreateCommands: (setKey?: string, name?: string) => [
-      { label: "New feature", icon: "plus", run: () => openCreate({ setKey, name }) },
-    ],
-  };
-});
+const openCreate = jest.fn();
+jest.mock("./create", () => ({
+  getCreateCommands: (setKey?: string, name?: string) => [
+    { label: "New feature", icon: "plus", run: () => openCreate({ setKey, name }) },
+  ],
+}));
 
 test("what was looked for and is not there can be made by that name", () => {
   const [command] = getCommands("web", " gift wrap ");

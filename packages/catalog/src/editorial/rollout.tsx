@@ -1,9 +1,12 @@
 import * as React from "react";
 
 import { formatPercentage, Ticks, TICKS } from "../components/rollout";
+import { useOptionalCatalog } from "../context/CatalogContext";
+import { useShownSummary } from "../pages/entityDetail/summary";
 import { ChangeMark } from "./marks";
-import { NumberText, Problems } from "./parts";
-import { useField } from "./state";
+import { NumberText, Problems, type Action } from "./parts";
+import { getSwitchAction } from "./settings";
+import { useChange, useField, useReached, useRead, useShown } from "./state";
 import type { Path } from "./values";
 
 /** A tick stands for this many percent, which is what dragging goes by */
@@ -130,6 +133,32 @@ function TickSlider(props: {
   );
 }
 
+/** What switches the feature on the page off, or back on, in an environment or as a whole */
+export function useSwitch() {
+  const { detail, setKey } = useShown();
+  const { environments = [], inheritEnvironments: inherit = {} } =
+    useOptionalCatalog()?.manifest.projectConfig || {};
+  const rollouts = useShownSummary(detail, setKey)?.rollouts;
+  const read = useRead();
+  const change = useChange();
+  const { force } = detail.entity as { force?: object };
+
+  return (environment?: string): Action | undefined => {
+    if (detail.type !== "feature") return undefined;
+    const at = environment ? ["force", environment] : ["force"];
+    const [, highest = 0] = rollouts?.[environment ? environments.indexOf(environment) : 0] || [];
+    return getSwitchAction(read(at), {
+      isOn: highest > 0,
+      where: environment,
+      along: environments.filter(
+        (each) => environment && inherit[each]?.from === environment && !(each in (force || {})),
+      ),
+      inherits: Boolean(environment && inherit[environment]),
+      write: (next) => change(at, next),
+    });
+  };
+}
+
 /** A rule's share of the users it matches */
 export function PercentageControl(props: { at: Path; size?: "sm" | "md"; name?: string }) {
   const { size = "md" } = props;
@@ -137,9 +166,13 @@ export function PercentageControl(props: { at: Path; size?: "sm" | "md"; name?: 
   const value = field.value ?? 0;
   const label = props.name ? `Rollout of ${props.name}` : "Rollout";
   const change = (next: number) => field.set(next, "rollout");
+  // By finger the ticks have it, as typing takes half of the screen
+  const ref = useReached<HTMLDivElement>(props.at, () =>
+    window.matchMedia("(pointer: coarse)").matches ? "[role=slider]" : "textarea",
+  );
 
   return (
-    <div className="relative">
+    <div ref={ref} className="relative">
       <ChangeMark
         field={field}
         was={field.original === undefined ? undefined : formatPercentage(field.original)}

@@ -69,13 +69,14 @@ export interface Entry {
   /** Asked for, and there is no such definition */
   missing?: boolean;
   draft?: Draft;
-  /** Of a file that is gone, in case it comes back, as when branches are switched back and forth */
-  lost?: Draft;
   /** Of this very draft, so it is gone while the next one is looked at */
   check?: Check;
   /** The last check, which stays in view until the next one is here */
   lastCheck?: Check;
-  /** Where the file changed as well as the draft, so the reader says which of them it is to be */
+  /**
+   * Where the file changed as well as the draft, so the reader says which of them it is to be. All
+   * of it when the file is gone.
+   */
   conflicts?: Conflict[];
   saving?: boolean;
   /** When it was saved last, which the marks on what was changed go by */
@@ -263,21 +264,27 @@ export function createDrafts(options: {
     );
   }
 
+  /** Whether what is kept is older than what is here, as there was no room for it */
+  let isBehind = false;
+
   function keep() {
     if (!storage) return;
     const kept = [...entries.values()]
-      .map(({ definition, draft, lost }) => ({ definition, draft: draft ?? lost }))
-      .filter(({ draft }) => draft);
+      .filter(isDrafted)
+      .map(({ definition, draft }) => ({ definition, draft }));
     try {
       if (kept.length > 0) storage.setItem(storageKey, JSON.stringify(kept));
       else storage.removeItem(storageKey);
+      isBehind = false;
     } catch {
+      isBehind = true;
       // Full or not allowed. The drafts are still here for as long as the page is.
     }
   }
 
   /** Takes up what was left unsaved, by an earlier visit or in another window */
   function restore() {
+    if (isBehind) return;
     let kept: Array<{ definition: Definition; draft: Draft }> = [];
     try {
       kept = JSON.parse(storage?.getItem(storageKey) || "[]");
@@ -286,19 +293,13 @@ export function createDrafts(options: {
     }
     const ids = new Set(kept.map(({ definition }) => idOf(definition)));
     for (const [id, entry] of entries) {
-      if ((entry.draft || entry.lost) && !ids.has(id)) {
-        put(entry.definition, {
-          draft: undefined,
-          lost: undefined,
-          check: undefined,
-          past: [],
-          future: [],
-        });
+      if (entry.draft && !ids.has(id)) {
+        put(entry.definition, { draft: undefined, check: undefined, past: [], future: [] });
       }
     }
     for (const { definition, draft } of kept) {
       const entry = entries.get(idOf(definition));
-      if (equal(entry?.draft ?? entry?.lost, draft)) continue;
+      if (equal(entry?.draft, draft)) continue;
       put(definition, { draft, check: undefined, past: [], future: [] });
       read(definition)
         .then(() => check(definition))
@@ -369,18 +370,17 @@ export function createDrafts(options: {
     const isLate = entry ? entry.file !== before.file : refreshes !== before.refreshes;
     if (isLate && entry?.file?.hash !== result?.hash) return read(definition);
     if (!result) {
-      // A draft of a definition that is gone has nothing to be saved to
-      const lost = entry?.draft ?? entry?.lost;
-      put(definition, { file: undefined, missing: true, draft: undefined, lost, check: undefined });
-      keep();
+      // It may come back, as when branches are switched back and forth. Until then it is asked
+      // what is to become of a draft, which has nothing to be saved to.
+      const mine = entry?.draft?.value;
+      const conflicts = mine && [{ path: [], mine, theirs: undefined }];
+      put(definition, { file: undefined, missing: true, conflicts, check: undefined });
       return;
     }
     if (entry?.file?.hash !== result.hash || entry.missing) {
       put(definition, {
         file: toFile(result, entry?.file ?? entry?.draft?.base),
         missing: false,
-        lost: undefined,
-        ...(entry?.lost && { draft: entry.lost }),
       });
     }
     rebase(definition);
@@ -600,7 +600,7 @@ export function createDrafts(options: {
     refresh() {
       refreshes++;
       for (const [id, entry] of entries) {
-        if (entry.draft || entry.lost || entry.past.length > 0 || watched.get(id))
+        if (entry.draft || entry.past.length > 0 || watched.get(id))
           read(entry.definition).catch(() => undefined);
         else entries.delete(id);
       }
@@ -612,7 +612,7 @@ export function createDrafts(options: {
      */
     change(definition: Definition, change: (value: Value) => Value, step?: string) {
       const entry = entries.get(idOf(definition));
-      if (!entry?.file) return;
+      if (!entry?.file && !entry?.draft) return;
       const from = getNow(entry);
       const value = change(from.value);
       if (equal(value, from.value)) return;
@@ -693,11 +693,21 @@ export function createDrafts(options: {
 
     /**
      * After both changed the same place: what the file says now, or what the draft does. Whatever
-     * else either of them changed stays.
+     * else either of them changed stays. A file that is gone is written again to keep the draft.
      */
-    resolve(definition: Definition, keepMine: boolean) {
+    async resolve(definition: Definition, keepMine: boolean) {
       const entry = entries.get(idOf(definition));
       if (!entry?.draft) return;
+      if (entry.missing) {
+        const { draft } = entry;
+        if (!keepMine) return setDraft(definition, undefined, { past: [], future: [] });
+        const { source } = draft.base;
+        const create = { op: "create", ...refer(definition), source } as Instruction;
+        const instructions = [create, ...toInstructions(definition, draft)];
+        const { ok } = await store.run(instructions, { set: definition.set });
+        if (ok) await read(definition);
+        return;
+      }
       if (!keepMine) put(definition, remember(entry));
       rebase(definition, keepMine ? "mine" : "theirs");
     },

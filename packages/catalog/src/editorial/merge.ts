@@ -169,6 +169,8 @@ export function pairItems(
       if (found !== undefined) pairs[index] = found;
     }
   };
+  // Several can go by one name, such as assertions of the same words, and then it says little
+  claim((index, position) => equal(from[index], to[position]));
   claim(
     (index, position) =>
       nameOf(from[index], list) !== undefined &&

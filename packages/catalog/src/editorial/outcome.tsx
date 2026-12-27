@@ -7,7 +7,7 @@ import { ChangeMark } from "./marks";
 import { INLINE_BUTTON_CLASS, NumberText, Picker, Problems } from "./parts";
 import { parsePercentage } from "./rollout";
 import { Grip, useSortable } from "./sortable";
-import { useField, useRead } from "./state";
+import { useField, useReached, useRead } from "./state";
 import { getNames } from "./texts";
 import { isObject, type Value } from "./values";
 import { moveEnd, round, setWeight, sum } from "./weights";
@@ -15,11 +15,12 @@ import { moveEnd, round, setWeight, sum } from "./weights";
 /** Whether those a rule matches get the feature, which they do unless it says otherwise */
 export function EnabledControl({ at, children }: Places["enabled"] & React.PropsWithChildren) {
   const field = useField<boolean>([...at, "enabled"]);
+  const ref = useReached<HTMLSpanElement>([...at, "enabled"], () => "button[role=switch]");
   const isOn = field.value !== false;
   // Rules enable whoever they match, and one that says so all the same is from before
   if (at[0] !== "force" && field.value === undefined) return children;
   return (
-    <span className="relative">
+    <span ref={ref} className="relative">
       <ChangeMark field={field} was={field.original === false ? "false" : "true"} />
       <button
         type="button"

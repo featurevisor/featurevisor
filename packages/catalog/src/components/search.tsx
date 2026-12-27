@@ -178,11 +178,19 @@ export function GlobalSearch(props: { commands: Command[] }) {
     const all = [...getEditorialCommands(setKey), ...commands].filter(({ label }) =>
       matches(label),
     );
-    const own = all.filter(({ group }) => group);
+    const toPage = (page: (typeof pages)[number]) => ({
+      group: "Pages",
+      id: `page:${page.path}`,
+      kind: "page" as const,
+      page,
+    });
     // What it is called is a better match than what some definition says somewhere
     const isNamed = found.some(({ key }) => matchesName(key, searchQuery));
-    const first = searching && !isNamed ? own.filter(({ tone }) => tone !== "danger") : [];
+    const isFirst = searching && found.length > 0 && !isNamed;
+    const first = isFirst ? all.filter(({ tone }) => tone !== "danger") : [];
+    const left = all.filter((command) => !first.includes(command));
     const items = [
+      ...(isFirst ? pages.map(toPage) : []),
       ...first.map(toItem),
       ...(searching ? found : recent.slice(0, RECENT_LIMIT)).map((result) => ({
         group: searching ? "Definitions" : "Recently viewed",
@@ -190,14 +198,9 @@ export function GlobalSearch(props: { commands: Command[] }) {
         kind: "definition" as const,
         result,
       })),
-      ...own.filter((command) => !first.includes(command)).map(toItem),
-      ...pages.map((page) => ({
-        group: "Pages",
-        id: `page:${page.path}`,
-        kind: "page" as const,
-        page,
-      })),
-      ...all.filter(({ group }) => !group).map(toItem),
+      ...left.filter(({ group }) => group).map(toItem),
+      ...(isFirst ? [] : pages.map(toPage)),
+      ...left.filter(({ group }) => !group).map(toItem),
     ];
     if (items.length > 0 || !index) return items;
     return getEditorialCommands(setKey, searchQuery).map(toItem);

@@ -32,34 +32,7 @@ import { goesByTags, isSelectable, selects } from "./targets";
 import { getTypeName, TypePicker } from "./variables";
 import { omit, type Value } from "./values";
 import { PlainList, ValueInput } from "./valueInputs";
-
-/** What is to be made, of nothing or of another one like it */
-interface Wanted {
-  type: CatalogEntityType | "query";
-  setKey?: string;
-  /** What a test is for, such as `feature:checkout` */
-  subject?: string;
-  from?: { key: string; value: Value };
-  /** What it is to be called, for one that was looked for and is not there */
-  name?: string;
-  /** What is there already, for a query that was typed before it is kept */
-  value?: Value;
-}
-
-let wanted: Wanted | undefined;
-const listeners = new Set<() => void>();
-
-export function openCreate(next: Wanted | undefined) {
-  wanted = next;
-  listeners.forEach((listener) => listener());
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+import { getWanted, openCreate, subscribe, type Wanted } from "./wanted";
 
 export const CREATABLE: CatalogEntityType[] = [
   "feature",
@@ -96,7 +69,7 @@ export const getCreateCommands = (setKey?: string, name?: string): Command[] =>
   }));
 
 export function CreateDialog() {
-  const now = React.useSyncExternalStore(subscribe, () => wanted);
+  const now = React.useSyncExternalStore(subscribe, getWanted);
   return now ? (
     <Dialog
       key={`${now.type}/${now.from?.key || ""}`}
@@ -324,6 +297,10 @@ function Dialog(props: Wanted & { onClose: () => void }) {
       return;
     }
     onClose();
+    // One that is of everyone until it says who it is of, or has no parts yet, has that said first
+    const isUnsaid =
+      type === "segment" ? !start?.isWhole : Boolean(value.oneOf) || value.type === "object";
+    const isStaying = Boolean(props.onCreated) && !isUnsaid;
     // Whatever was unsaved of one that had this name before is not about this one
     drafts.forget(definition);
     // A project that is kept elsewhere has none
@@ -333,10 +310,12 @@ function Dialog(props: Wanted & { onClose: () => void }) {
       undo: async () => {
         const made = [refer(definition), ...missing.map((attribute) => ({ attribute }))];
         const gone = made.map((each) => ({ op: "delete", ...each })) as Instruction[];
-        if ((await drafts.run(gone, { set })).ok) navigate(-1);
+        if ((await drafts.run(gone, { set })).ok && !isStaying) navigate(-1);
       },
     });
-    if (start && !start.isWhole) openAt(["conditions"], asked.subject);
+    props.onCreated?.();
+    if (isStaying) return;
+    if (type === "segment" && isUnsaid) openAt(["conditions"], asked.subject);
     if (type === "test") openAt(isScenario ? [] : ["assertions", 0]);
     // Neither of these says anything until more is said of it
     if (value.type === "object") openAt(["structure"], "properties");
@@ -412,12 +391,9 @@ function Dialog(props: Wanted & { onClose: () => void }) {
     : problems.find((problem) => !isAboutMissing(problem))?.message;
 
   return (
-    <div className={OVERLAY_CLASS}>
+    <div role="dialog" aria-modal="true" aria-label={`New ${noun}`} className={OVERLAY_CLASS}>
       <form
         ref={formRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`New ${noun}`}
         onPointerDownCapture={noteInside}
         onKeyDown={(event) => {
           if (event.key === "Escape") onClose();
@@ -636,7 +612,7 @@ const CHOICE_CLASS = `${INLINE_BUTTON_CLASS} font-mono text-xs leading-6`;
 const QUIET_CLASS =
   "h-8 cursor-pointer rounded-md px-3 text-ui font-medium text-muted outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent";
 export const PRIMARY_CLASS =
-  "pressable inline-flex h-8 cursor-pointer items-center gap-2 rounded-md bg-accent px-3 text-ui font-medium text-white outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-elevated disabled:opacity-60 dark:text-slate-950";
+  "pressable inline-flex h-8 cursor-pointer items-center gap-2 rounded-md bg-primary px-3 text-ui font-medium text-white outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-elevated disabled:opacity-60 dark:text-slate-950";
 
 function Ask(props: {
   label: string;

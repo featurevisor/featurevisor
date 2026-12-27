@@ -36,7 +36,16 @@ function getProject() {
   );
 }
 
-export const drafts: Drafts = createDrafts({ storage: window.localStorage, project: getProject() });
+/** Where drafts are kept, unless the browser is told to keep nothing, which it says by throwing */
+function getStorage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+export const drafts: Drafts = createDrafts({ storage: getStorage(), project: getProject() });
 
 /** The project's settings that say what a valid definition is, once they are here */
 const ConfigContext = React.createContext<DescribedConfig | undefined>(undefined);
@@ -311,7 +320,11 @@ export const useDraft: Editorial["useDraft"] = (detail, { type, key, setKey }) =
 
   return React.useMemo(() => {
     const shownIn = shown?.perEnvironment?.shown ?? lanes?.[lanes.length - 1];
-    const values = files.map((file, index) => ({ set: file.set, value: valueOf(entries[index]) }));
+    const values = files.map((file, index) => ({
+      set: file.set,
+      value: valueOf(entries[index]),
+      isRead: Boolean(entries[index]?.file || entries[index]?.missing),
+    }));
     const own = lanes ? values.find(({ set }) => set === shownIn)?.value : values[0]?.value;
     if (!shown || !own) return detail;
     const settings = { namespaceCharacter: config?.namespaceCharacter };
@@ -319,9 +332,12 @@ export const useDraft: Editorial["useDraft"] = (detail, { type, key, setKey }) =
     let entity = expand(kind, own, settings);
     for (const field of (lanes && ENVIRONMENT_FIELDS[shown.type]) || []) {
       const byEnvironment = Object.fromEntries(
-        values.flatMap(({ set, value }) =>
-          value?.[field] === undefined ? [] : [[set, expand(kind, value, settings)[field]]],
-        ),
+        values.flatMap(({ set, value, isRead }) => {
+          // One that is still being read is as the page has it, not without what it is there for
+          const saved = (shown.entity[field] as Value | undefined)?.[set!];
+          const now = isRead || value ? value && expand(kind, value, settings)[field] : saved;
+          return now === undefined ? [] : [[set, now]];
+        }),
       );
       entity = {
         ...entity,
@@ -337,7 +353,7 @@ export const useDraft: Editorial["useDraft"] = (detail, { type, key, setKey }) =
       environments: manifest?.projectConfig.environments,
       ...shown,
       entity,
-      draft: true,
+      saved: shown.entity,
     };
     // The rest follows from these, and is made anew every time
   }, [detail, type, key, entries, config, manifest]);
@@ -488,6 +504,19 @@ export function useOpened(at: Path, open: (hint?: string) => void) {
       if (openers.get(id) === opener) openers.delete(id);
     };
   }, [id]);
+}
+
+/** The same for what is on the page already, where it is enough to go to a control in it */
+export function useReached<Element extends HTMLElement>(at: Path, getSelector: () => string) {
+  const ref = React.useRef<Element | null>(null);
+  useOpened(at, () => ref.current?.querySelector<HTMLElement>(getSelector())?.focus());
+  return ref;
+}
+
+/** What is said next of a row that was added, once it is said who it is for */
+export function openNext(at: Path, row: Value) {
+  const next = ["percentage", "enabled", "mutate", "value", "message"].find((name) => name in row);
+  if (next) openAt([...at, next]);
 }
 
 /** One place in the definition a page shows: what is there, and how to change it */

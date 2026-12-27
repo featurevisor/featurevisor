@@ -35,6 +35,7 @@ import {
   useConfig,
   useField,
   useOpened,
+  useReached,
   useRead,
   useReader,
   useShown,
@@ -244,6 +245,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
         label={`Edit ${label}`}
         field={field}
         open={Boolean(open)}
+        autoFocus={open === "all"}
         setOpen={setOpen}
         className="min-w-0"
         editor={() =>
@@ -540,12 +542,13 @@ function useChangeable(at: Path) {
 function ChangesEditor(props: { at: Path; field: Field; changes: Change[] }) {
   const { at, field, changes } = props;
   const { options, getSchema, read } = useChangeable(at);
+  const ref = useReached<HTMLDivElement>(at, () => ":scope > button");
   const [naming, setNaming] = React.useState<number>();
   const [added, setAdded] = React.useState<number>();
   const put = (next: Change[], step?: string) => field.set(writeChanges(next, field.value), step);
 
   return (
-    <div className="space-y-1.5">
+    <div ref={ref} className="space-y-1.5">
       {changes.map(([key, value], index) => (
         <div
           key={index}

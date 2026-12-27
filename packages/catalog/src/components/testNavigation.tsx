@@ -96,7 +96,7 @@ function ReferenceRow(props: {
       <div className="grid gap-x-6 gap-y-0.5 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_14rem]">
         {props.named && (
           <Link
-            className="group flex min-w-0 items-start gap-2 outline-none focus-visible:text-primary"
+            className="group flex min-w-0 items-start gap-2 rounded outline-none focus-visible:ring-2 focus-visible:ring-accent"
             to={getEntityRoute(first.type, first.key, props.setKey)}
           >
             <KindIcon kind={first.type} className="mt-0.5 h-4 w-4 text-faint" />

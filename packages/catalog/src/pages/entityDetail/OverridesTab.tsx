@@ -2,7 +2,13 @@ import * as React from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 
 import type { EntityDetail } from "../../types";
-import { Badge, EmptyState, EntityKey, MarkdownContent } from "../../components/ui";
+import {
+  Badge,
+  EmptyState,
+  EntityKey,
+  MarkdownContent,
+  SENTENCE_LINK_CLASS,
+} from "../../components/ui";
 import { ConditionTree, RootConditionsBox, SharedConditionView } from "../../components/trees";
 import { parseEntityConditions, type ConditionNode } from "../../components/conditionExpression";
 import { VariableValueView } from "../../components/variables";
@@ -304,7 +310,7 @@ function VariableOverrideRows(props: {
               ) : (
                 <>
                   shown on{" "}
-                  <Link to=".." className="text-primary hover:underline">
+                  <Link to=".." className={SENTENCE_LINK_CLASS}>
                     Overview
                   </Link>
                 </>

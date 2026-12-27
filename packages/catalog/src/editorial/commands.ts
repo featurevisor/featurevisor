@@ -2,6 +2,7 @@ import * as React from "react";
 
 import type { Command } from "../components/search";
 import { getCreateCommands } from "./create";
+import { isKey } from "./wanted";
 
 /*
  * What can be done with what is on the page, which the palette has as well. Each part of the page
@@ -29,7 +30,7 @@ export function getCommands(setKey?: string, missing?: string): Command[] {
   }
   // As it is where a key is typed, a space is most likely meant as a dash
   const key = missing.trim().replace(/\s+/g, "-");
-  if (!/^[\w./-]+$/.test(key)) return [];
+  if (!isKey(key)) return [];
   const group = `Nothing is called “${key}” yet`;
   return getCreateCommands(setKey, key).map((command) => ({ ...command, group }));
 }

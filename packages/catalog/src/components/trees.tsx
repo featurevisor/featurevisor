@@ -175,7 +175,7 @@ export function ExpressionText(props: { source: string; setKey?: string }) {
               <Link
                 key={k}
                 to={referenceRoute(part.reference, props.setKey)}
-                className="group/reference rounded-sm focus-visible:outline-none"
+                className="group/reference rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {tokens}
               </Link>

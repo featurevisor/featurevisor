@@ -16,6 +16,7 @@ import {
   Button,
   EmptyState,
   EntityKey,
+  Message,
   PageHeader,
   PageSkeleton,
   pillClass,
@@ -636,7 +637,7 @@ function Errors(props: {
             ) : (
               <span className="font-medium">{where}</span>
             )}{" "}
-            {error.message}
+            <Message>{error.message}</Message>
           </li>
         );
       })}

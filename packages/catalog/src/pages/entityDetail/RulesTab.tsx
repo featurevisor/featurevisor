@@ -36,7 +36,8 @@ import { Editable } from "../../editable";
 import { getDefinitionIn } from "../../environmentSets";
 import { Icon } from "../../components/icons";
 import { describeRollout, formatPercentage, RolloutValue, Ticks } from "../../components/rollout";
-import { useRollouts } from "./rollout";
+import { ForcedNote, useRollouts } from "./rollout";
+import { getForced } from "./summary";
 
 export function FeatureRulesTab() {
   const { detail, setKey } = useEntityDetail();
@@ -90,6 +91,7 @@ export function FeatureRulesTab() {
       forceDecides={hasDecidingForce(
         environments.length > 0 ? resolved.force?.[selectedEnvironment] : entity.force,
       )}
+      forced={getForced(resolved, selectedEnvironment)}
       observedRuleKeys={
         detail.observedRules
           ? new Set(
@@ -157,6 +159,8 @@ function FeatureRows(props: {
   showFallthrough?: boolean;
   /** Rules only: a force entry sets enabled, so it can decide before requirements and rules. */
   forceDecides?: boolean;
+  /** Rules only: what a force entry sets for everyone, which leaves nothing for rules to decide */
+  forced?: boolean;
   /** Rules only: the feature's variations, which rules without their own allocation use. */
   featureVariations?: Array<{ value?: unknown; weight?: unknown }>;
   observedRuleKeys?: Set<string>;
@@ -216,6 +220,8 @@ function FeatureRows(props: {
               environment={props.environments.length > 0 ? props.selectedEnvironment : undefined}
             />
           )}
+
+          <ForcedNote forced={props.forced} to={`../force/${props.selectedEnvironment || ""}`} />
 
           {props.requirement && (
             <RootConditionsBox node={props.requirement} setKey={props.setKey}>
