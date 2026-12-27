@@ -2,8 +2,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 
 import { Breakable } from "./breaks";
-import { Badge, EntityKey, PERMALINK_CLASS } from "./ui";
-import { Icon } from "./icons";
+import { Badge, EntityKey, Permalink, PlaceLink } from "./ui";
 import { useScrollToHash } from "./scrollToHash";
 import { Editable, useEditorial } from "../editable";
 import { isNode, type Node } from "./schemaNodes";
@@ -87,18 +86,6 @@ export function getStructure(schema: SchemaLike): "parts" | "words" | undefined 
   if (schema.type === "object") return undefined;
   const { rules, choices, forms } = readNode(schema);
   return rules.length > 0 || choices || forms ? "words" : undefined;
-}
-
-export function VariablePermalink(props: { targetId: string; label?: string }) {
-  return (
-    <a
-      href={`#${props.targetId}`}
-      aria-label={props.label || "Link to this variable"}
-      className={PERMALINK_CLASS}
-    >
-      <Icon name="link" className="h-3.5 w-3.5" />
-    </a>
-  );
 }
 
 /**
@@ -297,19 +284,19 @@ function VariableDefinition(props: {
           <header className="group flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
             <h2 className="min-w-0 font-mono text-ui font-medium leading-6 text-text">
               <Editable kind="name" at={at} what="variable">
-                <a
-                  href={`#${variableId}`}
+                <PlaceLink
+                  targetId={variableId}
                   className="text-text no-underline transition-colors hover:text-primary [overflow-wrap:anywhere]"
                 >
                   <EntityKey value={props.name} />
-                </a>
+                </PlaceLink>
               </Editable>
             </h2>
             <Editable kind="type" at={at}>
               <TypeLabel node={schema} setKey={props.setKey} />
             </Editable>
             {schema.deprecated === true && <Badge tone="warning">deprecated</Badge>}
-            <VariablePermalink targetId={variableId} />
+            <Permalink targetId={variableId} label="Link to this variable" />
           </header>
 
           {(description || isEditorial) && (

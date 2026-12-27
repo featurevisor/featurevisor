@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { EmptyState, EntityKey, MarkdownContent } from "../../components/ui";
+import { EmptyState, EntityKey, MarkdownContent, Permalink } from "../../components/ui";
 import {
   ConditionTree,
   SharedConditionView,
@@ -17,7 +17,7 @@ import { useScrollToHash } from "../../components/scrollToHash";
 import { useOptionalCatalog } from "../../context/CatalogContext";
 import { getEntityRoute } from "../../entityTypes";
 import { getEmbeddedByEnvironment } from "../../environmentInheritance";
-import { RulePermalink, slugifyFragment, useEntityDetail } from "./shared";
+import { slugifyFragment, useEntityDetail } from "./shared";
 import {
   EnvironmentCount,
   EnvironmentPills,
@@ -210,7 +210,7 @@ function EntryCard(props: {
               <EntityKey value={props.title} />
             </Editable>
           </h3>
-          <RulePermalink targetId={props.id} />
+          <Permalink targetId={props.id} label="Link to this rule" />
           <Where path={props.path} />
         </div>
         <Editable kind="text" at={[...at, "description"]} label="description" block>

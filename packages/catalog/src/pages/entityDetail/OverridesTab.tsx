@@ -8,6 +8,7 @@ import {
   EntityKey,
   MarkdownContent,
   SENTENCE_LINK_CLASS,
+  Permalink,
 } from "../../components/ui";
 import { ConditionTree, RootConditionsBox, SharedConditionView } from "../../components/trees";
 import { parseEntityConditions, type ConditionNode } from "../../components/conditionExpression";
@@ -15,13 +16,7 @@ import { Given } from "../../components/given";
 import { ValueView, type Base } from "../../components/value";
 import { getOverridden } from "../../components/changes";
 import { useRowKeys } from "../../components/rowKeys";
-import {
-  RulePermalink,
-  isEveryoneSelector,
-  slugifyFragment,
-  useEntityDetail,
-  RuleColumns,
-} from "./shared";
+import { isEveryoneSelector, slugifyFragment, useEntityDetail, RuleColumns } from "./shared";
 import {
   EnvironmentCount,
   EnvironmentPills,
@@ -374,7 +369,7 @@ function VariableOverrideSection(props: {
               </h2>
               {override.continue === true && <Badge tone="info">continues to next sibling</Badge>}
               {override.promotable === false && <Badge>not promotable</Badge>}
-              <RulePermalink targetId={overrideId} label="Link to this override" />
+              <Permalink targetId={overrideId} label="Link to this override" />
             </div>
             {props.observedPaths?.has(JSON.stringify(keyPath)) && (
               <p className="flex items-center gap-1.5 text-xs leading-5 text-success">

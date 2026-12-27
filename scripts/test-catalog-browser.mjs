@@ -755,6 +755,19 @@ async function runCase({ base, hash, sets, environments }, index) {
     await reload();
     await waitFor(loadedEntity);
 
+    // The name of a variable leads to it, also where the route is in the hash of the address
+    await clickText("main a", "Variables");
+    await waitFor("Boolean(document.querySelector('#button-label h2 a'))");
+    const beforeVariable = await evaluate("location.href");
+    for (const link of ["h2 a", 'a[aria-label="Link to this variable"]']) {
+      await click("#button-label " + link);
+      await waitFor(
+        "location.href === " + json(beforeVariable + "#button-label"),
+        "A variable stays on the deep route",
+      );
+      await waitFor(loadedEntity);
+    }
+
     await navigate(entity + "/history", "document.body.innerText.includes('Catalog change 0')");
     await clickText("button", "Load older commits");
     await waitFor("document.body.innerText.includes('Catalog change 54')");

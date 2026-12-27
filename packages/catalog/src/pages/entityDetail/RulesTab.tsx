@@ -8,19 +8,14 @@ import {
   OverviewChip,
   MarkdownContent,
   Notice,
+  Permalink,
 } from "../../components/ui";
 import { ConditionTree, RootConditionsBox, SharedConditionView } from "../../components/trees";
 import { useRowKeys } from "../../components/rowKeys";
 import { ValueParts } from "../../components/value";
 import { ForceOutcome, RuleValues, RuleVariation } from "../../components/variations";
 import { parseEntityConditions, type ConditionNode } from "../../components/conditionExpression";
-import {
-  RulePermalink,
-  isEveryoneSelector,
-  slugifyFragment,
-  useEntityDetail,
-  RuleColumns,
-} from "./shared";
+import { isEveryoneSelector, slugifyFragment, useEntityDetail, RuleColumns } from "./shared";
 import {
   EnvironmentCount,
   EnvironmentPills,
@@ -340,7 +335,7 @@ function RuleList(props: {
                         </Editable>
                       </h2>
                       {row.promotable === false && <Badge>not promotable</Badge>}
-                      <RulePermalink targetId={ruleId} />
+                      <Permalink targetId={ruleId} label="Link to this rule" />
                     </div>
                     {props.observedRuleKeys?.has(ruleKey) && (
                       <p className="flex items-center gap-1.5 text-xs leading-5 text-success">

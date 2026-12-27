@@ -6,10 +6,10 @@ import { Given } from "./given";
 import { useDefinition } from "./mutations";
 import { useRowKeys } from "./rowKeys";
 import { ConditionTree } from "./trees";
-import { EntityKey } from "./ui";
+import { EntityKey, Permalink, PlaceLink } from "./ui";
 import type { Base } from "./value";
 import { isEntries } from "./valueShape";
-import { slugifyFragment, VariablePermalink } from "./variables";
+import { slugifyFragment } from "./variables";
 
 /** Where a variable of a variation, a rule or a force entry is on its page */
 export const getSettingId = (prefix: string, name: string) =>
@@ -99,13 +99,13 @@ function SettingRow(props: {
         className="group grid scroll-mt-20 gap-x-6 gap-y-1 @lg:grid-cols-[minmax(6rem,11rem)_minmax(0,1fr)]"
       >
         <div className="flex min-w-0 items-start gap-1 self-start">
-          <a
-            href={`#${id}`}
+          <PlaceLink
+            targetId={id}
             className="min-w-0 font-mono text-xs leading-6 text-muted no-underline transition-colors hover:text-primary [overflow-wrap:anywhere]"
           >
             <EntityKey value={name} />
-          </a>
-          <VariablePermalink targetId={id} />
+          </PlaceLink>
+          <Permalink targetId={id} label="Link to this variable" />
         </div>
         <div className="min-w-0 space-y-2 @container">
           {entries.length === 0 && (

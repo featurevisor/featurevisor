@@ -1,25 +1,10 @@
 import * as React from "react";
-import { Link, useLocation, useOutletContext } from "react-router-dom";
+import { useOutletContext } from "react-router-dom";
 
 import type { EntityDetail } from "../../types";
-import { Icon } from "../../components/icons";
 import { ConditionViewToggle, useConditionViews } from "../../components/trees";
-import { PERMALINK_CLASS } from "../../components/ui";
 
 export { slugifyFragment } from "../../components/variables";
-
-export function RulePermalink(props: { targetId: string; label?: string }) {
-  const location = useLocation();
-  return (
-    <Link
-      to={{ pathname: location.pathname, search: location.search, hash: `#${props.targetId}` }}
-      aria-label={props.label || "Link to this rule"}
-      className={PERMALINK_CLASS}
-    >
-      <Icon name="link" className="h-3.5 w-3.5" />
-    </Link>
-  );
-}
 
 /**
  * The headings of a list whose rows share columns where there is room, with the one switch for

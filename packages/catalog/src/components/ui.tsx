@@ -367,9 +367,24 @@ export function OverviewChipLink(props: { to: string; title?: string; children: 
   );
 }
 
-/** The way to one of a list by itself, which comes with it, and is there where nothing points */
+/** Leads to a place of the page it is on, by a route, as that may be in the hash of the address too */
+export function PlaceLink(
+  props: Omit<React.ComponentProps<typeof Link>, "to"> & { targetId: string },
+) {
+  const { targetId, ...link } = props;
+  const { pathname, search } = useLocation();
+  return <Link {...link} to={{ pathname, search, hash: `#${targetId}` }} />;
+}
+
+/** The look of a link to one of a list by itself, which comes with it, and is there where nothing points */
 export const PERMALINK_CLASS =
   "inline-flex rounded p-1 text-faint opacity-0 outline-none transition-[opacity,color] hover:text-text focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent group-hover:opacity-100 pointer-coarse:opacity-100";
+
+export const Permalink = (props: { targetId: string; label: string }) => (
+  <PlaceLink targetId={props.targetId} aria-label={props.label} className={PERMALINK_CLASS}>
+    <Icon name="link" className="h-3.5 w-3.5" />
+  </PlaceLink>
+);
 
 /** A link in a sentence, which its colour alone would not tell from the words around it */
 export const SENTENCE_LINK_CLASS =
