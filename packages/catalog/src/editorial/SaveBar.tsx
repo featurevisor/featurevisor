@@ -18,7 +18,7 @@ import { PRIMARY_CLASS } from "./create";
 import { Diff, tellPath } from "./diff";
 import type { Entry, Notice, Problem } from "./drafts";
 import type { Conflict } from "./merge";
-import { usePressElsewhere } from "./parts";
+import { settle, usePressElsewhere } from "./parts";
 import { createPatch, fromPointer } from "./patch";
 import { findMark, getTabOf, goToMark, waitForMark } from "./problems";
 import { getRoot } from "./references";
@@ -110,7 +110,7 @@ export const plural = (count: number, one: string, many = `${one}s`) =>
 function finishTyping() {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement && active.matches("input, textarea"))) return () => false;
-  active.blur();
+  settle(active);
   return () => {
     if (!active.isConnected || document.activeElement !== document.body) return false;
     active.focus({ preventScroll: true });
@@ -132,6 +132,18 @@ export function useIsSlow(active: boolean, after = SLOW) {
   return isSlow;
 }
 
+/** Whether what is unsaved goes with the page, which the browser asks about before it does */
+function useIsFragile() {
+  const isFragile = React.useSyncExternalStore(drafts.subscribe, drafts.isFragile);
+  React.useEffect(() => {
+    if (!isFragile) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [isFragile]);
+  return isFragile;
+}
+
 /** Whether a notice is about to be read or pressed, or nobody is there to have read it yet */
 const isHeld = (bar: HTMLElement | null) =>
   document.hidden ||
@@ -151,6 +163,11 @@ export function useNoticeTime(barRef: React.RefObject<HTMLElement | null>) {
     }, NOTICE_TIME);
     return () => window.clearTimeout(timer);
   }, [notice]);
+}
+
+function takeBack({ undo }: Notice) {
+  drafts.setNotice(undefined);
+  void undo?.();
 }
 
 /**
@@ -180,6 +197,7 @@ export function SaveBar() {
   const hints = isWriting ? [] : entries.flatMap((entry) => entry.lastCheck?.hints || []);
   const conflicting = entries.find((entry) => entry.conflicts);
   const changes = entries.reduce((total, entry) => total + countChanges(entry), 0);
+  const isFragile = useIsFragile();
   const needed = drafts.getNeeded(definitions);
   const saveCount = needed.length + entries.length === 2 ? "both" : needed.length + entries.length;
 
@@ -222,7 +240,9 @@ export function SaveBar() {
         if (hasOwn(event.target, event.shiftKey)) return;
         event.preventDefault();
         // Also with nothing unsaved, as what was saved or discarded can be gone back from
-        if (event.shiftKey) drafts.redo(getOpened());
+        if (event.shiftKey) return drafts.redo(getOpened());
+        const done = drafts.getDone();
+        if (done?.isLast) takeBack(done);
         else drafts.undo(getOpened());
       }
     }
@@ -252,6 +272,7 @@ export function SaveBar() {
   }, []);
 
   const steps = drafts.getSteps(getOpened());
+  const done = drafts.getDone();
   const about = { group: entries.length > 0 ? "Unsaved changes" : "What was changed" };
   const command = isMac() ? ["⌘"] : ["Ctrl"];
   const commands: Array<Command | false> = [
@@ -276,6 +297,13 @@ export function SaveBar() {
       icon: { kind: "history" },
       keys: [...command, "Z"],
       run: () => drafts.undo(getOpened()),
+    },
+    // Such as that something was deleted, which no page has any more
+    done !== undefined && {
+      ...about,
+      label: `Undo “${done.text}”`,
+      icon: { kind: "history" },
+      run: () => takeBack(done),
     },
     steps.forth && {
       ...about,
@@ -320,6 +348,11 @@ export function SaveBar() {
             // It would stand over what it leads to
             onLeave={() => setOpen(false)}
           />
+        )}
+        {isFragile && entries.length > 0 && (
+          <p className="border-b border-border px-4 py-2 text-xs leading-5 text-warning">
+            Your browser has no room to keep these, so save them before you leave
+          </p>
         )}
         <div className="flex min-h-12 shrink-0 items-center gap-2 py-2 pl-3 pr-2">
           {entries.length === 0 || (notice && isPressing(notice)) ? (
@@ -488,8 +521,7 @@ export function Said(props: { onDismiss: () => void }) {
           onClick={(event) => {
             // Where Save was a moment ago, which some press twice
             if (event.detail > 1) return;
-            props.onDismiss();
-            void said.undo?.();
+            takeBack(said);
           }}
           className={`${BUTTON_CLASS} ml-auto`}
         >
@@ -515,13 +547,10 @@ const isShort = (value: unknown) =>
   (["string", "number", "boolean"].includes(typeof value) && String(value).length <= 20);
 
 /** What is different where both changed the same, as far as there is room to say */
-function tellConflict({ path, mine, theirs }: Conflict): string {
+function tellConflict({ path, line, mine, theirs }: Conflict): string {
+  if (line !== undefined) return `Line ${line} was changed in the file as well`;
   const name = path[path.length - 1];
-  if (name === undefined) {
-    return theirs === undefined
-      ? "The file is gone, and what you changed is not saved"
-      : "The file was changed as well";
-  }
+  if (name === undefined) return "The file is gone, and what you changed is not saved";
   if (theirs === undefined) return `${name} was changed here, and is gone from the file`;
   if (mine === undefined) return `${name} is gone here, and was changed in the file`;
   return isShort(mine) && isShort(theirs)
@@ -529,10 +558,19 @@ function tellConflict({ path, mine, theirs }: Conflict): string {
     : `${name} was changed in the file as well`;
 }
 
+/** Lines without the spaces that all of them begin with, and those they are beside */
+function withoutIndent(value: unknown, other: unknown) {
+  if (typeof value !== "string" || typeof other !== "string") return value;
+  const lines = `${value}\n${other}`.split("\n").filter((line) => line.trim());
+  const indent = Math.min(...lines.map((line) => line.search(/\S/)));
+  return value.replace(new RegExp(`^ {${indent}}`, "gm"), "");
+}
+
 /** Both sides of each conflict, for whatever is too long to be said in a line */
 function Sides({ conflicts }: { conflicts: Conflict[] }) {
+  // Of lines, those that one of them took out are nothing at all
   const tell = (value: unknown) =>
-    value === undefined ? (
+    value === undefined || value === "" ? (
       <span className="font-sans text-faint">Not there</span>
     ) : typeof value === "string" ? (
       value
@@ -541,13 +579,19 @@ function Sides({ conflicts }: { conflicts: Conflict[] }) {
     );
   return (
     <div className="w-[min(44rem,calc(100vw-1.5rem))] space-y-4 overflow-y-auto overscroll-contain border-b border-border px-4 pb-4 pt-3">
-      {conflicts.map(({ path, mine, theirs }) => (
-        <div key={path.join("/")}>
-          {path.length > 0 && (
-            <h2 className="mb-2 font-mono text-xs leading-5 text-muted">{tellPath(path)}</h2>
+      {conflicts.map(({ path, line, mine, theirs }) => (
+        <div key={line ?? path.join("/")}>
+          {/* The bar says which line it is, where there is one */}
+          {(line === undefined || conflicts.length > 1) && (
+            <h2 className="mb-2 font-mono text-xs leading-5 text-muted">
+              {line === undefined ? tellPath(path) : `Line ${line}`}
+            </h2>
           )}
           <dl className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
-            {[["In the file", theirs] as const, ["Yours", mine] as const].map(([label, value]) => (
+            {[
+              ["In the file", withoutIndent(theirs, mine)] as const,
+              ["Yours", withoutIndent(mine, theirs)] as const,
+            ].map(([label, value]) => (
               <div key={label} className="min-w-0">
                 <dt className="caption mb-1">{label}</dt>
                 <dd className="well max-h-60 overflow-y-auto whitespace-pre-wrap px-3 py-2 font-mono text-xs leading-5 text-text [overflow-wrap:anywhere]">
@@ -563,21 +607,18 @@ function Sides({ conflicts }: { conflicts: Conflict[] }) {
 }
 
 /** Of a file that is gone there is nothing to be seen beside what the page shows */
-const isToldInALine = ([{ path, mine, theirs }, ...others]: Conflict[]) =>
-  path.length === 0
-    ? theirs === undefined
-    : others.length === 0 && isShort(mine) && isShort(theirs);
+const isToldInALine = ([{ path, line, mine, theirs }, ...others]: Conflict[]) =>
+  line === undefined &&
+  (path.length === 0 || (others.length === 0 && isShort(mine) && isShort(theirs)));
 
 function Conflicting(props: { entry: Entry }) {
   const { definition, conflicts = [], missing } = props.entry;
   const [first, ...others] = conflicts;
-  // Typed as a whole, it takes the place of all there is, and not only of what both changed
-  const isWhole = first.path.length === 0;
   return (
     <div role="alert" className="flex flex-1 flex-wrap items-center gap-2 pl-1 text-ui text-text">
       <Icon name="warning" className="h-4 w-4 text-warning" />
       <span
-        data-tip={!isWhole && isToldInALine(conflicts) ? tellPath(first.path) : undefined}
+        data-tip={!missing && isToldInALine(conflicts) ? tellPath(first.path) : undefined}
         className="mr-auto min-w-0 pr-2 [overflow-wrap:anywhere]"
       >
         {tellConflict(first)}
@@ -585,9 +626,7 @@ function Conflicting(props: { entry: Entry }) {
       </span>
       <button
         type="button"
-        data-tip={
-          missing ? undefined : isWhole ? "Without what you typed" : "What else you changed stays"
-        }
+        data-tip={missing ? undefined : "What else you changed stays"}
         onClick={() => void drafts.resolve(definition, false)}
         className={BUTTON_CLASS}
       >
@@ -596,11 +635,7 @@ function Conflicting(props: { entry: Entry }) {
       <button
         type="button"
         data-tip={
-          missing
-            ? "Writes the file again, as it is here"
-            : isWhole
-              ? "Without what changed in the file"
-              : "What else changed in the file stays"
+          missing ? "Writes the file again, as it is here" : "What else changed in the file stays"
         }
         onClick={() => void drafts.resolve(definition, true)}
         className={BUTTON_CLASS}

@@ -1,4 +1,13 @@
-import { equal, identityOf, isObject, isOrdered, nameOf, withoutName, type Value } from "./values";
+import {
+  equal,
+  getOwn,
+  identityOf,
+  isObject,
+  isOrdered,
+  nameOf,
+  withoutName,
+  type Value,
+} from "./values";
 
 /** Whose word counts where both changed the same place */
 export type Side = "mine" | "theirs";
@@ -6,6 +15,8 @@ export type Side = "mine" | "theirs";
 /** A place that both changed, by the names on the way there, with nothing where either took it out */
 export interface Conflict {
   path: string[];
+  /** Of a file that was typed as text, the line of the file that they are from, counted from 1 */
+  line?: number;
   mine: unknown;
   theirs: unknown;
 }
@@ -53,7 +64,10 @@ export function merge(base: unknown, mine: unknown, theirs: unknown, prefer: Sid
     );
     return Object.fromEntries(
       keys
-        .map((key) => [key, visit(base[key], mine[key], theirs[key], [...path, key], key)] as const)
+        .map((key) => {
+          const [was, own, other] = [base, mine, theirs].map((value) => getOwn(value, key));
+          return [key, visit(was, own, other, [...path, key], key)] as const;
+        })
         .filter(([, value]) => value !== undefined),
     );
   }

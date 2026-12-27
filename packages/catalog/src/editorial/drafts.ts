@@ -20,6 +20,7 @@ import {
   type Execute,
 } from "./client";
 import { merge, type Conflict, type Side } from "./merge";
+import { mergeLines } from "./mergeLines";
 import { createPatch } from "./patch";
 import { equal, type Value } from "./values";
 
@@ -130,6 +131,15 @@ const getErrors = ({ errors }: InstructionsResponse) =>
 export const getText = ({ file, draft, lastCheck }: Entry): FileText | undefined =>
   (draft && (draft.text ?? lastCheck?.text)) ?? file;
 
+/** A text as fields have it, whose lines end in one way whatever its file has */
+export const toTyped = (source: string) => source.replace(/\r\n?/g, "\n");
+
+/** What was typed, with its lines ending as those of the file do */
+function withBreaksOf(source: string, typed: string) {
+  if (typed === toTyped(source)) return source;
+  return source.includes("\r\n") ? typed.replace(/\n/g, "\r\n") : typed;
+}
+
 /** Something that was done, and how to take it back */
 export interface Notice {
   text: string;
@@ -161,6 +171,9 @@ const BUILT: EntityType[] = ["feature", "segment", "attribute", "variable", "sch
 
 /** What a change means that is what it was made for: a rule goes before those below it */
 export const PLAIN_HINTS = ["rule_added_above"];
+
+/** What becomes of a file as it is changed that nobody asked for, such as of its comments */
+const FILE_WARNINGS = ["file_rewritten", "alias_written_out"];
 
 /** How long after the last change it is looked at */
 const CHECK_DELAY = 250;
@@ -196,6 +209,8 @@ export function createDrafts(options: {
   /** How many changes were made, which are taken back in their order whatever they were made to */
   let steps = 0;
   let notice: Notice | undefined;
+  /** What was done at once last, which can be taken back for longer than it is said */
+  let done: { notice: Notice; at: number } | undefined;
   /** The same list for as long as nothing in it changed, as React asks for it over and over */
   let drafted: Entry[] = [];
 
@@ -216,6 +231,18 @@ export function createDrafts(options: {
 
   function setNotice(next: Notice | undefined) {
     notice = next;
+    if (next?.isApart && next.undo) {
+      const { undo } = next;
+      const kept: Notice = {
+        ...next,
+        undo() {
+          if (done?.notice === kept) done = undefined;
+          return undo();
+        },
+      };
+      notice = kept;
+      done = { notice: kept, at: steps };
+    }
     emit();
   }
 
@@ -296,22 +323,22 @@ export function createDrafts(options: {
     );
   }
 
-  /** Whether what is kept is older than what is here, as there was no room for it */
+  /** Whether what is kept is older than what is here, as there is no room or no leave to keep it */
   let isBehind = false;
 
   function keep() {
-    if (!storage) return;
     const kept = [...entries.values()]
       .filter(isDrafted)
       .map(({ definition, draft }) => ({ definition, draft }));
+    const wasBehind = isBehind;
     try {
-      if (kept.length > 0) storage.setItem(storageKey, JSON.stringify(kept));
-      else storage.removeItem(storageKey);
+      if (kept.length > 0) storage!.setItem(storageKey, JSON.stringify(kept));
+      else storage?.removeItem(storageKey);
       isBehind = false;
     } catch {
       isBehind = true;
-      // Full or not allowed. The drafts are still here for as long as the page is.
     }
+    if (isBehind !== wasBehind) emit();
   }
 
   /** Takes up what was left unsaved, by an earlier visit or in another window */
@@ -380,11 +407,14 @@ export function createDrafts(options: {
     try {
       const { set } = wanted[0].definition;
       const instructions = wanted.map(({ definition }) => readOf(definition));
-      const { results } = await execute({ set, instructions });
+      const { results, errors } = await execute({ set, instructions });
+      const [issue] = errors;
+      // One that cannot be read for another reason, such as whose file it is, is not gone
+      const failed = issue && issue.code !== "not_found" ? new Error(issue.message) : undefined;
       // It goes as far as the first that is not there, and those after it are asked for again
       wanted
         .slice(0, results.length + 1)
-        .forEach(({ done }, index) => done(results[index] as ReadResult | undefined));
+        .forEach(({ done }, index) => done((results[index] as ReadResult | undefined) ?? failed));
       const rest = wanted.slice(results.length + 1);
       if (rest.length > 0) await fetchFiles(rest);
     } catch (error) {
@@ -424,45 +454,49 @@ export function createDrafts(options: {
    * be, unless `prefer` says so.
    */
   function rebase(definition: Definition, prefer?: Side) {
-    const { file, draft, past, future, conflicts } = entries.get(idOf(definition)) || {};
-    if (!file) return;
+    const entry = entries.get(idOf(definition));
+    if (!entry?.file) return;
+    const { file, draft, conflicts } = entry;
     const isOld = (each: Draft) => each.base.hash !== file.hash;
     let next = draft;
     if (draft && isOld(draft)) {
-      // What was typed is a file as a whole, comments and all, which cannot be put on another one
-      const merged = draft.text
-        ? {
-            value: draft.value,
-            conflicts:
-              draft.text.source === file.source
-                ? []
-                : [{ path: [], mine: draft.text.source, theirs: file.source }],
-          }
-        : merge(draft.base.value, draft.value, file.value, prefer);
+      const merged = putOnto(draft, file, prefer);
       if (merged.conflicts.length > 0 && !prefer) {
         if (!equal(merged.conflicts, conflicts)) put(definition, { conflicts: merged.conflicts });
         return;
       }
-      const isDropped = draft.text && (prefer === "theirs" || merged.conflicts.length === 0);
-      next = isDropped ? undefined : { ...draft, base: file, value: merged.value as Value };
+      next = merged.draft;
     }
-    if (next === draft && !conflicts && ![...past!, ...future!].some(isOld)) return;
-    const onto = (step: Step): Step =>
-      isOld(step)
-        ? {
-            ...step,
-            base: file,
-            value: merge(step.base.value, step.value, file.value).value as Value,
-          }
-        : step;
-    // Further than a text as a whole there is no way back or forth, for the same reason
-    const lastTyped = past!.map(({ text }) => text !== undefined).lastIndexOf(true);
-    const nextTyped = future!.map(({ text }) => text !== undefined).indexOf(true);
-    setDraft(definition, next, {
-      conflicts: undefined,
-      past: past!.slice(lastTyped + 1).map(onto),
-      future: future!.slice(0, nextTyped === -1 ? undefined : nextTyped).map(onto),
-    });
+    // A step back to where the file says something else by now stays as it is, so that it is asked
+    // about in its turn rather than written over what others changed. After the reader said which
+    // of them it is to be, the way back is to what it was here.
+    const onto = (step: Step): Step => {
+      if (!isOld(step)) return step;
+      const merged = putOnto(step, file, prefer ? "mine" : undefined);
+      return merged.conflicts.length > 0 && !prefer ? step : { ...merged.draft, order: step.order };
+    };
+    const [past, future] = [entry.past.map(onto), entry.future.map(onto)];
+    const isSame = [...past, ...future].every((step, index) =>
+      index < past.length ? step === entry.past[index] : step === entry.future[index - past.length],
+    );
+    if (next === draft && !conflicts && isSame) return;
+    setDraft(definition, next, { conflicts: undefined, past, future });
+  }
+
+  /** A draft as a change of another file than the one it began from */
+  function putOnto({ base, value, text }: Draft, file: DefinitionFile, prefer?: Side) {
+    if (!text) {
+      const { value: merged, conflicts } = merge(base.value, value, file.value, prefer);
+      return { draft: { base: file, value: merged as Value }, conflicts };
+    }
+    // What was typed is a file as a whole, comments and all, so it is merged by its lines. What
+    // they say is only known for sure once they are looked at.
+    const { text: source, conflicts } = mergeLines(base.source, text.source, file.source, prefer);
+    const isFile = source === file.source;
+    const read = isFile ? file.value : merge(base.value, text.value, file.value, prefer).value;
+    const draft: Draft = { base: file, value: merge(text.value, value, read).value as Value };
+    if (!isFile) draft.text = { source, value: read as Value };
+    return { draft, conflicts };
   }
 
   /** What saving a draft asks for */
@@ -548,17 +582,18 @@ export function createDrafts(options: {
       const { definition } = entry;
       const draft = entry.draft!;
       const result = response.results[changes.length + index] as ReadResult | undefined;
-      const change = response.changes.find(
-        (each) => idOf(definitionOf(each)!) === ownId(definition),
-      );
+      const change = response.changes.find((each) => isAbout(each, definition));
       const checked: Check = {
         ...sortIssues(errors, definition, group),
         // Told once, with the first of them
         failures: index === 0 ? failures : [],
         ...(index === 0 && needs.length > 0 && { needs: needs.map((need) => need.definition) }),
-        hints: (change?.hints || [])
-          .filter(({ code }) => !PLAIN_HINTS.includes(code))
-          .map(({ message }) => message),
+        hints: [
+          ...(change?.hints || []).filter(({ code }) => !PLAIN_HINTS.includes(code)),
+          ...response.warnings.filter(
+            (issue) => FILE_WARNINGS.includes(issue.code) && isAbout(issue, definition),
+          ),
+        ].map(({ message }) => message),
         diff: change?.diff || "",
         ...(result?.source !== undefined && {
           text: { source: result.source, value: result.value as Value },
@@ -639,6 +674,11 @@ export function createDrafts(options: {
   /** As a response names it, which leaves the set to the request */
   const ownId = ({ kind, key }: Definition) => idOf({ kind, key });
 
+  function isAbout(told: Parameters<typeof definitionOf>[0], definition: Definition) {
+    const about = definitionOf(told);
+    return about !== undefined && idOf(about) === ownId(definition);
+  }
+
   const store = {
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -651,6 +691,8 @@ export function createDrafts(options: {
     get: (definition: Definition) => entries.get(idOf(definition)),
     /** Every definition with something to save */
     getDrafted: () => drafted,
+    /** Whether leaving the page would lose what is unsaved, as the browser could not keep it */
+    isFragile: () => isBehind && drafted.length > 0,
     /** What is unsaved of a definition and its specs, or of a spec and what it is for */
     getGroup: (definition: Definition) => getGroup(definition).map((entry) => entry.definition),
     /** Of others, what is saved along with these, as they would be wrong without it */
@@ -667,6 +709,11 @@ export function createDrafts(options: {
     },
     getNotice: () => notice,
     setNotice,
+    /**
+     * What was done at once last, such as that a definition was deleted, until it is taken back.
+     * It is the last thing that was done at all while nothing was changed since.
+     */
+    getDone: () => done && { ...done.notice, isLast: done.at === steps },
 
     /** Keeps a definition up to date for as long as a page shows it */
     watch(definition: Definition) {
@@ -736,10 +783,11 @@ export function createDrafts(options: {
     },
 
     /** Changes a definition's whole file, as text */
-    type(definition: Definition, source: string) {
+    type(definition: Definition, typed: string) {
       const entry = entries.get(idOf(definition));
       if (!entry?.file) return;
       const { base, value } = getNow(entry);
+      const source = withBreaksOf(base.source, typed);
       // What was changed on the page and is not in the text yet goes on top of it
       const read = getText(entry)!.value;
       const draft =
@@ -805,6 +853,41 @@ export function createDrafts(options: {
       };
     },
 
+    /**
+     * What is unsaved in others goes by the names of what these instructions rename. It is asked
+     * before they are run, and gives what to do about it once they were.
+     */
+    async prepareRename(instructions: Instruction[], set?: string): Promise<() => void> {
+      const renamed = instructions.map((each) =>
+        idOf(definitionOf(each as Partial<Record<EntityType, string>>)!),
+      );
+      const others = drafted.filter(
+        ({ definition }) => definition.set === set && !renamed.includes(ownId(definition)),
+      );
+      if (others.length === 0) return () => undefined;
+      const changes = others.flatMap(({ definition, draft }) => toInstructions(definition, draft!));
+      const reads = others.map(({ definition }) => readOf(definition));
+      const response = await execute({
+        dryRun: true,
+        set,
+        instructions: [...changes, ...instructions, ...reads],
+      }).catch(() => undefined);
+      const results = (response?.results || []).slice(changes.length + instructions.length);
+      return () =>
+        others.forEach(({ definition, draft }, index) => {
+          const { value, source } = (results[index] || {}) as ReadResult;
+          const now = entries.get(idOf(definition))?.draft;
+          if (!value || !now) return;
+          // Its own file may have been read again by now, or something else was changed
+          const next = { ...now, value: merge(draft!.value, value, now.value).value as Value };
+          if (now.text && draft!.text && source !== undefined) {
+            const { text } = mergeLines(draft!.text.source, source, now.text.source);
+            next.text = { source: text, value: next.value };
+          }
+          setDraft(definition, next);
+        });
+    },
+
     /** Leaves definitions as their files have them, which can be taken back as any change can */
     cancel(definitions: Definition[]) {
       const own = definitions.filter((definition) => entries.get(idOf(definition))?.draft);
@@ -837,8 +920,17 @@ export function createDrafts(options: {
       const entry = entries.get(idOf(definition));
       if (!entry?.draft) return;
       if (entry.missing) {
-        const { draft } = entry;
-        if (!keepMine) return setDraft(definition, undefined, { past: [], future: [] });
+        const { draft, past, future } = entry;
+        if (!keepMine) {
+          setDraft(definition, undefined, { past: [], future: [] });
+          return setNotice({
+            text: "Changes discarded",
+            undo: () => {
+              setDraft(definition, draft, { past, future });
+              return read(definition);
+            },
+          });
+        }
         const { source } = draft.base;
         const create = { op: "create", ...refer(definition), source } as Instruction;
         const instructions = [create, ...toInstructions(definition, draft)];
@@ -994,7 +1086,11 @@ export function createDrafts(options: {
       const { draft: now, past } = entries.get(idOf(definition))!;
       const savedAt = Date.now();
       // Going further back than what was saved is a change of what is now the file
-      put(definition, { file, past: past.map((step) => ({ ...step, base: file })) });
+      const isOfDraft = ({ base }: Step) => base.hash === draft!.base.hash;
+      put(definition, {
+        file,
+        past: past.map((step) => (isOfDraft(step) ? { ...step, base: file } : step)),
+      });
       // What was typed while it was on its way is one as well
       const typed = now?.text?.source === draft!.text?.source ? undefined : now?.text;
       if (now && (typed || !equal(now.value, draft!.value))) {

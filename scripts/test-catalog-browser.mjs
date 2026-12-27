@@ -2433,6 +2433,10 @@ async function runEditorial() {
     assert.equal(read("features", "checkout.yml"), written);
     await evaluate(saveButton + ".click()");
     await waitFor(has("Saved features/checkout.yml"));
+    // Saved from within a field, that goes on being typed in
+    assert.equal(await evaluate("document.activeElement.value"), "One page to pay");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'Edit description'", "It is where it was");
     assert.equal(
       read("features", "checkout.yml"),
       written.replace("The way to pay", "One page to pay"),

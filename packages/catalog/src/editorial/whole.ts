@@ -60,16 +60,25 @@ const renameTo = (files: Definition[], to: string): Step[] =>
 /** What a rename would write, without writing it */
 export const tryRename = (files: Definition[], to: string) => runEach(renameTo(files, to), true);
 
+/** Renames in files as well as in what is unsaved, with `run` for how that is told */
+async function renameAll<Result>(
+  steps: Step[],
+  run: (steps: Step[]) => Promise<Result>,
+  isDone: (result: Result) => boolean,
+) {
+  const follow = await Promise.all(
+    steps.map(({ set, instructions }) => drafts.prepareRename(instructions, set)),
+  );
+  const result = await run(steps);
+  if (isDone(result)) follow.forEach((each) => each());
+  return result;
+}
+
 /** Renames a definition along with whatever refers to it, and says how to take that back */
 export async function rename(files: Definition[], to: string) {
-  const outcome = await runAll(renameTo(files, to));
-  const undo = () =>
-    takeBack(
-      renameTo(
-        files.map((file) => ({ ...file, key: to })),
-        files[0].key,
-      ),
-    );
+  const outcome = await renameAll(renameTo(files, to), runAll, ({ ok }) => ok);
+  const renamed = files.map((file) => ({ ...file, key: to }));
+  const undo = () => renameAll(renameTo(renamed, files[0].key), takeBack, (isBack) => isBack);
   return { ...outcome, undo };
 }
 

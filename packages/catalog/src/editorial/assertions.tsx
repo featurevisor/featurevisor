@@ -14,14 +14,15 @@ import {
   focusAdder,
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
+  isOnlySettled,
   NumberText,
   openInPlace,
+  type Option,
   OptionList,
   Picker,
   Problems,
   useFloating,
   WITH_ROW_CLASS,
-  type Option,
 } from "./parts";
 import { listVaried, vary, withMatrix } from "./matrix";
 import {
@@ -143,7 +144,8 @@ function FactControl({ at, of, label, children }: Places["assertion"] & React.Pr
         {open ? (
           <span
             onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+              if (event.currentTarget.contains(event.relatedTarget) || isOnlySettled()) return;
+              setOpen(false);
             }}
             className="inline-flex items-baseline"
           >

@@ -27,6 +27,8 @@ export interface RenderedFile {
   formatted: boolean;
   /** False when the change could not be merged into the file's lines, so the file was rewritten */
   merged: boolean;
+  /** Whether what shared one value in the file by YAML aliases has one of its own now */
+  unshared?: boolean;
 }
 
 interface Written {
@@ -164,6 +166,11 @@ function keepHeadings(items: Written[], kept: (index: number) => boolean) {
   }
 }
 
+/** What each alias stood for before anything was changed */
+const stoodFor = new WeakMap<Alias, unknown>();
+/** Files with an alias that was written out though its own value is what it was */
+const unshared = new WeakSet<Document>();
+
 /** What an alias stands for, as nodes of its own to change. Comments stay with the anchor. */
 function writtenOut(doc: Document, alias: Alias): Node | undefined {
   const target = alias.resolve(doc)?.clone() as Node | undefined;
@@ -205,7 +212,10 @@ const isEmpty = (node: unknown) => (isSeq(node) || isMap(node)) && node.items.le
  * stays one while it stands for the same.
  */
 function assign(doc: Document, current: unknown, value: unknown): unknown {
-  if (isAlias(current) && jsonEqual(current.toJS(doc), value)) return current;
+  if (isAlias(current)) {
+    if (jsonEqual(current.toJS(doc), value)) return current;
+    if (jsonEqual(stoodFor.get(current), value)) unshared.add(doc);
+  }
   const node = isAlias(current) ? writtenOut(doc, current) : current;
 
   if (value === null || typeof value !== "object" || isDate(value)) {
@@ -351,8 +361,14 @@ function edit(original: string, value: unknown, parser: CustomParser) {
     try {
       const { doc } = load(original, parser, { aliases: true });
       if (parser === parsers.yml) ownFirstComment(lineEndings(original).text, doc);
+      visit(doc, { Alias: (_, alias) => void stoodFor.set(alias, alias.toJS(doc)) });
       if (!aliases) {
-        visit(doc, { Alias: (_, alias) => writtenOut(doc, alias) ?? visit.REMOVE });
+        visit(doc, {
+          Alias(_, alias) {
+            unshared.add(doc);
+            return writtenOut(doc, alias) ?? visit.REMOVE;
+          },
+        });
         visit(doc, { Node: (_, node: Written) => void delete node.anchor });
       }
       const flow = parser === parsers.yml ? flowAlike(doc) : undefined;
@@ -360,7 +376,8 @@ function edit(original: string, value: unknown, parser: CustomParser) {
       doc.contents = assign(doc, doc.contents, value) as Document["contents"];
       carry(doc.contents);
       flow?.(doc.contents);
-      if (jsonEqual(doc.toJS(), value)) return render(original, doc, parser);
+      if (!jsonEqual(doc.toJS(), value)) continue;
+      return { ...render(original, doc, parser), unshared: unshared.has(doc) };
     } catch {
       // an alias left without its anchor, or a file that does not parse
     }

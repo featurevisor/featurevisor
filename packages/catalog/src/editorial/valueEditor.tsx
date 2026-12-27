@@ -94,7 +94,7 @@ import {
   ResetButton,
   toBoolean,
 } from "./valueInputs";
-import { changeAt, isObject, omit, type Value } from "./values";
+import { changeAt, getOwn, has, isObject, omit, type Value } from "./values";
 
 export interface ValueInputProps {
   label: string;
@@ -401,7 +401,7 @@ function ObjectInput(props: ValueInputProps) {
   // As its file has it, then what is still to be said
   const keys = [
     ...Object.keys(value),
-    ...required.filter((key) => key in properties && !(key in value)),
+    ...required.filter((key) => has(properties, key) && !has(value, key)),
   ];
   const rows = (
     <Rows
@@ -503,7 +503,7 @@ function PropertyAdder(props: {
       name: getPartLabel(props.label, key),
       within: (place || ref.current)?.closest("[data-value], [role=group]"),
     };
-    props.onAdd(key, getFirstValue(properties[key] ?? additional(schema), read));
+    props.onAdd(key, getFirstValue(getOwn(properties, key) ?? additional(schema), read));
   };
   const isIcon = Boolean(place) && keys.length > 0;
   const picker = (label: string, options: string[]) => (
@@ -573,11 +573,11 @@ function Rows(
           isAsked={props.asked === key}
           depth={depth}
           label={getPartLabel(props.label, key)}
-          schema={properties[key] ?? additional(schema)}
+          schema={getOwn(properties, key) ?? additional(schema)}
           value={value[key]}
           onChange={(next) => onChange(changeAt(value, [key], () => next))}
           onRemove={
-            props.required.includes(key) || !(key in value)
+            props.required.includes(key) || !has(value, key)
               ? undefined
               : () => onChange(changeAt(value, [key], () => undefined))
           }

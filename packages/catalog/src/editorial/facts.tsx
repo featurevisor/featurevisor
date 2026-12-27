@@ -15,6 +15,7 @@ import {
   ActionMenu,
   ADD_CLASS,
   ICON_BUTTON_CLASS,
+  isOnlySettled,
   type Option,
   Picker,
   Problems,
@@ -466,7 +467,7 @@ export function DeadlineControl({ at, children }: Places["deadline"] & React.Pro
           aria-label="Description of the deadline"
           value={description.value ?? ""}
           onChange={(event) => description.set(event.target.value || undefined, "text")}
-          onBlur={() => setDescribing(false)}
+          onBlur={() => !isOnlySettled() && setDescribing(false)}
           className="mx-4 mb-3 block w-[calc(100%-2rem)] resize-none rounded-md bg-surface p-2 text-ui leading-5 text-text outline-none ring-1 ring-accent max-sm:text-base"
         />
       )}

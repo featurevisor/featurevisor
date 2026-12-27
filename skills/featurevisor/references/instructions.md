@@ -125,6 +125,7 @@ Warnings to relay to the user:
 - `unknown_path`: no definition that `list` looked at has a path in `where`, and one almost like it is there. Correct the path before trusting the answer.
 - `dangling_reference`: something lint allows, such as a Target, still names a deleted definition, or a saved query names a renamed one where FQL could not read the new key, or where it may mean a definition of another kind. Change it in the same request.
 - `file_rewritten`: a file was written whole, so check its comments in the diff.
+- `alias_written_out`: a value that a YAML anchor shares was changed in one place only, so the aliases of it are written out. Change the others too where they are to stay the same.
 
 ## From Node
 

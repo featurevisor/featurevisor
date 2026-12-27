@@ -1,7 +1,7 @@
 import type { ComposeReference, Operator } from "@featurevisor/types";
 
 import type { Definition } from "./client";
-import { equal, isObject, omit, type Value } from "./values";
+import { equal, getOwn, has, isObject, omit, type Value } from "./values";
 
 /** A schema as definitions have them: an attribute, a variable or a part of either */
 export type Schema = Value;
@@ -172,8 +172,9 @@ export function findBranch(schema: Schema, value: unknown, read: Read): number {
     if (!isObject(value) || !isObject(branch?.properties)) return 0;
     const properties = branch.properties as Record<string, Schema>;
     const told = Object.keys(properties).filter((name) => properties[name].const !== undefined);
-    if (told.some((name) => name in value && !equal(value[name], properties[name].const))) return 0;
-    return 1 + Object.keys(value).filter((name) => name in properties).length;
+    if (told.some((name) => has(value, name) && !equal(value[name], properties[name].const)))
+      return 0;
+    return 1 + Object.keys(value).filter((name) => has(properties, name)).length;
   };
   const rates = branches.map(rate);
   return Math.max(0, rates.indexOf(Math.max(...rates)));
@@ -201,7 +202,7 @@ export function getPropertySchema(
   let current = resolveSchema(schema, read);
   for (const key of path) {
     const properties = current?.properties;
-    const next = isObject(properties) ? properties[key] : undefined;
+    const next = isObject(properties) ? getOwn(properties, key) : undefined;
     const other = isObject(current?.additionalProperties)
       ? current.additionalProperties
       : undefined;
@@ -289,7 +290,7 @@ export function getFirstItem(schema: Schema | undefined, items: unknown[], read:
     if (key in next) continue;
     next[key] =
       first[key] ??
-      (key in properties ? getFirstValue(properties[key], read) : getBlank(example?.[key]));
+      (has(properties, key) ? getFirstValue(properties[key], read) : getBlank(example?.[key]));
   }
   const [any] = Object.keys(properties);
   return Object.keys(next).length > 0 || any === undefined
@@ -324,11 +325,11 @@ export function completeValue(value: unknown, schema: Schema | undefined, read: 
   for (const key of Object.keys(value))
     next[key] = completeValue(
       value[key],
-      properties[key] ?? (isObject(others) ? (others as Schema) : undefined),
+      getOwn(properties, key) ?? (isObject(others) ? (others as Schema) : undefined),
       read,
     );
   for (const key of required) {
-    if (!(key in next) && key in properties) next[key] = getFirstValue(properties[key], read);
+    if (!has(next, key) && has(properties, key)) next[key] = getFirstValue(properties[key], read);
   }
   return next;
 }

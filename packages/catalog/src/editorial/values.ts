@@ -14,6 +14,12 @@ export function isObject(value: unknown): value is Value {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+/** Whether it has a property of its own, as one can be named `constructor` or `toString` as well */
+export const has = (value: object, key: string) => Object.prototype.hasOwnProperty.call(value, key);
+
+export const getOwn = <Each>(value: Record<string, Each>, key: string): Each | undefined =>
+  has(value, key) ? value[key] : undefined;
+
 /** The properties of a schema, which forms show in the order they are written */
 export const isOrdered = (key: string | undefined) => key === "properties";
 
@@ -34,7 +40,7 @@ export function equal(left: unknown, right: unknown, name?: string): boolean {
     keys.length === others.length &&
     keys.every(
       (key, index) =>
-        (isOrdered(name) ? others[index] === key : key in right) &&
+        (isOrdered(name) ? others[index] === key : has(right, key)) &&
         equal(left[key], right[key], key),
     )
   );
@@ -57,7 +63,7 @@ function typedAt(before: unknown, after: unknown): string[] | undefined {
   }
   const [from, to] = [before, after] as [Value, Value];
   const keys = Object.keys(to);
-  const isSame = Object.keys(from).length === keys.length && keys.every((key) => key in from);
+  const isSame = Object.keys(from).length === keys.length && keys.every((key) => has(from, key));
   const changed = keys.filter((key) => !equal(from[key], to[key]));
   const inner =
     isSame && changed.length === 1 ? typedAt(from[changed[0]], to[changed[0]]) : undefined;
@@ -68,7 +74,7 @@ export function getAt(value: unknown, path: Path): unknown {
   let current = value;
   for (const part of path) {
     if (!current || typeof current !== "object") return undefined;
-    current = (current as Record<string | number, unknown>)[part];
+    current = getOwn(current as Value, String(part));
   }
   return current;
 }
@@ -92,7 +98,7 @@ export function changeAt(
     return copy;
   }
   const copy: Value = { ...(isObject(value) ? value : {}) };
-  const next = changeAt(copy[part], rest, change, prune);
+  const next = changeAt(getOwn(copy, String(part)), rest, change, prune);
   if (next === undefined || (prune && rest.length > 0 && isObject(next) && isEmpty(next))) {
     delete copy[part];
   } else {

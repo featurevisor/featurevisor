@@ -684,6 +684,39 @@ export function Picker(
   );
 }
 
+let isSettling = false;
+
+/**
+ * Whether a field is left only for what is in it to be taken, as when it is saved from within it.
+ * What closes once it is left stays open then, with the keyboard back in it.
+ */
+export const isOnlySettled = () => isSettling;
+
+export function settle(field: HTMLElement) {
+  isSettling = true;
+  field.blur();
+  isSettling = false;
+}
+
+/**
+ * Has what is read take the keyboard back once the field that was open in its place is closed from
+ * the keyboard, unless that went on to somewhere else
+ */
+export function useKeyboardBack(isOpen: boolean) {
+  const ref = React.useRef<HTMLElement | null>(null);
+  const wasOpen = React.useRef(isOpen);
+  React.useEffect(() => {
+    const isClosed = wasOpen.current && !isOpen;
+    wasOpen.current = isOpen;
+    if (!isClosed || getLastKey() === undefined) return;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === document.body) ref.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen]);
+  return ref;
+}
+
 /**
  * Whether a press on a field has all of it to type over. A number is another one rather than a
  * longer one, and what is given by something else is said anew. Words of one's own are corrected.

@@ -860,6 +860,18 @@ type: string
     );
   });
 
+  it("says when a value that is shared in a file is no longer the same everywhere", async () => {
+    const shared = "description: Plan\ntype: object\nproperties:\n  one: &text\n    type: string\n";
+    write("attributes/plan.yml", `${shared}  two: *text\n`);
+    const update = (patch: unknown[]) => run({ op: "update", attribute: "plan", patch } as never);
+    expect((await update(replace("/description", "Plans"))).warnings).toEqual([]);
+    expect(await update(replace("/properties/one/type", "integer"))).toMatchObject({
+      written: true,
+      warnings: [{ code: "alias_written_out", attribute: "plan", file: "attributes/plan.yml" }],
+    });
+    expect(read("attributes/plan.yml")).toContain("  two:\n    type: string\n");
+  });
+
   it("leaves references to the request when it is told to", async () => {
     const rename = {
       op: "rename",

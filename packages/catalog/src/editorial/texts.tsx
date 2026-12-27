@@ -5,7 +5,15 @@ import type { Path, Places } from "../editable";
 import type { Definition } from "./client";
 import { getComments, type Comment } from "./comments";
 import { ChangeMark, NewContext, type Marked } from "./marks";
-import { AddButton, Hint, Problems, TypedText, WITH_ROW_CLASS } from "./parts";
+import {
+  AddButton,
+  Hint,
+  isOnlySettled,
+  Problems,
+  TypedText,
+  useKeyboardBack,
+  WITH_ROW_CLASS,
+} from "./parts";
 import { getNames, NAMED_BY, toName } from "./names";
 import { renameKey, renameNamed } from "./references";
 import { getRoute } from "./routes";
@@ -89,6 +97,7 @@ function WordsControl(props: Places["text"] & { children?: React.ReactNode }) {
   const [open, setOpen] = React.useState<number | boolean | "all">(false);
   useOpened(at, (hint) => setOpen(hint === "all" ? "all" : true));
   const isInNew = React.useContext(NewContext);
+  const back = useKeyboardBack(open !== false);
 
   if (open !== false) {
     // Its place says what it waits for, which is only wrong once it is left with nothing in it
@@ -110,7 +119,7 @@ function WordsControl(props: Places["text"] & { children?: React.ReactNode }) {
               if (kept && isInNew && props.next) openAt(props.next);
             }}
             onBlur={() => {
-              setOpen(false);
+              if (!isOnlySettled()) setOpen(false);
               // One that was added and then left alone never was
               if (field.value === "") field.set(undefined);
             }}
@@ -138,6 +147,7 @@ function WordsControl(props: Places["text"] & { children?: React.ReactNode }) {
       field={field}
       label={`Edit ${label}`}
       block={block}
+      buttonRef={back}
       onOpen={(event) => setOpen(getOffset(event, field.value) ?? true)}
     >
       {children}
@@ -173,6 +183,8 @@ export function Rest(props: {
   markClassName?: string;
   /** With other words before it on its line */
   isAmid?: boolean;
+  /** What the keyboard comes back to: see `useKeyboardBack` */
+  buttonRef?: React.RefObject<HTMLElement | null>;
   children: React.ReactNode;
 }) {
   const Tag = props.block ? "div" : "span";
@@ -185,6 +197,7 @@ export function Rest(props: {
         isAmid={props.isAmid}
       />
       <Tag
+        ref={props.buttonRef as React.RefObject<HTMLDivElement & HTMLSpanElement>}
         role="button"
         tabIndex={0}
         aria-label={props.label}
@@ -267,6 +280,7 @@ export function NameControl(props: Places["name"] & { children?: React.ReactNode
   const siblings = useField(at.slice(0, -1)).value;
   const expect = useExpecting();
   useOpened([...at, again ? "name again" : "name"], () => setOpen(true));
+  const back = useKeyboardBack(open);
   if (what === "force") return props.children;
 
   const name = property ? (field.value ?? "") : own;
@@ -304,6 +318,7 @@ export function NameControl(props: Places["name"] & { children?: React.ReactNode
     <Rest
       field={mark}
       label={`Rename ${name}`}
+      buttonRef={back}
       onOpen={() => setOpen(true)}
       was={field.original}
       // In the margin of its row, where its colour is before it

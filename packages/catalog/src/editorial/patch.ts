@@ -1,7 +1,7 @@
 import type { PatchOperation } from "@featurevisor/types";
 
 import { pairItems } from "./merge";
-import { equal, identityOf, isObject, isOrdered, withoutName, type Value } from "./values";
+import { equal, has, identityOf, isObject, isOrdered, withoutName, type Value } from "./values";
 
 /**
  * What it takes to get from one value to another, as the JSON Patch that instructions take. Items
@@ -31,8 +31,8 @@ export function createPatch(before: unknown, after: unknown): PatchOperation[] {
     const keys = Object.keys(to);
     const moved = new Set<string>();
     for (const [index, key] of Object.keys(from).entries()) {
-      if (key in to) continue;
-      const isNew = (each: string) => !(each in from) && !moved.has(each);
+      if (has(to, key)) continue;
+      const isNew = (each: string) => !has(from, each) && !moved.has(each);
       // The same under another name was renamed, such as a variable or its value in a rule. Two
       // switches have the same value for no such reason, unless they are places in a value.
       const same =
@@ -56,7 +56,7 @@ export function createPatch(before: unknown, after: unknown): PatchOperation[] {
     }
     for (const key of name ? [...keys.filter((each) => each !== name), name] : keys) {
       if (moved.has(key)) continue;
-      if (key in from) visit(from[key], to[key], [...tokens, key], key);
+      if (has(from, key)) visit(from[key], to[key], [...tokens, key], key);
       else operations.push({ op: "add", path: toPointer([...tokens, key]), value: to[key] });
     }
   }
@@ -168,11 +168,11 @@ export function createPatch(before: unknown, after: unknown): PatchOperation[] {
 
 /** Whether two objects say something of the same, as one that was renamed and then changed does */
 const isAlike = (from: unknown, to: unknown) =>
-  isObject(from) && isObject(to) && Object.keys(from).some((key) => key in to);
+  isObject(from) && isObject(to) && Object.keys(from).some((key) => has(to, key));
 
 /** Whether the keys that stay are in the order they were, with those that are new after them */
 function keepsOrder(from: Value, to: Value) {
-  const kept = Object.keys(from).filter((key) => key in to);
+  const kept = Object.keys(from).filter((key) => has(to, key));
   const keys = Object.keys(to);
   return kept.every((key, index) => keys[index] === key);
 }

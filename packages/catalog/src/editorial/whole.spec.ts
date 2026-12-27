@@ -4,10 +4,12 @@ import { remove, rename } from "./whole";
 
 const mockRun = jest.fn();
 const mockNotice = jest.fn();
+const mockFollow = jest.fn();
 jest.mock("./state", () => ({
   drafts: {
     run: (...args: unknown[]) => mockRun(...args),
     setNotice: (...args: unknown[]) => mockNotice(...args),
+    prepareRename: async () => mockFollow,
   },
 }));
 

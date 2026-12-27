@@ -13,11 +13,13 @@ import {
   EditArea,
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
+  isOnlySettled,
   openInPlace,
+  type Option,
   Picker,
   Problems,
+  useKeyboardBack,
   WITH_ROW_CLASS,
-  type Option,
 } from "./parts";
 import { getRoot } from "./references";
 import {
@@ -132,6 +134,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
   // One that was only just set has something in it to type over
   const [open, setOpen] = React.useState<boolean | number | "all">(false);
   useOpened(at, () => setOpen("all"));
+  const back = useKeyboardBack(open !== false);
   const change = (value: unknown) => field.set(value, stepOf(field.value, value));
   const resolved = resolveSchema(schema, read);
   const kind = getValueKind(resolved);
@@ -229,6 +232,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
           <Rest
             field={field}
             label={`Edit ${label}`}
+            buttonRef={back}
             block
             onOpen={(event) => setOpen(getOffset(event, field.value) ?? true)}
           >
@@ -254,7 +258,8 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
         data-same={isSame}
         className={`group/row relative w-full text-xs leading-6 ${LINE_ENDS_CLASS}`}
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+          if (event.currentTarget.contains(event.relatedTarget) || isOnlySettled()) return;
+          setOpen(false);
         }}
       >
         <ChangeMark field={field} was={was} />

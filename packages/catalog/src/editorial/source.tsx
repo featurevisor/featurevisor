@@ -7,7 +7,7 @@ import { useCompletionSource } from "../query/useCompletionSource";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { idOf, type Definition } from "./client";
 import { completeSource, isDashDoubled, type SourceProject } from "./completeSource";
-import { getText, type DefinitionFile, type Entry } from "./drafts";
+import { getText, toTyped, type DefinitionFile, type Entry } from "./drafts";
 import { startComment } from "./comments";
 import { useSettled } from "./expressionEditor";
 import { getGrammar } from "./grammar";
@@ -67,8 +67,9 @@ function useSourceProject(definition: Definition, isUsed: boolean): SourceProjec
 function SourceEditor(props: { definition: Definition; entry: Entry; file: DefinitionFile }) {
   const { definition, entry, file } = props;
   const { draft, lastCheck, savedAt } = entry;
-  const { source } = getText(entry)!;
-  const base = draft?.base.source ?? source;
+  const now = getText(entry)!.source;
+  const source = React.useMemo(() => toTyped(now), [now]);
+  const base = draft ? toTyped(draft.base.source) : source;
   const format = getFormat(file.path);
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
   const [isUsed, setUsed] = React.useState(false);

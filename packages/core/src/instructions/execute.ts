@@ -204,16 +204,22 @@ async function runStaged(
 
   const changes = await stage.changes();
   response.changes = changes.map((change) => present(change, stage));
-  for (const change of changes) {
-    if (change.merged) continue;
-    const file = stage.relative(change.path);
-    response.warnings.push({
-      code: "file_rewritten",
-      message: `${file} was written whole, since the change could not be merged into its lines. Check its comments in the diff.`,
-      ...reference(change.type, change.key),
-      file,
-      instruction: change.instruction,
-    } as InstructionIssue);
+  for (const { type, key, path, merged, unshared, instruction } of changes) {
+    const file = stage.relative(path);
+    const warn = (code: string, message: string) =>
+      response.warnings.push({ code, message, ...reference(type, key), file, instruction });
+    if (!merged) {
+      warn(
+        "file_rewritten",
+        `${file} was written whole, since the change could not be merged into its lines. Check its comments in the diff.`,
+      );
+    }
+    if (unshared) {
+      warn(
+        "alias_written_out",
+        `${file} has a YAML anchor whose value was changed in one place only, so what goes by it is written out.`,
+      );
+    }
   }
   if (changes.length) {
     const { validate } = require("./validate") as typeof import("./validate");

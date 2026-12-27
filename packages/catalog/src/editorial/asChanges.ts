@@ -1,5 +1,6 @@
 import { applyChanges, isOrdered, type Change } from "../components/changes";
 import { getIdentity, isEntries, isPlain, isSame, type Entries } from "../components/valueShape";
+import { has } from "./values";
 
 /*
  * A value can be told whole, or as what it changes of another. These go from one to the other
@@ -42,19 +43,19 @@ function ofEntries(
 ): Change[] | undefined {
   const [names, others] = [Object.keys(value), Object.keys(base)];
   // With nothing in common it is another value, and not that one with changes
-  if (!names.some((name) => name in base)) return undefined;
+  if (!names.some((name) => has(base, name))) return undefined;
   const changes: Change[] = [];
   for (const name of names) {
-    if (name in base && isSame(value[name], base[name])) continue;
+    if (has(base, name) && isSame(value[name], base[name])) continue;
     if (!canName(name)) return undefined;
     const at = join(path, name);
     changes.push(
-      ...(name in base
+      ...(has(base, name)
         ? listChanges(value[name], base[name], isByPlace, at)
         : [[at, value[name]] as Change]),
     );
   }
-  for (const name of others.filter((each) => !(each in value))) {
+  for (const name of others.filter((each) => !has(value, each))) {
     if (!canName(name)) return undefined;
     changes.push([`${join(path, name)}:remove`, true]);
   }
@@ -131,7 +132,7 @@ function findDifference(value: unknown, other: unknown): string[] {
   while (isEntries(mine) && isEntries(theirs)) {
     const [left, right]: Entries[] = [mine, theirs];
     const names = Object.keys({ ...left, ...right }).filter(
-      (name) => !(name in left && name in right && isSame(left[name], right[name])),
+      (name) => !(has(left, name) && has(right, name) && isSame(left[name], right[name])),
     );
     if (names.length !== 1) break;
     way.push(names[0]);

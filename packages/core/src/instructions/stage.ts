@@ -59,6 +59,8 @@ interface State {
   error?: unknown;
   /** False when a change could not be merged into the file's lines, so it was written whole */
   merged?: boolean;
+  /** Whether what shared one value by YAML aliases has one of its own now */
+  unshared?: boolean;
 }
 
 /** A definition as it is on disk */
@@ -90,6 +92,7 @@ export interface StagedChange {
   /** What it means for users, as `featurevisor diff` tells it */
   hints: DiffHint[];
   merged: boolean;
+  unshared?: boolean;
   instruction: number;
 }
 
@@ -676,6 +679,7 @@ export class Stage {
         hash: hashText(rendered.text),
         file,
         merged: rendered.merged && from?.merged !== false,
+        unshared: rendered.unshared || from?.unshared,
       };
     } catch (error) {
       throw new InstructionError(
@@ -739,6 +743,7 @@ export class Stage {
           diff: this.diff(type, key, source.exists ? source : undefined, entry),
           hints: source.exists ? this.hints(type, source, entry) : [],
           merged,
+          unshared: entry.unshared,
           instruction,
         });
       }
