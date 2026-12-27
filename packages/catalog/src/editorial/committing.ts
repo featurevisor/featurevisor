@@ -364,7 +364,7 @@ export function createCommitting(
       // Its files are no news to whoever has them back
       const [before, had] = [seen, state.files.map(({ file }) => file)];
       seen = undefined;
-      const { error, message = state.last, note } = await actAndTell("undo", { undo: state.head });
+      const { error, message = state.last, note } = await actAndTell("undo", { undoLast: true });
       if (error) {
         seen = before;
         return false;
@@ -382,7 +382,7 @@ export function createCommitting(
     },
 
     /** Puts a file back as the last commit has it */
-    async discard({ file, hash, change, definition }: UncommittedFile) {
+    async discard({ file, hash, change, from, definition, previousKey = from }: UncommittedFile) {
       if (now.busy) return false;
       const { error, undo, note } = await act("discard", { discard: { file, hash } });
       if (error) return false;
@@ -391,7 +391,9 @@ export function createCommitting(
         text: withNote(
           change === "create"
             ? `Discarded ${name}, which was new`
-            : `Discarded what changed in ${name}`,
+            : change === "rename"
+              ? `Put ${name} back as ${previousKey}`
+              : `Discarded what changed in ${name}`,
           note,
         ),
         undo: () => takeBack({ undo }),

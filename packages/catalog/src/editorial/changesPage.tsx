@@ -265,6 +265,7 @@ const FileChange = React.memo(function FileChange(props: {
   const [added, removed] = [count("+"), count("-")];
   const hints = file.hints.filter(({ code }) => !PLAIN_HINTS.includes(code));
   const kind = definition?.kind === "scenario" ? "test" : definition?.kind;
+  const { from, previousKey = from } = file;
 
   function toggle() {
     committing.begin();
@@ -333,15 +334,19 @@ const FileChange = React.memo(function FileChange(props: {
           {change !== "update" && (
             <span className="text-muted [overflow-wrap:anywhere]">
               {change === "create" ? "new" : change === "delete" ? "deleted" : "renamed from "}
-              {change === "rename" && <span className="font-mono">{file.previousKey}</span>}
+              {change === "rename" && <span className="font-mono">{previousKey}</span>}
             </span>
           )}
           {isArrived && <span className="text-warning">changed since you started</span>}
         </div>
         <button
           type="button"
-          aria-label={`Discard ${change === "create" ? name : `what changed in ${name}`}`}
-          data-tip="Discard"
+          aria-label={
+            change === "rename"
+              ? `Put ${name} back as ${previousKey}`
+              : `Discard ${change === "create" ? name : `what changed in ${name}`}`
+          }
+          data-tip={change === "rename" ? `Put back as ${previousKey}` : "Discard"}
           data-discards=""
           onClick={() => void discard()}
           className={`${ICON_BUTTON_CLASS} ${WITH_ROW_CLASS}`}
@@ -638,8 +643,8 @@ export function ChangesPage() {
         <p className="page-x pb-10 text-ui leading-5 text-muted [overflow-wrap:anywhere]">
           {state.others.length > 4 ? `${state.others.length} other files` : joinWords(state.others)}{" "}
           {state.others.length === 1
-            ? "is not committed either. It is not a definition, so commit it with Git."
-            : "are not committed either. They are not definitions, so commit them with Git."}
+            ? "is not committed either, which is left to Git."
+            : "are not committed either, which is left to Git."}
         </p>
       )}
     </>

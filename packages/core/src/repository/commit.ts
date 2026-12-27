@@ -4,12 +4,13 @@ import * as path from "node:path";
 
 import type { UncommittedFile } from "@featurevisor/catalog";
 
-import type { Git } from "./git";
+import type { Git, GitAnswer } from "./git";
 import { NO_BRANCH, readCommit, readLog, refuse, type Outcome } from "./outcome";
 import { readBlobs, unixLines, unreadable, type Repository } from "./read";
 import {
   findOther,
   FROM_INPUT,
+  isAsSeen,
   listOf,
   listStagedApart,
   pickSame,
@@ -73,8 +74,15 @@ async function findUnseen(
   return undefined;
 }
 
+interface Made {
+  commit: string;
+  tree: string;
+  /** The first of the branch has none */
+  parent?: string;
+}
+
 /** The commits of the branch since one of them, the oldest first */
-async function listSince(git: Git, base: string | undefined) {
+async function listSince(git: Git, base: string | undefined): Promise<Made[]> {
   const range = base === undefined ? "HEAD" : `${base}..HEAD`;
   const { output } = await readLog(git, "--first-parent", "-z", "--format=%H %T %P", range);
   return listOf(output)
@@ -83,6 +91,23 @@ async function listSince(git: Git, base: string | undefined) {
       const [commit, tree, parent] = record.trim().split(" ");
       return { commit, tree, parent };
     });
+}
+
+/**
+ * The commit that Git says it made, which it does last: `[main 1a2b3c4] Open the bridge`. That one
+ * has the same files, or is the last one by now, does not say whose it is.
+ */
+function findMade({ said }: GitAnswer, branch: string, since: Made[], tree: string) {
+  const told = said
+    .split(`[${branch} `)
+    .slice(1)
+    .flatMap((each) => /^(?:.*? )?([0-9a-f]{4,64})\] /.exec(each)?.[1] ?? []);
+  if (told.length === 0) return undefined;
+  return (
+    since.find(({ commit }) => told.some((hash) => commit.startsWith(hash))) ??
+    // A hook that runs after it may have amended it, by the index that only this has
+    since.find((each) => each.tree === tree)
+  );
 }
 
 /**
@@ -97,7 +122,7 @@ export async function commitFiles(
   message: string,
   wanted: Array<Pick<UncommittedFile, "file" | "hash">>,
 ): Promise<Outcome & { takeBack?: Committed }> {
-  const { state, paths, gitDirectory } = repository;
+  const { state, paths, staged, gitDirectory } = repository;
   const { blocked, branch, head } = state;
   if (blocked !== undefined) return refuse(blocked);
   if (branch === undefined) return refuse(NO_BRANCH);
@@ -123,6 +148,8 @@ export async function commitFiles(
   };
   try {
     const before = await readStaged(git, chosen);
+    const other = files.find((file) => !isAsSeen(paths.get(file)!, staged, before));
+    if (other !== undefined) return isChanged(other);
     // With what Git knows of each file by now, or it would read every file there is anew
     const known = path.join(gitDirectory, "index");
     if (head !== undefined && fs.existsSync(known)) {
@@ -156,20 +183,24 @@ export async function commitFiles(
       { writes: true },
     );
 
-    // A hook that runs after it may fail or be stopped, which changes nothing about the commit. And
-    // that there is another commit by now does not say that it is this one.
     const tree = await readTree();
     const since = await listSince(git, head);
-    const made = since.find((each) => each.tree === tree);
-    if (made && made.parent !== head) {
+    const made = findMade(answer, branch, since, tree);
+    if (made?.parent !== undefined && made.parent !== head) {
       // It is made of what there was before that one, and so would take it back
       const back = ["update-ref", `refs/heads/${branch}`, made.parent, made.commit];
       if ((await git(back, { writes: true, settles: true })).ok) {
         return refuse(`Somebody else committed on ${branch} just now, so nothing was committed.`);
       }
     }
-    const last = since[since.length - 1]?.commit;
-    const committed = made?.commit ?? (answer.ok ? last : undefined);
+    if (!made && (answer.ok || since.some((each) => each.tree === tree))) {
+      // It was stopped as a hook ran after it, or somebody else committed the same
+      return refuse(
+        `The last commit on ${branch} may be this one or somebody else’s, as Git did not say. Have a look at it, and at what is staged, before you go on.`,
+        answer,
+      );
+    }
+    const committed = made?.commit;
     const byHooks = await listPaths(git, seen, tree);
     const tell = (some: string[]) =>
       `A hook changed ${some.map((each) => path.posix.basename(each)).join(" and ")} on the way`;
@@ -206,48 +237,75 @@ export async function commitFiles(
     return {
       committed,
       ...(notes.length > 0 && { note: notes.join(" ") }),
-      takeBack: { commit: committed, staged: new Map([...before, ...byOthers]) },
+      takeBack: { branch, commit: committed, staged: new Map([...before, ...byOthers]) },
     };
   } finally {
     for (const file of [index, `${index}.lock`]) fs.rmSync(file, { force: true });
   }
 }
 
-/** A commit that was made here, and what was staged of all in it before */
+/** A commit that was made here, on which branch, and what was staged of all in it before */
 interface Committed {
+  branch: string;
   commit: string;
   staged: Staged;
 }
 
+/** Takes back the last commit of the branch that is checked out, whoever made it and when */
+export async function undoLastCommit(git: Git, repository: Repository): Promise<Outcome> {
+  const { branch, head } = repository.state;
+  if (branch === undefined) return refuse(NO_BRANCH);
+  if (head === undefined) return refuse("There is no commit to take back.");
+  return undoCommit(git, repository, { branch, commit: head });
+}
+
+/** The commits that one goes on from as it says itself, also where a clone does not have them */
+async function readParents(git: Git, commit: string) {
+  const answer = await git(["cat-file", "commit", commit]);
+  if (!answer.ok) throw unreadable("the commit", answer);
+  const [header] = answer.output.toString("utf8").split("\n\n", 1);
+  return header.split("\n").flatMap((line) => /^parent (\S+)$/.exec(line)?.[1] ?? []);
+}
+
 /**
- * Takes back the last commit of the branch that is checked out, while it is only here. Its files stay
- * as they are. Of one that was made elsewhere it is not known what was staged before it, so nothing
- * of it is.
+ * Takes back the last commit of a branch while that is checked out, and it is only here. Its files
+ * stay as they are. Of one that was made elsewhere it is not known what was staged before it, so
+ * nothing of it is.
  */
 export async function undoCommit(
   git: Git,
   { state, gitDirectory }: Repository,
-  { commit, staged }: Pick<Committed, "commit"> & Partial<Committed>,
+  { branch: ofBranch, commit, staged }: Omit<Committed, "staged"> & Partial<Committed>,
 ): Promise<Outcome> {
   const { blocked, branch, head } = state;
   if (blocked !== undefined) return refuse(blocked);
   if (branch === undefined) return refuse(NO_BRANCH);
   const held = findOther(gitDirectory);
   if (held !== undefined) return refuse(`The commit stays, as ${held}.`);
+  if (branch !== ofBranch) {
+    return refuse(`It is on ${ofBranch}, which is not checked out any more, so it stays.`);
+  }
   if (head !== commit) return refuse("Another commit is the last one by now, so this one stays.");
   const pushed = await git(["for-each-ref", `--contains=${commit}`, "--count=1", "refs/remotes"]);
   if (!pushed.ok) throw unreadable("what is pushed", pushed);
   if (pushed.output.length > 0) {
     return refuse("It is pushed already, so it stays. Commit what puts it right.");
   }
-  if ((await readCommit(git, `${commit}^2`)) !== undefined) {
+  const parents = await readParents(git, commit);
+  if (parents.length > 1) {
     return refuse(
       "It merges another branch, so it stays. Take it back with Git where that is meant.",
     );
   }
-  const [since, parent, files, { output: message }] = await Promise.all([
+  // As Git goes on from it, which in a clone of only the latest commits it does not
+  const parent = await readCommit(git, `${commit}^`);
+  if (parent !== parents[0]) {
+    return refuse(
+      "The commit before it is not in this clone, so it stays. Get the rest with `git fetch --unshallow` first.",
+    );
+  }
+  const [since, files, { output: message }] = await Promise.all([
     listStagedApart(git, commit),
-    readCommit(git, `${commit}^`),
     listPaths(git, commit),
     readLog(git, "-1", "--format=%B", commit),
   ]);
@@ -257,7 +315,10 @@ export async function undoCommit(
     ["update-ref", "-m", "undo a commit", ...(parent ? [name, parent] : ["-d", name]), commit],
     { writes: true },
   );
-  if (!back.ok) return refuse("The commit could not be taken back.", back);
+  // A hook that runs after it can be stopped too
+  if (!back.ok && (await readCommit(git)) !== parent) {
+    return refuse(`The commit stays, as ${back.stopped ?? "Git did not take it back"}.`, back);
+  }
   // Its files would be staged now. What was staged of them since stays.
   const isDone = staged
     ? (await putStaged(git, new Map([...staged].filter(([file]) => !since.has(file))))).ok

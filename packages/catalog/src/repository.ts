@@ -74,7 +74,7 @@ export interface RepositoryState {
   /** Why nothing can be committed as things are */
   blocked?: string;
   files: UncommittedFile[];
-  /** What else has changed in the project, and is no definition */
+  /** What else has changed in the project, and is not what a definition says */
   others: string[];
   /** Definitions that are as the last commit has them, while Git has something else of them staged */
   stagedApart: string[];
@@ -95,7 +95,7 @@ export interface RepositoryRequest {
   id?: string;
   /**
    * Which branch and which commit whoever asks has seen. With others by now nothing is done. It goes
-   * along with a commit, a discard, a push and a pull.
+   * along with a commit, a discard, a push, a pull, and with `undoLast`.
    */
   on?: Pick<RepositoryState, "branch" | "head">;
   commit?: { message: string; files: Array<Pick<UncommittedFile, "file" | "hash">> };
@@ -125,11 +125,10 @@ export interface RepositoryRequest {
    * one that is done `quietly`, so it asks nobody for a password either, and gives up soon.
    */
   fetch?: { quietly?: boolean };
-  /**
-   * Takes back what was done here, by the `undo` that was answered for it, or the last commit by its
-   * hash, for as long as no remote has it
-   */
+  /** Takes back what was done here, by the `undo` that was answered for it and nothing else */
   undo?: string;
+  /** Takes back the last commit, whoever made it, for as long as no remote has it */
+  undoLast?: boolean;
   /** Ends what was asked for by this id, such as where a hook waits for something */
   stop?: string;
 }

@@ -8,7 +8,7 @@ import { messageOf } from "../instructions/errors";
 import { withLock } from "../instructions/write";
 import { HttpError, readJson, refuseOthers } from "../utils/localRequests";
 import { listBranches, removeBranch, switchBranch } from "./branches";
-import { commitFiles, readBranch, undoCommit } from "./commit";
+import { commitFiles, readBranch, undoCommit, undoLastCommit } from "./commit";
 import { discardFile } from "./discard";
 import { createGit, type Git } from "./git";
 import { readCommit, refuse, type Outcome } from "./outcome";
@@ -41,7 +41,7 @@ const isThere = (value: unknown): value is { remote: string; branch: string } =>
 /** What is asked for, which is one thing, along with where whoever asks has seen it */
 function readRequest(input: unknown): RepositoryRequest {
   const asked = (input ?? {}) as Partial<RepositoryRequest>;
-  const { id, on, commit, discard, branch, fetch, push, pull, undo, stop } = asked;
+  const { id, on, commit, discard, branch, fetch, push, pull, undo, undoLast, stop } = asked;
   if (isText(stop)) return { stop };
   if (isTextOrNone(id)) {
     if (isText(undo)) return { id, undo };
@@ -53,6 +53,7 @@ function readRequest(input: unknown): RepositoryRequest {
       (branch.from === undefined || isThere(branch.from));
     if (isBranch && (isOn || !on)) return { id, on, branch };
     if (isOn) {
+      if (undoLast === true) return { id, on, undoLast };
       if (isText(push)) return { id, on, push };
       if (isThere(pull)) return { id, on, pull };
       if (isFile(discard)) return { id, on, discard };
@@ -82,27 +83,35 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 /** As many as anybody goes back to */
 const MOST_UNDONE = 50;
-/** What was discarded is kept for as long as that, and may be all the text of large files */
-const MOST_UNDONE_LENGTH = 32 * 1024 * 1024;
+/**
+ * What was discarded is kept for as long as that, by the characters of its text, which take one or
+ * two bytes each. The latest is kept whatever its size. Anything else is a few names and hashes.
+ */
+const MOST_UNDONE_TEXT = 32 * 1024 * 1024;
 
 interface Undoable {
-  takeBack: (now: Repository) => Promise<Outcome>;
+  /** With the Git of whoever asks for that, who may stop it */
+  takeBack: (git: Git, now: Repository) => Promise<Outcome>;
   size: number;
+  /** Of a commit, which branch and which one it is */
+  at?: string;
 }
 
-/** What was done here and can be taken back, the latest of it */
+/** What was done here and can be taken back, the latest of it, by an id that only that has */
 function createUndo() {
   const done = new Map<string, Undoable>();
   return {
     get: (id: string) => done.get(id)?.takeBack,
+    find: (at: string) => [...done].find(([, each]) => each.at === at)?.[0],
     delete: (id: string) => done.delete(id),
-    add(takeBack: Undoable["takeBack"], size = 0, id: string = randomUUID()) {
-      done.set(id, { takeBack, size });
-      let length = [...done.values()].reduce((sum, each) => sum + each.size, 0);
+    add(takeBack: Undoable["takeBack"], { size = 0, at }: Partial<Undoable> = {}) {
+      const id = randomUUID();
+      done.set(id, { takeBack, size, at });
+      let text = [...done.values()].reduce((sum, each) => sum + each.size, 0);
       for (const [oldest, each] of done) {
-        if (oldest === id || (done.size <= MOST_UNDONE && length <= MOST_UNDONE_LENGTH)) break;
+        if (oldest === id || (done.size <= MOST_UNDONE && text <= MOST_UNDONE_TEXT)) break;
         done.delete(oldest);
-        length -= each.size;
+        text -= each.size;
       }
       return id;
     },
@@ -145,19 +154,18 @@ export function createRepositoryHandler(options: {
   let isClosed = false;
 
   async function act(git: Git, before: Repository, request: RepositoryRequest): Promise<Outcome> {
-    const { commit, discard, branch, fetch, push, pull, undo } = request;
+    const { commit, discard, branch, fetch, push, pull, undoLast } = request;
     if (commit) {
       const { takeBack, ...outcome } = await commitFiles(git, before, commit.message, commit.files);
       if (!takeBack) return outcome;
-      return {
-        ...outcome,
-        undo: undoable.add((now) => undoCommit(read, now, takeBack), 0, takeBack.commit),
-      };
+      const at = `${takeBack.branch} ${takeBack.commit}`;
+      const undo = undoable.add((own, now) => undoCommit(own, now, takeBack), { at });
+      return { ...outcome, undo };
     }
     if (discard) {
       const where = { root: rootDirectoryPath, keep: getDefinitionDirectories(readConfig()) };
       const { takeBack, size, ...outcome } = await discardFile(git, where, before, discard);
-      return takeBack ? { ...outcome, undo: undoable.add(takeBack, size) } : outcome;
+      return takeBack ? { ...outcome, undo: undoable.add(takeBack, { size }) } : outcome;
     }
     if (branch) {
       const { name, isNew, from, remote, remove } = branch;
@@ -173,14 +181,17 @@ export function createRepositoryHandler(options: {
     if (pull) {
       const { takeBack, ...outcome } = await pullBranch(git, before, pull, alone);
       if (!takeBack) return outcome;
-      return { ...outcome, undo: undoable.add((now) => undoPull(read, now, takeBack)) };
+      return { ...outcome, undo: undoable.add((own, now) => undoPull(own, now, takeBack)) };
     }
-    // Whoever made the last commit, and before this was started as well
-    const undoLast = (now: Repository) => undoCommit(read, now, { commit: undo! });
-    const takeBack = undoable.get(undo!) ?? (undo === before.state.head ? undoLast : undefined);
-    if (!takeBack) return refuse("Only what was done here is taken back, or the last commit.");
-    const outcome = await takeBack(before);
-    if (!outcome.error) undoable.delete(undo!);
+    // One that was made here is known better, by what was staged before it
+    const { branch: on, head } = before.state;
+    const undo = undoLast ? undoable.find(`${on} ${head}`) : request.undo;
+    const takeBack = undo === undefined ? undoLastCommit : undoable.get(undo);
+    if (!takeBack) {
+      return refuse("It stays, as only the latest of what was done here can still be taken back.");
+    }
+    const outcome = await takeBack(git, before);
+    if (undo !== undefined && !outcome.error) undoable.delete(undo);
     return outcome;
   }
 

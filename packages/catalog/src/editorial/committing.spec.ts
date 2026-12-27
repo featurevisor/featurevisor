@@ -83,7 +83,7 @@ function createRepository(...files: UncommittedFile[]) {
       repository.asked.push(request);
       repository.ids.push(id);
       repository.on.push(on);
-      const { commit, discard, branch, fetch, push, pull, undo } = request;
+      const { commit, discard, branch, fetch, push, pull, undoLast } = request;
       if (fetch && !refusal) repository.askedAt = new Date().toISOString();
       // Nobody waits for it, so it says nothing of what is here
       if (fetch?.quietly) return { ...(refusal && { error: refusal }) };
@@ -106,7 +106,7 @@ function createRepository(...files: UncommittedFile[]) {
           : {
               ...(commit && { committed: "0123456789abcdef", undo: "0123456789abcdef" }),
               ...(discard && { undo: "discarded" }),
-              ...(undo === "abc" && { message: repository.message }),
+              ...(undoLast && { message: repository.message }),
               ...(pull && { pulled, ...(pulled && { undo: "pulled" }) }),
             }),
         repository: describeState(),
@@ -293,7 +293,7 @@ describe("a commit that is being made", () => {
     repository.message = "Reach more\n\nThey asked for it\nin the shop\n";
     repository.files = [edited("two")];
     expect(await committing.undoLast()).toBe(true);
-    expect(repository.asked).toEqual([{ undo: "abc" }]);
+    expect(repository.asked).toEqual([{ undoLast: true }]);
     expect(repository.said[0]).toEqual({ text: "Took back “Reach more”", isWritten: true });
     expect(committing.get()).toMatchObject({
       subject: "Reach more",
@@ -521,6 +521,14 @@ describe("a commit that is being made", () => {
     expect(listChosen(committing)).toEqual(["one", "two"]);
     await committing.discard(two);
     expect(repository.said[1]?.text).toBe("Discarded two, which was new");
+  });
+
+  test("puts a file that was renamed back as both, and says so", async () => {
+    const renamed = { ...edited("payment"), change: "rename" as const, previousKey: "checkout" };
+    const { repository, committing } = createRepository(renamed);
+    await committing.refresh();
+    await committing.discard(renamed);
+    expect(repository.said[0]?.text).toBe("Put payment back as checkout");
   });
 
   test("asks for the end of what is being done, which answers by itself", async () => {

@@ -8,7 +8,7 @@ import { writeFiles, type FileWrite } from "../instructions/write";
 import type { Git } from "./git";
 import { refuse, type Outcome } from "./outcome";
 import type { Repository, Version } from "./read";
-import { pickSame, putStaged, readStaged, NOT_AS_STAGED, unstage } from "./staged";
+import { isAsSeen, pickSame, putStaged, readStaged, NOT_AS_STAGED, unstage } from "./staged";
 
 const CHANGED = "changed in the meantime, so it stays. Have another look at it.";
 
@@ -21,6 +21,7 @@ function replace(root: string, keep: string[], from?: Version, to?: Version) {
     writes.push({
       file: at(to),
       text: to.text,
+      isExecutable: to.isExecutable,
       hash: from && isSame ? hashText(from.text) : undefined,
     });
   }
@@ -35,9 +36,12 @@ function replace(root: string, keep: string[], from?: Version, to?: Version) {
 export async function discardFile(
   git: Git,
   { root, keep }: { root: string; keep: string[] },
-  { state, paths, versions }: Repository,
+  repository: Repository,
   { file, hash }: Pick<UncommittedFile, "file" | "hash">,
-): Promise<Outcome & { size?: number; takeBack?: (now: Repository) => Promise<Outcome> }> {
+): Promise<
+  Outcome & { size?: number; takeBack?: (git: Git, now: Repository) => Promise<Outcome> }
+> {
+  const { state, paths, versions } = repository;
   if (state.blocked !== undefined) return refuse(state.blocked);
   const seen = state.files.find((each) => each.file === file && each.hash === hash);
   if (!seen) return refuse(`${file} ${CHANGED}`);
@@ -54,7 +58,7 @@ export async function discardFile(
     // As it is checked out, which on Windows may be with other line endings than it is kept with
     const answer = await git(["cat-file", "--filters", `${head}:${paths.get(file)![0]}`]);
     if (!answer.ok) return refuse(`Git could not read ${committed.file}, so it stays.`, answer);
-    before = { file: committed.file, text: answer.output.toString("utf8") };
+    before = { ...committed, text: answer.output.toString("utf8") };
   }
   const put = (from?: Version, to?: Version): Outcome => {
     try {
@@ -67,15 +71,17 @@ export async function discardFile(
   };
   const all = paths.get(file)!;
   const staged = await readStaged(git, all);
+  if (!isAsSeen(all, repository.staged, staged)) return refuse(`${file} ${CHANGED}`);
   const outcome = put(after, before);
   if (outcome.error) return outcome;
-  // It may have been staged as it was
-  const isDone = await unstage(git, all);
+  // It may have been staged as it was, and what somebody staged just now is theirs
+  const same = pickSame(staged, await readStaged(git, all));
+  const isDone = (await unstage(git, same)) && same.length === all.length;
   const left = await readStaged(git, all);
   return {
     ...(!isDone && { note: NOT_AS_STAGED }),
     size: (after?.text.length ?? 0) + (before?.text.length ?? 0),
-    async takeBack(now) {
+    async takeBack(git, now) {
       if (now.state.branch !== branch) {
         return refuse(`${file} was discarded on another branch than this, so it stays as it is.`);
       }

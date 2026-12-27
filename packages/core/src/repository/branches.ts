@@ -57,6 +57,10 @@ export async function switchBranch(
   // It must not be taken for an option, or for one of the ways Git has to say "the last one"
   const { ok: isName } = await git(["check-ref-format", `refs/heads/${name}`]);
   if (!isName || name.startsWith("-")) return refuse(`A branch cannot be called “${name}”.`);
+  const own = `refs/heads/${name}`;
+  const isHere = (await readCommit(git, own)) !== undefined;
+  const isMade = isNew || from !== undefined || remote !== undefined;
+  if (isMade && isHere) return refuse(`There is a branch called ${name} already.`);
   const there = from
     ? nameThere(from.remote, from.branch)
     : isNew
@@ -64,9 +68,12 @@ export async function switchBranch(
       : remote !== undefined
         ? // More than one may have it, as where somebody works in a fork
           nameThere(remote, name)
-        : `refs/heads/${name}`;
-  const how =
-    isNew || from
+        : own;
+  // Before its first commit a branch is no more than what that will be on, and nothing to go back to
+  const isFirst = state.head === undefined && !from && remote === undefined && !isHere;
+  const how = isFirst
+    ? ["--create", name]
+    : isNew || from
       ? ["--no-track", "--create", name, there]
       : remote !== undefined
         ? ["--track", "--create", name, there]
@@ -85,12 +92,9 @@ export async function switchBranch(
       return refuse(`${stays}, as ${from?.branch ?? name} does not have this project.`);
     }
   }
-  const answer = (await readCommit(git))
-    ? await git(["switch", ...how], { writes: true })
-    : // Before the first commit a branch is no more than what that will be on
-      await git(["symbolic-ref", "HEAD", `refs/heads/${name}`], { writes: true });
+  const answer = await git(["switch", ...how], { writes: true });
   // A hook that runs after it may fail, which changes nothing about where this is
-  if ((await readBranch(git)) === `refs/heads/${name}`) return {};
+  if ((await readBranch(git)) === own) return {};
   const inTheWay = answer.stopped
     ? undefined
     : await findInTheWay(git, { state, paths }, `HEAD..${there}`);

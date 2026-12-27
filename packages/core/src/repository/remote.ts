@@ -176,13 +176,14 @@ async function readRemote(
 
 /**
  * Asks a remote what it has by now, on this branch as well where only another one was cloned. What
- * it does not have any more is forgotten, unless Git is told otherwise.
+ * it does not have any more is forgotten, unless Git is told otherwise. Where the branch `isNeeded`,
+ * it is only done with what the remote has on that right now.
  */
 async function fetchFrom(
   git: Git,
   name: string,
   branch: string | undefined,
-  isQuiet = false,
+  { isQuiet = false, isNeeded = false } = {},
 ): Promise<GitAnswer> {
   const settings = await readSettings(git);
   const isToldToPrune = [`remote.${name}.prune`, "fetch.prune"].some(
@@ -190,12 +191,13 @@ async function fetchFrom(
   );
   const how = { writes: true, isQuiet };
   const answer = await git(["fetch", ...(isToldToPrune ? [] : ["--prune"]), name], how);
-  if (answer.ok && branch !== undefined && !isFetched(settings, name, branch)) {
-    // It fails where the remote does not have it, which is nothing to tell
-    const ref = `+refs/heads/${branch}:${nameThere(name, branch)}`;
-    await git(["fetch", "--append", name, ref], how);
-  }
-  return answer;
+  if (!answer.ok || branch === undefined) return answer;
+  // One that is gone there may still be known here where that is not forgotten
+  if (isFetched(settings, name, branch) && !(isNeeded && isToldToPrune)) return answer;
+  const ref = `+refs/heads/${branch}:${nameThere(name, branch)}`;
+  const own = await git(["fetch", "--append", name, ref], how);
+  // It fails where the remote does not have it, which is nothing to tell whoever only looks
+  return isNeeded ? own : answer;
 }
 
 /**
@@ -212,7 +214,7 @@ export async function fetchRemotes(
   );
   let outcome: Outcome = {};
   for (const name of names) {
-    const answer = await fetchFrom(git, name, branch, isQuiet);
+    const answer = await fetchFrom(git, name, branch, { isQuiet });
     // The others may well answer
     if (answer.ok || outcome.error) continue;
     const why = answer.stopped === undefined ? "" : `, as ${answer.stopped}`;
@@ -324,10 +326,10 @@ export async function pullBranch(
   if (!isOwn && !(source === main?.branch && name === main.remote)) {
     return refuse(`The branch is not pulled from ${name}/${source} any more.`);
   }
-  const fetched = await fetchFrom(git, name, source);
+  const fetched = await fetchFrom(git, name, source, { isNeeded: true });
   if (!fetched.ok) {
     return refuse(
-      `Nothing was pulled, as ${fetched.stopped ?? `Git could not get it from ${name}`}.`,
+      `Nothing was pulled, as ${fetched.stopped ?? `Git could not get ${source} from ${name}`}.`,
       fetched,
     );
   }
@@ -370,23 +372,40 @@ export async function pullBranch(
       ],
       { writes: true },
     );
+    // What Git answers does not say it, as somebody may have done something else here meanwhile, and
+    // a hook that comes after all of it can fail or be stopped
     const readDone = async () => {
-      const after = await readCommit(git);
-      return after === undefined || after === before
-        ? undefined
-        : { pulled, takeBack: { branch, before, after } };
+      const after = await readCommit(git, `refs/heads/${branch}`);
+      if (after === undefined || after === before) return undefined;
+      const { ok: isThere } = await git(["merge-base", "--is-ancestor", there, after]);
+      if (!isThere) return undefined;
+      const made = await readCount(git, after, "--not", there, before);
+      // With a commit of somebody else on top there is no way back that would not take that along
+      const isLast = made <= (rebase ? own : own > 0 ? 1 : 0);
+      return { pulled, ...(isLast && { takeBack: { branch, before, after } }) };
     };
-    if (answer.ok) return (await readDone()) ?? { pulled: 0 };
     const unmerged = await git(["diff", "--name-only", "--diff-filter=U", "-z"]);
     const conflicted = listOf(unmerged.output);
     // Somebody in a terminal may be in the middle of another one by now
-    const isUnderway = readUnderway(gitDirectory, rebase !== undefined) === there;
+    const isHalfway = () => readUnderway(gitDirectory, rebase !== undefined) === there;
+    const isUnderway = isHalfway();
     if (isUnderway) {
-      await git([rebase ? "rebase" : "merge", "--abort"], { writes: true, settles: true });
+      const how = rebase ? "rebase" : "merge";
+      const aborted = await git([how, "--abort"], { writes: true, settles: true });
+      if (isHalfway()) {
+        return refuse(
+          `The pull stopped halfway, and Git could not take that back. ${findUnderway(gitDirectory)}`,
+          aborted,
+        );
+      }
     }
-    // A hook that comes after all of it can be stopped too
     const done = await readDone();
     if (done) return done;
+    if (answer.ok) {
+      return refuse(
+        `Git pulled, but ${branch} does not have it, as something else was checked out or committed meanwhile. Have a look at what there is.`,
+      );
+    }
     if (answer.stopped) return refuse(`Nothing was pulled, as ${answer.stopped}.`, answer);
     if (!isUnderway) {
       const where = { there, from: isOwn ? name : source };
@@ -425,7 +444,10 @@ export async function undoPull(
   // It has nothing staged any more
   const staged = await readStaged(git, [...(await listStagedApart(git, after))]);
   const back = await git(["reset", "--keep", before], { writes: true });
-  if (!back.ok) return refuse("What was pulled could not be taken back.", back);
-  const { ok } = staged.size > 0 ? await putStaged(git, staged) : back;
-  return ok ? {} : { note: NOT_AS_STAGED };
+  // A hook that runs after it can be stopped too
+  if (!back.ok && (await readCommit(git)) !== before) {
+    return refuse(`What was pulled stays, as ${back.stopped ?? "Git did not take it back"}.`, back);
+  }
+  const isStaged = staged.size === 0 || (await putStaged(git, staged)).ok;
+  return isStaged ? {} : { note: NOT_AS_STAGED };
 }

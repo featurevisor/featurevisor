@@ -964,7 +964,7 @@ describe("the repository of a project", () => {
       "features/more/beta.yml": "create",
     });
     expect(fs.readFileSync(path.join(root, "features/checkout.yml"), "utf8")).toBe(edited);
-    expect((await ask({ undo })).error?.message).toMatch(/done here/);
+    expect((await ask({ undo })).error?.message).toMatch(/only the latest/);
 
     const renamed = (await read()).files.find(({ change }) => change === "create")!;
     const { undo: third } = await discard(renamed);
@@ -985,9 +985,12 @@ describe("the repository of a project", () => {
     // The commit is made by the time that this one runs
     hook("pre-commit", []);
     hook("post-commit", ["touch started", "sleep 30"]);
-    expect((await stopOnce(commit("Add city", undefined, "slow"))).committed).toBe(
-      git("rev-parse", "HEAD").trim(),
-    );
+    const late = await stopOnce(commit("Add city", undefined, "slow"));
+    expect(log()[0]).toBe("Add city");
+    // which Git had not said yet, and somebody else can have made it
+    expect(late.error?.message).toMatch(/^The last commit on main may be this one/);
+    expect([late.committed, late.undo]).toEqual([undefined, undefined]);
+    expect((await ask({ undoLast: true })).message).toBe("Add city");
   });
 
   it("knows the branches that are only on a remote", async () => {
@@ -1031,8 +1034,11 @@ describe("the repository of a project", () => {
     expect(repository).toMatchObject({ remote: { unpushed: 1 }, files: [] });
     expect((await ask({ undo })).repository!.files).toHaveLength(2);
     expect(status()).toEqual(before);
-    expect((await ask({ undo: git("rev-parse", "HEAD").trim() })).error?.message).toMatch(/pushed/);
-    expect((await ask({ undo: "somewhere" })).error?.message).toMatch(/done here/);
+    expect((await ask({ undoLast: true })).error?.message).toMatch(/pushed/);
+    // What one is taken back by comes from here, and no commit is named by it
+    for (const id of [undo, "somewhere", git("rev-parse", "HEAD").trim()]) {
+      expect((await ask({ undo: id })).error?.message).toMatch(/only the latest/);
+    }
 
     const { undo: second } = await commit("Roll out", ["attributes/city.yml"]);
     const { undo: third } = await commit("Roll out more");
@@ -1054,9 +1060,8 @@ describe("the repository of a project", () => {
     git("commit", "--quiet", "--message", "Reach more\n\nThey asked for it");
     write("attributes/city.yml", ATTRIBUTE);
     git("add", "attributes/city.yml");
-    const { last, head } = await read();
-    expect(last).toBe("Reach more");
-    const { error, message, repository } = await ask({ undo: head });
+    expect((await read()).last).toBe("Reach more");
+    const { error, message, repository } = await ask({ undoLast: true });
     expect([error, message]).toEqual([undefined, "Reach more\n\nThey asked for it"]);
     expect(repository).not.toHaveProperty("last");
     expect(repository!.others).toContain("notes.txt");
@@ -1073,18 +1078,18 @@ describe("the repository of a project", () => {
     await commit("Reach more");
     push("attributes/town.yml", ATTRIBUTE);
     await ask({ pull: MAIN });
-    const merged = await read();
     expect(log()[0]).toBe("Merge branch 'main' of origin");
-    expect(merged).not.toHaveProperty("last");
-    expect((await ask({ undo: merged.head })).error?.message).toMatch(/merges another branch/);
+    expect(await read()).not.toHaveProperty("last");
+    expect((await ask({ undoLast: true })).error?.message).toMatch(/merges another branch/);
   });
 
   it("takes back a commit on the branch that was made to have it", async () => {
     await startWithCommit();
     write("attributes/city.yml", ATTRIBUTE);
-    const { committed } = await commit("Add city");
+    const { committed, undo } = await commit("Add city");
     await ask({ branch: { name: "city", isNew: true } });
-    const { error, repository } = await ask({ undo: committed });
+    expect((await ask({ undo })).error?.message).toMatch(/^It is on main/);
+    const { error, repository } = await ask({ undoLast: true });
     expect(error).toBeUndefined();
     expect(repository).toMatchObject({ branch: "city", files: [{ file: "attributes/city.yml" }] });
     // The other one keeps it
@@ -1118,12 +1123,12 @@ describe("the repository of a project", () => {
     git("config", "commit.gpgSign", "true");
     git("config", "log.showSignature", "true");
     write("attributes/city.yml", ATTRIBUTE);
-    const { error, committed, repository } = await commit("Add city");
+    const { error, committed, undo, repository } = await commit("Add city");
     expect(git("log", "-1")).toContain("Good signature");
     expect([error, committed]).toEqual([undefined, repository!.head]);
     expect(repository).toMatchObject({ files: [], last: "Add city" });
     expect(status()).not.toContain("MM attributes/city.yml");
-    expect((await ask({ undo: committed })).message).toBe("Add city");
+    expect((await ask({ undo })).message).toBe("Add city");
   });
 
   it("knows a project within a repository, reached by a link", async () => {

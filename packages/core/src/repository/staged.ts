@@ -42,7 +42,9 @@ export async function readStaged(git: Git, paths: string[], index?: string): Pro
       // Told apart by nothing else, as it is staged as an empty file until then
       git(["diff-files", "--diff-filter=A", "--name-only", "-z", "--", ...some], { index }),
     ]);
-    if (!answer.ok) throw unreadable("what is staged", answer);
+    for (const each of [answer, announced]) {
+      if (!each.ok) throw unreadable("what is staged", each);
+    }
     const empty = listOf(announced.output);
     for (const record of listOf(answer.output)) {
       const end = record.indexOf("\t");
@@ -64,6 +66,10 @@ export async function listStagedApart(git: Git, commit: string) {
 /** Those of these paths of which the same is staged as before */
 export const pickSame = (before: Staged, now: Staged) =>
   [...before.keys()].filter((file) => before.get(file) === now.get(file));
+
+/** Whether what is staged of these paths is what somebody has seen of them */
+export const isAsSeen = (paths: string[], seen: Staged, now: Staged) =>
+  paths.every((file) => seen.get(file) === now.get(file));
 
 /** Stages just this, whatever the files say */
 export function putStaged(git: Git, staged: Staged): Promise<GitAnswer> {

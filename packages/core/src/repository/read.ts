@@ -16,7 +16,7 @@ import { directoriesOf } from "../rewrite/files";
 import type { Git, GitAnswer } from "./git";
 import { readLog } from "./outcome";
 import { readRemotes } from "./remote";
-import { listOf } from "./staged";
+import { listOf, type Staged } from "./staged";
 
 /** What the repository has, along with what it takes to commit it */
 export interface Repository {
@@ -27,11 +27,14 @@ export interface Repository {
   paths: Map<string, string[]>;
   /** By file of the state, what the last commit has and what there is now, from the project's root */
   versions: Map<string, { before?: Version; after?: Version }>;
+  /** What was staged of each path that is not as the last commit has it */
+  staged: Staged;
 }
 
 export interface Version {
   file: string;
   text: string;
+  isExecutable: boolean;
 }
 
 /** A path that Git says is not as the last commit has it, from the root of the repository */
@@ -39,9 +42,14 @@ interface Changed {
   file: string;
   /** What the last commit has there */
   blob?: string;
-  /** What Git has staged there, where that is not what the last commit has */
+  isExecutable?: boolean;
+  /** What Git has staged there, whether that is what the last commit has or not */
   staged?: string;
   isStagedApart?: boolean;
+  /** A link or another repository, there or in the last commit, which is no definition */
+  isOther?: boolean;
+  /** It can be run by now, or cannot any more */
+  isModeChanged?: boolean;
   isConflicted?: boolean;
 }
 
@@ -51,6 +59,10 @@ export const literal = (file: string) => `:(top,literal)${file}`;
 /** Why Git could not tell what was asked of it, which is never the same as that there is nothing */
 export const unreadable = (what: string, { said, stopped }: GitAnswer) =>
   new Error(`Git could not read ${what}${stopped ? `, as ${stopped}` : ""}. ${said}`.trim());
+
+const EXECUTABLE = "100755";
+/** What Git says of the kind of a file that is not there, or that it knows nothing of */
+const isNone = (mode: string) => /^0+$/.test(mode);
 
 /** The status of some of the project, as `git status --porcelain=v2 -z` prints it */
 function parseStatus(output: string) {
@@ -69,20 +81,26 @@ function parseStatus(output: string) {
     } else if (record[0] === "?") {
       const file = record.slice(2);
       // That it is gone is staged, and it is there again
-      const { staged } = changed.get(file) ?? {};
-      add(file, { ...(staged !== undefined && { isStagedApart: true }) });
+      add(file, { ...(changed.has(file) && { isStagedApart: true }) });
     } else if (record[0] === "1" || record[0] === "u") {
       // What says something of the file stands before it, and only the file may have spaces
       const isConflicted = record[0] === "u";
       const fields = record.split(" ");
-      const blob = fields[isConflicted ? 8 : 6];
-      const [ofIndex, ofFile] = fields[1];
-      const isStaged = !isConflicted && ofIndex !== ".";
-      add(fields.slice(isConflicted ? 10 : 8).join(" "), {
-        ...(!/^0+$/.test(blob) && { blob }),
-        ...(isStaged && { staged: `${fields[4]} ${fields[7]}` }),
-        ...(isStaged && ofFile !== "." && { isStagedApart: true }),
-        ...(isConflicted && { isConflicted }),
+      if (isConflicted) {
+        const [, , , , , , , , blob, , ...file] = fields;
+        add(file.join(" "), { ...(!isNone(blob) && { blob }), isConflicted });
+        continue;
+      }
+      const [, [ofIndex, ofFile], , ...rest] = fields;
+      const [atCommit, inIndex, onDisk, blob, stagedBlob, ...file] = rest;
+      const modes = [atCommit, inIndex, onDisk].filter((mode) => !isNone(mode));
+      add(file.join(" "), {
+        ...(!isNone(blob) && { blob }),
+        ...(!isNone(inIndex) && { staged: `${inIndex} ${stagedBlob}` }),
+        ...(ofIndex !== "." && ofFile !== "." && { isStagedApart: true }),
+        ...(atCommit === EXECUTABLE && { isExecutable: true }),
+        ...(modes.some((mode) => !mode.startsWith("100")) && { isOther: true }),
+        ...(new Set(modes).size > 1 && { isModeChanged: true }),
       });
     }
   }
@@ -113,11 +131,13 @@ export async function readBlobs(git: Git, blobs: string[]): Promise<Map<string, 
   return texts;
 }
 
-/** What a file says now, with nothing where it is gone, or false where it is not a file */
-async function readText(file: string): Promise<string | undefined | false> {
+/** What a file is now, with nothing where it is gone, or false where it is not a file */
+async function readFile(file: string): Promise<Omit<Version, "file"> | undefined | false> {
   try {
-    if (!(await fs.promises.lstat(file)).isFile()) return false;
-    return await fs.promises.readFile(file, "utf8");
+    const status = await fs.promises.lstat(file);
+    if (!status.isFile()) return false;
+    const text = await fs.promises.readFile(file, "utf8");
+    return { text, isExecutable: (status.mode & 0o100) !== 0 };
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
     return code === "ENOENT" || code === "ENOTDIR" ? undefined : false;
@@ -202,58 +222,86 @@ export async function findInTheWay(
 /** Windows line endings are how a file is checked out, and no change of it */
 export const unixLines = (text: string) => text.replace(/\r\n/g, "\n");
 
-/** How much of the longer one of two texts the other has as well, from 0 to 1 */
-function getLikeness(one: string, other: string) {
-  const left = one.split("\n");
+/** Each line of a text that says something, and how often, along with how long they all are */
+function countLines(text: string) {
   const lines = new Map<string, number>();
-  for (const line of left) lines.set(line, (lines.get(line) ?? 0) + 1);
-  const right = other.split("\n");
-  let shared = 0;
-  for (const line of right) {
-    const count = lines.get(line);
-    if (!count) continue;
-    lines.set(line, count - 1);
-    shared++;
+  let length = 0;
+  for (const each of text.split("\n")) {
+    const line = each.trim();
+    if (line === "") continue;
+    lines.set(line, (lines.get(line) ?? 0) + 1);
+    length += line.length;
   }
-  return shared / Math.max(left.length, right.length);
+  return { lines, length };
 }
 
-/** Less than this in common and it is another file, as Git has it too */
-const RENAMED_FROM = 0.5;
-/** Comparing each file that is gone with each that is new is only worth it for a few of them */
-const MOST_RENAMES = 50;
+type Lines = ReturnType<typeof countLines>;
+
+/**
+ * Less than this in common and they are two files. Both go along with whatever is done with one that
+ * was renamed, and any two attributes are alike in some of what they say.
+ */
+const RENAMED_FROM = 0.8;
+
+/** How much of the longer one of two texts the other has as well, or 0 where that is too little */
+function getLikeness(one: Lines, other: Lines) {
+  const longest = Math.max(one.length, other.length);
+  const least = longest * RENAMED_FROM;
+  let shared = one.length;
+  if (Math.min(shared, other.length) < least || longest === 0) return 0;
+  for (const [line, count] of one.lines) {
+    shared -= Math.max(0, count - (other.lines.get(line) ?? 0)) * line.length;
+    if (shared < least) return 0;
+  }
+  return shared / longest;
+}
 
 interface Found extends Changed {
   definition?: UncommittedFile["definition"];
   before?: string;
-  after?: string;
+  after?: Omit<Version, "file">;
 }
 
-/** Those that are gone and are there again under another name, by the new one */
+/**
+ * Those that are gone and are there again under another name, by the new one. They are more like each
+ * other than either is like any other one, as one of several would only be a guess.
+ */
 function findRenames(found: Found[]): Map<Found, Found> {
-  const gone = found.filter(({ after, definition }) => after === undefined && definition);
-  const come = found.filter(({ before, definition }) => before === undefined && definition);
-  const renames = new Map<Found, Found>();
-  if (Math.max(gone.length, come.length) > MOST_RENAMES) return renames;
-  const pairs = come.flatMap((next) =>
-    gone
-      .filter(
-        ({ definition }) =>
-          definition!.kind === next.definition!.kind && definition!.set === next.definition!.set,
-      )
-      .map((previous) => ({
-        next,
-        previous,
-        likeness: getLikeness(previous.before!, next.after!),
-      })),
+  const list = (some: Found[], textOf: (each: Found) => string) =>
+    some.map((each) => ({
+      each,
+      of: `${each.definition!.kind} ${each.definition!.set ?? ""}`,
+      lines: countLines(textOf(each)),
+      most: 0,
+      like: undefined as Found | undefined,
+    }));
+  const gone = list(
+    found.filter(({ after, definition }) => !after && definition),
+    ({ before }) => before!,
   );
-  const taken = new Set<Found>();
-  for (const { next, previous, likeness } of pairs.sort((a, b) => b.likeness - a.likeness)) {
-    if (likeness < RENAMED_FROM || renames.has(next) || taken.has(previous)) continue;
-    renames.set(next, previous);
-    taken.add(previous);
+  const come = list(
+    found.filter(({ before, definition }) => before === undefined && definition),
+    ({ after }) => after!.text,
+  );
+  type Listed = (typeof gone)[number];
+  const note = (one: Listed, other: Listed, likeness: number) => {
+    if (likeness < one.most) return;
+    one.like = likeness === one.most ? undefined : other.each;
+    one.most = likeness;
+  };
+  for (const next of come) {
+    for (const previous of gone) {
+      if (previous.of !== next.of) continue;
+      const likeness = getLikeness(previous.lines, next.lines);
+      if (likeness === 0) continue;
+      note(next, previous, likeness);
+      note(previous, next, likeness);
+    }
   }
-  return renames;
+  const byGone = new Map(gone.map((previous) => [previous.each, previous.like]));
+  return new Map(
+    come.flatMap(({ each, like }) => (like && byGone.get(like) === each ? [[each, like]] : [])),
+  );
 }
 
 /** Where the project keeps its definitions */
@@ -365,18 +413,21 @@ export async function readRepository(
   for (const each of changed.values()) {
     const file = toDisk(each.file);
     const definition = identify(file);
-    const text = definition || file === configFile ? await readText(file) : false;
-    if (text === false) {
+    const isOwn = !each.isOther && (definition || file === configFile);
+    const after = isOwn && (await readFile(file));
+    if (after === false) {
       others.push(toProject(each.file));
       continue;
     }
     const before = each.blob === undefined ? undefined : blobs.get(each.blob);
     const isSame =
-      before === undefined || text === undefined
-        ? before === text
-        : unixLines(before) === unixLines(text);
-    if (!isSame) found.push({ ...each, definition, before, after: text });
+      before !== undefined && after
+        ? unixLines(before) === unixLines(after.text)
+        : before === undefined && !after;
+    if (!isSame) found.push({ ...each, definition, before, after });
     else if (each.isStagedApart) stagedApart.push(toProject(each.file));
+    // Nothing here can say more of it than that
+    else if (each.isModeChanged) others.push(toProject(each.file));
   }
 
   const parse = (text: string | undefined, file: string): unknown => {
@@ -397,16 +448,17 @@ export async function readRepository(
     if (renamed.has(each)) continue;
     if (files.length % FILES_AT_ONCE === 0) await new Promise((resolve) => setImmediate(resolve));
     const previous = renames.get(each);
-    const { definition, after } = each;
-    const before = previous?.before ?? each.before;
+    const { definition } = each;
+    const after = each.after?.text;
+    const { before, isExecutable = false } = previous ?? each;
     const from = previous?.file ?? each.file;
     const was = definition && parse(before, from);
     const is = definition && parse(after, each.file);
     const [file, fromFile] = [toProject(each.file), toProject(from)];
     paths.set(file, previous ? [previous.file, each.file] : [each.file]);
     versions.set(file, {
-      ...(before !== undefined && { before: { file: fromFile, text: before } }),
-      ...(after !== undefined && { after: { file, text: after } }),
+      ...(before !== undefined && { before: { file: fromFile, text: before, isExecutable } }),
+      ...(each.after && { after: { ...each.after, file } }),
     });
     files.push({
       file,
@@ -430,7 +482,7 @@ export async function readRepository(
           ...(previous ? [previous.file, previous.blob, previous.staged] : []),
           each.blob,
           each.staged,
-          after === undefined ? null : hashText(after),
+          each.after ? [hashText(each.after.text), each.after.isExecutable] : null,
         ]),
       ),
       ...((each.isStagedApart || previous?.isStagedApart) && { isStagedApart: true }),
@@ -473,5 +525,6 @@ export async function readRepository(
     gitDirectory,
     paths,
     versions,
+    staged: new Map([...changed.values()].map(({ file, staged }) => [file, staged])),
   };
 }
