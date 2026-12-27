@@ -160,7 +160,7 @@ function isTakenOver({ path, message }: InstructionIssue, all: InstructionIssue[
 const BUILT: EntityType[] = ["feature", "segment", "attribute", "variable", "schema"];
 
 /** What a change means that is what it was made for: a rule goes before those below it */
-const PLAIN_HINTS = ["rule_added_above"];
+export const PLAIN_HINTS = ["rule_added_above"];
 
 /** How long after the last change it is looked at */
 const CHECK_DELAY = 250;

@@ -146,6 +146,14 @@ function PageRoutes(props: { manifest: CatalogManifest }) {
         </>
       )}
       <Route path="history" element={<HistoryPage />} />
+      <Route
+        path="changes"
+        element={
+          <Editable kind="changes">
+            <Navigate to="/" replace />
+          </Editable>
+        }
+      />
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

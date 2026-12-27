@@ -22,6 +22,9 @@ With `--editorial`, definitions can be changed there too, on your own machine:
 npx featurevisor catalog --editorial
 ```
 
+Where the project is in a Git repository, what was changed can be looked at and
+committed there as well. Nothing is pushed.
+
 This package contains the UI assets used by the CLI. See the guide for static exports and hosting.
 
 See the [documentation](https://featurevisor.com/docs/catalog/).

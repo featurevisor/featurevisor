@@ -640,6 +640,7 @@ const PAGE_LABELS: Record<string, string> = {
   deadlines: "Deadlines",
   query: "Query",
   history: "History",
+  changes: "Uncommitted changes",
 };
 
 /** Between where a page sits and what it is about, after the set and after the section alike */
@@ -894,6 +895,7 @@ export function AppShell(props: { children: React.ReactNode }) {
             <SetSwitcher currentSetKey={setKey} />
             <Breadcrumbs setKey={setKey} />
           </div>
+          <Editable kind="uncommitted" />
           <GlobalSearch commands={commands} />
           <ThemeMenu preference={theme} onChange={chooseTheme} />
           <RepositoryLink />

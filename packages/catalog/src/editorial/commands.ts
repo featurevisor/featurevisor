@@ -9,7 +9,11 @@ import { isKey } from "./wanted";
  * What can be done with what is on the page, which the palette has as well. Each part of the page
  * that has something to offer keeps it here, and the palette looks as it opens.
  */
-const offers = { changes: [] as Command[], definition: [] as Command[] };
+const offers = {
+  changes: [] as Command[],
+  definition: [] as Command[],
+  repository: [] as Command[],
+};
 
 /** Has the palette offer the same as a part of the page, for as long as that is there */
 export function useOffer(part: keyof typeof offers, commands: Command[]) {
@@ -27,7 +31,12 @@ export function useOffer(part: keyof typeof offers, commands: Command[]) {
 /** All that can be done from here, or with a name that nothing goes by yet */
 export function getCommands(setKey?: string, missing?: string): Command[] {
   if (missing === undefined) {
-    return [...offers.changes, ...offers.definition, ...getCreateCommands(setKey)];
+    return [
+      ...offers.changes,
+      ...offers.definition,
+      ...offers.repository,
+      ...getCreateCommands(setKey),
+    ];
   }
   // As it is where a key is typed, a space is most likely meant as a dash
   const key = missing.trim().replace(/\s+/g, "-");

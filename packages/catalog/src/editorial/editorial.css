@@ -81,6 +81,11 @@ body:has(.save-bar) .project-error {
   bottom: 5rem;
 }
 
+/* The one that commits has a message in it as well */
+body:has([data-commits]) .project-error {
+  bottom: 10.5rem;
+}
+
 /* Whatever gets the keyboard is scrolled clear of it */
 html {
   scroll-padding-bottom: 6rem;

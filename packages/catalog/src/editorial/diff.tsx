@@ -38,9 +38,27 @@ export function readDiff(diff: string) {
   });
 }
 
-/** A file's change as Git will show it */
-export function Diff(props: { diff: string }) {
-  const hunks = React.useMemo(() => readDiff(props.diff), [props.diff]);
+/** Only so many lines of it, as a new file is all new */
+function cut(hunks: ReturnType<typeof readDiff>, most: number) {
+  let left = most;
+  return hunks.flatMap(({ place, lines }) => {
+    const shown = lines.slice(0, Math.max(left, 0));
+    left -= lines.length;
+    return shown.length > 0 ? [{ place, lines: shown }] : [];
+  });
+}
+
+/** A few lines more are shown rather than announced */
+const TO_SPARE = 8;
+
+/** A file's change as Git will show it, or so many lines of it until it is asked for whole */
+export function Diff(props: { diff: string; most?: number }) {
+  const { diff, most = Infinity } = props;
+  const [isWhole, setWhole] = React.useState(false);
+  const all = React.useMemo(() => readDiff(diff), [diff]);
+  const count = all.reduce((total, { lines }) => total + lines.length, 0);
+  const isCut = !isWhole && count > most + TO_SPARE;
+  const hunks = isCut ? cut(all, most) : all;
   return (
     <div className="font-mono text-xs leading-5">
       {hunks.map(({ place, lines }, index) => (
@@ -67,6 +85,15 @@ export function Diff(props: { diff: string }) {
           })}
         </div>
       ))}
+      {isCut && (
+        <button
+          type="button"
+          onClick={() => setWhole(true)}
+          className="mt-2 flex h-8 w-full cursor-pointer items-center border-t border-border px-4 pt-2 font-sans text-ui text-muted outline-none transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+        >
+          Show all {count} lines
+        </button>
+      )}
     </div>
   );
 }

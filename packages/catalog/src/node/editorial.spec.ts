@@ -26,7 +26,9 @@ describe("a Catalog that edits", () => {
       `exports.createInstructionsHandler = ({ rootDirectoryPath }) => Object.assign(
         async (request, response) => response.end(request.method + " " + rootDirectoryPath),
         { close: async () => require("fs").writeFileSync(${JSON.stringify(path.join(root, "closed"))}, "") },
-      );`,
+      );
+      exports.createRepositoryHandler = ({ rootDirectoryPath }) => async (request, response) =>
+        response.end("repository of " + rootDirectoryPath);`,
     );
   });
 
@@ -47,6 +49,7 @@ describe("a Catalog that edits", () => {
           ? {
               rootDirectoryPath: root,
               instructionsHandlerPath: path.join(root, "handler.js"),
+              repositoryHandlerPath: path.join(root, "handler.js"),
               assetsDirectoryPath: path.join(root, "dist"),
             }
           : undefined,
@@ -74,6 +77,7 @@ describe("a Catalog that edits", () => {
       expect(getMark((await ask(page)).body)).toMatch(/^[0-9a-f]{12}$/);
     }
     expect(await ask("/instructions", "POST")).toEqual({ status: 200, body: `POST ${root}` });
+    expect((await ask("/repository")).body).toBe(`repository of ${root}`);
 
     expect(await ask("/editorial/index.js")).toEqual({ status: 200, body: "export {};" });
     expect((await ask("/editorial/nothing.js")).status).toBe(404);
@@ -100,6 +104,7 @@ describe("a Catalog that edits", () => {
     const ask = await serve(false);
     expect(getMark((await ask("/")).body)).toBeUndefined();
     expect((await ask("/instructions", "POST")).body).not.toContain(root);
+    expect((await ask("/repository")).body).not.toContain(root);
     expect((await ask("/editorial/index.js")).status).toBe(404);
   });
 

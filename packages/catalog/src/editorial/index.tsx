@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useLocation } from "react-router-dom";
 
 import { preferExpressions } from "../conditionView";
 import { useRevision } from "../context/CatalogContext";
@@ -9,9 +10,11 @@ import { GivenControl, MutationControl } from "./changes";
 import { AssertionControl, MoreControl } from "./assertions";
 import { CheckControl } from "./checks";
 import { EmbedControl, SelectionControl } from "./records";
+import { ChangesPage, Uncommitted } from "./changesPage";
 import { ClipboardLayer } from "./clipboard";
 import { getCommands, getShortcuts } from "./commands";
 import { CompositionControl } from "./composition";
+import { CommitBar } from "./CommitBar";
 import { ConditionsControl } from "./conditions";
 import { CreateControl, CreateDialog } from "./create";
 import { DeadlineControl, FactControl, FactsControl, TargetsControl } from "./facts";
@@ -20,6 +23,7 @@ import { EnabledControl, VariationControl, WeightControl, WeightsControl } from 
 import { PercentageControl } from "./rollout";
 import { QueryControl, useQueryDraft, useUnsaved } from "./query";
 import { SettingControl } from "./ownVariables";
+import { CHANGES_ROUTE } from "./routes";
 import { AddControl, EnvironmentControl, RowControl } from "./rows";
 import { SaveBar } from "./SaveBar";
 import { SourceControl } from "./source";
@@ -47,6 +51,7 @@ function Provider(props: { children: React.ReactNode }) {
 }
 
 function Page(props: { children?: React.ReactNode }) {
+  const { pathname } = useLocation();
   React.useEffect(() => {
     document.addEventListener("keydown", onArrowKey);
     document.addEventListener("focusin", onArrive);
@@ -60,7 +65,7 @@ function Page(props: { children?: React.ReactNode }) {
   return (
     <div className="flex min-h-[calc(100vh-7.25rem)] flex-col">
       <div className="flex-1">{props.children}</div>
-      <SaveBar />
+      {pathname === CHANGES_ROUTE ? <CommitBar /> : <SaveBar />}
       <ClipboardLayer />
       <CreateDialog />
     </div>
@@ -76,6 +81,8 @@ export const editorial: Editorial = {
   getShortcuts,
   controls: {
     page: Page,
+    uncommitted: Uncommitted,
+    changes: ChangesPage,
     definition: ShownDefinition,
     recent: Recent,
     create: CreateControl,

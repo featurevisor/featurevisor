@@ -33,6 +33,9 @@ export type Fact = "owner" | "tags" | "bucketBy" | "type" | "schema";
 export interface Places {
   /** Around the page that is open, for what floats over it */
   page: object;
+  /** In the top bar, what of the project is not committed, and its page */
+  uncommitted: object;
+  changes: object;
   /** Around everything a definition's page shows, or a spec of its own on that page */
   definition: { detail: EntityDetail; setKey?: string };
   /** The definitions viewed last, among which those that are unsaved are kept */

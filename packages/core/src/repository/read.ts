@@ -1,0 +1,377 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import type { EntityType } from "@featurevisor/types";
+import type { RepositoryState, UncommittedFile } from "@featurevisor/catalog";
+import type { CustomParser } from "@featurevisor/parsers";
+
+import { CONFIG_MODULE_NAME, getProjectConfigForSet, type ProjectConfig } from "../config";
+import { FilesystemAdapter } from "../datasource/filesystemAdapter";
+import { isScenarioSpec, testSpecKeyFromStorageKey } from "../datasource/testSpecs";
+import { describeHints, describeRenameHints } from "../diff/hints";
+import { plural } from "../instructions/errors";
+import { hashText } from "../instructions/hash";
+import { placeOf } from "../instructions/place";
+import { unifiedDiff } from "../rewrite/diff";
+import type { Git } from "./git";
+
+/** What the repository has, along with what it takes to commit it */
+export interface Repository {
+  state: RepositoryState;
+  /** By file of the state, all the paths that a commit of it is about, as Git is given them */
+  paths: Map<string, string[]>;
+  /** Those of these paths that Git does not know of yet */
+  untracked: Set<string>;
+}
+
+/** A path that Git says is not as the last commit has it, from the root of the repository */
+interface Changed {
+  file: string;
+  /** What the last commit has there */
+  blob?: string;
+  isUntracked?: boolean;
+  isConflicted?: boolean;
+}
+
+const KINDS: EntityType[] = [
+  "feature",
+  "segment",
+  "attribute",
+  "variable",
+  "schema",
+  "target",
+  "test",
+  "query",
+];
+
+/** For Git, a path from the root of the repository with nothing in it that stands for others */
+const literal = (file: string) => `:(top,literal)${file}`;
+
+/** The status of some of the project, as `git status --porcelain=v2 -z` prints it */
+function parseStatus(output: string) {
+  let branch: string | undefined;
+  let unpushed: number | undefined;
+  const changed = new Map<string, Changed>();
+  const add = (file: string, more: Omit<Changed, "file">) =>
+    changed.set(file, { ...changed.get(file), ...more, file });
+  for (const record of output.split("\0")) {
+    if (record.startsWith("# branch.head ")) {
+      const name = record.slice("# branch.head ".length);
+      if (name !== "(detached)") branch = name;
+    } else if (record.startsWith("# branch.ab ")) {
+      unpushed = Number(/\+(\d+)/.exec(record)?.[1]);
+    } else if (record[0] === "?") add(record.slice(2), { isUntracked: true });
+    else if (record[0] === "1" || record[0] === "u") {
+      // What says something of the file stands before it, and only the file may have spaces
+      const isConflicted = record[0] === "u";
+      const fields = record.split(" ");
+      const blob = fields[isConflicted ? 8 : 6];
+      add(fields.slice(isConflicted ? 10 : 8).join(" "), {
+        ...(!/^0+$/.test(blob) && { blob }),
+        ...(isConflicted && { isConflicted }),
+      });
+    }
+  }
+  return { branch, unpushed, changed };
+}
+
+/** What Git has by these names, all of it asked for at once */
+async function readBlobs(git: Git, blobs: string[]): Promise<Map<string, string>> {
+  const texts = new Map<string, string>();
+  if (blobs.length === 0) return texts;
+  const { output } = await git(["cat-file", "--batch"], { input: `${blobs.join("\n")}\n` });
+  let at = 0;
+  for (const blob of blobs) {
+    const end = output.indexOf(10, at);
+    const size = Number(output.subarray(at, end).toString().split(" ")[2]);
+    if (end === -1 || !Number.isInteger(size)) break;
+    texts.set(blob, output.subarray(end + 1, end + 1 + size).toString("utf8"));
+    at = end + size + 2;
+  }
+  return texts;
+}
+
+/** What a file says now, with nothing where it is gone, or false where it is not a file */
+async function readText(file: string): Promise<string | undefined | false> {
+  try {
+    if (!(await fs.promises.lstat(file)).isFile()) return false;
+    return await fs.promises.readFile(file, "utf8");
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    return code === "ENOENT" || code === "ENOTDIR" ? undefined : false;
+  }
+}
+
+/** Says which definition a file is, by the directory that it is in */
+function createIdentify(config: ProjectConfig) {
+  const extension = `.${(config.parser as CustomParser).extension}`;
+  const bySet = new Map<string | undefined, Array<[EntityType, string]>>();
+  const directoriesOf = (set: string | undefined) => {
+    const known = bySet.get(set);
+    if (known) return known;
+    const own = set === undefined ? config : getProjectConfigForSet(config, set);
+    const directories = KINDS.map((kind): [EntityType, string] => [
+      kind,
+      own[`${plural(kind)}DirectoryPath` as keyof ProjectConfig] as string,
+    ]).sort(([, one], [, other]) => other.length - one.length);
+    bySet.set(set, directories);
+    return directories;
+  };
+  return (file: string) => {
+    if (!file.endsWith(extension)) return undefined;
+    const set = config.sets
+      ? path.relative(config.setsDirectoryPath, file).split(path.sep)[0]
+      : undefined;
+    if (set === "..") return undefined;
+    const [kind, directory] =
+      directoriesOf(set).find(([, each]) => file.startsWith(each + path.sep)) ?? [];
+    if (!kind || !directory) return undefined;
+    const key = path
+      .relative(directory, file)
+      .slice(0, -extension.length)
+      .split(path.sep)
+      .join(config.namespaceCharacter);
+    return { kind, key: kind === "test" ? testSpecKeyFromStorageKey(key) : key, set };
+  };
+}
+
+/** What Git is in the middle of, by the file it keeps for as long as it is */
+const UNDERWAY: Array<[string, string]> = [
+  ["MERGE_HEAD", "A merge is not finished yet. Commit or abort it with Git first."],
+  ["rebase-merge", "A rebase is not finished yet. Continue or abort it with Git first."],
+  ["rebase-apply", "A rebase is not finished yet. Continue or abort it with Git first."],
+  ["CHERRY_PICK_HEAD", "A cherry-pick is not finished yet. Continue or abort it with Git first."],
+  ["REVERT_HEAD", "A revert is not finished yet. Continue or abort it with Git first."],
+];
+
+/** Windows line endings are how a file is checked out, and no change of it */
+const unixLines = (text: string) => text.replace(/\r\n/g, "\n");
+
+/** How much of the longer one of two texts the other has as well, from 0 to 1 */
+function getLikeness(one: string, other: string) {
+  const left = one.split("\n");
+  const lines = new Map<string, number>();
+  for (const line of left) lines.set(line, (lines.get(line) ?? 0) + 1);
+  const right = other.split("\n");
+  let shared = 0;
+  for (const line of right) {
+    const count = lines.get(line);
+    if (!count) continue;
+    lines.set(line, count - 1);
+    shared++;
+  }
+  return shared / Math.max(left.length, right.length);
+}
+
+/** Less than this in common and it is another file, as Git has it too */
+const RENAMED_FROM = 0.5;
+/** Comparing each file that is gone with each that is new is only worth it for a few of them */
+const MOST_RENAMES = 50;
+
+interface Found extends Changed {
+  definition?: UncommittedFile["definition"];
+  before?: string;
+  after?: string;
+}
+
+/** Those that are gone and are there again under another name, by the new one */
+function findRenames(found: Found[]): Map<Found, Found> {
+  const gone = found.filter(({ after, definition }) => after === undefined && definition);
+  const come = found.filter(({ before, definition }) => before === undefined && definition);
+  const renames = new Map<Found, Found>();
+  if (Math.max(gone.length, come.length) > MOST_RENAMES) return renames;
+  const pairs = come.flatMap((next) =>
+    gone
+      .filter(
+        ({ definition }) =>
+          definition!.kind === next.definition!.kind && definition!.set === next.definition!.set,
+      )
+      .map((previous) => ({
+        next,
+        previous,
+        likeness: getLikeness(previous.before!, next.after!),
+      })),
+  );
+  const taken = new Set<Found>();
+  for (const { next, previous, likeness } of pairs.sort((a, b) => b.likeness - a.likeness)) {
+    if (likeness < RENAMED_FROM || renames.has(next) || taken.has(previous)) continue;
+    renames.set(next, previous);
+    taken.add(previous);
+  }
+  return renames;
+}
+
+/** Other requests have their turn after each few files */
+const FILES_AT_ONCE = 20;
+
+/**
+ * What of the project is not committed. Nothing where the project is in no repository, or keeps its
+ * definitions somewhere else than in files.
+ */
+export async function readRepository(
+  git: Git,
+  rootDirectoryPath: string,
+  config: ProjectConfig,
+): Promise<Repository | undefined> {
+  if (config.adapter !== FilesystemAdapter) return undefined;
+  const located = await git([
+    "rev-parse",
+    "--show-toplevel",
+    "--show-prefix",
+    "--absolute-git-dir",
+  ]);
+  if (!located.ok) return undefined;
+  const [, prefix, gitDirectory] = located.output.toString("utf8").split("\n");
+
+  // Paths go through the project's own as Git has it, as that may lead there by a symbolic link
+  const toRepository = (file: string) =>
+    path.posix.join(prefix, path.relative(rootDirectoryPath, file).split(path.sep).join("/"));
+  const toProject = (file: string) => path.posix.relative(prefix, file);
+  const toDisk = (file: string) => path.join(rootDirectoryPath, ...toProject(file).split("/"));
+
+  const directories = config.sets
+    ? [config.setsDirectoryPath]
+    : KINDS.map((kind) => config[`${plural(kind)}DirectoryPath` as keyof ProjectConfig] as string);
+  const configFile = path.join(rootDirectoryPath, CONFIG_MODULE_NAME);
+  const own = [...directories, configFile]
+    .map(toRepository)
+    .filter((file) => !/^\.\.(\/|$)/.test(file));
+  const made = [
+    config.datafilesDirectoryPath,
+    config.catalogDirectoryPath,
+    config.stateDirectoryPath,
+  ].map(toRepository);
+  const status = (untracked: "all" | "normal", paths: string[]) =>
+    git([
+      "status",
+      "--porcelain=v2",
+      "--branch",
+      "-z",
+      "--no-renames",
+      `--untracked-files=${untracked}`,
+      "--",
+      ...paths.map(literal),
+    ]);
+  const [ofDefinitions, ofProject] = await Promise.all([
+    status("all", own),
+    status("normal", [prefix]),
+  ]);
+  if (!ofDefinitions.ok) return undefined;
+  const { branch, unpushed, changed } = parseStatus(ofDefinitions.output.toString("utf8"));
+
+  const identify = createIdentify(config);
+  const isWithin = (file: string, directory: string) => `${file}/`.startsWith(`${directory}/`);
+  const others = [...parseStatus(ofProject.output.toString("utf8")).changed.keys()]
+    // Those of definitions are known better by now
+    .filter(
+      (file) =>
+        ![...own, ...made].some(
+          (each) => isWithin(file, each) || isWithin(each, file.replace(/\/$/, "")),
+        ),
+    )
+    .map(toProject);
+
+  const blobs = await readBlobs(git, [
+    ...new Set([...changed.values()].flatMap(({ blob }) => blob ?? [])),
+  ]);
+  const found: Found[] = [];
+  for (const each of changed.values()) {
+    const file = toDisk(each.file);
+    const definition = identify(file);
+    const text = definition || file === configFile ? await readText(file) : false;
+    if (text === false) {
+      others.push(toProject(each.file));
+      continue;
+    }
+    const before = each.blob === undefined ? undefined : blobs.get(each.blob);
+    const isSame =
+      before === undefined || text === undefined
+        ? before === text
+        : unixLines(before) === unixLines(text);
+    if (!isSame) found.push({ ...each, definition, before, after: text });
+  }
+
+  const parse = (text: string | undefined, file: string): unknown => {
+    if (text === undefined) return undefined;
+    try {
+      return (config.parser as CustomParser).parse(text, toDisk(file));
+    } catch {
+      return undefined;
+    }
+  };
+
+  const renames = findRenames(found);
+  const renamed = new Set(renames.values());
+  const paths: Repository["paths"] = new Map();
+  const files: UncommittedFile[] = [];
+  for (const each of found) {
+    if (renamed.has(each)) continue;
+    if (files.length % FILES_AT_ONCE === 0) await new Promise((resolve) => setImmediate(resolve));
+    const previous = renames.get(each);
+    const { definition, after } = each;
+    const before = previous?.before ?? each.before;
+    const from = previous?.file ?? each.file;
+    const was = definition && parse(before, from);
+    const is = definition && parse(after, each.file);
+    const [file, fromFile] = [toProject(each.file), toProject(from)];
+    paths.set(file, previous ? [previous.file, each.file] : [each.file]);
+    files.push({
+      file,
+      change: previous
+        ? "rename"
+        : before === undefined
+          ? "create"
+          : after === undefined
+            ? "delete"
+            : "update",
+      ...(previous && { from: fromFile, previousKey: previous.definition!.key }),
+      ...(definition && {
+        definition: {
+          ...definition,
+          kind:
+            definition.kind === "test" && isScenarioSpec(is ?? was) ? "scenario" : definition.kind,
+        },
+      }),
+      hash: after === undefined ? "" : hashText(after),
+      diff:
+        before !== undefined && after !== undefined && unixLines(before) === unixLines(after)
+          ? ""
+          : unifiedDiff(
+              before === undefined ? "/dev/null" : `a/${fromFile}`,
+              after === undefined ? "/dev/null" : `b/${file}`,
+              unixLines(before ?? ""),
+              unixLines(after ?? ""),
+              definition && placeOf,
+            ),
+      hints: definition
+        ? [
+            ...(previous ? describeRenameHints(definition.kind) : []),
+            ...describeHints(definition.kind, was, is, config.defaultBucketBy),
+          ]
+        : [],
+    });
+  }
+
+  const underway = UNDERWAY.find(([name]) => fs.existsSync(path.join(gitDirectory, name)));
+  const conflicted = found.filter(({ isConflicted }) => isConflicted);
+  const blocked =
+    conflicted.length > 0
+      ? `Git has conflicts in ${conflicted.map(({ file }) => toProject(file)).join(" and ")}. Settle them first.`
+      : (underway?.[1] ??
+        (branch === undefined
+          ? "No branch is checked out, so a commit could get lost. Switch to one first."
+          : undefined));
+  return {
+    state: {
+      ...(branch !== undefined && { branch }),
+      ...(unpushed !== undefined && { unpushed }),
+      ...(blocked !== undefined && { blocked }),
+      files,
+      others,
+    },
+    paths,
+    untracked: new Set(
+      [...changed.values()].filter(({ isUntracked }) => isUntracked).map(({ file }) => file),
+    ),
+  };
+}

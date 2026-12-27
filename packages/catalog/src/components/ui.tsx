@@ -644,6 +644,24 @@ export function Meter(props: { value: number; colorClass?: string; className?: s
   );
 }
 
+/** The box of something that is chosen or not, which what it is in says in words */
+export function CheckBox(props: { checked: boolean | "mixed" }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+        props.checked
+          ? "border-accent bg-accent text-white dark:text-background"
+          : "border-edge bg-elevated"
+      }`}
+    >
+      {props.checked && (
+        <Icon name={props.checked === "mixed" ? "minus" : "check"} className="h-3 w-3" />
+      )}
+    </span>
+  );
+}
+
 /** Something to know before reading on, such as a deprecation or where the rules come from */
 export function Notice(props: {
   tone?: "warning" | "danger" | "info";

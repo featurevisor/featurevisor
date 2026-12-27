@@ -8,6 +8,7 @@ import type {
 } from "@featurevisor/types";
 
 import { getCatalogBasePath } from "../basePath";
+import type { RepositoryRequest, RepositoryResponse } from "../repository";
 import { inPlainWords } from "./plainWords";
 
 /** A definition, in the set it is in where the project has sets */
@@ -21,6 +22,14 @@ export type Execute = (request: InstructionsRequest) => Promise<InstructionsResp
 
 /** How long a request may take, far beyond any that is still being worked on */
 const PATIENCE = 60_000;
+
+const listeners = new Set<() => void>();
+
+/** Has something done each time that files of the project were written from here */
+export function onWritten(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
 
 /** Runs instructions on the server this page came from */
 export const execute: Execute = async (request) => {
@@ -39,9 +48,26 @@ export const execute: Execute = async (request) => {
   if (!Array.isArray(response?.errors)) {
     throw new Error("The Catalog’s server does not answer. Is it still running?");
   }
+  if (response.written) listeners.forEach((listener) => listener());
   const { errors, ...rest } = response;
   return { ...rest, errors: errors.filter(isFirstAt).map(inPlainWords) };
 };
+
+/**
+ * What the repository of the project has that is not committed, or the same after something was asked
+ * of it. That takes as long as its hooks do.
+ */
+export async function askRepository(request?: RepositoryRequest): Promise<RepositoryResponse> {
+  const answer = await fetch(
+    `${getCatalogBasePath()}repository`,
+    request && {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    },
+  );
+  return answer.json();
+}
 
 /** One place is told one thing at a time, as what is written there next may settle the others */
 function isFirstAt(issue: InstructionIssue, index: number, issues: InstructionIssue[]) {

@@ -3500,6 +3500,79 @@ async function runEditorial() {
     await evaluate(saveButton + ".click()");
     await waitFor(has("Saved queries/everything.yml"));
     assert.equal(read("queries", "everything.yml"), saved.trimEnd() + " LIMIT 1\n");
+
+    // Once the project is in a repository, what is saved can be committed as well
+    const git = (...args) => {
+      const { status, stdout, stderr } = spawnSync("git", ["-C", directory, ...args]);
+      assert.equal(status, 0, String(stderr));
+      return String(stdout).trim();
+    };
+    const uncommitted = "header a[href='/changes']";
+    assert.equal(await evaluate("document.querySelector(" + json(uncommitted) + ")"), null);
+    git("init", "--quiet", "--initial-branch=main");
+    git("config", "user.name", "Frodo");
+    git("config", "user.email", "frodo@example.com");
+    git("config", "commit.gpgsign", "false");
+    git("config", "core.hooksPath", ".git/hooks");
+    writeFileSync(file(".git", "info", "exclude"), "catalog\n");
+    writeFileSync(file("features", "checkout.yml"), written);
+    git("add", "--all");
+    git("commit", "--quiet", "--message=Start");
+    writeFileSync(
+      file("features", "checkout.yml"),
+      written.replace("percentage: 10", "percentage: 20"),
+    );
+    writeFileSync(file("attributes", "city.yml"), "type: string\ndescription: Where in it\n");
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
+    await waitFor(has("2 uncommitted"));
+    await click(uncommitted);
+    await waitFor("location.pathname === '/changes' && " + has("1 edited, 1 added"));
+    await waitFor(has("percentage: 20"));
+    const message = "document.querySelector('" + named("Message") + "')";
+    assert.equal(
+      await evaluate(message + ".value"),
+      "Add attribute city and update feature checkout",
+    );
+    await click(named("Commit city"));
+    await waitFor(has("1 of 2 chosen"));
+    assert.equal(await evaluate(message + ".value"), "Roll out checkout to 20%");
+
+    // Named with its keys as well
+    const commit = async (label) => {
+      const button =
+        "[...document.querySelectorAll('button')].find(el => el.innerText.startsWith(" +
+        json(label) +
+        "))";
+      await waitFor("Boolean(" + button + ")", label);
+      await evaluate(button + ".click()");
+    };
+    const hook = file(".git", "hooks", "pre-commit");
+    mkdirSync(file(".git", "hooks"), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\necho 'It has to name a ticket' >&2\nexit 1\n", { mode: 0o755 });
+    await commit("Commit 1 file");
+    await waitFor(has("It has to name a ticket"), "It says why it is refused");
+    assert.equal(git("rev-list", "--count", "HEAD"), "1");
+    rmSync(hook);
+
+    // What is suggested is typed over, and Enter goes on to say why
+    await evaluate(message + ".focus()");
+    await type("ABC-1: Reach more of them");
+    await press("Enter");
+    await waitFor("document.activeElement.ariaLabel === 'Description'");
+    await type("It went well");
+    await commit("Commit 1 file");
+    await waitFor(has("Committed 1 file as ") + " && " + has("1 uncommitted"));
+    assert.equal(git("log", "-1", "--pretty=%B"), "ABC-1: Reach more of them\n\nIt went well");
+    assert.equal(git("status", "--porcelain"), "?? attributes/city.yml");
+    await clickText("button", "Undo");
+    await waitFor(has("2 uncommitted"));
+    assert.equal(await evaluate(message + ".value"), "ABC-1: Reach more of them");
+    assert.equal(git("rev-list", "--count", "HEAD"), "1");
+    await click(named("Commit city"));
+    await commit("Commit 2 files");
+    await waitFor(has("Everything is committed"));
+    assert.equal(git("status", "--porcelain"), "");
+    assert.equal(await evaluate("document.querySelector(" + json(uncommitted) + ")"), null);
     assert.deepEqual(await evaluate("window.__errors"), []);
   } catch (error) {
     throw new Error(error.message + "\n" + output, { cause: error });
@@ -3519,7 +3592,7 @@ async function runEditorial() {
   assert.equal(existsSync(file("catalog", "editorial")), false);
   assert.doesNotMatch(read("catalog", "index.html"), /editorial/);
   console.log(
-    "PASS editing, ordering, saving, conflicts, undo and an export that is only for reading",
+    "PASS editing, ordering, saving, conflicts, undo, committing and an export that is only for reading",
   );
 }
 

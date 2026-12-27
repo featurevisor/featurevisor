@@ -20,5 +20,8 @@ export function getListRoute(kind: Definition["kind"], setKey?: string) {
     : getEntityListRoute(typeOf(kind), setKey);
 }
 
+/** What is not committed, of all sets there are */
+export const CHANGES_ROUTE = "/changes";
+
 /** What a definition is called in the middle of a sentence */
 export const getNoun = (kind: Definition["kind"]) => (kind === "query" ? "saved query" : kind);

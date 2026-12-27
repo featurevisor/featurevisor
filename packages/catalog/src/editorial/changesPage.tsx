@@ -1,0 +1,375 @@
+import * as React from "react";
+import type { InstructionIssue, LintInstructionResult } from "@featurevisor/types";
+import { Link, NavLink, useNavigate } from "react-router-dom";
+
+import { Icon, KindIcon } from "../components/icons";
+import {
+  BUTTON_CLASS,
+  CheckBox,
+  EmptyState,
+  EntityKey,
+  PageHeader,
+  PageSkeleton,
+} from "../components/ui";
+import { useCatalog, useRevision } from "../context/CatalogContext";
+import { joinWords } from "../environmentSets";
+import { isMac } from "../platform";
+import type { UncommittedFile } from "../repository";
+import { useDocumentTitle } from "../useDocumentTitle";
+import { definitionOf, execute, idOf, type Definition } from "./client";
+import { useOffer } from "./commands";
+import { Diff, readDiff } from "./diff";
+import { PLAIN_HINTS } from "./drafts";
+import { EditIcon } from "./icons";
+import { committing, useCommitting, useRepository } from "./repository";
+import { CHANGES_ROUTE, getRoute } from "./routes";
+import { plural } from "./SaveBar";
+import { drafts, getLanes, useDrafted } from "./state";
+import { Elsewhere, Told, Way, WAY_CLASS } from "./told";
+
+/** How many there are of each, as in "2 edited, 1 added" */
+function countKinds(files: UncommittedFile[]) {
+  const words = { update: "edited", create: "added", rename: "renamed", delete: "deleted" };
+  return Object.entries(words)
+    .map(([change, word]) => [files.filter((file) => file.change === change).length, word] as const)
+    .filter(([count]) => count > 0)
+    .map(([count, word]) => `${count} ${word}`)
+    .join(", ");
+}
+
+/** In the top bar: that something of the project is not committed, and the way to it */
+export function Uncommitted() {
+  const { state } = useCommitting();
+  const navigate = useNavigate();
+  useRepository(useRevision());
+  const files = state?.files ?? [];
+  useOffer(
+    "repository",
+    files.length > 0
+      ? [
+          {
+            label: `Commit ${plural(files.length, "file")}`,
+            icon: { kind: "history" },
+            run: () => navigate(CHANGES_ROUTE),
+          },
+        ]
+      : [],
+  );
+  if (files.length === 0) return null;
+  return (
+    <NavLink
+      to={CHANGES_ROUTE}
+      data-tip={[countKinds(files), state?.branch && `on ${state.branch}`]
+        .filter(Boolean)
+        .join(", ")}
+      data-tip-side="bottom"
+      className="pressable mr-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui tabular-nums text-muted outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent aria-[current=page]:bg-raised aria-[current=page]:text-text pointer-coarse:h-10"
+    >
+      <EditIcon name="commit" />
+      <span>
+        {files.length}
+        <span className="max-sm:sr-only"> uncommitted</span>
+      </span>
+    </NavLink>
+  );
+}
+
+/** What is wrong with the project as its files are, by set, which is looked at after they are shown */
+function useProblems(files: UncommittedFile[]) {
+  const { manifest } = useCatalog();
+  const sets = getLanes(manifest) ?? (manifest.sets ? manifest.setKeys : [undefined]);
+  const asked = JSON.stringify([sets, files.map(({ file, hash }) => [file, hash])]);
+  const [problems, setProblems] = React.useState<Array<{ issue: InstructionIssue; set?: string }>>(
+    [],
+  );
+  React.useEffect(() => {
+    let isActive = true;
+    const all = sets.map(async (set) => {
+      const { results } = await execute({ set, instructions: [{ op: "lint" }] });
+      const { errors = [] } = (results[0] as LintInstructionResult | undefined) ?? {};
+      return errors.map((issue) => ({ issue, set }));
+    });
+    Promise.all(all).then(
+      (found) => isActive && setProblems(found.flat()),
+      () => undefined,
+    );
+    return () => {
+      isActive = false;
+    };
+  }, [asked]);
+  return problems;
+}
+
+/** Lines of a diff that are shown before the rest is asked for */
+const MOST_LINES = 40;
+/** Files that show what changed in them right away */
+const MOST_OPEN = 30;
+
+function FileChange(props: {
+  file: UncommittedFile;
+  isIn: boolean;
+  isOpenAtFirst: boolean;
+  problems: InstructionIssue[];
+}) {
+  const { file, isIn, problems } = props;
+  const { definition, change, diff } = file;
+  const [isOpen, setOpen] = React.useState(props.isOpenAtFirst && isIn);
+  const bodyId = React.useId();
+  const name = definition?.key ?? file.file;
+  const lines = React.useMemo(() => readDiff(diff).flatMap((hunk) => hunk.lines), [diff]);
+  const count = (sign: string) => lines.filter((line) => line[0] === sign).length;
+  const [added, removed] = [count("+"), count("-")];
+  const hints = file.hints.filter(({ code }) => !PLAIN_HINTS.includes(code));
+  const kind = definition?.kind === "scenario" ? "test" : definition?.kind;
+
+  return (
+    <section
+      aria-label={name}
+      className="card overflow-clip"
+      data-uncommitted={file.file}
+      data-in={isIn}
+    >
+      <header
+        className="flex min-h-11 items-center gap-1 pr-1"
+        onClick={({ target }) => {
+          if (!(target as Element).closest("a, button")) setOpen(!isOpen);
+        }}
+      >
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={isIn}
+          aria-label={`Commit ${name}`}
+          onClick={() => {
+            committing.choose([file.file], !isIn);
+            // What stays out of it needs no more of a look
+            setOpen(!isIn);
+          }}
+          className="flex h-11 shrink-0 cursor-pointer items-center rounded-md pl-4 pr-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+        >
+          <CheckBox checked={isIn} />
+        </button>
+        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 py-2 text-ui leading-5">
+          <span className="flex min-w-0 items-baseline gap-2">
+            {kind && <KindIcon kind={kind} className="h-3.5 w-3.5 self-center text-faint" />}
+            {definition && change !== "delete" ? (
+              <Link
+                // Where sets are environments, this leads to the one that it is in
+                to={getRoute(definition.kind, definition.key, definition.set)}
+                className={`${WAY_CLASS} ${isIn ? "!text-text" : ""} !no-underline hover:!underline`}
+              >
+                <EntityKey value={name} />
+              </Link>
+            ) : (
+              <span
+                className={`min-w-0 font-mono [overflow-wrap:anywhere] ${isIn ? "text-text" : "text-muted"}`}
+              >
+                {name}
+              </span>
+            )}
+          </span>
+          {definition?.set && <span className="text-muted">in {definition.set}</span>}
+          {change !== "update" && (
+            <span className="text-muted [overflow-wrap:anywhere]">
+              {change === "create" ? "new" : change === "delete" ? "deleted" : "renamed from "}
+              {change === "rename" && <span className="font-mono">{file.previousKey}</span>}
+            </span>
+          )}
+        </div>
+        {lines.length > 0 && (
+          <button
+            type="button"
+            aria-expanded={isOpen}
+            aria-controls={bodyId}
+            aria-label={`${isOpen ? "Hide" : "Show"} what changed, ${added} added and ${removed} removed lines`}
+            onClick={() => setOpen(!isOpen)}
+            className="flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 text-xs tabular-nums outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:h-10"
+          >
+            {added > 0 && <span className="text-success">+{added}</span>}
+            {removed > 0 && <span className="text-danger">−{removed}</span>}
+            <Icon
+              name="chevronRight"
+              className={`h-3.5 w-3.5 text-faint transition-transform ${isOpen ? "rotate-90" : ""}`}
+            />
+          </button>
+        )}
+      </header>
+      {/* What is wrong is told folded or not */}
+      {isIn &&
+        problems.map((issue, index) => (
+          <Told key={index} tone="text-danger" path={issue.path}>
+            {issue.message}
+          </Told>
+        ))}
+      {isIn &&
+        hints.map(({ message }) => (
+          <Told key={message} tone="text-warning">
+            {message}
+          </Told>
+        ))}
+      <div id={bodyId} hidden={!isOpen}>
+        {isOpen && lines.length > 0 && (
+          <div className="border-t border-border py-3">
+            <Diff diff={diff} most={MOST_LINES} />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** What was changed here and is not saved, so it is in no file yet and cannot be committed */
+function Unsaved() {
+  const drafted = useDrafted();
+  const navigate = useNavigate();
+  const { manifest } = useCatalog();
+  const definitions = drafted.map(({ definition }) => definition);
+
+  async function save() {
+    if (await drafts.save(definitions)) return;
+    // What keeps it from being saved is told on its page
+    const wrong = drafted.find(
+      ({ definition }) => drafts.get(definition)?.lastCheck?.problems.length,
+    );
+    const { kind, key, set } = (wrong ?? drafted[0]).definition;
+    navigate(getRoute(kind, key, manifest.sets ? set : undefined));
+  }
+  const latest = React.useRef(save);
+  latest.current = save;
+  const hasAny = definitions.length > 0;
+  React.useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(isMac() ? event.metaKey : event.ctrlKey) || event.key.toLowerCase() !== "s") return;
+      event.preventDefault();
+      if (hasAny) void latest.current();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [hasAny]);
+
+  if (!hasAny) return null;
+  return (
+    <p className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-ui leading-5 text-muted">
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        Not saved yet, so not in here:
+        {definitions.slice(0, 3).map((definition: Definition) => (
+          <Way key={idOf(definition)} to={definition} />
+        ))}
+        {definitions.length > 3 && <span>and {definitions.length - 3} more</span>}
+      </span>
+      <button type="button" onClick={() => void save()} className={BUTTON_CLASS}>
+        Save {definitions.length === 1 ? "it" : definitions.length === 2 ? "both" : "them"}
+      </button>
+    </p>
+  );
+}
+
+export function ChangesPage() {
+  const { state, isKnown, left } = useCommitting();
+  const files = state?.files ?? [];
+  const problems = useProblems(files);
+  useDocumentTitle("Uncommitted changes");
+
+  if (!isKnown) return <PageSkeleton label="Reading what is not committed" variant="list" />;
+  if (!state) {
+    return (
+      <EmptyState
+        title="This project is not in a Git repository"
+        description="Once it is, what you save here can be looked at and committed here as well."
+      />
+    );
+  }
+
+  const chosen = files.filter(({ file }) => !left.has(file));
+  const isAll: boolean | "mixed" =
+    chosen.length > 0 && chosen.length < files.length ? "mixed" : chosen.length > 0;
+  const isAbout = (file: UncommittedFile, { issue, set }: (typeof problems)[number]) => {
+    const about = definitionOf(issue);
+    return (
+      file.definition &&
+      about &&
+      idOf({ ...file.definition, set }) === idOf({ ...about, set }) &&
+      (set === undefined || file.definition.set === set)
+    );
+  };
+  const elsewhere = problems.filter((each) => !files.some((file) => isAbout(file, each)));
+  const setsElsewhere = [...new Set(elsewhere.map(({ set }) => set))];
+
+  return (
+    <>
+      <PageHeader
+        title="Uncommitted changes"
+        description={
+          files.length > 0 ? "What is saved in the project’s files, and not in Git yet" : undefined
+        }
+      />
+      <div className="page-x max-w-[64rem] pb-5">
+        <Unsaved />
+        {files.length > 1 && (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={isAll}
+            onClick={() =>
+              committing.choose(
+                files.map(({ file }) => file),
+                isAll !== true,
+              )
+            }
+            className="mb-2 flex h-8 cursor-pointer items-center gap-3 rounded-md pl-[1.0625rem] pr-2 text-ui text-muted outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:h-10"
+          >
+            <CheckBox checked={isAll} />
+            {isAll === true ? countKinds(files) : `${chosen.length} of ${files.length} chosen`}
+          </button>
+        )}
+        <div className="space-y-3">
+          {files.map((file, index) => (
+            <FileChange
+              key={file.file}
+              file={file}
+              isIn={!left.has(file.file)}
+              isOpenAtFirst={index < MOST_OPEN && file.change !== "delete"}
+              problems={problems.filter((each) => isAbout(file, each)).map(({ issue }) => issue)}
+            />
+          ))}
+        </div>
+        {elsewhere.length > 0 && files.length > 0 && (
+          <div className="card mt-5 pt-3">
+            <h2 className="px-4 pb-2 text-ui font-medium text-text">Elsewhere in the project</h2>
+            {setsElsewhere.map((set) => (
+              <Elsewhere
+                key={set ?? ""}
+                set={set}
+                issues={elsewhere.filter((each) => each.set === set).map(({ issue }) => issue)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+      {files.length === 0 && (
+        <EmptyState
+          title="Everything is committed"
+          description={
+            state.unpushed
+              ? `${plural(state.unpushed, "commit")} on ${state.branch} ${state.unpushed === 1 ? "is" : "are"} not pushed yet.`
+              : "What you save from here on shows up here."
+          }
+          action={
+            <Link to="/history" className={BUTTON_CLASS}>
+              History
+            </Link>
+          }
+        />
+      )}
+      {state.others.length > 0 && (
+        <p className="page-x pb-10 text-ui leading-5 text-muted [overflow-wrap:anywhere]">
+          {state.others.length > 4 ? `${state.others.length} other files` : joinWords(state.others)}{" "}
+          changed too.{" "}
+          {state.others.length === 1
+            ? "It is not a definition, so it is not committed from here."
+            : "They are not definitions, so they are not committed from here."}
+        </p>
+      )}
+    </>
+  );
+}

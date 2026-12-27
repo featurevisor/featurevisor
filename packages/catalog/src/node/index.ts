@@ -160,6 +160,8 @@ export interface CatalogRuntime {
    * with. A path, since the server that answers with it runs in a thread of its own.
    */
   instructionsHandlerPath?: string;
+  /** The same for `createRepositoryHandler`, which says what is not committed and commits it */
+  repositoryHandlerPath?: string;
   /** Apply one authored global override to a value, using the builder's own semantics. */
   resolveOverrideValue?: (variable: any, override: any, baseValue: any) => any;
   /**
@@ -4141,7 +4143,8 @@ export async function serveCatalog(
     });
   }
 
-  if (options.editorial && !runtime.instructionsHandlerPath) {
+  const { instructionsHandlerPath, repositoryHandlerPath } = runtime;
+  if (options.editorial && !(instructionsHandlerPath && repositoryHandlerPath)) {
     throw new Error("This version of the CLI cannot edit from the Catalog.");
   }
 
@@ -4159,7 +4162,8 @@ export async function serveCatalog(
       editorial: options.editorial
         ? {
             rootDirectoryPath,
-            instructionsHandlerPath: runtime.instructionsHandlerPath!,
+            instructionsHandlerPath: instructionsHandlerPath!,
+            repositoryHandlerPath: repositoryHandlerPath!,
             assetsDirectoryPath: getCatalogAssetsPath(),
           }
         : undefined,

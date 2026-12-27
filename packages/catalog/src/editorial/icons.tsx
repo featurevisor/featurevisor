@@ -1,9 +1,14 @@
 import { Drawn } from "../components/icons";
 import { REGULAR } from "../components/iconSets/regular";
-import { ring } from "../components/iconSets/shapes";
+import { ring, type Drawing } from "../components/iconSets/shapes";
 
 /** What only editing needs, on the grid of the Catalog's own icons and as heavy */
 const DRAWINGS = {
+  branch: [
+    `${ring(4.5, 3.75, 1.75)}${ring(4.5, 12.25, 1.75)}M4.5 5.5v5M11.5 6.5c0 2.5-3 2.25-5.5 4`,
+    ring(11.5, 4.75, 1.75),
+  ] as Drawing,
+  commit: ["M1.5 8h3.5M11 8h3.5", ring(8, 8, 3)] as Drawing,
   // The one that copies, with one more in front
   duplicate: "M5.75 5.75h7.5v7.5h-7.5zM3.5 10.25h-.75v-7.5h7.5v.75M9.5 7.75v3.5M7.75 9.5h3.5",
   grip: [6, 10].flatMap((x) => [4, 8, 12].map((y) => ring(x, y, 0.5))).join(""),
@@ -18,9 +23,10 @@ const DRAWINGS = {
 export type EditIconName = keyof typeof DRAWINGS;
 
 export function EditIcon(props: { name: EditIconName; className?: string }) {
+  const drawing = DRAWINGS[props.name];
   return (
     <Drawn
-      drawing={[DRAWINGS[props.name]]}
+      drawing={typeof drawing === "string" ? [drawing] : drawing}
       set={REGULAR}
       className={props.className || "h-4 w-4"}
     />

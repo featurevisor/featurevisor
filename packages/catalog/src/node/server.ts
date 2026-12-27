@@ -23,15 +23,15 @@ export interface CatalogEditorialSettings {
   rootDirectoryPath: string;
   /** The module that has `createInstructionsHandler`, which the Catalog cannot import itself */
   instructionsHandlerPath: string;
+  /** The same for `createRepositoryHandler` */
+  repositoryHandlerPath: string;
   /** Where the package keeps the code of the editing pages */
   assetsDirectoryPath: string;
 }
 
-/** What Core's handler is, as far as a server needs to know */
-type InstructionsHandler = ((
-  request: http.IncomingMessage,
-  response: http.ServerResponse,
-) => Promise<void>) & { close: () => Promise<void> };
+/** What Core's handlers are, as far as a server needs to know */
+type Handler = (request: http.IncomingMessage, response: http.ServerResponse) => Promise<void>;
+type InstructionsHandler = Handler & { close: () => Promise<void> };
 
 /** Where the editing code is, in the package and in the address alike */
 export const EDITORIAL_DIRECTORY = "editorial";
@@ -245,6 +245,7 @@ export async function startCatalogServer(
   let release: Array<() => void> = [];
   const liveReloadClients = new Set<http.ServerResponse>();
   let instructions: InstructionsHandler | undefined;
+  let repository: Handler | undefined;
 
   /** The page as this server serves it, which the file in the output directory knows nothing of */
   function toPage(html: string) {
@@ -306,6 +307,11 @@ export async function startCatalogServer(
 
     if (instructions && requestedUrl === "/instructions") {
       void instructions(request, response);
+      return;
+    }
+
+    if (repository && requestedUrl === "/repository") {
+      void repository(request, response);
       return;
     }
 
@@ -426,8 +432,12 @@ export async function startCatalogServer(
 
   // Not before, as it reads the project, for nothing when the port is taken
   if (editorial) {
+    const { rootDirectoryPath } = editorial;
     instructions = require(editorial.instructionsHandlerPath).createInstructionsHandler({
-      rootDirectoryPath: editorial.rootDirectoryPath,
+      rootDirectoryPath,
+    });
+    repository = require(editorial.repositoryHandlerPath).createRepositoryHandler({
+      rootDirectoryPath,
     });
   }
 

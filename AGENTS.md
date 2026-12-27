@@ -45,7 +45,8 @@ same way, through `npm test` or `node --no-maglev ../../node_modules/jest/bin/je
 - `catalog --editorial` lets its pages change the project, through instructions
   alone. All of it is in packages/catalog/src/editorial. Pages name each place
   with `Editable` from src/editable.tsx, which shows its children as they are
-  anywhere else, and an export carries none of the editing code.
+  anywhere else, and an export carries none of the editing code. Committing is
+  apart from instructions, in packages/core/src/repository.
 - packages/signals holds the reactive engine the React and Vue hooks and
   composables build on. They have no other way to update.
 - packages/schemas holds `@featurevisor/schemas`, which validates data against

@@ -31,7 +31,7 @@ import { equal, identityOf, isObject, withoutName } from "./values";
 const NOTICE_TIME = 7000;
 /** and how much longer each time that it is held */
 const HELD_TIME = 1500;
-const LEAVE = 160;
+export const LEAVE = 160;
 /** Saving that is over before this is not worth a word */
 const SLOW = 250;
 
@@ -100,7 +100,7 @@ function getTold(path: string): string | undefined {
   return key ? `${row}/${getRoot(key)}` : /^(.*)\/(?:value|mutate)$/.exec(path)?.[1];
 }
 
-const plural = (count: number, one: string, many = `${one}s`) =>
+export const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 
 /**
@@ -119,7 +119,7 @@ function finishTyping() {
 }
 
 /** Whether something has been so for long enough to say it */
-function useIsSlow(active: boolean) {
+export function useIsSlow(active: boolean) {
   const [isSlow, setSlow] = React.useState(false);
   React.useEffect(() => {
     if (!active) return;
@@ -139,6 +139,19 @@ const isHeld = (bar: HTMLElement | null) =>
     bar?.matches(":focus-within") ||
     (window.matchMedia("(hover: hover)").matches && bar?.matches(":hover")),
   );
+
+/** Has what was done be said by a bar for as long as it takes to read it, and to take it back */
+export function useNoticeTime(barRef: React.RefObject<HTMLElement | null>) {
+  const notice = useNotice();
+  React.useEffect(() => {
+    if (!notice) return;
+    let timer = window.setTimeout(function leave() {
+      if (isHeld(barRef.current)) timer = window.setTimeout(leave, HELD_TIME);
+      else drafts.setNotice(undefined);
+    }, NOTICE_TIME);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+}
 
 /**
  * What is left to do about the definition on the page: nothing, or to save or leave what was
@@ -174,14 +187,7 @@ export function SaveBar() {
     if (entries.length === 0) setOpen(false);
   }, [entries.length]);
 
-  React.useEffect(() => {
-    if (!notice) return;
-    let timer = window.setTimeout(function leave() {
-      if (isHeld(barRef.current)) timer = window.setTimeout(leave, HELD_TIME);
-      else drafts.setNotice(undefined);
-    }, NOTICE_TIME);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
+  useNoticeTime(barRef);
   // Something else changed since, so what was done is not what the bar is about any more
   React.useEffect(() => {
     if (changes > 0 && notice && !isPressing(notice)) drafts.setNotice(undefined);
@@ -447,7 +453,7 @@ function countSpecs(failures: InstructionIssue[]) {
 }
 
 /** What was just done, with a way back */
-function Said(props: { onDismiss: () => void }) {
+export function Said(props: { onDismiss: () => void }) {
   const notice = useNotice();
   // What it said stays while it leaves
   const last = React.useRef(notice);
