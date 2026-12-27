@@ -2,11 +2,11 @@ import * as React from "react";
 import { compile, formatExpression } from "@featurevisor/expressions";
 
 import { CodeEditor } from "../components/codeEditor";
-import { colourExpression } from "../components/expressionTokens";
-import { TOKEN_CLASSES, toExpression } from "../components/trees";
+import { toExpression } from "../components/trees";
 import { checkExpression, type Finding } from "./checkExpression";
 import { completeExpression, expectsMore, type Names } from "./completeExpression";
 import type { WriteSettings } from "./conditionModel";
+import { highlightExpression } from "./highlightSource";
 import { equal, expandTree, isObject } from "./values";
 
 /** How long nothing is typed before what is wrong with it is said */
@@ -134,31 +134,13 @@ export function ExpressionEditor(props: {
 }
 
 /** Whether a text is as it was a while ago already */
-function useSettled(text: string) {
+export function useSettled(text: string) {
   const [settled, setSettled] = React.useState<string>();
   React.useEffect(() => {
     const timer = window.setTimeout(() => setSettled(text), PAUSE);
     return () => window.clearTimeout(timer);
   }, [text]);
   return settled === text;
-}
-
-function highlightExpression(source: string) {
-  return colourExpression(source).flatMap((line, index) => [
-    ...(index > 0 ? [{ text: "\n" }] : []),
-    ...line
-      // Guides are drawn for reading, and are plain room in the text
-      .map(({ type, text }) => ({
-        text,
-        // The ground of a name takes no room either, so that the text stays under its colours
-        className:
-          type === "guide"
-            ? undefined
-            : type === "segment"
-              ? "rounded bg-slate-100 text-text shadow-[0_0_0_2px_var(--color-slate-100)]"
-              : TOKEN_CLASSES[type] || undefined,
-      })),
-  ]);
 }
 
 /** How far into an expression a press on its lines was */

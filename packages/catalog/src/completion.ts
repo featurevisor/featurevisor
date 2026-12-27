@@ -6,8 +6,12 @@ export type CompletionKind =
   | "variable"
   | "attribute"
   | "column"
+  /** A word of Featurevisor's own in a file */
+  | "key"
   | "operator"
-  | "value";
+  | "value"
+  /** A number, or true, false or null */
+  | "constant";
 
 export interface CompletionItem {
   label: string;
@@ -18,7 +22,7 @@ export interface CompletionItem {
   detail?: string;
   kind: CompletionKind;
   /** What it is one of, where its colour does not say */
-  icon?: "feature" | "variable" | "attribute" | "segment";
+  icon?: "feature" | "variable" | "attribute" | "segment" | "schema";
   /** More completions follow, such as keys after `feature('` */
   chain?: boolean;
 }
@@ -30,6 +34,10 @@ export interface Completion {
   items: CompletionItem[];
   /** How many more match than the list shows */
   more?: number;
+  /** What is typed says something whole already, so that Enter ends its line */
+  isWhole?: boolean;
+  /** What is typed of it, where the range holds more than that */
+  typed?: string;
 }
 
 const MAX_ITEMS = 100;
@@ -130,8 +138,12 @@ function scoreLabel(typed: string, label: string): number | undefined {
 export function filterItems(items: CompletionItem[], prefix: string) {
   const byScore: CompletionItem[][] = [[], [], [], []];
   let matched = 0;
+  let isWhole = false;
   for (const item of items) {
-    if (item.label === prefix) continue;
+    if (item.label === prefix) {
+      isWhole = true;
+      continue;
+    }
     const score = scoreLabel(prefix, item.label);
     if (score === undefined) continue;
     byScore[score].push(item);
@@ -144,5 +156,5 @@ export function filterItems(items: CompletionItem[], prefix: string) {
       shown.push(item);
     }
   }
-  return { items: shown, more: matched - shown.length };
+  return { items: shown, more: matched - shown.length, ...(isWhole && { isWhole }) };
 }

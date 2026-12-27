@@ -1,12 +1,12 @@
 import * as React from "react";
 
-import { CodeEditor, type CodeSegment } from "../components/codeEditor";
+import { CodeEditor } from "../components/codeEditor";
 import { ColorSwatch } from "../components/colorSwatch";
 import { Icon } from "../components/icons";
-import { TOKEN_CLASSES } from "../components/trees";
 import { getWordsClass, WORD_CLASS } from "../components/value";
 import { isPlain } from "../components/valueShape";
 import { moveItem } from "./arrange";
+import { highlightSource } from "./highlightSource";
 import {
   ICON_BUTTON_CLASS,
   INLINE_BUTTON_CLASS,
@@ -433,24 +433,7 @@ export function PlainList(props: {
   );
 }
 
-const JSON_TOKEN =
-  /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}[\],:])|(\s+|.)/g;
-
-export function highlightJson(text: string): CodeSegment[] {
-  return [...text.matchAll(JSON_TOKEN)].map((match) => {
-    const [whole, string, colon, number, constant, punctuation] = match;
-    const className = string
-      ? colon
-        ? TOKEN_CLASSES.name
-        : TOKEN_CLASSES.string
-      : number || constant
-        ? TOKEN_CLASSES.constant
-        : punctuation
-          ? TOKEN_CLASSES.punctuation
-          : undefined;
-    return { text: whole, className };
-  });
-}
+const highlightJson = (text: string) => highlightSource(text, "json");
 
 /** Anything at all, as JSON. It is kept whenever it can be read, and says when it cannot. */
 export function JsonInput(props: {

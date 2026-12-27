@@ -70,6 +70,9 @@ const ERROR_MARK =
  */
 export const KEYWORD_CLASS = "font-bold text-violet-700 dark:text-violet-400";
 
+/** Featurevisor's own words in a file, apart from the names that a project gives */
+export const OWN_KEY_CLASS = "text-violet-800";
+
 /** How each kind of completion shows its label, as the editor colours the same words */
 const COMPLETION_CLASSES: Record<CompletionKind, string> = {
   keyword: KEYWORD_CLASS,
@@ -77,18 +80,137 @@ const COMPLETION_CLASSES: Record<CompletionKind, string> = {
   variable: "text-text",
   attribute: "text-text",
   column: "text-text",
+  key: OWN_KEY_CLASS,
   operator: TOKEN_CLASSES.operator,
   value: TOKEN_CLASSES.string,
+  constant: TOKEN_CLASSES.constant,
 };
 
 /** Characters that open completions as they are typed: names, the start of a key, or a read */
 const OPENS_COMPLETIONS = /^[\w'.{*]$/;
 
 /** Characters that open completions where the text waits for something (`expectsMore`) */
-const WAITS = /^[ ,([:]$/;
+const WAITS = /^[ ,([:"]$/;
 
 /** The list's width, wide enough for a namespaced key and what it is */
 const COMPLETIONS_WIDTH = 384;
+
+/** What an editor shows of its lines besides their text, by the number of each */
+export interface LineSlots {
+  /** In the gutter, between its number and its text */
+  gutter?: Map<number, React.ReactNode>;
+  /** After its text, in what room the text leaves */
+  after?: Map<number, React.ReactNode>;
+}
+
+interface LineProps {
+  segments: CodeSegment[];
+  /** Its number, where lines have one. It is drawn by its style and is no part of the text. */
+  number?: number;
+  isCurrent: boolean;
+  isWrong: boolean;
+  gutter?: React.ReactNode;
+  after?: React.ReactNode;
+  /** What of it is before what completions are for, whose place the marker then has */
+  before?: string;
+  markerRef: React.RefObject<HTMLSpanElement | null>;
+}
+
+const isSameLine = (left: LineProps, right: LineProps) =>
+  left.number === right.number &&
+  left.isCurrent === right.isCurrent &&
+  left.isWrong === right.isWrong &&
+  left.gutter === right.gutter &&
+  left.after === right.after &&
+  left.before === right.before &&
+  left.segments.length === right.segments.length &&
+  left.segments.every((segment, index) => {
+    const other = right.segments[index];
+    return (
+      segment.text === other.text &&
+      segment.className === other.className &&
+      segment.error === other.error
+    );
+  });
+
+/**
+ * A line of the highlighted copy, drawn again only once something in it changes, as most of a long
+ * file stays the same with every letter typed
+ */
+const Line = React.memo(function Line(props: LineProps) {
+  const text = (
+    <>
+      {props.segments.map(({ text, className, error }, index) =>
+        error && !text ? (
+          // Where something is missing: a mark one character wide that takes no room
+          <span key={index} className={`absolute ${ERROR_MARK}`}>
+            {"\u00a0"}
+          </span>
+        ) : className || error ? (
+          <span key={index} className={[className, error && ERROR_MARK].filter(Boolean).join(" ")}>
+            {text}
+          </span>
+        ) : (
+          <React.Fragment key={index}>{text}</React.Fragment>
+        ),
+      )}
+      {/* keeps a line with nothing on it as tall as the text area's */}
+      {"\n"}
+    </>
+  );
+  return (
+    <div className={`relative ${props.after ? "flex" : ""}`}>
+      {props.number !== undefined && (
+        <>
+          {props.isCurrent && (
+            <span className="absolute inset-y-0 -right-5 left-[calc(-2.25rem-var(--digits)*1ch)] transition-colors group-focus-within/code:bg-[color-mix(in_oklab,var(--mv-color-text)_4%,transparent)]" />
+          )}
+          <span
+            data-line={props.number}
+            className={`absolute right-full mr-5 font-normal whitespace-nowrap transition-colors before:content-[attr(data-line)] ${
+              props.isWrong
+                ? "text-danger"
+                : props.isCurrent
+                  ? "text-faint group-focus-within/code:text-text"
+                  : "text-faint"
+            }`}
+          />
+          {props.gutter}
+        </>
+      )}
+      {props.before !== undefined && (
+        // An invisible copy of it, as only text says where text is
+        <span className="invisible absolute inset-0">
+          {props.before}
+          <span ref={props.markerRef}>{"\u200b"}</span>
+        </span>
+      )}
+      {props.after ? (
+        <>
+          {/* wraps where it does without anything beside it */}
+          <span className="max-w-full min-w-0 shrink">{text}</span>
+          {props.after}
+        </>
+      ) : (
+        text
+      )}
+    </div>
+  );
+}, isSameLine);
+
+/** The segments of each line, without the line breaks between them */
+export function toLines(segments: CodeSegment[]): CodeSegment[][] {
+  const lines: CodeSegment[][] = [[]];
+  for (const segment of segments) {
+    segment.text.split("\n").forEach((text, index) => {
+      if (index > 0) lines.push([]);
+      if (text || segment.text === "") lines[lines.length - 1].push({ ...segment, text });
+    });
+  }
+  return lines;
+}
+
+const lineAt = (value: string, offset: number) => value.slice(0, offset).split("\n").length;
 
 /** A label with the letters typed marked, as the list matched them */
 function Matched(props: { label: string; typed: string }) {
@@ -135,18 +257,24 @@ export function CodeEditor(props: {
   /** At the end of its text, or as far into it as it says */
   autoFocus?: boolean | number;
   placeholder?: string;
+  /** Its lines have numbers, as a file's do */
+  numbered?: boolean;
+  /** What its lines show besides. The same map as before says that nothing of it changed. */
+  slots?: LineSlots;
   /** The completions stand above the page, where what the editor is in would cut them off */
   floats?: boolean;
   /** Its frame, and the size and room of its text */
   className?: string;
   textClassName?: string;
 }) {
-  const { value, errors, highlight, complete, onCompleting } = props;
-  const segments = React.useMemo(
-    () => markErrors(highlight(value), errors || []),
+  const { value, errors, highlight, complete, onCompleting, numbered, slots } = props;
+  const lines = React.useMemo(
+    () => toLines(markErrors(highlight(value), errors || [])),
     [value, errors, highlight],
   );
-  const text = `${EDITOR_TEXT} ${props.textClassName || "px-4 py-3 text-ui leading-6"}`;
+  const text = `${EDITOR_TEXT} ${props.textClassName || "px-4 py-3 text-ui leading-6"} ${
+    numbered ? "pl-[calc(2.25rem+var(--digits)*1ch)]" : ""
+  }`;
   const boxRef = React.useRef<HTMLDivElement | null>(null);
   const ownRef = React.useRef<HTMLTextAreaElement | null>(null);
   const textareaRef = props.textareaRef ?? ownRef;
@@ -155,7 +283,8 @@ export function CodeEditor(props: {
   const activeRef = React.useRef<HTMLLIElement | null>(null);
   const [caret, setCaret] = React.useState<number | null>(null);
   const [open, setOpen] = React.useState(false);
-  const [active, setActive] = React.useState(0);
+  // The item chosen of the list, once one is
+  const [chosen, setChosen] = React.useState<number>();
   const [position, setPosition] = React.useState<{ top: number; left: number } | null>(null);
   // Where the caret goes once a chosen completion is in the text
   const pendingCaret = React.useRef<number | null>(null);
@@ -167,11 +296,17 @@ export function CodeEditor(props: {
     () => (open && caret !== null && complete ? complete(value, caret) : null),
     [open, caret, value, complete],
   );
+  const completedLine = completion ? lineAt(value, completion.from) : undefined;
+  const completedText =
+    completion && value.slice(value.lastIndexOf("\n", completion.from - 1) + 1, completion.from);
   const items = completion?.items || [];
   const showing = items.length > 0 && position !== null;
+  // Enter takes the first, unless what is typed is something whole already, which it then ends
+  const active = chosen === undefined ? (completion?.isWhole ? -1 : 0) : chosen;
   React.useEffect(() => onCompleting?.(showing), [showing, onCompleting]);
   // What is written of the item so far, whose letters the list marks in each label
-  const written = completion && caret !== null ? value.slice(completion.from, caret) : "";
+  const written =
+    completion && caret !== null ? (completion.typed ?? value.slice(completion.from, caret)) : "";
 
   React.useLayoutEffect(() => {
     const marker = markerRef.current;
@@ -180,10 +315,12 @@ export function CodeEditor(props: {
       setPosition(null);
       return;
     }
-    const width = COMPLETIONS_WIDTH;
+    const at = marker.getBoundingClientRect();
+    const around = box.getBoundingClientRect();
+    const left = at.left - around.left - box.clientLeft;
     setPosition({
-      top: marker.offsetTop + marker.offsetHeight,
-      left: Math.max(0, Math.min(marker.offsetLeft, box.clientWidth - width - 8)),
+      top: at.bottom - around.top - box.clientTop,
+      left: Math.max(0, Math.min(left, box.clientWidth - COMPLETIONS_WIDTH - 8)),
     });
   }, [completion, value]);
 
@@ -241,16 +378,12 @@ export function CodeEditor(props: {
     let insert = item.insert;
     let target = completion.from + (item.cursor ?? insert.length);
     // A keyword's space is not doubled where one already follows, and the caret steps over it
-    if (
-      item.cursor === undefined &&
-      insert.endsWith(" ") &&
-      /\s/.test(value.charAt(completion.to))
-    ) {
+    if (item.cursor === undefined && insert.endsWith(" ") && value.charAt(completion.to) === " ") {
       insert = insert.slice(0, -1);
       target = completion.from + insert.length + 1;
     }
     const next = value.slice(0, completion.from) + insert + value.slice(completion.to);
-    setActive(0);
+    setChosen(undefined);
     setOpen(Boolean(item.chain));
     if (next === value) {
       // Completing a word already written in full changes no text, so nothing later would move
@@ -260,17 +393,49 @@ export function CodeEditor(props: {
       return;
     }
     pendingCaret.current = target;
-    // Through the browser's own editing, so Undo takes the completion back as it does typing
-    textarea.setSelectionRange(completion.from, completion.to);
+    // Through the browser's own editing, so Undo takes the completion back as it does typing. Only
+    // what is missing goes in, as Undo would otherwise select what was typed, to be typed over.
+    const typed = value.slice(completion.from, completion.to);
+    const start = insert.startsWith(typed) ? completion.to : completion.from;
+    textarea.setSelectionRange(start, completion.to);
     accepting.current = true;
     let inserted = false;
     try {
-      inserted = document.execCommand("insertText", false, insert);
+      inserted = document.execCommand("insertText", false, insert.slice(start - completion.from));
     } finally {
       accepting.current = false;
     }
     if (!inserted) props.onChange(next);
   };
+
+  const wrong = React.useMemo(
+    () => new Set((errors || []).map(({ start }) => lineAt(value, start))),
+    [value, errors],
+  );
+  const current = numbered && caret !== null ? lineAt(value, caret) : undefined;
+  // Room for two from the start, so that the tenth line moves nothing
+  const digits = Math.max(2, String(lines.length).length);
+  // Kept, as a list of completions that is placed or gone through changes none of it
+  const drawn = React.useMemo(
+    () =>
+      lines.map((segments, index) => {
+        const line = index + 1;
+        return (
+          <Line
+            key={index}
+            segments={segments}
+            number={numbered ? line : undefined}
+            isCurrent={line === current}
+            isWrong={wrong.has(line)}
+            gutter={slots?.gutter?.get(line)}
+            after={slots?.after?.get(line)}
+            before={line === completedLine ? (completedText ?? undefined) : undefined}
+            markerRef={markerRef}
+          />
+        );
+      }),
+    [lines, numbered, current, wrong, slots, completedLine, completedText],
+  );
 
   const caretOf = (textarea: HTMLTextAreaElement) =>
     textarea.selectionStart === textarea.selectionEnd ? textarea.selectionEnd : null;
@@ -278,39 +443,15 @@ export function CodeEditor(props: {
   return (
     <div
       ref={boxRef}
-      className={`relative ${props.className ?? "card transition-colors focus-within:border-accent"}`}
+      className={`group/code relative ${props.className ?? "card transition-colors focus-within:border-accent"}`}
+      style={numbered ? ({ "--digits": digits } as React.CSSProperties) : undefined}
     >
-      <pre aria-hidden="true" className={`${text} pointer-events-none text-text`}>
-        {segments.map((segment, index) =>
-          segment.error && !segment.text ? (
-            // Where something is missing: a mark one character wide that takes no room
-            <span key={index} className={`absolute ${ERROR_MARK}`}>
-              {"\u00a0"}
-            </span>
-          ) : segment.className || segment.error ? (
-            <span
-              key={index}
-              className={[segment.className, segment.error && ERROR_MARK].filter(Boolean).join(" ")}
-            >
-              {segment.text}
-            </span>
-          ) : (
-            segment.text
-          ),
-        )}
-        {/* keeps a last empty line as tall as the text area's */}
-        {"\n"}
+      <pre
+        aria-hidden="true"
+        className={`${text} pointer-events-none text-text [&_button]:pointer-events-auto`}
+      >
+        {drawn}
       </pre>
-      {completion && (
-        // An invisible copy of the text up to what is completed, to find where that sits
-        <div
-          aria-hidden="true"
-          className={`${text} pointer-events-none invisible absolute inset-0`}
-        >
-          {value.slice(0, completion.from)}
-          <span ref={markerRef}>{"\u200b"}</span>
-        </div>
-      )}
       <textarea
         ref={textareaRef}
         value={value}
@@ -320,18 +461,18 @@ export function CodeEditor(props: {
             // Typing starts afresh: a caret a completion meant to place no longer applies
             pendingCaret.current = null;
             const input = event.nativeEvent as InputEvent;
-            const typed = input.inputType === "insertText" ? input.data || "" : "";
-            const char = typed.slice(-1);
+            const isTyped = input.inputType === "insertText";
+            const end = event.target.selectionEnd ?? 0;
+            const char = isTyped ? event.target.value.charAt(end - 1) : "";
             // A name, a quote or a read opens the list, and so does a space or bracket where
             // the query waits for something particular, such as after WHERE or an operator
             if (
               OPENS_COMPLETIONS.test(char) ||
-              (WAITS.test(char) &&
-                props.expectsMore?.(event.target.value, event.target.selectionEnd ?? 0))
+              (WAITS.test(char) && props.expectsMore?.(event.target.value, end))
             )
               setOpen(true);
             else if (!input.inputType?.startsWith("delete")) setOpen(false);
-            setActive(0);
+            setChosen(undefined);
           }
           setCaret(caretOf(event.target));
           props.onChange(event.target.value);
@@ -358,11 +499,14 @@ export function CodeEditor(props: {
           if (!showing) return;
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            const step = event.key === "ArrowDown" ? 1 : -1;
-            setActive((current) => (current + step + items.length) % items.length);
+            const last = items.length - 1;
+            const next = event.key === "ArrowDown" ? active + 1 : active - 1;
+            setChosen(next > last ? 0 : next < 0 ? last : next);
+          } else if (event.key === "Enter" && active === -1) {
+            setOpen(false);
           } else if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
             event.preventDefault();
-            accept(items[Math.min(active, items.length - 1)]);
+            accept(items[Math.max(0, Math.min(active, items.length - 1))]);
           } else if (event.key === "Escape") {
             // Closes the list only, not a full view around the editor
             event.preventDefault();
@@ -378,7 +522,7 @@ export function CodeEditor(props: {
         placeholder={props.placeholder}
         aria-autocomplete="list"
         aria-controls={showing ? listId : undefined}
-        aria-activedescendant={showing ? `${listId}-${active}` : undefined}
+        aria-activedescendant={showing && active !== -1 ? `${listId}-${active}` : undefined}
         className={`${text} absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent text-transparent caret-text outline-none selection:bg-sky-200/60 placeholder:text-faint`}
       />
       {showing && (
@@ -395,12 +539,12 @@ export function CodeEditor(props: {
         >
           {items.map((item, index) => (
             <li
-              key={`${item.icon ?? item.kind}:${item.label}`}
+              key={index}
               id={`${listId}-${index}`}
               ref={index === active ? activeRef : undefined}
               role="option"
               aria-selected={index === active}
-              onMouseEnter={() => setActive(index)}
+              onMouseMove={() => index !== active && setChosen(index)}
               onClick={() => accept(item)}
               className={`flex cursor-pointer items-baseline gap-3 rounded px-2 py-1.5 ${index === active ? "bg-raised" : ""}`}
             >

@@ -2617,7 +2617,49 @@ async function runEditorial() {
     await waitFor(has("New test"));
     assert.deepEqual(await evaluate("window.__errors"), []);
     await cdp.send("Page.navigate", { url: origin + "/features/checkout/source" });
-    await waitFor("document.querySelector('main textarea')?.value.includes('percentage: 20')");
+    const field = "document.querySelector('main textarea')";
+    await waitFor(field + "?.value.includes('percentage: 20')");
+    const file20 = read("features", "checkout.yml");
+
+    // The file itself offers what can be said next, and has a mark beside each line that changed
+    const caretAfter = (text) =>
+      evaluate(
+        "(() => { const field = " +
+          field +
+          "; field.blur(); field.focus(); const at = field.value.indexOf(" +
+          json(text) +
+          ") + " +
+          text.length +
+          "; field.setSelectionRange(at, at); })()",
+      );
+    const options =
+      "[...document.querySelectorAll('[role=option]')].map(el => el.innerText.trim())";
+    await caretAfter("bucketBy: userId");
+    await press("Enter");
+    await type("arch");
+    await waitFor(options + "[0]?.startsWith('archived')");
+    await press("Enter");
+    await waitFor(options + ".join() === 'true,false'", "It goes on with what the key can be");
+    await press("Enter");
+    const archived = file20.replace("userId\n", "userId\narchived: true\n");
+    await waitFor(field + ".value === " + json(archived));
+    await waitFor("document.querySelectorAll('[data-put-back]').length === 1");
+    await clickText("button", "Changes");
+    await waitFor(
+      "!" + field + " && " + has("archived: true"),
+      "The changes are shown by themselves",
+    );
+    await clickText("button", "Changes");
+    await waitFor("Boolean(" + field + ")");
+    await click("[data-put-back=added]");
+    await waitFor("!" + save + " && " + field + ".value === " + json(file20), "It is put back");
+
+    // What is wrong is told at the end of its line, with the likely one a press away
+    await caretAfter("bucketB");
+    await type("u");
+    await waitFor(has('Unknown key "bucketBuy".'));
+    await clickText("button", "Use bucketBy");
+    await waitFor("!" + save + " && " + field + ".value === " + json(file20));
     await cdp.send("Page.navigate", { url: origin + "/features/checkout" });
     await click(named("Edit description"));
     await waitFor("document.activeElement.tagName === 'TEXTAREA'");

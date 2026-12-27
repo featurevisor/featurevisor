@@ -86,9 +86,12 @@ const isHeld = (bar: HTMLElement | null) =>
 function goToProblem() {
   const mark = document.querySelector<HTMLElement>("main [data-problem]");
   mark?.scrollIntoView({ block: "center", behavior: "smooth" });
-  mark?.parentElement?.querySelector<HTMLElement>("button, input, textarea, [tabindex]")?.focus({
-    preventScroll: true,
-  });
+  // In a file's source, a press brings the caret to it
+  if (mark instanceof HTMLButtonElement) mark.click();
+  else
+    mark?.parentElement?.querySelector<HTMLElement>("button, input, textarea, [tabindex]")?.focus({
+      preventScroll: true,
+    });
   return Boolean(mark);
 }
 

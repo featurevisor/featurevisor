@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { DatafileContent } from "@featurevisor/types";
 
-import { CatalogNotFoundError, fetchDatafile, fetchEntityDetail } from "../api";
+import { CatalogNotFoundError, fetchDatafile } from "../api";
 import { useCatalog, useRevision } from "../context/CatalogContext";
 import { decodeRouteSegment, getEntityRoute } from "../entityTypes";
 import { FullViewDialog, useFocusOnClose, useFullView } from "../components/fullView";
@@ -28,7 +28,7 @@ import { useCatalogIndex } from "../useCatalogIndex";
 import { useDocumentTitle } from "../useDocumentTitle";
 import type { CatalogIndex } from "../types";
 import type { Cell, Why } from "../query/engine";
-import { completeFql, expectsMore, type CompletionSource } from "../query/complete";
+import { completeFql, expectsMore } from "../query/complete";
 import { toCsv } from "../query/csv";
 import { FIRST_QUERY, examplesFor, type ExampleGroup, type ExampleSource } from "../query/examples";
 import { parseFql, projectOf, type FqlError, type FqlProject } from "../query/fql";
@@ -42,7 +42,7 @@ import {
 import { toMarkdown } from "../query/markdown";
 import { orderFql, orderOf, orderWords, startsDescending } from "../query/order";
 import { evaluates, type Report, type ReportColumn } from "../query/report";
-import { useComparedValues } from "../query/useComparedValues";
+import { useCompletionSource } from "../query/useCompletionSource";
 import { summaryOf } from "../query/summary";
 import { QueryCheatSheet } from "./QueryCheatSheet";
 import { highlight } from "./queryHighlight";
@@ -58,58 +58,6 @@ import {
 
 /** `?view=full` opens the full view */
 const FULL_VIEW_PARAM = "view";
-
-/** Scenarios CONTEXT offers as people, at most this many, read once the index loads */
-const SCENARIO_PEOPLE = 40;
-
-type ScenarioPerson = NonNullable<CompletionSource["scenarios"]>[number];
-
-/** Test scenarios' people: each scenario's context, and its place in the rollout */
-function useScenarioPeople(
-  wanted: boolean,
-  index: CatalogIndex | undefined,
-  setKey: string | undefined,
-) {
-  const [people, setPeople] = React.useState<ScenarioPerson[]>([]);
-  React.useEffect(() => {
-    if (!wanted) return;
-    const keys = (index?.entities.test || [])
-      .filter((entity) => entity.testKind === "scenario")
-      .slice(0, SCENARIO_PEOPLE)
-      .map((entity) => entity.key);
-    if (!keys.length) return;
-    let current = true;
-    Promise.all(
-      keys.map((key) =>
-        fetchEntityDetail("test", key, setKey)
-          .then((detail): ScenarioPerson | undefined => {
-            const test = detail.entity as {
-              assertions?: Array<{
-                context?: Record<string, unknown>;
-                at?: number;
-                description?: string;
-              }>;
-            };
-            const first = test.assertions?.find((assertion) => assertion.context);
-            if (!first?.context) return undefined;
-            return {
-              key,
-              description: first.description,
-              context: first.context,
-              at: typeof first.at === "number" ? first.at : undefined,
-            };
-          })
-          .catch(() => undefined),
-      ),
-    ).then((found) => {
-      if (current) setPeople(found.filter((item): item is ScenarioPerson => Boolean(item)));
-    });
-    return () => {
-      current = false;
-    };
-  }, [wanted, index, setKey]);
-  return people;
-}
 
 export function QueryPage() {
   const { setKey: encodedSetKey } = useParams();
@@ -203,38 +151,10 @@ export function QueryPage() {
   // Errors are about the query that ran, so the editor marks them only while it shows that query
   const marked = draft === ran ? parsed.errors : undefined;
   const editorRef = React.useRef<HTMLTextAreaElement | null>(null);
-  // What completions offer beyond the index loads once the editor is first used: test scenarios'
-  // contexts, each in a storage block of its own, and the values conditions compare, from a
-  // datafile. Opening the page to read results fetches neither.
+  // What completions offer beyond the index loads once the editor is first used. Opening the page
+  // to read results fetches none of it.
   const [editorUsed, setEditorUsed] = React.useState(false);
-  const scenarios = useScenarioPeople(editorUsed, index, setKey);
-  const comparedValues = useComparedValues(editorUsed, environments, setKey);
-  // Names the editor completes
-  const completions = React.useMemo<CompletionSource>(() => {
-    const entities = index?.entities;
-    const features = entities?.feature || [];
-    const variables = entities?.variable || [];
-    const segments = entities?.segment || [];
-    const definitions = [...features, ...variables, ...segments, ...(entities?.attribute || [])];
-    return {
-      environments,
-      features: features.map((entity) => ({
-        key: entity.key,
-        description: entity.description,
-        variables: entity.variableKeys || [],
-      })),
-      variables: variables.map((entity) => ({ key: entity.key, description: entity.description })),
-      segments: segments.map((entity) => entity.key),
-      attributes: (entities?.attribute || []).map((entity) => ({
-        key: entity.key,
-        description: entity.description,
-      })),
-      tags: [...new Set(definitions.flatMap((entity) => entity.tags || []))].sort(),
-      owners: [...new Set(definitions.flatMap((entity) => entity.owners || []))].sort(),
-      values: comparedValues,
-      scenarios,
-    };
-  }, [index, environments, scenarios, comparedValues]);
+  const completions = useCompletionSource(editorUsed, index, environments, setKey);
   // Examples name this project's own features, teams and attributes
   const exampleGroups = React.useMemo(() => {
     const entities = index?.entities;

@@ -182,7 +182,7 @@ export function pairItems(
 }
 
 /** Items that say the same in both, as many as there are in one order */
-function pairSame(from: unknown[], to: unknown[]) {
+export function pairSame(from: unknown[], to: unknown[]) {
   const pairs: Array<number | undefined> = from.map(() => undefined);
   let start = 0;
   while (start < from.length && start < to.length && equal(from[start], to[start])) {
