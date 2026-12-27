@@ -446,20 +446,24 @@ function IssueCard(props: EntryProps) {
   );
 }
 
-/**
- * A schema's mutations: at the root listed per environment in a project with
- * environments, and at any node, each changing the rules when its conditions
- * match a value being validated.
- */
-export function SchemaMutationsTab() {
+/** Either of the two tabs: what a schema lists at its root, by environment or not, and at any node */
+function EntriesTab(props: {
+  what: "mutations" | "issues";
+  title: string;
+  /** Where there are none */
+  description: string;
+  /** What they do, above them */
+  children: React.ReactNode;
+}) {
+  const { what } = props;
   const { detail, setKey } = useEntityDetail();
   const { environmentKey } = useParams();
   const root = detail.entity as Node;
   const configured = useOptionalCatalog()?.manifest.projectConfig.environments;
   const inherit = useInheritEnvironments();
   const embeds = root.embed !== undefined;
-  const rootByEnvironment = isNode(root.mutations) ? root.mutations : undefined;
-  // A schema that embeds shows the mutations of the schema each environment embeds.
+  const rootByEnvironment = isNode(root[what]) ? root[what] : undefined;
+  // A schema that embeds shows those of the schema each environment embeds.
   const environments =
     embeds || rootByEnvironment
       ? [...(configured || Object.keys(rootByEnvironment || {}))].sort(
@@ -470,19 +474,19 @@ export function SchemaMutationsTab() {
   useScrollToHash([detail.key]);
   const embedded = useEmbeddedSchema(detail, embeds ? selected : undefined);
   const schema = embeds ? embedded?.schema || {} : root;
-  const byEnvironment = isNode(schema.mutations) ? schema.mutations : undefined;
+  const byEnvironment = isNode(schema[what]) ? schema[what] : undefined;
   const { listFrom, list: rootList } = rootListFor(byEnvironment, selected, inherit);
 
-  const rootAt = byEnvironment && selected ? ["mutations", selected] : ["mutations"];
-  const lists = getEntryLists(schema, "mutations", rootAt, rootList);
+  const rootAt = byEnvironment && selected ? [what, selected] : [what];
+  const lists = getEntryLists(schema, what, rootAt, rootList);
   const count = lists.reduce((sum, { list }) => sum + list.length, 0);
 
   if (!embeds && !byEnvironment && count === 0) {
     return (
       <EmptyState
-        title="No mutations"
-        description="This schema’s rules are the same in every environment and for every value."
-        action={<Editable kind="add" at={rootAt} what="mutation" first />}
+        title={props.title}
+        description={props.description}
+        action={<Editable kind="add" at={rootAt} what={whatIn(rootAt)} first />}
       />
     );
   }
@@ -490,15 +494,11 @@ export function SchemaMutationsTab() {
   return (
     <SharedConditionView.Provider value>
       <section className="space-y-4">
-        <ListIntro switchable={count > 0}>
-          Every mutation whose conditions match changes the schema’s rules, in order, when a value
-          is validated. Those that always apply, before any others, are applied when the datafile is
-          built.
-        </ListIntro>
+        <ListIntro switchable={count > 0}>{props.children}</ListIntro>
         {(embeds || byEnvironment) && (
           <>
             <EnvironmentPills
-              base="mutations"
+              base={what}
               environments={environments}
               selectedEnvironment={selected}
               detailOf={
@@ -514,7 +514,7 @@ export function SchemaMutationsTab() {
             {embeds && (
               <EmbeddedSchemaLine
                 embedded={embedded}
-                what="mutations"
+                what={what}
                 empty={count === 0}
                 setKey={setKey}
               />
@@ -524,7 +524,7 @@ export function SchemaMutationsTab() {
                 selected={selected}
                 listFrom={listFrom}
                 empty={rootList.length === 0}
-                what="mutations"
+                what={what}
               />
             )}
           </>
@@ -535,89 +535,26 @@ export function SchemaMutationsTab() {
   );
 }
 
-/**
- * A schema's issues: entries on its objects, each reporting an issue when its
- * conditions match, after the object's own rules, at the root listed per
- * environment when it chooses to.
- */
-export function SchemaIssuesTab() {
-  const { detail, setKey } = useEntityDetail();
-  const { environmentKey } = useParams();
-  const root = detail.entity as Node;
-  const configured = useOptionalCatalog()?.manifest.projectConfig.environments;
-  const inherit = useInheritEnvironments();
-  const embeds = root.embed !== undefined;
-  const rootByEnvironment = isNode(root.issues) ? root.issues : undefined;
-  // A schema that embeds shows the issues of the schema each environment embeds.
-  const environments =
-    embeds || rootByEnvironment
-      ? [...(configured || Object.keys(rootByEnvironment || {}))].sort(
-          compareEnvironments(configured),
-        )
-      : [];
-  const selected = useSelectedEnvironment(environments, environmentKey, rootByEnvironment);
-  useScrollToHash([detail.key]);
-  const embedded = useEmbeddedSchema(detail, embeds ? selected : undefined);
-  const schema = embeds ? embedded?.schema || {} : root;
-  const byEnvironment = isNode(schema.issues) ? schema.issues : undefined;
-  const { listFrom, list: rootList } = rootListFor(byEnvironment, selected, inherit);
-  const rootAt = byEnvironment && selected ? ["issues", selected] : ["issues"];
-  const lists = getEntryLists(schema, "issues", rootAt, rootList);
-  const count = lists.reduce((sum, { list }) => sum + list.length, 0);
+/** Each changes the rules when its conditions match a value that is validated */
+export const SchemaMutationsTab = () => (
+  <EntriesTab
+    what="mutations"
+    title="No mutations"
+    description="This schema’s rules are the same in every environment and for every value."
+  >
+    Every mutation whose conditions match changes the schema’s rules, in order, when a value is
+    validated. Those that always apply, before any others, are applied when the datafile is built.
+  </EntriesTab>
+);
 
-  if (!embeds && !byEnvironment && count === 0) {
-    return (
-      <EmptyState
-        title="No issues"
-        description="Nothing checks this schema’s fields against each other."
-        action={<Editable kind="add" at={rootAt} what="issue" first />}
-      />
-    );
-  }
-
-  return (
-    <SharedConditionView.Provider value>
-      <section className="space-y-4">
-        <ListIntro switchable={count > 0}>
-          Each issue is reported when its conditions match, after the object’s own rules, so its
-          conditions say when a value fails.
-        </ListIntro>
-        {(embeds || byEnvironment) && (
-          <>
-            <EnvironmentPills
-              base="issues"
-              environments={environments}
-              selectedEnvironment={selected}
-              detailOf={
-                embeds
-                  ? undefined
-                  : (environment) => (
-                      <EnvironmentCount
-                        rows={rootListFor(byEnvironment, environment, inherit).list}
-                      />
-                    )
-              }
-            />
-            {embeds && (
-              <EmbeddedSchemaLine
-                embedded={embedded}
-                what="issues"
-                empty={count === 0}
-                setKey={setKey}
-              />
-            )}
-            {byEnvironment && (
-              <RootListNote
-                selected={selected}
-                listFrom={listFrom}
-                empty={rootList.length === 0}
-                what="issues"
-              />
-            )}
-          </>
-        )}
-        <EntryLists lists={lists} rootAt={rootAt} embeds={embeds} setKey={setKey} />
-      </section>
-    </SharedConditionView.Provider>
-  );
-}
+/** Each reports an issue on an object when its conditions match, after the object's own rules */
+export const SchemaIssuesTab = () => (
+  <EntriesTab
+    what="issues"
+    title="No issues"
+    description="Nothing checks this schema’s fields against each other."
+  >
+    Each issue is reported when its conditions match, after the object’s own rules, so its
+    conditions say when a value fails.
+  </EntriesTab>
+);

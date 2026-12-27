@@ -35,8 +35,7 @@ const isByVariation = (feature: unknown, at: Path, name: string) =>
 function Exception(props: {
   override: VariableOverrideRecord;
   at: Path;
-  name: string;
-  base: Base | undefined;
+  base: Base;
   setKey?: string;
 }) {
   const { override, at, base } = props;
@@ -136,7 +135,6 @@ function SettingRow(props: {
                   key={rowKeys[index]}
                   override={override}
                   at={[...at, "variableOverrides", name, index]}
-                  name={name}
                   base={{ value: getGiven(setting, defaultValue), when: "otherwise" }}
                   setKey={props.setKey}
                 />
