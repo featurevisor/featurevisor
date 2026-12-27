@@ -217,10 +217,17 @@ function GoneSettings(props: {
 /** What a rule, a force entry or a variation gives besides what it does already */
 export function Setter(props: { at: Path; what: "rule" | "force" | "variation" }) {
   const floating = useFloating();
-  const isVariation = props.what === "variation";
-  const hasVariables = Object.keys((useRead()(["variablesSchema"]) as Value) || {}).length > 0;
-  if (isVariation && !hasVariables) return null;
-  const label = isVariation || !hasVariables ? "Set a variable" : "Set a variation or a variable";
+  const read = useRead();
+  const isUnsaid = useField<Value>(props.at).value?.enabled === undefined;
+  const words = [
+    props.what !== "variation" && getNames(read(["variations"]), "value").length > 0
+      ? "a variation"
+      : [],
+    Object.keys((read(["variablesSchema"]) as Value) || {}).length > 0 ? "a variable" : [],
+    props.what === "force" && isUnsaid ? "whether it is on" : [],
+  ].flat();
+  if (words.length === 0) return null;
+  const label = `Set ${words.slice(0, 2).join(" or ")}`;
   return (
     <>
       <button
