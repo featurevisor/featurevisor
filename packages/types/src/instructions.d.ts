@@ -132,7 +132,10 @@ export type DeleteInstruction = { op: "delete"; ifMatch?: InstructionHash } & En
 export type RenameInstruction = {
   op: "rename";
   to: string;
-  /** Rewrite every reference to the definition, true by default */
+  /**
+   * Rewrite what names the definition, true by default. A test's matrix and a Target's pattern stay
+   * as they are, each with a warning.
+   */
   updateReferences?: boolean;
   ifMatch?: InstructionHash;
 } & EntityReference;
