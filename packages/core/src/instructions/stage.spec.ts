@@ -854,7 +854,14 @@ type: string
   });
 
   it("says what a missing key may stand for", async () => {
-    const reads = ["feature:chekout", "segment:nl", "feature:country", "feature:unlike"];
+    const reads = [
+      "feature:chekout",
+      "segment:nl",
+      "feature:country",
+      "feature:unlike",
+      "test:features/checkout",
+      "attribute:a/b",
+    ];
     const messages = [];
     for (const read of reads) {
       const [kind, key] = read.split(":");
@@ -864,7 +871,10 @@ type: string
       'not_found: Feature "chekout" does not exist. Did you mean "checkout"?',
       'not_found: Segment "nl" does not exist. Did you mean "countries.nl"?',
       'not_found: Feature "country" does not exist. There is an attribute with this key.',
-      'not_found: Feature "unlike" does not exist.',
+      expect.stringMatching(/^not_found: Feature "unlike" does not exist\. The project has "/),
+      // As its file is named, rather than its key
+      expect.stringMatching(/^invalid_key: .* Did you mean "features\.checkout"\?$/),
+      expect.not.stringContaining("Did you mean"),
     ]);
   });
 
@@ -877,6 +887,24 @@ type: string
     expect(await list({ "/archived": true })).toEqual(["plan"]);
     expect(await list({ "/archived": null })).toEqual(["country", "userId"]);
     expect(await list({ "/metadata/owner": null })).toEqual(["country", "plan", "userId"]);
+  });
+
+  it("warns of a path that nothing has, where one almost like it is there", async () => {
+    write("attributes/plan.yml", "description: Plan\ntype: string\nmetadata:\n  owner: web\n");
+    const warnings = async (where: object) =>
+      (await run({ op: "list", type: "attribute", where })).warnings;
+    expect(await warnings({ "/metadata/ownr": "web" })).toEqual([
+      {
+        code: "unknown_path",
+        message: '"/metadata/ownr" does not exist. Did you mean "owner"?',
+        path: "/metadata/ownr",
+        instruction: 0,
+      },
+    ]);
+    // Everything matches this one, which is as wrong
+    expect(await warnings({ "/metadata/ownr": null })).toHaveLength(1);
+    expect(await warnings({ "/metadata/owner": "ios" })).toEqual([]);
+    expect(await warnings({ "/deprecated": true })).toEqual([]);
   });
 
   it("describes with copies, which a caller may change", async () => {

@@ -26,7 +26,7 @@ import {
   reference,
 } from "./errors";
 import { hashText } from "./hash";
-import { formatPointer } from "./pointer";
+import { formatPointer, listed } from "./pointer";
 import { ENTITY_TYPES } from "./request";
 import { stagedDatasource } from "./stagedDatasource";
 import { clone, isObject, notJson, typeName } from "./values";
@@ -175,11 +175,18 @@ export class Stage {
       (type !== "attribute" || /^[a-zA-Z0-9_-]+$/.test(key));
     if (!valid) {
       const characters = ["_", "-", ...(namespace === "." ? [] : ["."])];
+      // as a path or another project's keys would have it
+      const apart = key.split(/[./:]/).join(namespace);
+      const isOther =
+        type !== "attribute" &&
+        apart !== key &&
+        isEntityKey(apart, { namespaceCharacter: namespace });
+      const hint = isOther ? ` Did you mean "${apart}"?` : "";
       throw new InstructionError(
         "invalid_key",
         type === "attribute"
           ? `"${key}" is not a valid attribute key. Attribute keys use letters, digits, "_" and "-", up to 200 characters.`
-          : `"${key}" is not a valid ${type} key. Keys use up to 200 letters, digits, ${characters.map((each) => `"${each}"`).join(", ")} and the namespace character "${namespace}", which separates parts that are never empty.`,
+          : `"${key}" is not a valid ${type} key. Keys use up to 200 letters, digits, ${characters.map((each) => `"${each}"`).join(", ")} and the namespace character "${namespace}", which separates parts that are never empty.${hint}`,
         reference(type, key),
       );
     }
@@ -283,7 +290,7 @@ export class Stage {
   /** What a missing key may stand for: one spelt almost the same, or in a namespace, or of another kind */
   private async suggestion(type: EntityType, key: string): Promise<string> {
     const keys = await this.keys(type);
-    const close = suggestKey(key, keys);
+    const close = suggestKey(key, keys, { transpositions: true });
     if (close) return close;
     const longer = keys.filter((each) => each.endsWith(`${this.config.namespaceCharacter}${key}`));
     if (longer.length) {
@@ -297,7 +304,8 @@ export class Stage {
         return ` There is ${kind === "attribute" ? "an" : "a"} ${kindName(kind)} with this key.`;
       }
     }
-    return "";
+    // a few are said, such as the targets, of which most projects have no more
+    return keys.length > 0 && keys.length <= 5 ? ` The project has ${listed(keys)}.` : "";
   }
 
   /** Requires a definition, and with `ifMatch`, that it is still as the client read it */

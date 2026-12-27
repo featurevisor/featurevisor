@@ -54,7 +54,7 @@ export function formatPointer(tokens: (string | number)[]): string {
 }
 
 /** The names there are, for messages, or the first of them when they are many */
-function listed(names: string[]): string {
+export function listed(names: string[]): string {
   const shown = names.slice(0, 12).map((name) => `"${name}"`);
   if (names.length > shown.length) shown.push(`and ${names.length - shown.length} more`);
   return shown.join(", ");
@@ -153,15 +153,15 @@ export function getPointer(root: unknown, pointer: string): unknown {
   return current;
 }
 
-/** The value a pointer names, or `found: false` */
+/** The value a pointer names, or `found: false` with what is there instead */
 export function readPointer(
   root: unknown,
   pointer: string,
-): { found: true; value: unknown } | { found: false } {
+): { found: true; value: unknown } | { found: false; reason: string } {
   try {
     return { found: true, value: getPointer(root, pointer) };
   } catch (error) {
-    if (error instanceof PointerError) return { found: false };
+    if (error instanceof PointerError) return { found: false, reason: error.message };
     throw error;
   }
 }

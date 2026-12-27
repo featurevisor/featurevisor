@@ -101,13 +101,28 @@ export async function projectHash(stage: Stage): Promise<string> {
   return hashText(JSON.stringify([config, await stage.hashOf(ENTITY_TYPES)]));
 }
 
-function matchesWhere(value: unknown, where: Record<string, unknown>) {
-  return Object.entries(where).every(([pointer, expected]) => {
-    const found = readPointer(value, pointer);
-    if (!found.found) return expected === null;
-    if (jsonEqual(found.value, expected)) return true;
-    return Array.isArray(found.value) && found.value.some((item) => jsonEqual(item, expected));
-  });
+/** What the pointers of a `where` found in all that was looked at, as one that is misspelt finds nothing */
+class Lookups {
+  private readonly found = new Set<string>();
+  private readonly closest = new Map<string, string>();
+
+  matches(value: unknown, where: Record<string, unknown>) {
+    return Object.entries(where).every(([pointer, expected]) => {
+      const found = readPointer(value, pointer);
+      if (found.found === false) {
+        if (/ Did you mean "/.test(found.reason)) this.closest.set(pointer, found.reason);
+        return expected === null;
+      }
+      this.found.add(pointer);
+      if (jsonEqual(found.value, expected)) return true;
+      return Array.isArray(found.value) && found.value.some((item) => jsonEqual(item, expected));
+    });
+  }
+
+  /** Why nothing, or for `null` everything, matched a pointer that no definition has */
+  misspelt() {
+    return [...this.closest].filter(([pointer]) => !this.found.has(pointer));
+  }
 }
 
 /** What each pointer finds in a value, without those that find nothing */
@@ -142,10 +157,11 @@ const OPERATIONS: {
     };
   },
 
-  async list({ type: kinds, keys, where, values, references }, { stage }) {
+  async list({ type: kinds, keys, where, values, references }, { stage, index, warnings }) {
     const { matchesFeaturePatterns } = modules.targeting();
     const graph = references ? await modules.usages().allReferences(stage) : undefined;
     const items: InstructionResult<"list">["items"] = [];
+    const lookups = new Lookups();
     for (const type of ENTITY_TYPES) {
       if (kinds !== undefined && ![kinds].flat().includes(type)) continue;
       for (const key of await stage.keys(type)) {
@@ -158,7 +174,7 @@ const OPERATIONS: {
           stage.passOver(error);
           continue;
         }
-        if (where && !matchesWhere(value, where)) continue;
+        if (where && !lookups.matches(value, where)) continue;
         items.push({
           ...reference(type, key),
           hash: (await stage.hash(type, key)) ?? "",
@@ -167,6 +183,9 @@ const OPERATIONS: {
           ...graph?.(type, key),
         });
       }
+    }
+    for (const [path, message] of lookups.misspelt()) {
+      warnings.push({ code: "unknown_path", message, path, instruction: index });
     }
     return { items };
   },

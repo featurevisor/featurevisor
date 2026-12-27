@@ -121,6 +121,7 @@ Warnings to relay to the user:
 - `query_reference`: a saved query names the old key, and FQL would read the new one as something else there, such as a property of its rows.
 - `existing_errors`: the project had lint errors this request did not cause.
 - `read_failed`: a definition whose file cannot be parsed or opened was passed over, so its own references are missing from the answer, and a rename or deletion may have left a name in it. The `hint` says which.
+- `unknown_path`: no definition that `list` looked at has a path in `where`, and one almost like it is there. Correct the path before trusting the answer.
 - `dangling_reference`: something lint allows, such as a Target, still names a deleted definition. Remove the name in the same request.
 - `file_rewritten`: a file was written whole, so check its comments in the diff.
 

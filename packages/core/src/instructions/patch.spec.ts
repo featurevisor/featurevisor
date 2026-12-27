@@ -153,8 +153,11 @@ describe("JSON Pointer", () => {
 
   it("reads without throwing", () => {
     expect(readPointer(feature, "/tags/@web")).toEqual({ found: true, value: "web" });
-    expect(readPointer(feature, "/tags/@android")).toEqual({ found: false });
-    expect(readPointer(feature, "/missing/deep")).toEqual({ found: false });
+    expect(readPointer(feature, "/tags/@android")).toEqual({
+      found: false,
+      reason: '"/tags/@android" names no item "android". The list has "@web", "@ios".',
+    });
+    expect(readPointer(feature, "/missing/deep")).toMatchObject({ found: false });
   });
 });
 
