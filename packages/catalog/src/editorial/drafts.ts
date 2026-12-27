@@ -734,6 +734,15 @@ export function createDrafts(options: {
       setDraft(definition, draft, remember(entry, "text"));
     },
 
+    /** Whether a page has a change to take back, saved or not, and one that was taken back */
+    getSteps(definitions: Definition[]) {
+      const related = getRelated(definitions).filter(({ file }) => file);
+      return {
+        back: related.some(({ past }) => past.length > 0),
+        forth: related.some(({ future }) => future.length > 0),
+      };
+    },
+
     /** Takes back the last change on a page, and what followed it elsewhere: see `follow` */
     undo(definitions: Definition[]) {
       const orderOf = ({ past }: Entry) => past[past.length - 1]?.order ?? 0;

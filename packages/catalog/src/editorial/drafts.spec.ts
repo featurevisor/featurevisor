@@ -393,6 +393,21 @@ describe("saving", () => {
     expect(project.read("feature:checkout")).toEqual({ rules: [everyone(10)] });
   });
 
+  test("leaves the change to be taken back, also once it is a while ago", async () => {
+    const { drafts, project } = await open();
+    expect(drafts.getSteps([checkout])).toEqual({ back: false, forth: false });
+    drafts.change(checkout, setPercentage(20));
+    await drafts.save([checkout]);
+    drafts.setNotice(undefined);
+    expect(drafts.getSteps([checkout])).toEqual({ back: true, forth: false });
+
+    drafts.undo([checkout]);
+    expect(drafts.getSteps([checkout])).toEqual({ back: false, forth: true });
+    // It is a change of the file as it is now, which is still to be saved
+    expect(drafts.getDrafted()).toHaveLength(1);
+    expect(project.read("feature:checkout")).toEqual({ rules: [everyone(20)] });
+  });
+
   test("keeps the draft and says why when it cannot be saved", async () => {
     const { drafts, project } = await open();
     project.lint = () => "Too much";

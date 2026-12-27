@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 
 import type { Command } from "../components/search";
 import { BUTTON_CLASS } from "../components/ui";
+import { isMac } from "../platform";
 import type { EntityDetail } from "../types";
 import { useShownSummary } from "../pages/entityDetail/summary";
 import { definitionOf, type Definition } from "./client";
@@ -220,7 +221,17 @@ function DefinitionActions({ entity }: { entity: Value }) {
       <ActionMenu
         label={`More for this ${noun}`}
         align="right"
-        actions={actions}
+        actions={[
+          // What was saved can be gone back from as well, when no bar has it any more
+          !entry?.draft &&
+            drafts.getSteps(files).back && {
+              label: "Undo the last change",
+              detail: "Shows it before anything is saved",
+              keys: isMac() ? "⌘Z" : "Ctrl Z",
+              run: () => drafts.undo(files),
+            },
+          ...actions,
+        ]}
         className={`${BUTTON_CLASS} !w-8 !px-0 justify-center text-faint aria-expanded:bg-raised`}
       />
       <Floating

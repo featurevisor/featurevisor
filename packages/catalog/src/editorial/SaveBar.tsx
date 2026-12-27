@@ -7,6 +7,7 @@ import { usePresence } from "../components/presence";
 import { BUTTON_CLASS, Message, toPlainMessage } from "../components/ui";
 import { useCatalog } from "../context/CatalogContext";
 import { getBasePath } from "../entityTypes";
+import type { Command } from "../components/search";
 import { joinWords } from "../environmentSets";
 import { isMac } from "../platform";
 import { queryHref } from "../query/link";
@@ -238,27 +239,43 @@ export function SaveBar() {
     };
   }, []);
 
-  const group = "Unsaved changes";
+  const steps = drafts.getSteps(getOpened());
+  const about = { group: entries.length > 0 ? "Unsaved changes" : "What was changed" };
+  const command = isMac() ? ["⌘"] : ["Ctrl"];
+  const commands: Array<Command | false> = [
+    entries.length > 0 && {
+      ...about,
+      label: "Save",
+      icon: "check",
+      keys: [...command, "S"],
+      run: () => void save(definitions),
+    },
+    entries.length > 0 && {
+      ...about,
+      label: "Discard",
+      icon: "close",
+      tone: "danger",
+      run: () => drafts.cancel(definitions),
+    },
+    // Also once it is saved, when there is no bar that has them any more
+    steps.back && {
+      ...about,
+      label: "Undo the last change",
+      icon: { kind: "history" },
+      keys: [...command, "Z"],
+      run: () => drafts.undo(getOpened()),
+    },
+    steps.forth && {
+      ...about,
+      label: "Redo it",
+      icon: { kind: "history" },
+      keys: [...command, isMac() ? "⇧" : "Shift", "Z"],
+      run: () => drafts.redo(getOpened()),
+    },
+  ];
   useOffer(
     "changes",
-    entries.length === 0
-      ? []
-      : [
-          {
-            label: "Save",
-            icon: "check",
-            keys: isMac() ? ["⌘", "S"] : ["Ctrl", "S"],
-            group,
-            run: () => void save(definitions),
-          },
-          {
-            label: "Discard",
-            icon: "close",
-            group,
-            tone: "danger",
-            run: () => drafts.cancel(definitions),
-          },
-        ],
+    commands.filter((each) => each !== false),
   );
 
   if (!present) return null;
