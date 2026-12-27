@@ -1,12 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { InstructionsResponse, ProjectEvent } from "@featurevisor/types";
-import { isLoopbackHost } from "@featurevisor/catalog";
 
+import { HttpError, readJson, refuseOthers } from "../utils/localRequests";
 import { messageOf, refused } from "./errors";
 import { executeInstructions, type ExecuteOptions } from "./execute";
 import { LiveProject } from "./live";
-import { parseRequest } from "./request";
 
 /**
  * Instructions over HTTP, for any Node server to mount at a path of its choice: POST runs a request,
@@ -26,17 +25,6 @@ export interface InstructionsHandler {
   close(): Promise<void>;
 }
 
-/** An answer to something other than a request that ran */
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly code = "invalid_request",
-  ) {
-    super(message);
-  }
-}
-
 function send(response: ServerResponse, status: number, body: InstructionsResponse): void {
   let text: string;
   try {
@@ -48,19 +36,6 @@ function send(response: ServerResponse, status: number, body: InstructionsRespon
   }
   response.writeHead(status, { "Content-Type": "application/json" });
   response.end(text);
-}
-
-/** The request's JSON, which a body parser that ran before may have read already */
-async function readBody(request: IncomingMessage): Promise<unknown> {
-  const { body } = request as { body?: unknown };
-  if (body !== undefined && typeof body !== "string" && !Buffer.isBuffer(body)) return body;
-  const chunks: Buffer[] = [];
-  if (body === undefined) for await (const chunk of request) chunks.push(Buffer.from(chunk));
-  try {
-    return parseRequest(body === undefined ? Buffer.concat(chunks).toString("utf8") : `${body}`);
-  } catch (error) {
-    throw new HttpError(400, `The request is not JSON: ${messageOf(error)}`);
-  }
 }
 
 /**
@@ -97,11 +72,7 @@ export function createInstructionsHandler({
   }
 
   async function execute(request: IncomingMessage, response: ServerResponse) {
-    // a page of another site can send text without asking, but JSON only with leave, never given
-    if (!/^application\/json\s*(;|$)/i.test(request.headers["content-type"] ?? "")) {
-      throw new HttpError(415, 'Send the request with "Content-Type: application/json".');
-    }
-    const input = await readBody(request);
+    const input = await readJson(request);
     let project: ReturnType<LiveProject["project"]>;
     try {
       project = live.project();
@@ -119,15 +90,7 @@ export function createInstructionsHandler({
 
   async function handler(request: IncomingMessage, response: ServerResponse) {
     try {
-      // a site can point a name of its own at this machine, and would then be let in as itself
-      if (!isLoopbackHost(request.headers.host)) {
-        throw new HttpError(421, "Instructions answer only on this machine, as localhost.");
-      }
-      // whatever the server it is mounted in allows other sites
-      const { origin } = request.headers;
-      if (origin !== undefined && !isLoopbackHost(origin.replace(/^https?:\/\//, ""))) {
-        throw new HttpError(403, "Only pages served from this machine may use instructions.");
-      }
+      refuseOthers(request);
       if (request.method === "GET") return await listen(response);
       if (request.method === "POST") return await execute(request, response);
       response.setHeader("Allow", "GET, POST");
