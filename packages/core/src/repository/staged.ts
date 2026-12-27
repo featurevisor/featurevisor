@@ -19,7 +19,7 @@ export type Staged = Map<string, string | undefined>;
 export const listOf = (output: Buffer) => output.toString("utf8").split("\0").filter(Boolean);
 
 /** Said where Git could not be told what is staged by now, as when somebody else is at work in it */
-export const STILL_STAGED = "Git may still show it as staged the way it was before.";
+export const NOT_AS_STAGED = "Check what Git has staged, as that may not be right.";
 
 /** A command line can only be so long, on Windows above all */
 const PATHS_AT_ONCE = 100;

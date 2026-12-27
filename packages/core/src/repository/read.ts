@@ -9,10 +9,10 @@ import { CONFIG_MODULE_NAME, getProjectConfigForSet, type ProjectConfig } from "
 import { FilesystemAdapter } from "../datasource/filesystemAdapter";
 import { isScenarioSpec, testSpecKeyFromStorageKey } from "../datasource/testSpecs";
 import { describeHints, describeRenameHints } from "../diff/hints";
-import { plural } from "../instructions/errors";
 import { hashText } from "../instructions/hash";
 import { placeOf } from "../instructions/place";
 import { unifiedDiff } from "../rewrite/diff";
+import { directoriesOf } from "../rewrite/files";
 import type { Git, GitAnswer } from "./git";
 import { readLog } from "./outcome";
 import { readRemotes } from "./remote";
@@ -44,17 +44,6 @@ interface Changed {
   isStagedApart?: boolean;
   isConflicted?: boolean;
 }
-
-const KINDS: EntityType[] = [
-  "feature",
-  "segment",
-  "attribute",
-  "variable",
-  "schema",
-  "target",
-  "test",
-  "query",
-];
 
 /** For Git, a path from the root of the repository with nothing in it that stands for others */
 export const literal = (file: string) => `:(top,literal)${file}`;
@@ -139,14 +128,11 @@ async function readText(file: string): Promise<string | undefined | false> {
 export function createIdentify(config: ProjectConfig) {
   const extension = `.${(config.parser as CustomParser).extension}`;
   const bySet = new Map<string | undefined, Array<[EntityType, string]>>();
-  const directoriesOf = (set: string | undefined) => {
+  const directoriesIn = (set: string | undefined) => {
     const known = bySet.get(set);
     if (known) return known;
     const own = set === undefined ? config : getProjectConfigForSet(config, set);
-    const directories = KINDS.map((kind): [EntityType, string] => [
-      kind,
-      own[`${plural(kind)}DirectoryPath` as keyof ProjectConfig] as string,
-    ]).sort(([, one], [, other]) => other.length - one.length);
+    const directories = directoriesOf(own).sort(([, one], [, other]) => other.length - one.length);
     bySet.set(set, directories);
     return directories;
   };
@@ -157,7 +143,7 @@ export function createIdentify(config: ProjectConfig) {
       : undefined;
     if (set === "..") return undefined;
     const [kind, directory] =
-      directoriesOf(set).find(([, each]) => file.startsWith(each + path.sep)) ?? [];
+      directoriesIn(set).find(([, each]) => file.startsWith(each + path.sep)) ?? [];
     if (!kind || !directory) return undefined;
     const key = path
       .relative(directory, file)
@@ -274,7 +260,7 @@ function findRenames(found: Found[]): Map<Found, Found> {
 export const getDefinitionDirectories = (config: ProjectConfig): string[] =>
   config.sets
     ? [config.setsDirectoryPath]
-    : KINDS.map((kind) => config[`${plural(kind)}DirectoryPath` as keyof ProjectConfig] as string);
+    : directoriesOf(config).map(([, directory]) => directory);
 
 /**
  * What the last commit says, where it can be taken back: no remote has it, and it goes on from one

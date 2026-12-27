@@ -7,22 +7,13 @@ import type { ProjectConfig } from "../config";
 import { getDeadlineWarnings } from "../linter/deadlineWarnings";
 import { lintProject, type LintErrorItem } from "../linter/lintProject";
 import { getDeadlineClock } from "../metadata";
-import { KINDS } from "../rewrite/files";
+import { directoriesOf } from "../rewrite/files";
 import { count, describe, reference } from "./errors";
 import { keyedPointer } from "./pointer";
 import { ENTITY_TYPES, entityOf } from "./request";
 import { Stage, type StagedChange } from "./stage";
 import { usedBy, usesOf } from "./usages";
 import { exactly } from "./values";
-
-/** A definition as the request leaves it, or undefined when it cannot be read */
-async function staged(stage: Stage, type: EntityType, key: string): Promise<unknown> {
-  try {
-    return await stage.read(type, key);
-  } catch {
-    return undefined;
-  }
-}
 
 /**
  * A lint finding as an instruction issue, naming the instruction that last changed its definition.
@@ -31,14 +22,16 @@ async function staged(stage: Stage, type: EntityType, key: string): Promise<unkn
 async function lintIssue(item: LintErrorItem, stage: Stage): Promise<InstructionIssue> {
   const type = item.entityType as EntityType;
   const instruction = stage.touchedBy(type, item.key);
+  // What cannot be read has no items to name by their keys
+  const value = item.path?.length
+    ? await stage.read(type, item.key).catch(() => undefined)
+    : undefined;
   return {
     // Zod's generic "custom" says nothing a client could act on
     code: item.code && item.code !== "custom" ? item.code : "lint_error",
     message: item.message,
     ...reference(type, item.key),
-    ...(item.path?.length
-      ? { path: keyedPointer(await staged(stage, type, item.key), item.path) }
-      : {}),
+    ...(item.path?.length ? { path: keyedPointer(value, item.path) } : {}),
     ...(item.filePath ? { file: stage.relative(item.filePath) } : {}),
     ...(item.hint ? { hint: item.hint } : {}),
     ...(item.line !== undefined ? { line: item.line, column: item.column } : {}),
@@ -56,7 +49,8 @@ const signature = ({ entityType, key, code, path, message }: LintErrorItem) =>
 
 /** Every file, link and directory in the directories of a project's definitions that `is` accepts */
 function entriesIn(config: ProjectConfig, is: (entry: fs.Dirent) => boolean): string[] {
-  return KINDS.map(([, setting]) => config[setting as keyof ProjectConfig] as string)
+  return directoriesOf(config)
+    .map(([, directory]) => directory)
     .filter((directory) => fs.existsSync(directory))
     .flatMap((directory) => fs.readdirSync(directory, { recursive: true, withFileTypes: true }))
     .filter(is)
@@ -121,10 +115,10 @@ function brokenLinks(stage: Stage, changes: StagedChange[]): InstructionIssue[] 
   if (!links.length) return [];
   const leaving = changes.filter(({ change }) => change === "delete" || change === "rename");
   const gone = new Set(leaving.map((change) => change.previousPath));
-  const directories = KINDS.map(([, setting]) => {
-    const directory = stage.config[setting as keyof ProjectConfig] as string;
-    return { directory, real: realPath(directory) + path.sep };
-  });
+  const directories = directoriesOf(stage.config).map(([, directory]) => ({
+    directory,
+    real: realPath(directory) + path.sep,
+  }));
 
   return links.flatMap((link) => {
     const file = realPath(link);

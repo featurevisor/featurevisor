@@ -22,7 +22,7 @@ import { load, render } from "../rewrite/documents";
 import { lineEndings, yamlOptions } from "../rewrite/lines";
 import { isDate, isObject, jsonEqual, own } from "./values";
 
-export interface RenderedFile {
+interface RenderedFile {
   text: string;
   /** Whether it is as `fmt` writes it */
   formatted: boolean;

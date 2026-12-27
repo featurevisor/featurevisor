@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
+import { record } from "./values";
 
 /** A number, or a yes or no, is the same in many that have nothing to do with one another */
 const weigh = (value: unknown) =>
@@ -19,7 +18,7 @@ export function getLikeness(one: unknown, other: unknown): number {
     });
     return shared.length / Math.max(one.length, other.length);
   }
-  if (!isRecord(one) || !isRecord(other)) return 0;
+  if (!record(one) || !record(other)) return 0;
   let [shared, all] = [0, 0];
   for (const name of new Set([...Object.keys(one), ...Object.keys(other)])) {
     if (name === "key") continue;

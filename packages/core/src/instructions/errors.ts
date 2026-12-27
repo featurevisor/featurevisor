@@ -1,7 +1,7 @@
 import type { EntityReference, EntityType, InstructionsResponse } from "@featurevisor/types";
 
 /** What an issue may say beyond its code and message */
-export type IssueExtra = {
+type IssueExtra = {
   path?: string;
   file?: string;
   line?: number;
@@ -29,19 +29,23 @@ export class InstructionError extends Error {
   }
 }
 
+/** The response to a request before any of it has run */
+export const unanswered = (dryRun = false): InstructionsResponse => ({
+  version: 1,
+  ok: false,
+  dryRun,
+  written: false,
+  results: [],
+  changes: [],
+  errors: [],
+  warnings: [],
+});
+
 /** The response to what is no request, or to one that nothing could run */
-export function refused(message: string, code = "invalid_request"): InstructionsResponse {
-  return {
-    version: 1,
-    ok: false,
-    dryRun: false,
-    written: false,
-    results: [],
-    changes: [],
-    errors: [{ code, message }],
-    warnings: [],
-  };
-}
+export const refused = (message: string, code = "invalid_request"): InstructionsResponse => ({
+  ...unanswered(),
+  errors: [{ code, message }],
+});
 
 /** `{ "feature": "checkout" }`, the way instructions name a definition */
 export function reference(type: EntityType, key: string) {

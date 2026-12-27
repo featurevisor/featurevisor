@@ -10,7 +10,7 @@ export interface GitAnswer {
   stopped?: string;
 }
 
-export interface GitOptions {
+interface GitOptions {
   input?: string;
   /** It changes the repository, so it may wait for hooks, and for the locks that Git takes */
   writes?: boolean;

@@ -4,7 +4,7 @@ import { readBranch } from "./commit";
 import type { Git, GitAnswer } from "./git";
 import { readCommit, readLog, refuse, type Outcome } from "./outcome";
 import { findInTheWay, findUnderway, readUnderway, unreadable, type Repository } from "./read";
-import { listOf, listStagedApart, putStaged, readStaged, STILL_STAGED } from "./staged";
+import { listOf, listStagedApart, putStaged, readStaged, NOT_AS_STAGED } from "./staged";
 
 const readCount = async (git: Git, ...range: string[]) => {
   const answer = await git(["rev-list", "--count", ...range]);
@@ -279,10 +279,30 @@ function getRebase(settings: Settings, branch: string): string[] | undefined {
 const MOST_NAMED = 3;
 
 /** What was pulled, on which branch, and where that was before */
-export interface Pulled {
+interface Pulled {
   branch: string;
   before: string;
   after: string;
+}
+
+/** Why Git did not even begin with a pull, where that is for something that is not committed */
+async function findUncommitted(
+  git: Git,
+  repository: Pick<Repository, "state" | "paths">,
+  { there, from }: { there: string; from: string },
+  how?: "merge" | "rebase",
+): Promise<string | undefined> {
+  if (how === "rebase" && !(await git(["diff", "--quiet", "HEAD"])).ok) {
+    return "pulling rebases here, which Git only does once everything is committed. Commit or discard your changes first.";
+  }
+  const inTheWay = await findInTheWay(git, repository, `HEAD...${there}`);
+  if (inTheWay !== undefined) {
+    return `${inTheWay} changed on ${from} too. Commit or discard yours first.`;
+  }
+  if (how === "merge" && !(await git(["diff", "--cached", "--quiet"])).ok) {
+    return "Git merges only once nothing is staged. Commit or unstage what is staged first.";
+  }
+  return undefined;
 }
 
 /**
@@ -367,27 +387,14 @@ export async function pullBranch(
     // A hook that comes after all of it can be stopped too
     const done = await readDone();
     if (done) return done;
-    const isRefused = !isUnderway && !answer.stopped;
-    if (rebase && isRefused && !(await git(["diff", "--quiet", "HEAD"])).ok) {
-      return refuse(
-        "Nothing was pulled, as pulling rebases here, which Git only does once everything is committed. Commit or discard your changes first.",
-      );
+    if (answer.stopped) return refuse(`Nothing was pulled, as ${answer.stopped}.`, answer);
+    if (!isUnderway) {
+      const where = { there, from: isOwn ? name : source };
+      const how = rebase ? "rebase" : own > 0 ? "merge" : undefined;
+      const uncommitted = await findUncommitted(git, { state, paths }, where, how);
+      if (uncommitted !== undefined) return refuse(`Nothing was pulled, as ${uncommitted}`);
     }
-    const inTheWay = isRefused
-      ? await findInTheWay(git, { state, paths }, `HEAD...${there}`)
-      : undefined;
-    if (inTheWay !== undefined) {
-      return refuse(
-        `Nothing was pulled, as ${inTheWay} changed on ${isOwn ? name : source} too. Commit or discard yours first.`,
-      );
-    }
-    if (own > 0 && isRefused && !(await git(["diff", "--cached", "--quiet"])).ok) {
-      return refuse(
-        "Nothing was pulled, as Git merges only once nothing is staged. Commit or unstage what is staged first.",
-        answer,
-      );
-    }
-    if (conflicted.length > 0 && !answer.stopped) {
+    if (conflicted.length > 0) {
       // What Git says of it is to be done in files that are as they were before by now
       const files = [
         ...conflicted.slice(0, MOST_NAMED),
@@ -398,8 +405,7 @@ export async function pullBranch(
         `Nothing was pulled, as both sides changed the same lines of ${named}. Run \`git pull ${rebase ? "" : "--no-rebase "}${name} ${source}\` in a terminal, which lets you choose.`,
       );
     }
-    const why = answer.stopped ?? "Git or one of its hooks did not take it";
-    return refuse(`Nothing was pulled, as ${why}.`, answer);
+    return refuse("Nothing was pulled, as Git or one of its hooks did not take it.", answer);
   });
 }
 
@@ -421,5 +427,5 @@ export async function undoPull(
   const back = await git(["reset", "--keep", before], { writes: true });
   if (!back.ok) return refuse("What was pulled could not be taken back.", back);
   const { ok } = staged.size > 0 ? await putStaged(git, staged) : back;
-  return ok ? {} : { note: STILL_STAGED };
+  return ok ? {} : { note: NOT_AS_STAGED };
 }

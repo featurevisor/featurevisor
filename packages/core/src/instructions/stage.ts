@@ -40,7 +40,7 @@ import type { FileWrite } from "./write";
  * here writes. Previews read the staged project through `datasource`, as if it were on disk.
  */
 
-export interface StageDependencies {
+interface StageDependencies {
   rootDirectoryPath: string;
   projectConfig: ProjectConfig;
   datasource: Datasource;
@@ -97,7 +97,7 @@ export interface StagedChange {
 }
 
 /** A definition as a request reads it */
-export interface Definition {
+interface Definition {
   type: EntityType;
   key: string;
   value: unknown;

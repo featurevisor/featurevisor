@@ -184,6 +184,20 @@ export function createRepositoryHandler(options: {
     return outcome;
   }
 
+  /** Git for one thing that is asked for, which can be stopped before it has begun as well */
+  function startGit() {
+    const { git, stop } = createGit(rootDirectoryPath);
+    const operation = {
+      git,
+      isStopped: isClosed,
+      stop() {
+        operation.isStopped = true;
+        stop();
+      },
+    };
+    return operation;
+  }
+
   /** Has whoever started this know of it for as long as it takes */
   function keepAsked<T>(id: string, operation: { stop: () => void }, answer: () => Promise<T>) {
     if (asked.set(id, operation).size === 1) onWorking(true);
@@ -200,39 +214,26 @@ export function createRepositoryHandler(options: {
   function look(id: string = randomUUID()): Promise<RepositoryResponse> {
     if (isAtRemote || isClosed) return Promise.resolve({});
     if (looking) return looking.answer;
-    const { git, stop } = createGit(rootDirectoryPath);
-    let isStopped = false;
-    const operation = {
-      stop() {
-        isStopped = true;
-        stop();
-      },
-    };
+    const operation = startGit();
     const answer = keepAsked(id, operation, async () => {
       const branch = (await readBranch(read))?.slice("refs/heads/".length);
       const remotes = await readRemotes(read, branch, undefined);
-      const outcome = await fetchRemotes(git, { branch, ...remotes }, { isQuiet: true });
-      return isStopped ? {} : outcome;
+      const outcome = await fetchRemotes(operation.git, { branch, ...remotes }, { isQuiet: true });
+      return operation.isStopped ? {} : outcome;
     }).finally(() => (looking = undefined));
-    looking = { ...operation, answer };
+    looking = { stop: operation.stop, answer };
     return answer;
   }
 
   /** Does what is asked for once all that was asked for before is done, as there is one index */
   async function run(request: RepositoryRequest): Promise<RepositoryResponse> {
     const { id = randomUUID() } = request;
-    const { git, stop } = createGit(rootDirectoryPath);
-    let isStopped = isClosed;
-    const operation = {
-      stop() {
-        isStopped = true;
-        stop();
-      },
-    };
+    const operation = startGit();
     const needsRemote = Boolean(request.fetch || request.pull) || request.push !== undefined;
     const work = async (): Promise<RepositoryResponse> => {
-      const before = isStopped ? undefined : await readState();
-      if (isStopped) return refuse("Nothing was done, as it was stopped before its turn.");
+      const before = operation.isStopped ? undefined : await readState();
+      if (operation.isStopped)
+        return refuse("Nothing was done, as it was stopped before its turn.");
       if (!before) return refuse("The project is not in a Git repository.");
       const moved = findMoved(request, before.state);
       if (moved === undefined && needsRemote) {
@@ -240,7 +241,7 @@ export function createRepositoryHandler(options: {
         looking?.stop();
         await looking?.answer.catch(() => undefined);
       }
-      const doing = moved === undefined ? act(git, before, request) : refuse(moved);
+      const doing = moved === undefined ? act(operation.git, before, request) : refuse(moved);
       const outcome = await Promise.resolve(doing).finally(() => (isAtRemote = false));
       // What was done is done, also where the project cannot be read any more after it
       const after = await readState().catch(() => undefined);

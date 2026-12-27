@@ -8,7 +8,7 @@ import { writeFiles, type FileWrite } from "../instructions/write";
 import type { Git } from "./git";
 import { refuse, type Outcome } from "./outcome";
 import type { Repository, Version } from "./read";
-import { pickSame, putStaged, readStaged, unstage } from "./staged";
+import { pickSame, putStaged, readStaged, NOT_AS_STAGED, unstage } from "./staged";
 
 const CHANGED = "changed in the meantime, so it stays. Have another look at it.";
 
@@ -27,8 +27,6 @@ function replace(root: string, keep: string[], from?: Version, to?: Version) {
   if (from && !isSame) writes.push({ file: at(from), text: null, hash: hashText(from.text) });
   writeFiles(root, writes, keep);
 }
-
-const STILL_STAGED = "Git may show something else as staged than before.";
 
 /**
  * Puts a file back as the last commit has it, and answers with what takes that back, along with what
@@ -75,7 +73,7 @@ export async function discardFile(
   const isDone = await unstage(git, all);
   const left = await readStaged(git, all);
   return {
-    ...(!isDone && { note: STILL_STAGED }),
+    ...(!isDone && { note: NOT_AS_STAGED }),
     size: (after?.text.length ?? 0) + (before?.text.length ?? 0),
     async takeBack(now) {
       if (now.state.branch !== branch) {
@@ -86,7 +84,7 @@ export async function discardFile(
       // What was staged of it since stays
       const same = pickSame(left, await readStaged(git, all));
       const { ok } = await putStaged(git, new Map(same.map((each) => [each, staged.get(each)])));
-      return ok ? {} : { note: STILL_STAGED };
+      return ok ? {} : { note: NOT_AS_STAGED };
     },
   };
 }

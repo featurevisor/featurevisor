@@ -10,8 +10,8 @@ import type {
 import type { ProjectConfig } from "../config";
 import type { Datasource } from "../datasource";
 import { suggestKey } from "../linter/suggestKey";
-import { InstructionError, messageOf, reference } from "./errors";
-import { KINDS } from "../rewrite/files";
+import { directoriesOf } from "../rewrite/files";
+import { InstructionError, messageOf, reference, unanswered } from "./errors";
 import { describeProject, projectHash, runOperation, type OperationContext } from "./operations";
 import { RequestError, isWrite, readRequest } from "./request";
 import { Stage, type StagedChange } from "./stage";
@@ -233,10 +233,10 @@ async function runStaged(
   if (changes.length && !response.errors.length && !response.dryRun) {
     if (stage.fileBacked) {
       // a deletion never removes a definition directory, even one it empties
-      const keep = KINDS.map(([, setting]) => stage.config[setting as keyof ProjectConfig]);
+      const keep = directoriesOf(stage.config).map(([, directory]) => directory);
       try {
         await uninterrupted(() =>
-          writeFiles(stage.deps.rootDirectoryPath, stage.writes(changes), keep as string[]),
+          writeFiles(stage.deps.rootDirectoryPath, stage.writes(changes), keep),
         );
         response.written = true;
       } catch (error) {
@@ -261,16 +261,7 @@ export async function executeInstructions(
   input: unknown,
   options: ExecuteOptions = {},
 ): Promise<InstructionsResponse> {
-  const response: InstructionsResponse = {
-    version: 1,
-    ok: false,
-    dryRun: options.dryRun === true,
-    written: false,
-    results: [],
-    changes: [],
-    errors: [],
-    warnings: [],
-  };
+  const response = unanswered(options.dryRun === true);
   try {
     const request = readRequest(input);
     response.dryRun = options.dryRun === true || request.dryRun === true;

@@ -4,7 +4,7 @@ import type { Plugin } from "./cli";
  * The commands, by name. A run loads only the plugin it was asked for: together they load lint, the
  * builder, the test runner and the Catalog, which takes longer than many commands run for.
  */
-export type Commands = Record<string, () => Plugin>;
+type Commands = Record<string, () => Plugin>;
 
 const catalog = () => require("@featurevisor/catalog") as typeof import("@featurevisor/catalog");
 const catalogRuntime = () =>

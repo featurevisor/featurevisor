@@ -15,7 +15,7 @@ import {
   pickSame,
   putStaged,
   readStaged,
-  STILL_STAGED,
+  NOT_AS_STAGED,
   toInput,
   unstage,
   type Staged,
@@ -43,8 +43,8 @@ export async function readBranch(git: Git) {
   return ok ? output.toString("utf8").trim() : undefined;
 }
 
-/** Whether what was staged of the files is what somebody has seen of them */
-async function isAsSeen(
+/** The first of the files of which something else was staged than somebody has seen of it */
+async function findUnseen(
   git: Git,
   index: string,
   { paths, versions }: Repository,
@@ -142,7 +142,7 @@ export async function commitFiles(
         return refuse(`Nothing was committed, as ${why}.`, answer);
       }
     }
-    const late = await isAsSeen(git, index, repository, files);
+    const late = await findUnseen(git, index, repository, files);
     if (late !== undefined) return isChanged(late);
     const seen = await readTree();
     if ((await readBranch(git)) !== `refs/heads/${branch}` || (await readCommit(git)) !== head) {
@@ -200,7 +200,7 @@ export async function commitFiles(
       ...pickSame(before, await readStaged(git, chosen)),
       ...[...byOthers.keys()].filter((each) => !isTheirs(each)),
     ]);
-    const notes = [byHooks.length > 0 && `${tell(byHooks)}.`, !isDone && STILL_STAGED].filter(
+    const notes = [byHooks.length > 0 && `${tell(byHooks)}.`, !isDone && NOT_AS_STAGED].filter(
       Boolean,
     );
     return {
@@ -214,7 +214,7 @@ export async function commitFiles(
 }
 
 /** A commit that was made here, and what was staged of all in it before */
-export interface Committed {
+interface Committed {
   commit: string;
   staged: Staged;
 }
@@ -265,5 +265,5 @@ export async function undoCommit(
         git,
         files.filter((file) => !since.has(file)),
       );
-  return { message: message.toString("utf8").trim(), ...(!isDone && { note: STILL_STAGED }) };
+  return { message: message.toString("utf8").trim(), ...(!isDone && { note: NOT_AS_STAGED }) };
 }

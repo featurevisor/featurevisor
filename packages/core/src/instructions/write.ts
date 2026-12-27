@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { InstructionError, messageOf } from "./errors";
 import { hashText } from "./hash";
@@ -40,8 +40,7 @@ export function lockPath(rootDirectoryPath: string) {
   } catch {
     // a missing root fails later, with a clearer error
   }
-  const id = createHash("sha256").update(root).digest("hex").slice(0, 16);
-  return path.join(os.tmpdir(), `featurevisor-${id}.lock`);
+  return path.join(os.tmpdir(), `featurevisor-${hashText(root)}.lock`);
 }
 
 function alive(pid: number) {

@@ -139,6 +139,16 @@ async function written(stage: Stage, type: EntityType, key: string) {
   return { ...reference(type, key), hash: (await stage.hash(type, key))! };
 }
 
+/** Writes a definition whole, by what it says or by the text of its file */
+async function put(
+  { type, key, value, source }: Named<"create"> | Named<"replace">,
+  { stage, index }: OperationContext,
+) {
+  if (source === undefined) await stage.write(type, key, value, index);
+  else await stage.writeSource(type, key, source, index);
+  return written(stage, type, key);
+}
+
 /** Each operation, given its instruction with the kind and key it names */
 const OPERATIONS: {
   [K in InstructionOp]: (
@@ -245,18 +255,14 @@ const OPERATIONS: {
 
   datafile: (instruction, context) => modules.datafile().datafile(instruction, context),
 
-  async create({ type, key, value, source }, { stage, index }) {
-    await stage.expectFree(type, key);
-    if (source === undefined) await stage.write(type, key, value, index);
-    else await stage.writeSource(type, key, source, index);
-    return written(stage, type, key);
+  async create(instruction, context) {
+    await context.stage.expectFree(instruction.type, instruction.key);
+    return put(instruction, context);
   },
 
-  async replace({ type, key, value, source, ifMatch }, { stage, index }) {
-    await stage.expect(type, key, ifMatch);
-    if (source === undefined) await stage.write(type, key, value, index);
-    else await stage.writeSource(type, key, source, index);
-    return written(stage, type, key);
+  async replace(instruction, context) {
+    await context.stage.expect(instruction.type, instruction.key, instruction.ifMatch);
+    return put(instruction, context);
   },
 
   async update({ type, key, patch, ifMatch }, { stage, index }) {

@@ -1,6 +1,7 @@
 import type { RepositoryBranch, RepositoryRequest } from "@featurevisor/catalog";
 
 import { CONFIG_MODULE_NAME } from "../config";
+import { readBranch } from "./commit";
 import type { Git } from "./git";
 import { readCommit, refuse, type Outcome } from "./outcome";
 import { findInTheWay, unreadable, type Repository } from "./read";
@@ -88,9 +89,8 @@ export async function switchBranch(
     ? await git(["switch", ...how], { writes: true })
     : // Before the first commit a branch is no more than what that will be on
       await git(["symbolic-ref", "HEAD", `refs/heads/${name}`], { writes: true });
-  const { output } = await git(["symbolic-ref", "--quiet", "HEAD"]);
   // A hook that runs after it may fail, which changes nothing about where this is
-  if (output.toString("utf8").trim() === `refs/heads/${name}`) return {};
+  if ((await readBranch(git)) === `refs/heads/${name}`) return {};
   const inTheWay = answer.stopped
     ? undefined
     : await findInTheWay(git, { state, paths }, `HEAD..${there}`);
