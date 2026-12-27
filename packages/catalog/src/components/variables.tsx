@@ -159,16 +159,25 @@ export function StructureFrame(props: {
   );
 }
 
+const readParts = (schema: SchemaLike) =>
+  listParts(schema).map((row) => ({ ...row, ...readNode(row.node) }));
+
+/** Which columns have something in them. One without leaves its width to the others. */
+const getColumns = (rows: ReturnType<typeof readParts>) => ({
+  hasRequired: rows.some((row) => row.required),
+  hasRules: rows.some((row) => row.rules.length > 0 || row.choices || row.forms),
+  hasDescriptions: rows.some((row) => row.description),
+});
+
+export const getStructureColumns = (schema: SchemaLike) => getColumns(readParts(schema));
+
 /** The parts of a value, one line each, in the words a schema's own page has for them */
 export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
-  const rows = listParts(props.schema).map((row) => ({ ...row, ...readNode(row.node) }));
+  const rows = readParts(props.schema);
   if (rows.length === 0) return null;
 
   const { rules } = readNode(props.schema);
-  // A column that would be empty in every row leaves its width to the others
-  const hasRequired = rows.some((row) => row.required);
-  const hasRules = rows.some((row) => row.rules.length > 0 || row.choices || row.forms);
-  const hasDescriptions = rows.some((row) => row.description);
+  const { hasRequired, hasRules, hasDescriptions } = getColumns(rows);
   const cell = getCellClass(false);
 
   return (
@@ -274,7 +283,7 @@ function VariableDefinition(props: {
     <Editable kind="row" at={at} what="variable">
       <section
         id={variableId}
-        className="grid scroll-mt-6 gap-x-8 gap-y-3 px-4 py-3.5 @3xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]"
+        className="grid scroll-mt-6 items-baseline gap-x-8 gap-y-3 px-4 py-3.5 @3xl:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]"
       >
         <div className="min-w-0">
           <header className="group flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
@@ -282,7 +291,7 @@ function VariableDefinition(props: {
               <Editable kind="name" at={at} what="variable">
                 <a
                   href={`#${variableId}`}
-                  className="text-text no-underline hover:text-primary [overflow-wrap:anywhere]"
+                  className="text-text no-underline transition-colors hover:text-primary [overflow-wrap:anywhere]"
                 >
                   <EntityKey value={props.name} />
                 </a>

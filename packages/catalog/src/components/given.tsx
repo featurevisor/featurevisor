@@ -5,13 +5,20 @@ import { applyChanges, type Change } from "./changes";
 import { Icon } from "./icons";
 import { getMutationEntries } from "./mutationPath";
 import { MutationView } from "./mutations";
-import { CORNER_BUTTON_CLASS, CORNER_CLASS, ValueView, type Base } from "./value";
+import {
+  CORNER_BUTTON_CLASS,
+  CORNER_CLASS,
+  ENDS_CLASS,
+  getIcons,
+  ValueView,
+  type Base,
+} from "./value";
 import { isLarge, isPlain } from "./valueShape";
 
 /** In the corner of changes, or at the end of their last line on a touch screen */
-export const CHANGES_CORNER_CLASS = `${CORNER_CLASS} pointer-coarse:absolute pointer-coarse:-bottom-1.5 pointer-coarse:right-0 pointer-coarse:!mt-0`;
+export const CHANGES_CORNER_CLASS = `${CORNER_CLASS} pointer-coarse:absolute pointer-coarse:-bottom-1.5 pointer-coarse:right-[var(--menu,0rem)] pointer-coarse:!mr-0 pointer-coarse:!mt-0`;
 /** Around changes with that corner */
-export const CHANGES_FRAME_CLASS = "group/value relative pointer-coarse:pr-9";
+export const CHANGES_FRAME_CLASS = `group/value relative pointer-coarse:pr-9 ${ENDS_CLASS} [.card_&]:pointer-coarse:pr-[calc(var(--ends)+2.25rem)]`;
 
 /**
  * What some get of a value, which is all of it or what it changes of the one there is without it,
@@ -27,8 +34,11 @@ export function Given(props: {
   base?: Base;
 }) {
   const { at, of, value, mutate, base } = props;
-  const [isWhole, setWhole] = React.useState(false);
   const isChanged = mutate !== undefined;
+  // One that changes nothing yet has only that to show
+  const [isWhole, setWhole] = React.useState(
+    () => isChanged && getMutationEntries(mutate).length === 0,
+  );
   const from = value === undefined ? base?.value : value;
   const result = React.useMemo(
     () => (isChanged ? applyChanges(from, getMutationEntries(mutate) as Change[]) : value),
@@ -82,7 +92,7 @@ export function Given(props: {
         {isShownWhole ? (
           <ValueView value={result} base={base} corner={corner} />
         ) : (
-          <div className={CHANGES_FRAME_CLASS}>
+          <div className={CHANGES_FRAME_CLASS} style={getIcons(corner ? 1 : 0)}>
             {value !== undefined && <ValueView value={value} base={base} />}
             <MutationView
               value={mutate}

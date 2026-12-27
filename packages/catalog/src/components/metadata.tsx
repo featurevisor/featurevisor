@@ -402,13 +402,13 @@ function ProjectDeadlineRow(props: {
   const owners = (entity.owners || []).join(", ");
 
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-0.5 px-4 py-3 text-ui leading-6 @3xl:grid-cols-[6.5rem_minmax(0,1fr)_auto]">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 @3xl:col-start-2 @3xl:row-start-1">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-0.5 px-4 py-3 text-ui leading-6 @3xl:grid-cols-[6.5rem_minmax(0,1fr)_auto]">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 @3xl:col-start-2 @3xl:row-start-1">
         <EntityChip to={getEntityRoute(type, entity.key, props.setKey)} kind={type}>
           <EntityKey value={entity.key} />
         </EntityChip>
         <span className={done ? "text-muted" : "text-text"}>{getDeadlineLabel(deadline.type)}</span>
-        {owners && <span className="hidden pt-px text-xs text-faint @3xl:inline">{owners}</span>}
+        {owners && <span className="hidden text-xs text-faint @3xl:inline">{owners}</span>}
       </div>
       <span className="inline-flex h-6 items-center">
         <Badge tone={view.tone}>{view.long}</Badge>

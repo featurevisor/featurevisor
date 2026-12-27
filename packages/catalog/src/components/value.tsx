@@ -33,15 +33,18 @@ export const useValueLook = createViewChoice<ValueLook>(["parts", "json"], () =>
   first: "parts",
 }));
 
-/** Names on the left, as wide as the widest needs, and every value on one line beside them */
+/**
+ * Names on the left, as wide as the widest needs, and every value on one line beside them, with
+ * room at its end for the two things that can be done with one: putting it back, and leaving it out
+ */
 export const ROWS_CLASS =
-  "grid min-w-0 grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-6 pr-7 text-xs leading-6 @max-md:gap-x-4 @max-3xs:pr-0";
+  "grid min-w-0 grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-6 pr-13 text-xs leading-6 @max-md:gap-x-4 @max-2xs:pr-7 @max-3xs:pr-0";
 /** On the last two columns of a grid, whatever it has before them */
 export const ROW_CLASS =
   "relative col-span-2 -col-end-1 grid min-w-0 grid-cols-subgrid items-baseline";
 export const NAME_CLASS = "min-w-0 font-mono text-muted [overflow-wrap:anywhere]";
 /** Beside its name, or below it for as long as what has many parts would have little room there */
-export const WIDE_CLASS = "min-w-0 @max-2xl:[grid-column:-3/-1] @max-2xl:pl-3";
+export const WIDE_CLASS = "min-w-0 @max-xl:[grid-column:-3/-1] @max-xl:pl-3";
 /**
  * With room for hardly one of the two, such as in half of a comparison on a phone, a value is below
  * its name whatever it is
@@ -49,7 +52,7 @@ export const WIDE_CLASS = "min-w-0 @max-2xl:[grid-column:-3/-1] @max-2xl:pl-3";
 export const TIGHT_NAME_CLASS = "@max-3xs:[grid-column:-3/-1]";
 export const TIGHT_CLASS = "min-w-0 @max-3xs:[grid-column:-3/-1] @max-3xs:pl-3";
 export const ITEMS_CLASS =
-  "grid min-w-0 grid-cols-[auto_fit-content(40%)_minmax(0,1fr)] pr-14 text-xs leading-6";
+  "grid min-w-0 grid-cols-[auto_fit-content(40%)_minmax(0,1fr)] pr-20 text-xs leading-6";
 export const ITEM_CLASS =
   "relative col-span-full grid min-w-0 grid-cols-subgrid items-baseline border-t border-border py-2 first:border-t-0 first:pt-0 last:pb-0";
 /** Where a change goes, which is often longer than what it puts there, its sign, and what that is */
@@ -96,7 +99,8 @@ export function getColumnWidths(columns: string[], rows: Entries[], first?: stri
   });
   // What is left goes to none of them, so that a line is read without a gap in it. Some of it is
   // there always, for what can be done with a line where it can be changed.
-  return [...(first ? [first] : []), ...widths, "minmax(4.5rem, 1fr)"].join(" ");
+  const rest = "minmax(max(4.5rem, var(--ends, 0rem)), 1fr)";
+  return [...(first ? [first] : []), ...widths, rest].join(" ");
 }
 
 export const isNumeric = (rows: Entries[], column: string) =>
@@ -340,7 +344,10 @@ export function TableFrame(props: {
       data-outer={props.isOuter || undefined}
       data-pinned={props.isPinned || undefined}
       className={`-mx-4 scroll-pl-36 overflow-x-auto [overflow-y:clip] ${
-        props.isOuter ? "-my-3 [.card_&]:my-0 [.card_&]:px-4" : "px-4"
+        // All the way across, as only its first line has something at its end: see `getColumnWidths`
+        props.isOuter
+          ? "-my-3 mr-[calc(-1*max(1rem,calc(0.5rem+var(--ends,0rem))))] [.card_&]:my-0 [.card_&]:px-4 [.card_&]:mr-[calc(-1rem-var(--ends,0rem))]"
+          : "px-4 [--ends:0rem]"
       }`}
     >
       <div
@@ -434,7 +441,7 @@ function Table(props: { value: unknown; shape: TableShape; isOuter?: boolean; ba
 
 /** What stands in the corner of a value once it is pointed at, and at its end on a touch screen */
 export const CORNER_CLASS =
-  "z-10 flex gap-px rounded bg-elevated transition-opacity focus-within:opacity-100 pointer-coarse:mt-2 pointer-fine:opacity-0 pointer-fine:group-hover/value:opacity-100 pointer-coarse:justify-end pointer-fine:absolute pointer-fine:right-[calc(0.5rem+var(--corner,0rem))] pointer-fine:top-2 [.card_&]:pointer-fine:right-[calc(var(--menu,0rem)+var(--corner,0rem))] [.card_&]:pointer-fine:top-0";
+  "z-10 flex gap-px rounded bg-elevated transition-opacity focus-within:opacity-100 pointer-coarse:mt-2 [.card_&]:pointer-coarse:-mr-[var(--ends,0rem)] pointer-fine:opacity-0 pointer-fine:group-hover/value:opacity-100 pointer-coarse:justify-end pointer-fine:absolute pointer-fine:right-[calc(0.5rem+var(--corner,0rem))] pointer-fine:top-2 [.card_&]:pointer-fine:right-[calc(var(--menu,0rem)+var(--corner,0rem))] [.card_&]:pointer-fine:top-0";
 export const CORNER_BUTTON_CLASS =
   "inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-faint outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:h-9 pointer-coarse:w-9";
 
@@ -470,8 +477,19 @@ export function ValueCorner(props: {
   );
 }
 
+/**
+ * Leaves the end of its lines to what stands in the corner, and to what its row has beside that,
+ * which are only there once it is pointed at. No text runs under them, nor moves for them. With
+ * nothing to point with, the corner is below.
+ */
+export const ENDS_CLASS =
+  "[--ends:calc(var(--icons,0rem)+var(--menu,0rem)+var(--corner,0rem))] pointer-coarse:[--ends:var(--menu,0rem)] [.card_&]:pr-[var(--ends)]";
+/** How wide the corner is, by how many icons it has */
+export const getIcons = (count: number) =>
+  ({ "--icons": `${count * 1.5625}rem` }) as React.CSSProperties;
+
 /** Around a value with parts, whether it is read or changed */
-export const VALUE_FRAME_CLASS = "group/value well @container relative w-full min-w-0 px-4 py-3";
+export const VALUE_FRAME_CLASS = `group/value well @container relative w-full min-w-0 px-4 py-3 pr-[max(1rem,calc(0.5rem+var(--ends)))] ${ENDS_CLASS}`;
 
 const WRITTEN_CLASS =
   "whitespace-pre-wrap font-mono text-xs leading-5 text-text [overflow-wrap:anywhere]";
@@ -526,7 +544,10 @@ export function ValueView(props: {
   }
   const hasLooks = kind !== "words" || typeof text === "string";
   return (
-    <div className={VALUE_FRAME_CLASS}>
+    <div
+      className={VALUE_FRAME_CLASS}
+      style={getIcons((hasLooks ? 2 : 0) + (props.corner ? 1 : 0))}
+    >
       {hasLooks && look === "json" ? (
         <pre className={WRITTEN_CLASS}>
           <code>{typeof text === "string" ? text : <JsonText value={value} />}</code>

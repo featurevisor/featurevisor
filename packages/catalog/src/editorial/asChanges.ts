@@ -15,6 +15,10 @@ const canName = (key: string) =>
 const canSelect = (value: unknown) =>
   !/[\]]|^\s|\s$|^["']/.test(String(value)) && String(value) !== "";
 
+/** Whether another value of the kind is told by what differs. A few words are said again instead. */
+export const isTold = (base: unknown) =>
+  isEntries(base) || (Array.isArray(base) && base.length > 0 && !base.every(isPlain));
+
 const join = (path: string, key: string) => (path ? `${path}.${key}` : key);
 
 /**

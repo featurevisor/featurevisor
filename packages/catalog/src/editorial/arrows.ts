@@ -19,7 +19,8 @@ const WAYS: Record<string, Way> = {
 const STOP =
   "textarea, input:not([type=hidden]), button:not(:disabled), [role=button], [role=slider]";
 /** What is only a way to put something back, move it along or drag it, beside what it is for */
-const PASSED = "[tabindex='-1'], [data-put-back], [data-grip], [role=slider], [data-code] *";
+const PASSED =
+  "[tabindex='-1']:not([data-action]), [data-put-back]:not([data-action]), [data-grip], [role=slider], [data-code] *";
 
 /** Half of a line of text with what is around it, within which things are on one line */
 const HALF = 10;

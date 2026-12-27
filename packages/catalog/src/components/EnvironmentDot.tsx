@@ -38,7 +38,7 @@ export function EnvironmentDot(props: {
    * dozens would pulse at once, and pull the eye from what it came to read.
    */
   pulse?: boolean;
-  /** The font size and line height of the key beside it, `text-sm leading-5` unless told */
+  /** The font size and line height of the key beside it, `text-ui leading-5` unless told */
   line?: string;
 }) {
   const status = props.summary?.environmentStatus;
@@ -58,7 +58,7 @@ export function EnvironmentDot(props: {
   // x-height, in whatever font the system gives. Set side by side and centred on one axis, as
   // every place draws it, the dot's line and the key's share a baseline.
   const dot = (
-    <span className={`block whitespace-nowrap ${props.line || "text-sm leading-5"}`}>
+    <span className={`block whitespace-nowrap ${props.line || "text-ui leading-5"}`}>
       {"\u200b"}
       <span className={"relative inline-block h-2 w-2 align-middle"}>
         {live && props.pulse && (

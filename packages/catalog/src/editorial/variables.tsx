@@ -109,6 +109,9 @@ const isOptional = (at: Path, isCell: boolean | undefined) =>
 const isInRow = (at: Path) =>
   ["variables", "overrides", "variableOverrides"].some((list) => at.includes(list));
 
+/** As with a value that has parts, no line of text runs under what its row has at its end */
+const LINE_ENDS_CLASS = "[.card_&]:pr-[calc(var(--menu,0rem)+var(--corner,0rem))]";
+
 /** A value, changed by what it is: a press for a switch, a list for a choice, or typed */
 export function ValueControl(props: Places["value"] & { children?: React.ReactNode }) {
   const { at, label, cell, base } = props;
@@ -209,7 +212,9 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
   const isText = !isLarge && (kind === undefined || kind === "string" || kind === "semver");
   if (isText && !getChoices(resolved) && typeof field.value === "string" && open === false) {
     return (
-      <div className="group/row relative w-full min-w-0">
+      <div
+        className={`group/row relative w-full min-w-0 ${LINE_ENDS_CLASS} ${remove ? "[--corner:1.75rem]" : ""}`}
+      >
         <div className="min-w-0">
           <Rest
             field={field}
@@ -225,7 +230,11 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
           </Rest>
         </div>
         {/* On the text's own line, which is less tall than it is */}
-        {remove && <span className="absolute -top-0.5 right-0 flex">{remove}</span>}
+        {remove && (
+          <span className="absolute -top-0.5 right-0 flex [.card_&]:right-[var(--menu,0rem)]">
+            {remove}
+          </span>
+        )}
       </div>
     );
   }
@@ -233,7 +242,7 @@ export function ValueControl(props: Places["value"] & { children?: React.ReactNo
     return (
       <div
         data-same={isSame}
-        className="group/row relative w-full text-xs leading-6"
+        className={`group/row relative w-full text-xs leading-6 ${LINE_ENDS_CLASS}`}
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
         }}
@@ -349,6 +358,8 @@ export function TypePicker(props: {
   withComposed?: boolean;
   withAnything?: boolean;
   initiallyOpen?: boolean;
+  /** Also for choosing what it is already, with what it is now */
+  onChosen?: (type: string) => void;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -381,6 +392,7 @@ export function TypePicker(props: {
       chosen={[chosen]}
       initiallyOpen={props.initiallyOpen}
       onChoose={(next) => {
+        props.onChosen?.(next);
         if (next === chosen) return;
         if (next === NO_LIST.value) return onChange(toItem(props.schema), toItemOf(schema, read));
         const was = props.was && items ? (getItems(props.was) ?? props.was) : props.was;

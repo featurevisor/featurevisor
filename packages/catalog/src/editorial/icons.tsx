@@ -4,6 +4,8 @@ import { ring } from "../components/iconSets/shapes";
 
 /** What only editing needs, on the grid of the Catalog's own icons and as heavy */
 const DRAWINGS = {
+  // The one that copies, with one more in front
+  duplicate: "M5.75 5.75h7.5v7.5h-7.5zM3.5 10.25h-.75v-7.5h7.5v.75M9.5 7.75v3.5M7.75 9.5h3.5",
   grip: [6, 10].flatMap((x) => [4, 8, 12].map((y) => ring(x, y, 0.5))).join(""),
   nest: "M4 3v7h2.5M11 7.5v5M8.5 10h5",
   more: [3.5, 8, 12.5].map((x) => ring(x, 8, 0.5)).join(""),

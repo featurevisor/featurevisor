@@ -317,6 +317,9 @@ export function useSortable(options: {
       if (/Left|Right/.test(event.key) || target.value.includes("\n")) return;
       if (target.closest("[data-code]")) return;
     }
+    // By itself it has no other place, so what it is a part of is what is meant
+    const parent = ref.current?.parentElement;
+    if (!isAside && parent && getRows(parent).length < 2) return;
     event.preventDefault();
     event.stopPropagation();
     if (isAside) stepAside(by);

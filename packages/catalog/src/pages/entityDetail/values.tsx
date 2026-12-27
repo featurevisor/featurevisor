@@ -98,7 +98,7 @@ export function ValuesOverview(props: { detail: EntityDetail }) {
               <section
                 key={environment || "all"}
                 aria-label={environment}
-                className="grid gap-y-2 p-4 @2xl:col-span-full @2xl:grid-cols-subgrid"
+                className="grid items-baseline gap-y-2 p-4 @2xl:col-span-full @2xl:grid-cols-subgrid"
               >
                 {environment ? (
                   <div className="min-w-0 leading-6">

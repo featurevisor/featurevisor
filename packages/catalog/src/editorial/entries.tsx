@@ -8,20 +8,13 @@ import { useConditionView } from "../conditionView";
 import type { Listed, Path, Places } from "../editable";
 import { useCatalogIndex } from "../useCatalogIndex";
 import { usePasting, useTake } from "./clipboard";
-import {
-  getAudiences,
-  getSubjects,
-  isExpression,
-  nameSubject,
-  startConditions,
-  startTyped,
-  useInputs,
-} from "./conditions";
+import { getAudiences, getSubjects, startConditions, startTyped, useInputs } from "./conditions";
+import { isTold } from "./asChanges";
 import { getSetting } from "./ownSettings";
 import { ADD_CLASS, ICON_BUTTON_CLASS, Picker, WITH_ROW_CLASS, type Option } from "./parts";
 import { getFirstValue, type Schema } from "./schemas";
 import { openAt, openNext, useConfig, useField, useRead, useReader, useShown } from "./state";
-import { getFreeName, getNames } from "./names";
+import { getFreeName, getNames, isExpression, nameSubject } from "./names";
 import { isObject, type Value } from "./values";
 import { isKey, openCreate } from "./wanted";
 
@@ -149,6 +142,10 @@ export function AddEntry(props: Places["add"] & { beside?: string }) {
             conditionExpressions: config?.conditionExpressions,
           };
           const isTyped = isExpression(subject);
+          const schema = getSchemaOf(at, read);
+          // What there is without it
+          const isOfValue = what === "override" || what === "variableOverride";
+          const base = isOfValue ? getBase([...at, items.length]) : undefined;
           const { conditions, isWhole } = isTyped
             ? startTyped(subject, settings)
             : startConditions(subject, index, { ...settings, view, inputs });
@@ -157,7 +154,9 @@ export function AddEntry(props: Places["add"] & { beside?: string }) {
           const add = (next: unknown[], item: Value) => {
             const itemAt = [...at, next.indexOf(item)];
             list.set(next);
-            if (isWhole) openNext(itemAt, item);
+            // All of the value is there to press what is to be another in it
+            if (isWhole && isTold(base)) openAt([...itemAt, "value"]);
+            else if (isWhole) openNext(itemAt, item);
             else openAt([...itemAt, "conditions"], start);
           };
           if (isOfSchema) {
@@ -165,7 +164,6 @@ export function AddEntry(props: Places["add"] & { beside?: string }) {
             return add([...items, item], item);
           }
           const key = getFreeName(nameSubject(subject), getNames(items, "key"));
-          const schema = getSchemaOf(at, read);
           const item: Value =
             what === "rule"
               ? { key, conditions, percentage: subject === "*" ? 100 : 0 }
@@ -174,13 +172,11 @@ export function AddEntry(props: Places["add"] & { beside?: string }) {
                 : {
                     ...(what === "override" ? { key } : {}),
                     conditions,
-                    // What is made of others mostly has a part of it changed. The rest starts as
-                    // what there is without it, for what differs to be all there is to say.
-                    ...(isObject(schema?.compose)
+                    // What has parts mostly has one of them changed, so it says nothing yet, and then
+                    // no more than what differs. The rest starts as what there is without it.
+                    ...(isObject(schema?.compose) || isTold(base)
                       ? { mutate: {} }
-                      : {
-                          value: getBase([...at, items.length]) ?? getFirstValue(schema, readOther),
-                        }),
+                      : { value: base ?? getFirstValue(schema, readOther) }),
                   };
           if (!isNew) return add(insert(items, item), item);
           // There is a rule for it as soon as there is one, and not where it is left at that

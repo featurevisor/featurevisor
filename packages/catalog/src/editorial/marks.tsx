@@ -68,7 +68,7 @@ export function ChangeMark(props: {
       <span
         data-mark=""
         data-tip={toPlainMessage(problems[0].message)}
-        data-problem=""
+        data-problem={problems[0].path || ""}
         className={className}
       >
         <span className="w-0.5 rounded-full bg-danger" />

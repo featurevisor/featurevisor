@@ -81,7 +81,7 @@ export function KeyControl(props: { children?: React.ReactNode }) {
   }
 
   return (
-    <span className="relative inline-flex min-w-0 max-w-full align-top leading-snug">
+    <span className="relative inline-flex min-w-0 max-w-full align-top">
       <span
         className={`${INLINE_FIELD_CLASS} ${check?.problem ? "focus-within:!ring-danger" : ""}`}
       >

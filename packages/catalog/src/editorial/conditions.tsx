@@ -638,10 +638,6 @@ export function startConditions(
   };
 }
 
-/** Whether something typed to look for a subject says more than its name */
-export const isExpression = (typed: string) =>
-  /[=<>!(]|^not\s|\s(?:and|or|not|in|is)(?:\s|$)/i.test(typed);
-
 /** The conditions of a rule that was typed right away, which it goes on from while unfinished */
 export function startTyped(typed: string, settings: WriteSettings) {
   return {
@@ -654,15 +650,6 @@ export function startTyped(typed: string, settings: WriteSettings) {
 function describeStart(subject: string) {
   const [kind, key] = splitSubject(subject);
   return kind === "attribute" || kind === "segment" ? key : `${kind}('${key}')`;
-}
-
-/** What to call a rule for a subject, by the last part of its key, or of the first that was typed */
-export function nameSubject(subject: string) {
-  if (subject === "*") return "everyone";
-  const name = isExpression(subject)
-    ? /\b(?!(?:not|feature|variable|input)\b)[a-z_][\w./-]*/i.exec(subject)?.[0] || "rule"
-    : splitSubject(subject)[1];
-  return name.split(/[./]/).pop()!;
 }
 
 /** What a comparison is about: its kind, its definition, and the schema of what it reads there */

@@ -986,8 +986,8 @@ function RowName(props: {
   const { namespace, entityKey } = props;
   const rest = namespace ? entityKey.slice(namespace.length) : entityKey;
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-x-2.5 @3xl:max-h-5 @3xl:flex-row @3xl:flex-wrap @3xl:content-start @3xl:items-center @3xl:gap-y-2 @3xl:overflow-hidden">
-      <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1 @3xl:contents">
+    <div className="flex min-w-0 flex-1 flex-col gap-x-2.5 @3xl:-mb-px @3xl:max-h-5.25 @3xl:flex-row @3xl:flex-wrap @3xl:content-start @3xl:items-baseline @3xl:gap-y-2 @3xl:overflow-hidden">
+      <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-baseline gap-x-2 gap-y-1 @3xl:contents">
         <span
           translate="no"
           className="min-w-0 max-w-full font-mono text-ui font-medium leading-5 text-text [overflow-wrap:anywhere] @3xl:shrink-0 @3xl:truncate @3xl:[&_wbr]:hidden"
@@ -1656,7 +1656,7 @@ export function ListPage() {
       </div>
 
       {hasHiddenEntities && (
-        <div className="page-x flex flex-col items-center gap-3 pt-6 text-sm text-muted">
+        <div className="page-x flex flex-col items-center gap-3 pt-6 text-ui text-muted">
           <p>
             Showing the first {visible.length} of {filtered.length}
           </p>

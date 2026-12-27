@@ -396,7 +396,8 @@ function VariableOverrideSection(props: {
             </OverrideBlock>
           )}
 
-          <OverrideBlock title="Value">
+          {/* Its lines end before what a row offers in its corner while editing */}
+          <OverrideBlock title="Value" className="@2xl:pr-[var(--room,0rem)]">
             <Given
               at={at}
               label="value"
@@ -436,9 +437,9 @@ function VariableOverrideSection(props: {
 }
 
 /** The list's own heading names it where there is room for columns */
-function OverrideBlock(props: { title: string; children: React.ReactNode }) {
+function OverrideBlock(props: { title: string; className?: string; children: React.ReactNode }) {
   return (
-    <div className="min-w-0 space-y-1.5">
+    <div className={`min-w-0 space-y-1.5 ${props.className || ""}`}>
       <h3 className="caption leading-5 @2xl:sr-only">{props.title}</h3>
       {props.children}
     </div>

@@ -314,7 +314,7 @@ export function QueryPage() {
   );
   // A link naming a saved query this set does not keep says so, above the query it shows instead
   const missing = savedKey && !saved && !kept && (
-    <p role="status" className="text-sm text-muted">
+    <p role="status" className="text-ui text-muted">
       No saved query called <code className="font-mono text-text">{savedKey}</code> in this project.
     </p>
   );
@@ -356,7 +356,7 @@ export function QueryPage() {
               data-tip="Full view"
               className={`${TOOL_BUTTON_CLASS} [&>svg]:h-3.5 [&>svg]:w-3.5`}
             >
-              <Icon name="expand" />
+              <Icon name="expand" className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
@@ -652,7 +652,7 @@ const Results = React.memo(function Results(props: {
   }, [stale]);
 
   if (error) return <EmptyState title="Unable to evaluate" description={error} />;
-  if (!result || !shown) return <p className="text-sm text-muted">Loading datafiles…</p>;
+  if (!result || !shown) return <p className="text-ui text-muted">Loading datafiles…</p>;
   if (result.tooMany) {
     return (
       <EmptyState

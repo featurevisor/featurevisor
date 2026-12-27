@@ -11,7 +11,7 @@ import { pairItems } from "./merge";
 import { useField, useReached, useRead, type Field } from "./state";
 import { getNames } from "./names";
 import { NameControl } from "./texts";
-import { isObject, type Value } from "./values";
+import { equal, isObject, type Value } from "./values";
 import { moveEnd, round, setWeight, sum } from "./weights";
 
 /** Whether those a force entry matches get the feature. For a rule that is up to its rollout. */
@@ -86,6 +86,9 @@ function readShares(value: unknown, names: string[] = []): Share[] {
     : [];
 }
 
+const toWeights = (shares: Share[]) =>
+  Object.fromEntries(shares.map(({ name, weight }) => [name, weight]));
+
 function writeShares(value: unknown, shares: Share[]): unknown {
   if (Array.isArray(value)) {
     return (value as Value[]).map((each, index) =>
@@ -102,22 +105,25 @@ function writeShares(value: unknown, shares: Share[]): unknown {
   );
 }
 
-/** How variations split people, always all of them: what one gets more of, others have less of */
+/**
+ * How variations split people, always all of them: what one gets more of, others have less of. A
+ * rule without a split of its own has the feature's there to be changed, and that is what makes it
+ * one of its own.
+ */
 export function useShares(at: Path) {
   const field = useField(at);
-  const names = getNames(useRead()(["variations"]), "value");
-  const shares = readShares(field.value, names);
-  const was = readShares(field.original, names);
+  const variations = useRead()(["variations"]);
+  const names = getNames(variations, "value");
+  const everyone = at.length > 1 ? toWeights(readShares(variations)) : undefined;
+  const shares = readShares(field.value ?? everyone, names);
+  const was = readShares(field.original ?? everyone, names);
   const weights = shares.map(({ weight }) => weight);
   const set = (next: number[]) =>
-    field.update(
-      (now) =>
-        writeShares(
-          now,
-          shares.map(({ name }, index) => ({ name, weight: next[index] })),
-        ),
-      "weights",
-    );
+    field.update((now) => {
+      const wanted = shares.map(({ name }, index) => ({ name, weight: next[index] }));
+      const isEveryones = field.original === undefined && equal(toWeights(wanted), everyone);
+      return isEveryones ? undefined : writeShares(now ?? everyone, wanted);
+    }, "weights");
   return { field, shares, was, weights, set };
 }
 
@@ -171,9 +177,12 @@ export function WeightsControl({ at, bare }: Places["weights"] & React.PropsWith
             : {
                 changed: field.changed && !sameShares(shares, was),
                 // The shares alone, and only between the same ones
-                putBack: sameNames(shares, was)
-                  ? () => field.update((now) => writeShares(now, inOrder(was, shares)))
-                  : undefined,
+                putBack:
+                  field.original === undefined
+                    ? () => field.set(undefined)
+                    : sameNames(shares, was)
+                      ? () => field.update((now) => writeShares(now, inOrder(was, shares)))
+                      : undefined,
               }),
         }}
         was={was.map(({ name, weight }) => `${name} ${weight}%`).join(", ")}

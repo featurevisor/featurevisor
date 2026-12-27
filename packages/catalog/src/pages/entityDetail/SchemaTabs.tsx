@@ -52,9 +52,9 @@ function EmbeddedSchemaLine(props: {
   const { embedded, setKey } = props;
   if (!embedded) return null;
   if (!embedded.key)
-    return <p className="text-sm text-muted">{embedded.environment} embeds no schema.</p>;
+    return <p className="text-ui text-muted">{embedded.environment} embeds no schema.</p>;
   return (
-    <p className="text-sm text-muted">
+    <p className="text-ui text-muted">
       {embedded.environment} embeds{" "}
       <Link
         to={getEntityRoute("schema", embedded.key, setKey)}
@@ -136,7 +136,7 @@ function RootListNote(props: {
   const { selected, listFrom, what } = props;
   if (!selected || (listFrom === selected && !props.empty)) return null;
   return (
-    <p className="text-sm text-muted">
+    <p className="text-ui text-muted">
       {listFrom && listFrom !== selected
         ? `${selected} uses the ${what} of ${listFrom}.`
         : `${selected} lists no ${what} at the root.`}

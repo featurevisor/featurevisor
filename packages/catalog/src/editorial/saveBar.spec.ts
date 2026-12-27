@@ -30,5 +30,9 @@ describe("what the bar counts", () => {
     const others = row({ "hero.title": "Yo", "hero.label": "Get" }, { mutate: { title: "Hi" } });
     expect(countChanges(toEntry(parts, others))).toBe(2);
     expect(countChanges(toEntry(parts, row({}, { mutate: { title: "Hi" } })))).toBe(2);
+    const override = (given: Value) => ({ overrides: [{ key: "nl", conditions: "*", ...given }] });
+    const maximum = { limits: { minimum: 1, maximum: 5 }, note: "", steps: ["address", "review"] };
+    const differs = override({ mutate: { "limits.maximum": 5, steps: ["address"] } });
+    expect(countChanges(toEntry(override({ value: maximum }), differs))).toBe(1);
   });
 });

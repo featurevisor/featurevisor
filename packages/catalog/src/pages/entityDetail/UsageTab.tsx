@@ -177,7 +177,7 @@ function FilterableList<T>(props: {
             ))}
           </ul>
         ) : (
-          <p className="px-4 py-3 text-sm text-muted">
+          <p className="px-4 py-3 text-ui text-muted">
             No {props.noun} match “{query}”.
           </p>
         )}

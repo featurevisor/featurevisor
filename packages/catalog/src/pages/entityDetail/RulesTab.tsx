@@ -388,7 +388,7 @@ function RuleList(props: {
                       at={at}
                       variations={variations}
                       // Its bar ends before what a row offers in its corner while editing
-                      className="min-w-0 @2xl:pr-11"
+                      className="min-w-0 @2xl:pr-[var(--room,2.75rem)]"
                     />
                   )}
 

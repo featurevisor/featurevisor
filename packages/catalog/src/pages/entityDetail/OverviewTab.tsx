@@ -87,17 +87,17 @@ export function OverviewTab() {
       {(detail.type === "feature" || detail.type === "variable") &&
         entity.conditions !== undefined && (
           <OverviewSection title="Root conditions">
-            <p className="mb-2 text-sm text-muted">{describeRootGate(detail.type, entity)}</p>
+            <p className="mb-2 text-ui text-muted">{describeRootGate(detail.type, entity)}</p>
             <Editable kind="conditions" at={["conditions"]}>
               <ConditionTree conditions={entity.conditions as any} setKey={setKey} />
             </Editable>
             {detail.type === "variable" && entity.compose !== undefined && (
               <div className="mt-3">
-                <p className="mb-1.5 text-sm text-muted">Returned when they are not met:</p>
+                <p className="mb-1.5 text-ui text-muted">Returned when they are not met:</p>
                 {"disabledValue" in entity ? (
                   <CompositionDisabledValue value={entity.disabledValue} />
                 ) : (
-                  <code className="font-mono text-sm text-text">null</code>
+                  <code className="font-mono text-ui text-text">null</code>
                 )}
               </div>
             )}
@@ -290,7 +290,7 @@ function CompositionDisabledValue(props: { value: unknown }) {
   return (
     <Editable kind="value" at={["disabledValue"]} label="disabled value">
       {props.value === null ? (
-        <code className="font-mono text-sm text-text">null</code>
+        <code className="font-mono text-ui text-text">null</code>
       ) : (
         <ValueView value={props.value} />
       )}
@@ -308,13 +308,13 @@ export function CompositionTable(props: {
   if (typeof props.compose === "string") {
     return (
       <OverviewSection title="Alias">
-        <p className="mb-3 text-sm text-muted">
+        <p className="mb-3 text-ui text-muted">
           {props.hasOverrides
             ? "The source variable is evaluated first. Overrides then run in order and can change its value."
             : "Returns the source variable value, including null."}
         </p>
         {props.aliasSourceType === "json" && (
-          <p className="mb-3 text-sm text-muted">{DECODED_JSON_DESCRIPTION}</p>
+          <p className="mb-3 text-ui text-muted">{DECODED_JSON_DESCRIPTION}</p>
         )}
         <OverviewMetaRow label="Source">
           <Editable kind="composition">
@@ -331,7 +331,7 @@ export function CompositionTable(props: {
   }
   return (
     <OverviewSection title="Composition">
-      <p className="mb-3 text-sm text-muted">
+      <p className="mb-3 text-ui text-muted">
         {props.hasOverrides
           ? "Each property starts with its source value. Overrides then run in order and can change it."
           : "Each property contains its source value."}{" "}
@@ -648,7 +648,7 @@ function TargetDefinition(props: {
               {datafiles.map((datafile) => (
                 <MeterRow
                   key={datafile.environment ?? ""}
-                  label={<span className="font-mono text-xs">{datafile.environment}</span>}
+                  label={<span className="font-mono">{datafile.environment}</span>}
                   share={(datafile.bytes / largest) * 100}
                   value={formatKilobytes(datafile.bytes)}
                   note={`${formatKilobytes(datafile.gzipBytes)} gzipped`}

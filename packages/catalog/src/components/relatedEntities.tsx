@@ -144,7 +144,7 @@ export function RelatedEntities(props: {
             ))}
           </ul>
         ) : (
-          <p className="px-3 py-2 text-sm text-muted">
+          <p className="px-3 py-2 text-ui text-muted">
             No {plural} match “{query}”.
           </p>
         )}

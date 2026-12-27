@@ -239,18 +239,18 @@ function SidebarNav(props: { setKey?: string; collapsed: boolean }) {
                   <KindIcon
                     kind={item.kind}
                     light={isActive ? "on" : undefined}
-                    className={`h-4 w-4 ${isActive ? "text-muted" : "text-faint group-hover:text-muted"}`}
+                    className={`h-4 w-4 ${isActive ? "text-muted" : "text-faint transition-colors group-hover:text-muted"}`}
                   />
                   <span className={props.collapsed ? "sr-only" : "min-w-0 flex-1 truncate"}>
                     {item.label}
                   </span>
                   {!props.collapsed && Boolean(item.count) && (
-                    <span className="text-xs font-normal tabular-nums text-faint">
+                    <span className="beside-ui text-xs font-normal tabular-nums text-faint">
                       {item.count}
                     </span>
                   )}
                   {!props.collapsed && item.badge && (
-                    <span className="text-xs font-normal text-faint">{item.badge}</span>
+                    <span className="beside-ui text-xs font-normal text-faint">{item.badge}</span>
                   )}
                 </>
               )}
@@ -289,13 +289,16 @@ function SidebarFooter(props: { collapsed: boolean }) {
         data-tip-side="right"
         className={navItemClass(false, false, props.collapsed)}
       >
-        <Icon name="book" className="h-4 w-4 text-faint group-hover:text-muted" />
+        <Icon name="book" className="h-4 w-4 text-faint transition-colors group-hover:text-muted" />
         <span className={props.collapsed ? "sr-only" : "min-w-0 flex-1 truncate"}>
           Documentation
           <span className="sr-only"> on featurevisor.com (opens in a new tab)</span>
         </span>
         {!props.collapsed && (
-          <Icon name="external" className="h-3.5 w-3.5 text-faint group-hover:text-muted" />
+          <Icon
+            name="external"
+            className="h-3.5 w-3.5 text-faint transition-colors group-hover:text-muted"
+          />
         )}
       </a>
       {!props.collapsed && (
@@ -841,7 +844,7 @@ export function AppShell(props: { children: React.ReactNode }) {
           event.preventDefault();
           document.getElementById("main-content")?.focus();
         }}
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-elevated focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-text focus:shadow-pop"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-elevated focus:px-4 focus:py-2 focus:text-ui focus:font-medium focus:text-text focus:shadow-pop"
       >
         Skip to content
       </a>

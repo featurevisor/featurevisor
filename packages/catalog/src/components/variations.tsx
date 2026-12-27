@@ -397,7 +397,7 @@ export function VariableValuesTable(props: {
                     >
                       {name}
                     </td>
-                    <td className="px-3 py-2 first:pl-4 last:pr-4 align-top text-muted">
+                    <td className="px-3 py-2 first:pl-4 last:pr-4 align-top text-xs leading-5 text-muted">
                       <Editable
                         kind="value"
                         at={["variablesSchema", name, "defaultValue"]}
@@ -420,7 +420,7 @@ export function VariableValuesTable(props: {
                         <td
                           key={index}
                           id={isWhole ? getSettingId(slug, name) : undefined}
-                          className="scroll-mt-20 px-3 py-2 align-top last:pr-4 target:bg-accent-surface"
+                          className="scroll-mt-20 px-3 py-2 align-top text-xs leading-5 last:pr-4 target:bg-accent-surface"
                         >
                           {isWhole ? (
                             <Editable
@@ -665,19 +665,15 @@ export function RuleVariation(props: {
       ) : (
         // The bar is on one line with the rollout beside it
         <div className="space-y-1.5 @2xl:pt-1.5">
-          {own ? (
-            <Editable kind="weights" at={[...at, "variationWeights"]}>
-              <AllocationBar
-                items={orderVariations(Object.keys(own), names).map((name) =>
-                  toItem(name, own[name]),
-                )}
-              />
-            </Editable>
-          ) : (
+          <Editable kind="weights" at={[...at, "variationWeights"]}>
             <AllocationBar
-              items={props.variations.map(({ weight }, index) => toItem(names[index], weight))}
+              items={
+                own
+                  ? orderVariations(Object.keys(own), names).map((name) => toItem(name, own[name]))
+                  : props.variations.map(({ weight }, index) => toItem(names[index], weight))
+              }
             />
-          )}
+          </Editable>
           <p className="text-xs text-faint">
             {own ? "Weights of its own" : "From the feature’s weights"}
           </p>

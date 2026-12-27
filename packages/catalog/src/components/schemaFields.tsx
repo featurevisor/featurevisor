@@ -795,7 +795,7 @@ export function SchemaEmbedOverview(props: {
     <>
       <OverviewSection title="Embeds">
         <Editable kind="embed">
-          <p className="text-sm text-muted">
+          <p className="text-ui text-muted">
             The schema each environment embeds is copied into this one when its datafiles are built,
             so applications validate against this key in every environment.
             {inherited.length > 0 &&
@@ -807,7 +807,7 @@ export function SchemaEmbedOverview(props: {
         const route = getEntityRoute("schema", key, setKey);
         return (
           <section key={key} className="space-y-2">
-            <p className="text-sm text-text">
+            <p className="text-ui text-text">
               <span className="font-medium">{listed(where)}</span>
               <span className="text-muted"> embed{where.length === 1 ? "s" : ""} </span>
               <Link to={route} className="font-mono text-primary hover:underline">
@@ -819,7 +819,7 @@ export function SchemaEmbedOverview(props: {
                 <SchemaOverview schema={embedded[key]} setKey={setKey} />
               </RuleLinkBaseContext.Provider>
             ) : (
-              <p className="text-sm text-muted">
+              <p className="text-ui text-muted">
                 {isEditorial
                   ? "Its rules show here once this is saved."
                   : "This schema could not be read."}

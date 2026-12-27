@@ -3167,6 +3167,61 @@ async function runEditorial() {
     await clickText("button", "Cancel");
     await waitFor("!" + save);
 
+    // An exception that says nothing yet stays open for what is typed, and what was wrong with its
+    // file before is told apart, with a way to where that is
+    const limits = [
+      "description: Limits",
+      "type: object",
+      "tags: [shop]",
+      "properties:",
+      "  minimum:",
+      "    type: integer",
+      "  maximum:",
+      "    type: integer",
+      "defaultValue:",
+      "  minimum: 1",
+      "  maximum: 5",
+      "overrides:",
+      "  - key: nl",
+      "    conditions: { attribute: country, operator: equals, value: nl }",
+      "    mutate: {}",
+      "",
+    ].join("\n");
+    mkdirSync(file("variables"), { recursive: true });
+    writeFileSync(file("variables", "limits.yml"), limits);
+    await cdp.send("Page.navigate", { url: origin + "/variables/limits/overrides" });
+    const maximum = "document.querySelector('textarea[aria-label$=maximum]')";
+    await waitFor("Boolean(" + maximum + ")");
+    await evaluate(maximum + ".focus(); " + maximum + ".select()");
+    await type("6");
+    await waitFor(save);
+    await type("0");
+    await waitFor(maximum + "?.value === '60'", "Typing goes on after the first character");
+    await waitFor(has("1 problem"));
+    await evaluate(saveButton + ".click()");
+    await waitFor(has("It was there before you changed anything"));
+    assert.equal(read("variables", "limits.yml"), limits);
+    await clickText("button", "tags › shop");
+    await waitFor("location.pathname === '/variables/limits'");
+    await waitFor("document.activeElement.ariaLabel === 'Edit tags'", "It leads to what is wrong");
+    await clickText("button", "Cancel");
+    await waitFor("!" + save);
+
+    // The feature's weights are there to be changed in a rule, which has its own from then on
+    writeFileSync(
+      file("features", "checkout.yml"),
+      written + "\nvariations:\n  - value: a\n    weight: 50\n  - value: b\n    weight: 50\n",
+    );
+    await cdp.send("Page.navigate", { url: origin + "/features/checkout/rules" });
+    const weight = "document.querySelector('" + named("Weight of a") + "')";
+    await waitFor("Boolean(" + weight + ")");
+    await evaluate(weight + ".focus(); " + weight + ".select()");
+    await type("70");
+    await waitFor(has("Weights of its own"));
+    await evaluate(weight + ".select()");
+    await type("50");
+    await waitFor("!" + save, "The same as the feature’s is no weights of its own");
+
     // A query that was typed can be kept, and is then typed over like anything else
     await cdp.send("Page.navigate", { url: origin + "/query" });
     await clickText("button", "Save query");

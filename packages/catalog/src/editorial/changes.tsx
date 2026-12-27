@@ -8,6 +8,7 @@ import { Missing, Place, Removed, Sign, useDefinition, useMissing } from "../com
 import {
   CHANGE_CLASS,
   CHANGES_CLASS,
+  getIcons,
   isBase,
   NAME_CLASS,
   NUMBER_CLASS,
@@ -18,10 +19,10 @@ import {
   WIDE_CHANGE_CLASS,
   type Base,
 } from "../components/value";
-import { isEntries, isLarge as hasLines, isPlain, isSame } from "../components/valueShape";
+import { isLarge as hasLines, isSame } from "../components/valueShape";
 import type { Path, Places } from "../editable";
 import { moveItem } from "./arrange";
-import { amendChanges, writeChanges } from "./asChanges";
+import { amendChanges, isTold, writeChanges } from "./asChanges";
 import type { Marked } from "./marks";
 import {
   getOwnChanges,
@@ -32,7 +33,15 @@ import {
   withSetting,
   withWhole,
 } from "./ownSettings";
-import { ADD_CLASS, EditArea, focusFirst, INLINE_BUTTON_CLASS, openInPlace, Picker } from "./parts";
+import {
+  ADD_CLASS,
+  bringIntoView,
+  EditArea,
+  focusFirst,
+  INLINE_BUTTON_CLASS,
+  openInPlace,
+  Picker,
+} from "./parts";
 import { fromPointer } from "./patch";
 import { getFirstChange, getMutatedSchema, offerPlaces } from "./places";
 import { getMutatedRuleSchema, listRulePaths } from "./rules";
@@ -156,10 +165,6 @@ function useSaid(at: Path, of?: string) {
   };
 }
 
-/** Whether another value of the kind is told by what differs. A few words are said again instead. */
-const isTold = (base: unknown) =>
-  isEntries(base) || (Array.isArray(base) && base.length > 0 && !base.every(isPlain));
-
 export function GivenControl(props: Places["given"] & React.PropsWithChildren) {
   const { at, of, label, value, base, isWhole, onWhole, corner } = props;
   const said = useSaid(at, of);
@@ -221,6 +226,8 @@ function GivenArea(
     const step = stepOf(value, next);
     // As it is told in another way now, it goes on being changed as what it comes to
     onWhole(true);
+    // Open for not saying anything yet, it stays that way for what is being typed
+    if (isEmpty) setOpen(true);
     const known = isChanged ? changes : (before.current ?? (isFresh ? [] : undefined));
     const from = isChanged && said.whole !== undefined ? said.whole : base?.value;
     const amended = known && amendChanges(known, from, next, of !== undefined);
@@ -264,7 +271,7 @@ function GivenArea(
             corner={corner}
           />
         ) : (
-          <div className={CHANGES_FRAME_CLASS}>
+          <div className={CHANGES_FRAME_CLASS} style={getIcons(corner ? 1 : 0)}>
             {said.whole !== undefined && <ValueView value={said.whole} base={base} />}
             <ChangesEditor
               at={[...at, of === undefined ? "mutate" : "variables"]}
@@ -316,6 +323,8 @@ function useChangeable(at: Path, of?: string) {
   };
 }
 
+const DONE = { set: "", add: "added", take: "taken out", remove: "removed" };
+
 /** A change on the line that it is read on: see `ChangeLine` */
 function ChangeRow(props: {
   path: string;
@@ -342,12 +351,16 @@ function ChangeRow(props: {
   const { item, grip } = useSortable({ label: path, look: "loose", onMove: onMove ?? (() => {}) });
   const [adder, adderPlace] = useAdder();
   const { deed, place } = readChange(path);
+  // In words, for whoever has it read out
+  const told = [place || (deed === "add" ? "one more" : "all of it"), place && DONE[deed]]
+    .filter(Boolean)
+    .join(", ");
   const isWide = hasLines(value);
   const base = partAt(props.base, path);
   const remove = (className?: string) => (
     <RemoveButton
       ofPart
-      label={`Remove ${path}`}
+      label={`Remove ${told}`}
       // Without it there is what there was
       tip={base?.value === undefined ? undefined : `Back to ${tellBrief(base.value)}`}
       onClick={onRemove}
@@ -380,7 +393,7 @@ function ChangeRow(props: {
           <button
             type="button"
             data-set=""
-            aria-label={`Change ${path}`}
+            aria-label={`Change ${told}`}
             onClick={() => setNaming(true)}
             className={`${INLINE_BUTTON_CLASS} [overflow-wrap:anywhere]`}
           >
@@ -393,13 +406,13 @@ function ChangeRow(props: {
       </span>
       <Sign deed={deed} className="pr-2.5" />
       <div data-own="" className={isWide ? WIDE_CHANGE_CLASS : "flex min-w-0 items-start"}>
-        <div className="min-w-0">
+        <div data-given="" className="min-w-0">
           {deed === "remove" ? (
             <Removed />
           ) : (
             <ValueInput
               isPart
-              label={path}
+              label={told}
               schema={props.schema}
               value={value}
               onChange={props.onChange}
@@ -439,8 +452,15 @@ function ChangesEditor(props: {
   React.useEffect(() => {
     const index = changes.map(([path]) => path).lastIndexOf(added ?? "");
     const line = ref.current?.querySelectorAll(":scope > ol > li")[index];
-    // One with parts has no field of its own that took the keyboard as it came
-    if (line && !line.contains(document.activeElement)) focusFirst(line.lastElementChild);
+    if (!line) return;
+    // One with parts has no field of its own that took the keyboard as it came, and where each of
+    // them is one of a few, there is only another to add
+    if (!line.contains(document.activeElement) && !focusFirst(line.querySelector("[data-given]"))) {
+      line
+        .querySelector<HTMLElement>("[data-given] button:not([data-action]), [data-adder] button")
+        ?.focus();
+    }
+    bringIntoView(line);
   }, [added]);
   // A schema's changes are told apart by where they go, and none of them waits for another
   const isUnordered = useShown().detail.type === "schema";

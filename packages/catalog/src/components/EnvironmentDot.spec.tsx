@@ -114,13 +114,13 @@ describe("the dot", () => {
     // invisible line set like the key, so it lines up with lowercase keys in any font
     const map = renderToStaticMarkup(<EnvironmentDot summary={outsideProduction} />);
     expect(map).toContain(
-      '<span class="block whitespace-nowrap text-sm leading-5">\u200b<span class="relative inline-block h-2 w-2 align-middle">',
+      '<span class="block whitespace-nowrap text-ui leading-5">\u200b<span class="relative inline-block h-2 w-2 align-middle">',
     );
 
     const list = renderToStaticMarkup(
-      <EnvironmentDot summary={outsideProduction} line="text-sm leading-snug" />,
+      <EnvironmentDot summary={outsideProduction} line="text-ui leading-snug" />,
     );
-    expect(list).toContain('<span class="block whitespace-nowrap text-sm leading-snug">');
+    expect(list).toContain('<span class="block whitespace-nowrap text-ui leading-snug">');
   });
 
   it("draws nothing without a status", () => {

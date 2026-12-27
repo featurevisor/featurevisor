@@ -254,7 +254,7 @@ export function GlobalSearch(props: { commands: Command[] }) {
       aria-keyshortcuts="Meta+K Control+K /"
     >
       <Icon name="search" className="h-4 w-4 md:h-3.5 md:w-3.5 md:text-faint" />
-      <span className="hidden min-w-0 flex-1 truncate text-left text-ui text-faint group-hover:text-muted md:inline">
+      <span className="hidden min-w-0 flex-1 truncate text-left text-ui text-faint transition-colors group-hover:text-muted md:inline">
         Search…
       </span>
       <kbd className="hidden rounded border border-border px-1 font-sans text-2xs leading-[18px] text-faint md:inline">

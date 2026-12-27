@@ -60,7 +60,10 @@ export function RecentlyViewed(props: { setKey?: string; kept?: Item[] }) {
                 }`
               }
             >
-              <KindIcon kind={item.kind} className="h-4 w-4 text-faint group-hover:text-muted" />
+              <KindIcon
+                kind={item.kind}
+                className="h-4 w-4 text-faint transition-colors group-hover:text-muted"
+              />
               <span className="min-w-0 flex-1 truncate">{item.key}</span>
               {item.mark}
             </NavLink>

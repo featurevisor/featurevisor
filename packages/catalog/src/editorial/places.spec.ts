@@ -42,7 +42,7 @@ describe("listPlaces", () => {
 
   test("has the properties, with what they are now", () => {
     expect(at("title")).toEqual({ value: "title", detail: "now Pay" });
-    expect(at("methods")?.detail).toBe("array");
+    expect(at("methods")?.detail).toBe("the whole array");
   });
 
   test("has the items of a list by what they go by, without that itself", () => {

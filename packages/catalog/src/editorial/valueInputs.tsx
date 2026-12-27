@@ -242,12 +242,19 @@ export function RemoveButton(props: {
       aria-label={props.label}
       data-tip={props.tip ?? props.label}
       onClick={props.onClick}
+      {...(props.ofPart ? ASIDE : undefined)}
       className={`${ICON_BUTTON_CLASS} ${props.ofPart ? "with-part" : WITH_ROW_CLASS} ${props.className || ""}`}
     >
       <Icon name="close" className="h-3.5 w-3.5" />
     </button>
   );
 }
+
+/**
+ * What can be done with one part of a value, at the end of its line. Tab goes from value to value,
+ * so these are left to → and to the keys that cut and repeat.
+ */
+export const ASIDE = { tabIndex: -1, "data-action": "" };
 
 /** Brings back what there is without it, where that is something else */
 export function ResetButton(props: {
@@ -265,6 +272,7 @@ export function ResetButton(props: {
       data-put-back=""
       data-tip={`Back to ${tellBrief(base.value)}`}
       onClick={() => props.onReset(base.value)}
+      {...ASIDE}
       className={`${ICON_BUTTON_CLASS} with-part`}
     >
       <EditIcon name="undo" className="h-3.5 w-3.5" />
@@ -402,8 +410,9 @@ export function PlainList(props: {
             type="button"
             aria-label={`Remove ${texts[index]}`}
             onClick={() => onChange(items.filter((_, position) => position !== index))}
-            // Over what follows, as the word would have to move for it otherwise
-            className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-faint outline-none hover:text-text focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:-my-2.5 pointer-coarse:h-10 pointer-coarse:w-10 pointer-fine:absolute pointer-fine:left-full pointer-fine:top-0 pointer-fine:z-10 pointer-fine:-ml-1 pointer-fine:h-5 pointer-fine:w-5 pointer-fine:bg-raised pointer-fine:opacity-0 pointer-fine:shadow-pop pointer-fine:group-hover/word:opacity-100"
+            {...ASIDE}
+            // On its corner, over neither its own letters nor those of the next
+            className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-faint outline-none hover:text-text focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:-my-2.5 pointer-coarse:h-10 pointer-coarse:w-10 pointer-fine:absolute pointer-fine:-right-2 pointer-fine:-top-2 pointer-fine:z-10 pointer-fine:h-4 pointer-fine:w-4 pointer-fine:rounded-full pointer-fine:bg-elevated pointer-fine:opacity-0 pointer-fine:shadow-pop pointer-fine:before:absolute pointer-fine:before:-inset-1 pointer-fine:before:content-[''] pointer-fine:group-hover/word:opacity-100"
           >
             <Icon name="close" className="h-3 w-3" />
           </button>

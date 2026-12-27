@@ -877,7 +877,7 @@ function MapCanvas(props: {
           data-tip="Centre"
           className={cornerControlClass}
         >
-          <Icon name="centre" />
+          <Icon name="centre" className="h-3.5 w-3.5" />
         </button>
       )}
       {showExpand && (
@@ -889,7 +889,7 @@ function MapCanvas(props: {
           data-tip="Full view"
           className={cornerControlClass}
         >
-          <Icon name="expand" />
+          <Icon name="expand" className="h-3.5 w-3.5" />
         </button>
       )}
     </>

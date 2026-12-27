@@ -21,7 +21,7 @@ import {
   type Action,
   type Option,
 } from "./parts";
-import { getFirstChange, offerPlaces } from "./places";
+import { getFirstChange, offerPlaces, tellType } from "./places";
 import {
   canHaveOverrides,
   getSetting,
@@ -88,7 +88,12 @@ export function SettingControl(props: Places["setting"] & React.PropsWithChildre
   });
 
   return (
-    <div {...clip.place} data-row="" className="group/row relative [--menu:2.75rem]">
+    <div
+      {...clip.place}
+      data-row=""
+      // Where there is no room beside its name, its value is below it and what the row can do
+      className="group/row relative [--menu:2.75rem] pointer-coarse:[--menu:0rem] pointer-coarse:@lg:[--menu:4rem]"
+    >
       <ChangeMark
         field={{
           changed: isSaid,
@@ -255,7 +260,7 @@ function SetterList(props: React.ComponentProps<typeof Setter> & { onDone: () =>
   const toOption = (kind: string, name: string): Option => ({
     value: `${kind}:${name}`,
     label: name,
-    detail: String(schemas[name].type ?? schemas[name].schema ?? "variable"),
+    detail: tellType(schemas[name]) ?? String(schemas[name].schema ?? "variable"),
     kind: "variable",
   });
   const options: Option[] = isForSome

@@ -823,7 +823,7 @@ function takeKeyboard(control: HTMLElement | null | undefined) {
 const [COVERED_ABOVE, COVERED_BELOW] = [128, 96];
 
 /** Has all of what was just added be seen, or as much of it from its start as there is room for */
-function bringIntoView(element: Element) {
+export function bringIntoView(element: Element) {
   const { top, bottom } = element.getBoundingClientRect();
   const below = bottom - (window.innerHeight - COVERED_BELOW);
   if (below > 0) window.scrollBy({ top: Math.min(below, top - COVERED_ABOVE), behavior: "smooth" });

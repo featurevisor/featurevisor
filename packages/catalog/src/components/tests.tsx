@@ -1097,7 +1097,7 @@ function TestSpec(props: TestSpecProps) {
             {items.length > 1 && (
               <button
                 type="button"
-                className="ml-2 cursor-pointer rounded text-xs font-medium text-muted outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+                className="ml-2 cursor-pointer rounded text-xs font-medium text-muted outline-none transition-colors hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
                 onClick={() =>
                   setToggled(
                     Object.fromEntries(

@@ -41,8 +41,9 @@ function Exception(props: {
   const { override, at, base } = props;
   return (
     <Editable kind="row" at={at} what="variableOverride">
-      <div className="grid min-w-0 gap-x-6 gap-y-1 @lg:not-has-[[data-large]]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <div className="min-w-0">
+      <div className="group/exception grid min-w-0 gap-x-6 gap-y-1 @lg:not-has-[[data-large]]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        {/* All the way across, it leaves the end of its line to what the row can do */}
+        <div className="min-w-0 pr-[var(--menu,0rem)] @lg:group-not-has-[[data-large]]/exception:pr-0">
           {override.key && (
             <p className="font-mono text-xs leading-6 text-text [overflow-wrap:anywhere]">
               <Editable kind="name" at={at} what="variableOverride">
@@ -98,7 +99,7 @@ function SettingRow(props: {
         <div className="flex min-w-0 items-start gap-1 self-start">
           <a
             href={`#${id}`}
-            className="min-w-0 font-mono text-xs leading-6 text-muted no-underline hover:text-primary [overflow-wrap:anywhere]"
+            className="min-w-0 font-mono text-xs leading-6 text-muted no-underline transition-colors hover:text-primary [overflow-wrap:anywhere]"
           >
             <EntityKey value={name} />
           </a>

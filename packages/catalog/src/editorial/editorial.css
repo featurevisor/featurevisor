@@ -183,7 +183,8 @@ html {
 
 /*
  * What removes a part of a value, or adds to it, shows with that part alone. A property may have properties of its
- * own, and a list items, where everything around what is pointed at is pointed at as well.
+ * own, and a list items, where everything around what is pointed at is pointed at as well. What can
+ * be done with an item stands apart from its properties, so it is there with any of them.
  */
 @media (pointer: fine) {
   .with-part {
@@ -192,6 +193,11 @@ html {
   }
 
   [data-part]:hover:not(:has([data-part]:hover)) > [data-own] .with-part,
+  [data-part="item"]:hover:not(:has([data-part="item"]:hover)) > [data-own] > .with-part,
+  [data-part="item"]:hover:not(:has([data-part="item"]:hover))
+    > [data-own]
+    > [data-adder]
+    .with-part,
   [data-own]:focus-within .with-part,
   [data-deep]:hover:not(:has([data-deep]:hover)) > * > [data-adder] > .with-part,
   .with-part:is(:focus-visible, [aria-expanded="true"]) {

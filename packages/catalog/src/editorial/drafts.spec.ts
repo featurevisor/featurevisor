@@ -62,6 +62,12 @@ function createProject(files: Record<string, Value>) {
           results.push({ failures: project.test().map((message) => ({ message, [kind]: key })) });
           continue;
         }
+        if (op === "lint") {
+          const said = project.lint(id, getStaged(id), getStaged);
+          const about = { code: "invalid", message: said, [kind]: key };
+          results.push({ valid: !said, errors: said ? [about] : [], warnings: [] });
+          continue;
+        }
         if (op === "create") stage.set(id, source);
         const now = stage.get(id);
         if (now === undefined) {
@@ -208,7 +214,9 @@ describe("a draft", () => {
     expect(project.requests).toEqual([]);
     await settle();
 
-    expect(project.requests).toHaveLength(1);
+    expect(project.requests).toHaveLength(2);
+    // Whether that was so already, which is only asked once something is wrong
+    expect(project.requests[1]).toEqual({ instructions: [{ op: "lint", feature: "checkout" }] });
     expect(project.requests[0]).toMatchObject({
       dryRun: true,
       instructions: [
@@ -229,6 +237,25 @@ describe("a draft", () => {
     drafts.change(checkout, setPercentage(30));
     await settle();
     expect(drafts.get(checkout)!.check!.failures).toHaveLength(1);
+  });
+
+  test("tells what was wrong with it already from what a change makes wrong", async () => {
+    const { drafts, project } = await open();
+    const getOld = () => drafts.get(checkout)!.check!.problems.map(({ isOld }) => isOld);
+    project.lint = () => 'Unknown tag "shop"';
+    drafts.change(checkout, setPercentage(20));
+    await settle();
+    expect(getOld()).toEqual([true]);
+    // Saving is refused for it, and it is still told as what it is
+    expect(await drafts.save([checkout])).toBe(false);
+    expect(getOld()).toEqual([true]);
+    const asked = project.requests.length;
+    project.lint = (_id, value) => ((value.rules as unknown[]).length > 1 ? "Too many" : undefined);
+    drafts.change(checkout, (value) => ({ ...value, rules: [everyone(1), everyone(2)] }));
+    await settle();
+    expect(getOld()).toEqual([undefined]);
+    // A file is only asked about once for as long as it is the same
+    expect(project.requests).toHaveLength(asked + 1);
   });
 
   test("tells what is wrong with it from what would be wrong with others", async () => {
@@ -918,7 +945,8 @@ describe("a definition and its specs", () => {
     project.requests.length = 0;
     await settle();
 
-    expect(project.requests).toHaveLength(1);
+    // Once they are, and then what was wrong with each of them already
+    expect(project.requests).toHaveLength(3);
     expect(getWrites(project.requests[0])).toHaveLength(2);
     expect(project.requests[0].instructions.filter(({ op }) => op === "test")).toEqual([
       { op: "test", feature: "checkout" },

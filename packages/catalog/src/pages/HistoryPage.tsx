@@ -250,7 +250,7 @@ function CommitRow(props: {
         />
       </div>
       <div className="min-w-0 pb-1.5 pt-1">
-        <div className="grid min-w-0 gap-x-6 gap-y-1 @xl:grid-cols-[minmax(0,1fr)_auto] @4xl:flex @4xl:items-start">
+        <div className="grid min-w-0 gap-x-6 gap-y-1 @xl:grid-cols-[minmax(0,1fr)_auto] @4xl:flex @4xl:items-baseline">
           <div className="min-w-0 flex-1">
             <CommitSubject entry={entry} commitUrl={props.commitUrl} />
           </div>
@@ -261,14 +261,16 @@ function CommitRow(props: {
                   {shared}
                 </span>
               )}
-              {inline.map((entity) => (
-                <HistoryEntityChip
-                  key={`${entity.type}-${entity.key}-${entity.set || ""}`}
-                  entity={entity}
-                  setKey={props.setKey}
-                  hidePlaces={Boolean(shared)}
-                />
-              ))}
+              {/* Opened, all of them are listed below, and these would only be there twice */}
+              {!open &&
+                inline.map((entity) => (
+                  <HistoryEntityChip
+                    key={`${entity.type}-${entity.key}-${entity.set || ""}`}
+                    entity={entity}
+                    setKey={props.setKey}
+                    hidePlaces={Boolean(shared)}
+                  />
+                ))}
               {more > 0 && (
                 <button
                   type="button"

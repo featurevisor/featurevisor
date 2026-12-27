@@ -286,7 +286,7 @@ export function ConditionTree(props: { conditions?: Conditions; setKey?: string 
       <ConditionBody node={node} conditions={props.conditions} setKey={props.setKey} />
     </div>
   ) : (
-    <p className="text-sm text-muted">No conditions</p>
+    <p className="text-ui text-muted">No conditions</p>
   );
 }
 

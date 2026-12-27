@@ -4,7 +4,12 @@ import { Icon } from "../components/icons";
 import { getTypeName } from "../components/schemaRules";
 import { OverviewSection } from "../components/ui";
 import { getCellClass, getStep, TABLE_ROW_CLASS } from "../components/value";
-import { PartLabel, STRUCTURE_CLASS, StructureFrame } from "../components/variables";
+import {
+  getStructureColumns,
+  PartLabel,
+  STRUCTURE_CLASS,
+  StructureFrame,
+} from "../components/variables";
 import type { Places } from "../editable";
 import { moveKey } from "./arrange";
 import {
@@ -35,7 +40,7 @@ import { Grip, useSortable } from "./sortable";
 import { openAt, useField, useOpened, useReader, useShown } from "./state";
 import { NameInput } from "./texts";
 import { useAdder, ValueInput } from "./valueEditor";
-import { RemoveButton } from "./valueInputs";
+import { ASIDE, RemoveButton } from "./valueInputs";
 import { changeAt, isObject, omit, stepOf } from "./values";
 import { getItems, KEEP, TypePicker, useSchemaChange } from "./variables";
 
@@ -150,6 +155,9 @@ interface Shared {
   ofForms: boolean;
   read: Read;
   setKey?: string;
+  /** Which columns there are: see `StructureEditor` */
+  hasRequired: boolean;
+  hasRules: boolean;
   hasDescriptions: boolean;
   /** What was only just added, by where it is, which has the keyboard next */
   next?: string;
@@ -188,9 +196,31 @@ function StructureEditor(props: {
     startWith === PROPERTIES ? addProperty : startWith || undefined,
   );
   const parts = listParts(schema);
-  const hasDescriptions = parts.some(({ description }) => description !== undefined);
+  // Those that it is read with, and any that something is said for, for as long as it is open
+  const columns = React.useRef({ hasRequired: false, hasRules: false, hasDescriptions: false });
+  const now = getStructureColumns(schema);
+  columns.current = {
+    hasRequired: columns.current.hasRequired || now.hasRequired,
+    hasRules: columns.current.hasRules || now.hasRules,
+    hasDescriptions:
+      columns.current.hasDescriptions || parts.some(({ description }) => description !== undefined),
+  };
+  const { hasRequired, hasDescriptions } = columns.current;
+  // The last one there is takes nothing from the others
+  const hasRules = columns.current.hasRules || !hasDescriptions;
   const isObjects = (items ?? schema).type === "object";
-  const shared = { root: schema, was, ofForms, read, setKey, hasDescriptions, next, setNext };
+  const shared = {
+    root: schema,
+    was,
+    ofForms,
+    read,
+    setKey,
+    hasRequired,
+    hasRules,
+    hasDescriptions,
+    next,
+    setNext,
+  };
   const vocabularies = ofForms ? VOCABULARIES.filter(({ key }) => isObject(schema[key])) : [];
   const own = { path: "", schema, onChange };
   const isTable = parts.length > 0 || vocabularies.length > 0 || schema.type === "object";
@@ -203,7 +233,11 @@ function StructureEditor(props: {
           <LongRules {...own} />
         </div>
         {isTable && (
-          <StructureFrame hasRequired hasRules hasDescriptions={hasDescriptions}>
+          <StructureFrame
+            hasRequired={hasRequired}
+            hasRules={hasRules}
+            hasDescriptions={hasDescriptions}
+          >
             <Parts {...own} depth={0} />
             {vocabularies.map(({ key, label }) => (
               <Part
@@ -474,7 +508,7 @@ function Part(
 ) {
   const { path, schema, onChange, name, depth, onMove, onRename, onRequire, onRemove } = props;
   const shared = React.useContext(SharedContext);
-  const { root, ofForms, hasDescriptions, next, setNext } = shared;
+  const { root, ofForms, hasRequired, hasRules, hasDescriptions, next, setNext } = shared;
   const [isNaming, setNaming] = React.useState(false);
   const { item, grip } = useSortable({ label: name, onMove: onMove ?? (() => undefined) });
   const own = { path, schema, onChange };
@@ -482,6 +516,8 @@ function Part(
   const isAnything = schema.type === ANYTHING.type;
   const forms = getForms(schema);
   const cell = getCellClass(false);
+  // The type of one that was only just named, after which the next is named, as in a file
+  const isChoosing = next === `${path}:type`;
   const add = (key: string, initial: unknown, inItems?: boolean) => {
     setNext(`${inItems ? `${path}/items` : path}:${key}`);
     onChange(
@@ -538,23 +574,31 @@ function Part(
             {...own}
             label={name}
             withAnything={props.withAnything}
-            initiallyOpen={next === `${path}:type`}
+            initiallyOpen={isChoosing}
+            onChosen={(chosen) => {
+              // Of a list there is still to say what is in it
+              if (!isChoosing || chosen === "array") return;
+              if (chosen === "object") setNext(adding(getItems(schema) ? `${path}/items` : path));
+              else setNext(props.isNamed ? adding(path.slice(0, -name.length - 1)) : undefined);
+            }}
           />
         </span>
-        <span role="cell" data-own="" className={`${cell} flex items-start`}>
-          {onRequire && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={Boolean(props.isRequired)}
-              aria-label={`${name} is required`}
-              onClick={() => onRequire(!props.isRequired)}
-              className={`${INLINE_BUTTON_CLASS} text-faint ${props.isRequired ? "" : "with-part"}`}
-            >
-              {props.isRequired ? "required" : "optional"}
-            </button>
-          )}
-        </span>
+        {hasRequired && (
+          <span role="cell" data-own="" className={`${cell} flex items-start`}>
+            {onRequire && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(props.isRequired)}
+                aria-label={`${name} is required`}
+                onClick={() => onRequire(!props.isRequired)}
+                className={`${INLINE_BUTTON_CLASS} text-faint ${props.isRequired ? "" : "with-part"}`}
+              >
+                {props.isRequired ? "required" : "optional"}
+              </button>
+            )}
+          </span>
+        )}
         <span
           role="cell"
           data-own=""
@@ -564,10 +608,11 @@ function Part(
           <Rules {...own} />
           {/* As wide as nothing, so that it never takes a line of its own */}
           <span className="-ml-1.5 -mr-10 flex">
-            {plus ? (
+            {hasRules && plus ? (
               <button
                 type="button"
                 aria-label={`${hint} to ${name}`}
+                {...ASIDE}
                 data-tip={hint}
                 onMouseDown={stayNaming}
                 onClick={plus}
@@ -576,6 +621,7 @@ function Part(
                 <Icon name="plus" className="h-3.5 w-3.5" />
               </button>
             ) : (
+              hasRules &&
               rules.length > 0 && (
                 <ActionMenu
                   isIcon
@@ -624,6 +670,9 @@ function Part(
                   label: "Add a description",
                   run: () => onChange({ ...schema, description: "" }),
                 },
+              !hasRules && plus && { label: hint!, run: plus },
+              !hasRequired &&
+                onRequire && { label: "Make it required", run: () => onRequire(true) },
               rules.length > 0 && {
                 label: describeAdding(schema, ofForms),
                 actions: rules,
@@ -646,6 +695,7 @@ function TypeCell(
     was?: Schema;
     withAnything?: boolean;
     initiallyOpen?: boolean;
+    onChosen?: (type: string) => void;
   },
 ) {
   const { schema, onChange } = props;
@@ -685,6 +735,7 @@ function TypeCell(
       setKey={setKey}
       withAnything={props.withAnything}
       initiallyOpen={props.initiallyOpen}
+      onChosen={props.onChosen}
       className={`${INLINE_BUTTON_CLASS} font-mono ${typeof schema.schema === "string" ? "text-primary" : "text-muted"}`}
     >
       {describeType(schema)}
@@ -801,15 +852,33 @@ function listOwnRules({ path, schema, onChange }: PartProps, areLong: boolean) {
   );
 }
 
+const isNothing = (value: unknown) => value === "" || (Array.isArray(value) && value.length === 0);
+
 /** Its limits, in the words that its page has for them */
 function Rules(props: PartProps & { isAlone?: boolean }) {
   // As its page has them, where choices come last
   const rules = listOwnRules(props, false).sort(
     (a, b) => Number(a.rule.key === "enum") - Number(b.rule.key === "enum"),
   );
+  const ref = React.useRef<HTMLSpanElement | null>(null);
+  const latest = React.useRef(rules);
+  React.useEffect(() => {
+    latest.current = rules;
+  });
+  // One that was added and left without a word says nothing, and is none
+  const leave = () =>
+    setTimeout(() => {
+      const active = document.activeElement;
+      const layer = active?.closest("[role=dialog]");
+      const hasLeft = !ref.current?.contains(active) && !(layer && !layer.contains(ref.current));
+      const empty = latest.current.find(({ schema, rule }) => isNothing(schema[rule.key]));
+      if (hasLeft) empty?.set(undefined);
+    });
   if (rules.length === 0) return null;
   return (
     <span
+      ref={ref}
+      onBlur={leave}
       className={`flex min-w-0 flex-wrap items-baseline gap-y-0.5 text-ui leading-5 text-muted ${props.isAlone ? "" : "mr-4"}`}
     >
       {rules.map(({ path, schema, rule, set, isOfItems }) => {

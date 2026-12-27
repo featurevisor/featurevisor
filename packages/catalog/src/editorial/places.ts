@@ -25,7 +25,17 @@ function tellNow(value: unknown, schema: Schema | undefined): string | undefined
     const text = String(value);
     return `now ${text === "" ? "empty" : text.length > LONGEST ? `${text.slice(0, LONGEST)}…` : text}`;
   }
-  return typeof schema?.type === "string" ? schema.type : undefined;
+  if (Array.isArray(value) && value.length > 0 && value.every(isPlain)) {
+    return tellNow(value.join(", "), schema);
+  }
+  return tellType(schema);
+}
+
+/** What kind of value it is. Of one with parts, that it is all of them. */
+export function tellType(schema: Schema | undefined): string | undefined {
+  const { type } = schema || {};
+  if (typeof type !== "string") return undefined;
+  return type === "array" || type === "object" ? `the whole ${type}` : type;
 }
 
 /**

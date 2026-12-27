@@ -142,7 +142,7 @@ export function RolloutOverview(props: { detail: EntityDetail; setKey?: string }
             <section
               key={environment || "all"}
               aria-label={environment}
-              className="grid gap-x-8 gap-y-4 p-4 @2xl:grid-cols-[9.8125rem_minmax(0,1fr)]"
+              className="grid items-baseline gap-x-8 gap-y-4 p-4 @2xl:grid-cols-[9.8125rem_minmax(0,1fr)]"
             >
               <div data-tip={describeRollout(rollout, environment)}>
                 <div className="flex w-[157px] items-baseline justify-between gap-3 leading-6">

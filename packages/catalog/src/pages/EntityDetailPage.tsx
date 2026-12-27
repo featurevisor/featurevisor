@@ -190,7 +190,7 @@ function EntityNotFound(props: { type: CatalogEntityType; entityKey: string; set
       <h1 className="page-title mt-2">
         {label.singular} <span className="font-mono text-[0.92em]">{fullKey}</span> does not exist
       </h1>
-      <p className="mt-2 text-sm text-muted">
+      <p className="mt-2 text-ui text-muted">
         It may have been renamed or removed
         {props.setKey ? ", or it may belong to another set." : "."}
       </p>

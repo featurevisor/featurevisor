@@ -71,7 +71,8 @@ export function EntityChip(props: {
       {props.label && (
         <span className="shrink-0 font-sans text-faint first-letter:lowercase">{props.label}</span>
       )}
-      <span className="min-w-0 [overflow-wrap:anywhere]">{props.children}</span>
+      {/* On a line with other text, the chip stands on its words rather than on its icon */}
+      <span className="min-w-0 self-baseline [overflow-wrap:anywhere]">{props.children}</span>
     </Link>
   );
 }
@@ -289,7 +290,7 @@ export function DescriptionField(props: { value?: unknown; showTopDivider?: bool
   return (
     <div className={showTopDivider ? "border-t border-border pt-6" : undefined}>
       <h2 className="section-title">Description</h2>
-      <div className="mt-2 min-w-0 text-sm [overflow-wrap:anywhere]">
+      <div className="mt-2 min-w-0 text-ui [overflow-wrap:anywhere]">
         <MarkdownContent value={props.value} />
       </div>
     </div>
@@ -782,7 +783,9 @@ function TabItem(props: {
     <span className="sr-only"> (none)</span>
   ) : (
     props.count !== undefined && (
-      <span className="ml-1.5 text-xs font-normal tabular-nums text-faint">{props.count}</span>
+      <span className="beside-ui ml-1.5 text-xs font-normal tabular-nums text-faint">
+        {props.count}
+      </span>
     )
   );
 
@@ -914,7 +917,7 @@ export function EntityKey(props: { value: string; className?: string }) {
   return (
     <span
       translate="no"
-      className={["inline leading-snug [overflow-wrap:anywhere]", props.className || ""].join(" ")}
+      className={["inline [overflow-wrap:anywhere]", props.className || ""].join(" ")}
     >
       {keyParts(props.value).flatMap((part, index) =>
         index === 0 ? [part] : [<wbr key={index} />, part],

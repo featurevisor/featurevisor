@@ -16,17 +16,17 @@
  *
  *   2xs   11px  an axis, a key of the keyboard
  *   xs    12px  a caption, a count, a second line
- *   ui    13px  almost everything
- *   sm    14px  prose
+ *   ui    13px  almost everything, on lines of 20px
  *   lead  15px  a sentence that opens a page
  */
 @theme {
   --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
   --text-2xs--letter-spacing: 0.005em;
   --text-xs--letter-spacing: 0em;
   --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.25rem;
   --text-ui--letter-spacing: -0.003em;
-  --text-sm--letter-spacing: -0.006em;
   --text-lead: 0.9375rem;
   --text-lead--letter-spacing: -0.009em;
   --text-base--letter-spacing: -0.011em;
@@ -410,6 +410,12 @@
 @utility beside-caption {
   position: relative;
   top: -1px;
+}
+
+/* The other way round: 12px text centred in a row of 13px text, such as a count after a name */
+@utility beside-ui {
+  position: relative;
+  top: 1px;
 }
 
 :root {

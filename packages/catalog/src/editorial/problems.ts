@@ -1,0 +1,60 @@
+import type { Definition } from "./client";
+import { fromPointer } from "./patch";
+
+/** Which tab of its page shows what is at a place of a definition, by the part of the path it has */
+const TABS: Partial<Record<Definition["kind"], Record<string, string>>> = {
+  feature: {
+    variations: "variations",
+    variablesSchema: "variables",
+    disabledVariationValue: "variations",
+    rules: "rules",
+    force: "force",
+  },
+  variable: { overrides: "overrides" },
+  schema: { mutations: "mutations", issues: "issues" },
+};
+
+/** Lists that have a tab of their own for each environment they are split by */
+const SPLIT = ["rules", "force", "overrides"];
+
+/** The tab, below its page, that shows what is at a place of a definition. The first has the rest. */
+export function getTabOf(kind: Definition["kind"], pointer: string | undefined): string {
+  const [part, environment] = fromPointer(pointer || "");
+  const tab = TABS[kind]?.[part];
+  if (!tab) return "";
+  // One of a list, by its place or its name, is within one that is not split
+  const isSplit = SPLIT.includes(part) && environment && !/^(\d+|@.*)$/.test(environment);
+  return isSplit ? `/${tab}/${encodeURIComponent(environment)}` : `/${tab}`;
+}
+
+const TRIES = 30;
+const PAUSE = 50;
+
+/** The mark on the page that is about a problem, the innermost where several are, or on any other */
+export function findMark(pointer?: string): HTMLElement | undefined {
+  const marks = [...document.querySelectorAll<HTMLElement>("main [data-problem]")];
+  if (pointer === undefined) return marks[0];
+  return marks.filter((mark) => mark.dataset.problem === pointer).pop();
+}
+
+/** The same on a page that is only just opened, for as long as that may take to show it */
+export async function waitForMark(find: () => HTMLElement | undefined) {
+  for (let tries = 0; tries < TRIES; tries++) {
+    const mark = find();
+    if (mark) return mark;
+    await new Promise((done) => window.setTimeout(done, PAUSE));
+  }
+  return undefined;
+}
+
+/** Brings what is marked into view, and to whoever cannot see it */
+export function goToMark(mark: HTMLElement | undefined) {
+  mark?.scrollIntoView({ block: "center", behavior: "smooth" });
+  // In a file's source, a press brings the caret to it
+  if (mark instanceof HTMLButtonElement) mark.click();
+  else
+    mark?.parentElement?.querySelector<HTMLElement>("button, input, textarea, [tabindex]")?.focus({
+      preventScroll: true,
+    });
+  return Boolean(mark);
+}

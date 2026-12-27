@@ -70,7 +70,7 @@ const ERROR_MARK =
  * beside the sky of text, the rose of calls and the amber of numbers. A shade stronger than theirs,
  * so on a dark page they stand apart from the near white of names.
  */
-export const KEYWORD_CLASS = "font-bold text-violet-700 dark:text-violet-400";
+export const KEYWORD_CLASS = "font-medium text-violet-700 dark:text-violet-400";
 
 /** Featurevisor's own words in a file, apart from the names that a project gives */
 export const OWN_KEY_CLASS = "text-violet-800";
@@ -222,7 +222,7 @@ function Matched(props: { label: string; typed: string }) {
     <>
       {props.label.split("").map((character, at) =>
         letters.has(at) ? (
-          <span key={at} className="font-bold underline decoration-1 underline-offset-2">
+          <span key={at} className="font-medium underline decoration-1 underline-offset-2">
             {character}
           </span>
         ) : (

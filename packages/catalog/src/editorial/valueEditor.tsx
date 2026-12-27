@@ -8,6 +8,7 @@ import {
   CORNER_CLASS,
   getCellClass,
   getColumnWidths,
+  getIcons,
   isBrief,
   getStep,
   isBase,
@@ -84,6 +85,7 @@ import {
   LooseInput,
   parseNumber,
   PlainList,
+  ASIDE,
   RemoveButton,
   ResetButton,
 } from "./valueInputs";
@@ -671,10 +673,7 @@ function useNextItem<Element extends HTMLElement>() {
 
 const copy = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
 
-/**
- * What can be done with an item, beside it. As there are a few of these for every line they are one
- * stop for Tab, with the arrow keys leading from one to the next.
- */
+/** What can be done with an item, beside it, with the arrow keys leading from one to the next */
 function ItemActions(props: {
   noun: string;
   onCopy?: () => void;
@@ -684,15 +683,13 @@ function ItemActions(props: {
   className?: string;
 }) {
   const { noun, onCopy, onNest, onRemove } = props;
-  const first = onNest ?? onCopy ?? onRemove;
   const button = (label: string, icon: React.ReactNode, onClick: () => void, keys?: string) => (
     <button
       type="button"
       aria-label={label}
       data-tip={label}
       data-tip-keys={keys && (isMac() ? [...keys].join(" ") : keys)}
-      tabIndex={onClick === first ? 0 : -1}
-      data-action=""
+      {...ASIDE}
       onClick={onClick}
       className={`${ICON_BUTTON_CLASS} with-part`}
     >
@@ -720,7 +717,7 @@ function ItemActions(props: {
       {onCopy &&
         button(
           `Duplicate ${noun}`,
-          <Icon name="copy" className="h-3.5 w-3.5" />,
+          <EditIcon name="duplicate" className="h-3.5 w-3.5" />,
           onCopy,
           DUPLICATE_KEYS,
         )}
@@ -832,7 +829,7 @@ function Item(
         noun={noun}
         onCopy={onCopy}
         onRemove={onRemove}
-        className="absolute -right-14 top-2 [li:first-child>&]:top-0"
+        className="absolute -right-18 top-2 w-18 justify-end [li:first-child>&]:top-0"
       >
         {adderPlace}
       </ItemActions>
@@ -1373,6 +1370,7 @@ export function ValueFrame(
   return (
     <div
       data-value=""
+      style={getIcons((isPlainList ? 0 : 2) + (corner ? 1 : 0))}
       className={
         isFloating
           ? "group/value @container relative px-4 py-3"

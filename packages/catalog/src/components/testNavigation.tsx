@@ -162,7 +162,7 @@ export function RelatedScenarios(props: {
       <summary className="cursor-pointer text-ui font-medium">
         Related tests through dependencies ({props.scenarios.length})
       </summary>
-      <p className="mt-3 text-sm text-muted">
+      <p className="mt-3 text-ui text-muted">
         These scenarios test features or variables that use this segment, and these segment specs
         test segments built on it. They contain no explicit check for this segment and do not prove
         it was evaluated.

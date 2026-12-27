@@ -316,7 +316,7 @@ function FilterMenu(props: {
           )}
           <div className="max-h-80 overflow-y-auto p-1">
             {sections.length === 0 && (
-              <p className="px-2 py-6 text-center text-sm text-muted">Nothing matches</p>
+              <p className="px-2 py-6 text-center text-ui text-muted">Nothing matches</p>
             )}
             {sections.map((section) => (
               <div key={section.heading || "options"} role="group" aria-label={section.heading}>

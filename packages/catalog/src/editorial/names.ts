@@ -42,3 +42,21 @@ export const toName = (text: string) =>
   text.replace(/\s+/g, (space, at: number) =>
     text.lastIndexOf("[", at) > text.lastIndexOf("]", at) ? space : "-",
   );
+
+/** Whether something typed to look for a subject says more than its name */
+export const isExpression = (typed: string) =>
+  /[=<>!(]|^not\s|\s(?:and|or|not|in|is)(?:\s|$)/i.test(typed);
+
+/** One thing said to be a word, which is as good a name for those it is so of as any */
+const SAID = /^[\w.]+\s*==\s*(["'])([\w.-]+)\1$/;
+
+/** What to call a rule for a subject, by the last part of its key, or of the first that was typed */
+export function nameSubject(subject: string) {
+  if (subject === "*") return "everyone";
+  const [, , word] = SAID.exec(subject.trim()) || [];
+  if (word) return word;
+  const name = isExpression(subject)
+    ? /\b(?!(?:not|feature|variable|input)\b)[a-z_][\w./-]*/i.exec(subject)?.[0] || "rule"
+    : subject.slice(subject.indexOf(":") + 1);
+  return name.split(/[./]/).pop()!;
+}

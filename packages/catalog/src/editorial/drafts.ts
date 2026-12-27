@@ -4,6 +4,7 @@ import type {
   Instruction,
   InstructionIssue,
   InstructionsResponse,
+  LintInstructionResult,
   ReadResult,
   TestInstructionResult,
 } from "@featurevisor/types";
@@ -50,9 +51,14 @@ interface Step extends Draft {
   order: number;
 }
 
+export type Problem = InstructionIssue & {
+  /** It is in the file as it is, so nothing that was changed here has to do with it */
+  isOld?: boolean;
+};
+
 /** What the project makes of a draft, as if it were saved */
 export interface Check {
-  problems: InstructionIssue[];
+  problems: Problem[];
   /** Of other definitions, which need this one as it was, such as a segment that is archived */
   elsewhere: InstructionIssue[];
   /** Expectations of its specs that it would break, which does not keep it from being saved */
@@ -525,12 +531,12 @@ export function createDrafts(options: {
     } catch {
       return;
     }
+    const errors = markOld(getErrors(response), await askOld(group, getErrors(response)));
     // Something else is there by now, which is looked at in its turn
     if (group.some(isOld)) return;
     if (needs.some(isOld)) return checkSoon(definition);
 
     const changes = toChanges([...needs, ...group]);
-    const errors = getErrors(response);
     // While something is wrong with a definition, its specs only say so once more
     const failures =
       errors.length > 0
@@ -575,8 +581,33 @@ export function createDrafts(options: {
     }
   }
 
+  // What is wrong with files as they are, asked once for each of their texts
+  const askedOld = new Map<string, Promise<string[]>>();
+
+  /** Which problems the files of a group have by themselves, asked only once there are any */
+  async function askOld(group: Entry[], errors: InstructionIssue[]): Promise<Set<string>> {
+    if (errors.length === 0) return new Set();
+    const asked = group.flatMap(({ definition, draft }) => {
+      const hash = draft?.base.hash;
+      if (!hash) return [];
+      const name = `${idOf(definition)} ${hash}`;
+      const found =
+        askedOld.get(name) ??
+        execute({ set: definition.set, instructions: [{ op: "lint", ...refer(definition) }] }).then(
+          ({ results }) => ((results[0] as LintInstructionResult)?.errors || []).map(sayIssue),
+          () => (askedOld.delete(name), []),
+        );
+      askedOld.set(name, found);
+      return [found];
+    });
+    return new Set((await Promise.all(asked)).flat());
+  }
+
+  const markOld = (issues: InstructionIssue[], old: Set<string>): Problem[] =>
+    issues.map((issue) => (old.has(sayIssue(issue)) ? { ...issue, isOld: true } : issue));
+
   /** What is wrong with one of a group. The first has what is about none of them besides. */
-  function sortIssues(all: InstructionIssue[], definition: Definition, group: Entry[]) {
+  function sortIssues(all: Problem[], definition: Definition, group: Entry[]) {
     const issues = all.filter((issue) => !isTakenOver(issue, all));
     const isFirst = group[0].definition === definition;
     const ids = group.map((entry) => ownId(entry.definition));
@@ -953,8 +984,10 @@ export function createDrafts(options: {
 
   /** Puts each problem with the definition it is about */
   function tell(saved: Entry[], { errors }: InstructionsResponse) {
+    const old = saved.flatMap(({ lastCheck }) => lastCheck?.problems.filter((one) => one.isOld));
+    const told = markOld(errors, new Set(old.flatMap((one) => (one ? [sayIssue(one)] : []))));
     for (const { definition } of saved) {
-      const sorted = sortIssues(errors, definition, saved);
+      const sorted = sortIssues(told, definition, saved);
       if (sorted.problems.length + sorted.elsewhere.length === 0) continue;
       const checked: Check = {
         failures: [],

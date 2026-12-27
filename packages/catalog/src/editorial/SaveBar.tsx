@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { InstructionIssue } from "@featurevisor/types";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Icon } from "../components/icons";
 import { EditIcon } from "./icons";
 import { usePresence } from "../components/presence";
@@ -15,10 +15,11 @@ import { definitionOf, idOf, type Definition } from "./client";
 import { useOffer } from "./commands";
 import { PRIMARY_CLASS } from "./create";
 import { Diff, tellPath } from "./diff";
-import type { Entry, Notice } from "./drafts";
+import type { Entry, Notice, Problem } from "./drafts";
 import type { Conflict } from "./merge";
 import { usePressElsewhere } from "./parts";
 import { createPatch, fromPointer } from "./patch";
+import { findMark, getTabOf, goToMark, waitForMark } from "./problems";
 import { getRoot } from "./references";
 import { getRoute } from "./routes";
 import { drafts, getOpened, useCurrent, useDrafted, useIsWriting, useNotice } from "./state";
@@ -40,8 +41,16 @@ export function countChanges({ draft }: Entry) {
   const patch = createPatch(draft.text?.value ?? draft.base.value, draft.value);
   const isTold = (one: string, op: string) =>
     patch.some((each) => each.op === op && getTold(each.path) === one);
+  // Told by its changes from now on, or whole again, it keeps its place in the file
+  const moved = patch.flatMap((each) =>
+    each.op === "move" && /\/(value|mutate)$/.test(each.path) && getTold(each.from)
+      ? each.path
+      : [],
+  );
   const places = new Set(
     patch.map(({ path }) => {
+      const within = moved.find((place) => path.startsWith(`${place}/`));
+      if (within) return within;
       const told = getTold(path);
       return told && isTold(told, "add") && isTold(told, "remove")
         ? told
@@ -97,19 +106,6 @@ const isHeld = (bar: HTMLElement | null) =>
     (window.matchMedia("(hover: hover)").matches && bar?.matches(":hover")),
   );
 
-/** Brings the first problem on the page into view, and to whoever cannot see it */
-function goToProblem() {
-  const mark = document.querySelector<HTMLElement>("main [data-problem]");
-  mark?.scrollIntoView({ block: "center", behavior: "smooth" });
-  // In a file's source, a press brings the caret to it
-  if (mark instanceof HTMLButtonElement) mark.click();
-  else
-    mark?.parentElement?.querySelector<HTMLElement>("button, input, textarea, [tabindex]")?.focus({
-      preventScroll: true,
-    });
-  return Boolean(mark);
-}
-
 /**
  * What is left to do about the definition on the page: nothing, or to save or leave what was
  * changed. It floats at the bottom, where it is in the way of nothing, and says what was done.
@@ -128,7 +124,9 @@ export function SaveBar() {
   const isSlow = useIsSlow(saving);
   const barRef = React.useRef<HTMLElement | null>(null);
   const isWriting = useIsWriting();
-  const problems = isWriting ? [] : entries.flatMap((entry) => entry.lastCheck?.problems || []);
+  const problems = isWriting
+    ? []
+    : newFirst(entries.flatMap((entry) => entry.lastCheck?.problems || []));
   const elsewhere = isWriting ? [] : entries.flatMap((entry) => entry.lastCheck?.elsewhere || []);
   const firstProblem = problems[0] || elsewhere[0];
   const failures = entries.flatMap((entry) => entry.lastCheck?.failures || []);
@@ -160,7 +158,7 @@ export function SaveBar() {
     const saved = await drafts.save(which);
     const isTyping = goOnTyping();
     if (saved) return setOpen(false);
-    if (!isTyping && goToProblem()) return;
+    if (!isTyping && goToMark(findMark())) return;
     setOpen(true);
     // It may be about one that is not on the page, which is at the end of the review
     requestAnimationFrame(() =>
@@ -263,6 +261,8 @@ export function SaveBar() {
             others={others}
             needed={needed}
             onSaveAll={() => save(drafted.map(({ definition }) => definition))}
+            // It would stand over what it leads to
+            onLeave={() => setOpen(false)}
           />
         )}
         <div className="flex min-h-12 shrink-0 items-center gap-2 py-2 pl-3 pr-2">
@@ -276,7 +276,7 @@ export function SaveBar() {
                 type="button"
                 aria-expanded={open}
                 onClick={() => setOpen(!open)}
-                className="flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-ui text-text outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
+                className="flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-ui text-text outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <Icon
                   name="chevronRight"
@@ -288,8 +288,8 @@ export function SaveBar() {
                 <button
                   type="button"
                   data-tip={open ? undefined : toPlainMessage(firstProblem.message)}
-                  onClick={() => goToProblem() || setOpen(true)}
-                  className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-danger outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
+                  onClick={() => goToMark(findMark()) || setOpen(true)}
+                  className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-danger outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <Icon name="warning" className="h-3.5 w-3.5" />
                   <Count count={problems.length + getUsers(elsewhere).length} one="problem" />
@@ -306,7 +306,7 @@ export function SaveBar() {
                           : hints[0]
                     }
                     onClick={() => setOpen(true)}
-                    className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-warning outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
+                    className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ui text-warning outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <Icon name="warning" className="h-3.5 w-3.5" />
                     {failures.length > 0 ? (
@@ -324,7 +324,7 @@ export function SaveBar() {
                   aria-label="Undo"
                   disabled={saving}
                   onClick={() => drafts.undo(getOpened())}
-                  className="flex h-8 w-9 cursor-pointer items-center justify-center rounded-md text-muted outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent pointer-fine:hidden"
+                  className="flex h-8 w-9 cursor-pointer items-center justify-center rounded-md text-muted outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-accent pointer-fine:hidden"
                 >
                   <EditIcon name="undo" className="h-4 w-4" />
                 </button>
@@ -347,7 +347,8 @@ export function SaveBar() {
                         : undefined
                   }
                   onClick={() => void save(definitions)}
-                  className={PRIMARY_CLASS}
+                  // What is wrong is what to press first, so this does not stand out from it
+                  className={firstProblem ? `${BUTTON_CLASS} gap-2` : PRIMARY_CLASS}
                 >
                   {isSlow ? "Saving" : needed.length > 0 ? `Save ${saveCount}` : "Save"}
                   <kbd
@@ -433,7 +434,7 @@ function Said(props: { onDismiss: () => void }) {
           type="button"
           aria-label="Dismiss"
           onClick={props.onDismiss}
-          className="ml-auto flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-faint outline-none hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+          className="ml-auto flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-faint outline-none transition-colors hover:bg-raised hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
         >
           <Icon name="close" className="h-3.5 w-3.5" />
         </button>
@@ -550,6 +551,7 @@ function Review(props: {
   others: Entry[];
   needed: Definition[];
   onSaveAll: () => void;
+  onLeave: () => void;
 }) {
   return (
     <div className="w-[min(44rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain border-b border-border">
@@ -563,10 +565,8 @@ function Review(props: {
               </h2>
               <WhoGets definition={definition} />
             </div>
-            {(lastCheck?.problems || []).map((issue, index) => (
-              <Told key={index} tone="text-danger" path={issue.path}>
-                <Message>{issue.message}</Message>
-              </Told>
+            {newFirst(lastCheck?.problems || []).map((issue, index) => (
+              <Wrong key={index} definition={definition} problem={issue} onLeave={props.onLeave} />
             ))}
             <Elsewhere issues={lastCheck?.elsewhere || []} set={definition.set} />
             {(lastCheck?.failures || []).map((issue, index) => (
@@ -588,6 +588,53 @@ function Review(props: {
         );
       })}
       {props.others.length > 0 && <Others {...props} />}
+    </div>
+  );
+}
+
+/** What was changed is what somebody has in mind, so what was wrong before that comes after it */
+const newFirst = (problems: Problem[]) =>
+  [...problems].sort((one, other) => Number(one.isOld || false) - Number(other.isOld || false));
+
+/** What keeps a file from being saved, and the way to where it is, on whichever tab that is */
+function Wrong(props: { definition: Definition; problem: Problem; onLeave: () => void }) {
+  const { definition, problem, onLeave } = props;
+  const { manifest } = useCatalog();
+  const navigate = useNavigate();
+  const { kind, key, set } = definition;
+  const { path, message, isOld } = problem;
+  const page = getRoute(kind, key, manifest.sets ? set : undefined);
+  const goThere = async () => {
+    onLeave();
+    if (goToMark(findMark(path))) return;
+    navigate(page + getTabOf(kind, path));
+    if (goToMark(await waitForMark(() => findMark(path)))) return;
+    // Not everything has a control of its own, and the file has it all
+    navigate(`${page}/source`);
+    goToMark(await waitForMark(findMark));
+  };
+  return (
+    <div className="flex gap-2.5 px-4 pb-2.5 text-ui leading-5">
+      <Icon name="warning" className="mt-0.5 h-4 w-4 text-danger" />
+      <div className="min-w-0 [overflow-wrap:anywhere]">
+        <Message>{message}</Message>
+        {path && kind !== "query" && (
+          <button
+            type="button"
+            data-tip="Go to it"
+            onClick={() => void goThere()}
+            className={`block cursor-pointer text-left text-xs leading-5 ${WAY_CLASS}`}
+          >
+            {tellPath(fromPointer(path))}
+          </button>
+        )}
+        {isOld && (
+          <p className="text-xs leading-5 text-muted">
+            It was there before you changed anything, and a file is only written with nothing wrong
+            in it.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

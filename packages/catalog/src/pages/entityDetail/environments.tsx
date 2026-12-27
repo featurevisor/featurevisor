@@ -54,7 +54,7 @@ export function InheritanceNotice(props: {
     </Link>
   );
   return (
-    <p className="text-sm text-muted">
+    <p className="text-ui text-muted">
       {from ? (
         <>
           Inherited from {link}.{" "}
@@ -242,7 +242,7 @@ export function EnvironmentPills(props: {
 /** How many entries an environment has, for lists that are not rollouts */
 export function EnvironmentCount(props: { rows: unknown }) {
   return (
-    <span className="text-xs font-normal tabular-nums text-faint">
+    <span className="beside-ui text-xs font-normal tabular-nums text-faint">
       {Array.isArray(props.rows) ? props.rows.length : 0}
     </span>
   );

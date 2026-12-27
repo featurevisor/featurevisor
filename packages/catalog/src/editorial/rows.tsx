@@ -141,7 +141,7 @@ function OrderedRow(props: Places["row"] & { children?: React.ReactNode }) {
       {...clip.place}
       data-row=""
       // Where its buttons are always there, what a rule does is said beside them, not beneath
-      className={`group/row relative ${what === "rule" || what === "force" ? "pointer-coarse:@2xl:[&_dl]:pr-18" : what === "override" ? "[--menu:2.75rem]" : ""}`}
+      className={`group/row relative ${what === "rule" || what === "force" ? "pointer-coarse:[--room:4rem] pointer-coarse:@2xl:[&_dl]:pr-18" : what === "override" ? "[--menu:2.75rem] pointer-coarse:[--menu:0rem] pointer-coarse:[--room:4rem]" : isNested ? "[--menu:1.25rem] pointer-coarse:[--menu:1.75rem]" : ""}`}
     >
       <RowMarks
         at={at}
@@ -462,10 +462,14 @@ interface NamedRowProps {
 /** Shown from A to Z, so it has no place to be moved to */
 function VariableRow({ at, field, menu, place, children }: NamedRowProps) {
   return (
-    <div {...place} data-row="" className="group/row relative [--menu:1.25rem]">
+    <div
+      {...place}
+      data-row=""
+      className="group/row relative [--menu:1.25rem] pointer-coarse:[--menu:0rem]"
+    >
       <VariableMarks at={at} field={field} className="!-left-3.5" />
       {children}
-      <div className={`absolute right-2 top-3.5 flex ${OVER_ROW_CLASS}`}>{menu}</div>
+      <div className={`absolute right-2 top-[1.1875rem] flex ${OVER_ROW_CLASS}`}>{menu}</div>
     </div>
   );
 }
@@ -484,7 +488,7 @@ function VariationRow({ at, field, name, menu, place, children }: NamedRowProps)
       {...place}
       data-row=""
       // Beside the share at its end where that is all there is room for, or no pointer to bring it
-      className="group/row relative pointer-coarse:pr-9 @max-xl:pr-7"
+      className="group/row relative pointer-coarse:pr-17 @max-xl:pr-15"
     >
       <RowMarks at={at} field={field} without={withoutVariations} className="!-left-3.5" />
       {(list.value?.length || 0) > 1 && <Grip {...sortable.grip} dotsClassName="mt-2" />}

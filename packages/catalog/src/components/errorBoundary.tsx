@@ -25,7 +25,7 @@ class Boundary extends React.Component<
     return (
       <div className="page-x py-16 text-center">
         <p className="section-title">This page could not be loaded</p>
-        <p className="mx-auto mt-1 max-w-sm text-sm text-muted">
+        <p className="mx-auto mt-1 max-w-sm text-ui text-muted">
           The Catalog may have been updated since this tab was opened. Reloading usually fixes it.
         </p>
         <button
