@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { formatDateTime } from "../dates";
 import { createViewChoice } from "../viewChoice";
+import { Breakable } from "./breaks";
 import { ColorSwatch } from "./colorSwatch";
 import { CopyButton } from "./copyButton";
 import { Icon } from "./icons";
@@ -38,7 +39,7 @@ export const useValueLook = createViewChoice<ValueLook>(["parts", "json"], () =>
  * room at its end for the two things that can be done with one: putting it back, and leaving it out
  */
 export const ROWS_CLASS =
-  "grid min-w-0 grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-6 pr-13 text-xs leading-6 @max-md:gap-x-4 @max-2xs:pr-7 @max-3xs:pr-0";
+  "grid min-w-0 grid-cols-[fit-content(40%)_minmax(0,1fr)] @max-md:grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-x-6 pr-13 text-xs leading-6 @max-md:gap-x-4 @max-2xs:pr-7 @max-3xs:pr-0";
 /** On the last two columns of a grid, whatever it has before them */
 export const ROW_CLASS =
   "relative col-span-2 -col-end-1 grid min-w-0 grid-cols-subgrid items-baseline";
@@ -52,7 +53,7 @@ export const WIDE_CLASS = "min-w-0 @max-xl:[grid-column:-3/-1] @max-xl:pl-3";
 export const TIGHT_NAME_CLASS = "@max-3xs:[grid-column:-3/-1]";
 export const TIGHT_CLASS = "min-w-0 @max-3xs:[grid-column:-3/-1] @max-3xs:pl-3";
 export const ITEMS_CLASS =
-  "grid min-w-0 grid-cols-[auto_fit-content(40%)_minmax(0,1fr)] pr-20 text-xs leading-6";
+  "grid min-w-0 grid-cols-[auto_fit-content(40%)_minmax(0,1fr)] @max-md:grid-cols-[auto_fit-content(50%)_minmax(0,1fr)] pr-20 text-xs leading-6";
 export const ITEM_CLASS =
   "relative col-span-full grid min-w-0 grid-cols-subgrid items-baseline border-t border-border py-2 first:border-t-0 first:pt-0 last:pb-0";
 /** Where a change goes, which is often longer than what it puts there, its sign, and what that is */
@@ -75,15 +76,6 @@ export const WORD_CLASS =
 
 /** How far a name stands in, for being a part of a part */
 export const getStep = (depth: number) => ({ paddingLeft: `${depth * 0.875}rem` });
-
-/** Where something is in a value, which goes on to another line after one of its parts */
-export const PathText = (props: { path: string }) =>
-  props.path.split(/(?<=[.\]:])/).map((part, index) => (
-    <React.Fragment key={index}>
-      {index > 0 && <wbr />}
-      {part}
-    </React.Fragment>
-  ));
 
 /** What each column of a table may take: no more than it needs, and text of any length some of it */
 export function getColumnWidths(columns: string[], rows: Entries[], first?: string): string {
@@ -269,7 +261,7 @@ function Rows(props: { value: Entries; depth: number; base?: Base }) {
           <React.Fragment key={key}>
             <div className={ROW_CLASS}>
               <span className={`${NAME_CLASS} ${TIGHT_NAME_CLASS}`} style={getStep(depth)}>
-                {key}
+                <Breakable name={key} />
               </span>
               {kind !== "rows" && (
                 <div className={isWide ? `py-1 ${WIDE_CLASS}` : TIGHT_CLASS}>

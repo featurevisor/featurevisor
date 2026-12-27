@@ -502,7 +502,7 @@ describe("catalog test presentation", () => {
     });
     expect(html).toContain("guests.0.name · required true, maxLength 2");
     expect(html).toContain("Sticky features");
-    expect(html).toContain("longestName");
+    expect(html.replace(/<wbr\/>/g, "")).toContain("longestName");
     // It says nothing of the value itself, so neither does Catalog.
     expect(html).not.toMatch(/invalid/i);
     const expectedConstraints = [{ path: [], multiple: true }];

@@ -3,11 +3,12 @@ import * as React from "react";
 import { Icon } from "../components/icons";
 import { getTypeName } from "../components/schemaRules";
 import { OverviewSection } from "../components/ui";
-import { getCellClass, getStep, TABLE_ROW_CLASS } from "../components/value";
+import { getCellClass, getStep } from "../components/value";
 import {
   getStructureColumns,
   PartLabel,
   STRUCTURE_CLASS,
+  STRUCTURE_ROW_CLASS,
   StructureFrame,
 } from "../components/variables";
 import type { Places } from "../editable";
@@ -227,7 +228,8 @@ function StructureEditor(props: {
 
   return (
     <SharedContext.Provider value={shared}>
-      <div className={STRUCTURE_CLASS}>
+      {/* By touch every word has its sign for taking it out, and is in no need of a second line */}
+      <div className={`${STRUCTURE_CLASS} pointer-coarse:[--structure:38rem]`}>
         <div className={`space-y-1.5 empty:hidden ${isTable ? "pb-4" : ""}`}>
           <Rules {...own} isAlone />
           <LongRules {...own} />
@@ -437,7 +439,7 @@ function Parts(props: PartProps & { depth: number }) {
         </div>
       )}
       {isAdding && (
-        <div role="row" className={TABLE_ROW_CLASS}>
+        <div role="row" className={STRUCTURE_ROW_CLASS}>
           <span role="cell" className={`${getCellClass(false)} font-mono`} style={getStep(depth)}>
             <NameInput
               label={NAMING}
@@ -540,8 +542,8 @@ function Part(
 
   return (
     <div {...(onMove ? item : {})} className={`relative ${GROUP_CLASS}`}>
-      {onMove && <Grip {...grip} className="in-table" dotsClassName="mt-1.5" />}
-      <div role="row" data-part="row" className={TABLE_ROW_CLASS}>
+      {onMove && <Grip {...grip} className="in-table" dotsClassName="mt-1.5 [.card_&]:mt-0" />}
+      <div role="row" data-part="row" className={STRUCTURE_ROW_CLASS}>
         <span role="cell" className={`${cell} flex items-start`} style={getStep(depth)}>
           {isNaming ? (
             <span className="font-mono text-text">
@@ -657,7 +659,7 @@ function Part(
         )}
         <span
           data-own=""
-          className="absolute right-0 top-1.5 flex rounded-md bg-elevated [[data-outer]_&]:right-2 [.card_&]:!right-0"
+          className="absolute right-0 top-1.5 flex rounded-md bg-elevated [[data-outer]_&]:right-2 [.card_&]:!right-0 [.card_&]:top-0"
         >
           <ActionMenu
             label={`More for ${name}`}
@@ -957,7 +959,7 @@ function LongRule(props: {
     );
   }
   return (
-    <div role="row" data-part="rule" className={`${TABLE_ROW_CLASS} !border-t-0 !pt-0`}>
+    <div role="row" data-part="rule" className={`${STRUCTURE_ROW_CLASS} !border-t-0 !pt-0`}>
       <span role="rowheader" className={getCellClass(false)} style={getStep(depth)}>
         {name}
       </span>

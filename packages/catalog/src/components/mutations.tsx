@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { Breakable } from "./breaks";
 import { isOrdered, readChange, type Deed } from "./changes";
 import { Icon } from "./icons";
 import type { IconName } from "./iconSets/shapes";
@@ -17,7 +18,6 @@ import {
   NUMBER_CLASS,
   NUMBERED_CHANGES_CLASS,
   partAt,
-  PathText,
   TIGHT_CHANGE_CLASS,
   ValueParts,
   WIDE_CHANGE_CLASS,
@@ -89,7 +89,7 @@ export function Place(props: { path: string }) {
   return (
     <span data-tip={isWritten ? undefined : props.path || undefined}>
       {side && <span className="font-sans text-faint">{side} </span>}
-      <PathText path={place} />
+      <Breakable name={place} />
     </span>
   );
 }

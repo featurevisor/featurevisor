@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 
+import { Breakable } from "./breaks";
 import { Badge, EntityKey } from "./ui";
 import { Icon } from "./icons";
 import { Editable, useEditorial } from "../editable";
@@ -127,7 +128,7 @@ export function StructureFrame(props: {
       label="Structure"
       template={getStructureTemplate(hasRequired, hasDescriptions)}
       // Where that is more than there is room for, it scrolls rather than break words in two
-      className={`w-full ${hasDescriptions ? "min-w-[42rem]" : hasRules ? "min-w-[30rem]" : ""}`}
+      className={`w-full ${hasDescriptions ? "min-w-[42rem]" : hasRules ? "min-w-[var(--structure,30rem)]" : ""}`}
     >
       <div role="row" className={`${TABLE_HEAD_CLASS} caption !font-sans !leading-6`}>
         <span role="columnheader" className={cell}>
@@ -193,7 +194,7 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
         hasDescriptions={hasDescriptions}
       >
         {rows.map((row, index) => (
-          <div key={index} role="row" className={TABLE_ROW_CLASS}>
+          <div key={index} role="row" className={STRUCTURE_ROW_CLASS}>
             <span role="cell" className={cell} style={getStep(row.depth)}>
               <PartLabel name={row.name} isNamed={row.isNamed} />
             </span>
@@ -223,6 +224,12 @@ export function SchemaTable(props: { schema: SchemaLike; setKey?: string }) {
   );
 }
 
+/**
+ * One part of it. Among other things that are said of a variable it has their lines, as close
+ * together as those of the value that it is of, and by itself those of a table.
+ */
+export const STRUCTURE_ROW_CLASS = `${TABLE_ROW_CLASS} [.card_&]:border-t-0 [.card_&]:py-0`;
+
 /** The box that a structure is in */
 export const STRUCTURE_CLASS = "well min-w-0 px-4 py-3";
 
@@ -235,7 +242,7 @@ export const PartLabel = (props: { name: string; isNamed: boolean }) => (
         : "font-sans text-ui text-muted"
     }
   >
-    {props.name}
+    <Breakable name={props.name} />
   </span>
 );
 

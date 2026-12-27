@@ -1,6 +1,7 @@
 import * as React from "react";
 import { createPortal, flushSync } from "react-dom";
 
+import { Breakable } from "../components/breaks";
 import { isColor } from "../components/colorSwatch";
 import { CompactValue } from "../components/compactValue";
 import { Icon } from "../components/icons";
@@ -529,7 +530,13 @@ function PartName(props: {
 }) {
   const { name, onRename } = props;
   const [isNaming, setNaming] = React.useState(false);
-  if (!onRename) return <span data-tip={props.tip}>{name}</span>;
+  if (!onRename) {
+    return (
+      <span data-tip={props.tip}>
+        <Breakable name={name} />
+      </span>
+    );
+  }
   if (isNaming) {
     return (
       <NameInput
@@ -552,7 +559,7 @@ function PartName(props: {
       onClick={() => setNaming(true)}
       className={`${INLINE_BUTTON_CLASS} [overflow-wrap:anywhere]`}
     >
-      {name}
+      <Breakable name={name} />
     </button>
   );
 }
