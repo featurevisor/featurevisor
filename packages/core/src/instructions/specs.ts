@@ -69,7 +69,8 @@ export async function test(
   try {
     report = await stage.remember(`test ${JSON.stringify(selected)}`, ENTITY_TYPES, async () => {
       const report = createTestReport();
-      await testProject(stage.dependencies, { ...selected, json: true, quiet: true, report });
+      const options = { ...selected, json: true, quiet: true, provenance: false, report };
+      await testProject(stage.dependencies, options);
       return report;
     });
   } catch (error) {

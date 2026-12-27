@@ -60,6 +60,8 @@ export interface TestProjectOptions {
   set?: string | null;
   rootDirectoryPath?: string;
   report?: TestReport;
+  /** Whether a report says what it was made from, for telling later if that changed. Yes, unless false */
+  provenance?: boolean;
   onEvaluation?: (evaluation: Evaluation, assertion: any) => void;
 }
 
@@ -123,31 +125,50 @@ export function filterTestForTargets(test: Test, selectedTargetKeys?: string[]):
   return assertions.length > 0 ? ({ ...test, assertions } as Test) : undefined;
 }
 
+/**
+ * The keys of the datafiles that specs look up. A run of selected specs builds no others, while a
+ * run of them all also shows that everything builds.
+ */
+function getNeededDatafileKeys(tests: Test[]): Set<string> {
+  type Assertion = { environment?: string; target?: string } | undefined;
+  const assertions = tests.flatMap((test): Assertion[] =>
+    Array.isArray(test.assertions) ? test.assertions : [],
+  );
+  return new Set(
+    assertions.map((assertion) => getTestDatafileKey(assertion?.environment, assertion?.target)),
+  );
+}
+
 async function buildTestDatafilesForEnvironment(
   deps: Dependencies,
   datafileContentByKey: DatafileContentByKey,
   environment: string | false,
   selectedTargetKeys?: string[],
+  neededKeys?: Set<string>,
 ) {
   const { projectConfig, datasource, options } = deps;
+  const isNeeded = (key: string) => !neededKeys || neededKeys.has(key);
   const existingState = await datasource.readState(environment);
-  const datafileContent = await buildDatafile(
-    projectConfig,
-    datasource,
-    {
-      revision: "include-all-features",
-      environment,
-      inflate: options.inflate,
-      // Every schema, so a schema's spec validates against the version this environment builds.
-      includeSchemas: ["*"],
-    },
-    existingState,
-  );
-
-  datafileContentByKey.set(getTestDatafileKey(environment), datafileContent);
+  const key = getTestDatafileKey(environment);
+  if (isNeeded(key)) {
+    const datafileContent = await buildDatafile(
+      projectConfig,
+      datasource,
+      {
+        revision: "include-all-features",
+        environment,
+        inflate: options.inflate,
+        // Every schema, so a schema's spec validates against the version this environment builds.
+        includeSchemas: ["*"],
+      },
+      existingState,
+    );
+    datafileContentByKey.set(key, datafileContent);
+  }
 
   const targetKeys = selectedTargetKeys || (await datasource.listTargets());
   for (const targetKey of targetKeys) {
+    if (!isNeeded(getTestDatafileKey(environment, targetKey))) continue;
     const target = await datasource.readTarget(targetKey);
     const targetDatafileContent = await buildTargetDatafile({
       projectConfig,
@@ -292,7 +313,8 @@ export async function testProject(
 ): Promise<boolean> {
   const startTime = Date.now();
   const options = { ...deps.options, ...testOptions } as TestProjectOptions;
-  const fingerprintInputs = options.json && !options.inflate && !deps.options.inflate;
+  const fingerprintInputs =
+    options.json && options.provenance !== false && !options.inflate && !deps.options.inflate;
   if (fingerprintInputs) deps = { ...deps, datasource: createTestInputSnapshot(deps.datasource) };
   const { rootDirectoryPath, projectConfig, datasource } = deps;
   const report = options.report || createTestReport();
@@ -375,6 +397,7 @@ export async function testProject(
     ? await resolveTargets(datasource, options.target, { defaultToAll: false })
     : undefined;
   const selectedTargetKeys = selectedTargets?.map((target) => target.key);
+  const neededKeys = options.keyPattern ? getNeededDatafileKeys(tests) : undefined;
 
   // with environments
   if (Array.isArray(projectConfig.environments)) {
@@ -384,13 +407,20 @@ export async function testProject(
         datafileContentByKey,
         environment,
         selectedTargetKeys,
+        neededKeys,
       );
     }
   }
 
   // no environments
   if (!Array.isArray(projectConfig.environments)) {
-    await buildTestDatafilesForEnvironment(deps, datafileContentByKey, false, selectedTargetKeys);
+    await buildTestDatafilesForEnvironment(
+      deps,
+      datafileContentByKey,
+      false,
+      selectedTargetKeys,
+      neededKeys,
+    );
   }
 
   let executedCases = 0;
