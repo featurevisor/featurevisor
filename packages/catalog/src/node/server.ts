@@ -141,10 +141,10 @@ const identifyProject = ({ rootDirectoryPath }: CatalogEditorialSettings) =>
  * the same address and left unsaved changes in the browser.
  */
 function markEditorial(html: string, editorial: CatalogEditorialSettings) {
-  return html.replace(
-    /<head\b[^>]*>/i,
-    (head) => `${head}<meta name="${EDITORIAL_MARK}" content="${identifyProject(editorial)}">`,
-  );
+  const mark = `<meta name="${EDITORIAL_MARK}" content="${identifyProject(editorial)}">`;
+  return html
+    .replace(/<head\b[^>]*>/i, (head) => head + mark)
+    .replace("<title>Featurevisor Catalog<", "<title>Featurevisor Editor<");
 }
 
 /** Said to a page that was left open from another project, in the form of either handler */

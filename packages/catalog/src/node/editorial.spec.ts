@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import * as http from "node:http";
 
 import { PROJECT_HEADER } from "../served";
-import { createCatalogPlugin, serveCatalog, type CatalogRuntime } from ".";
+import { createCatalogPlugin, createEditorPlugin, serveCatalog, type CatalogRuntime } from ".";
 import { startCatalogServer } from "./server";
 
 describe("a Catalog that edits", () => {
@@ -133,19 +133,24 @@ describe("a Catalog that edits", () => {
         {},
         { port: 0, editorial: true },
       ),
-    ).rejects.toThrow("cannot edit from the Catalog");
+    ).rejects.toThrow("has no editor");
   });
 
-  test.each(["export", "serve"])("is not what %s is for", async (subcommand) => {
-    const api = { exportCatalog: jest.fn(), serveCatalog: jest.fn() };
-    const done = await createCatalogPlugin({} as CatalogRuntime, api as never).handler({
+  test.each([
+    ["editor", createEditorPlugin, true],
+    ["catalog", createCatalogPlugin, false],
+  ])("has %s say whether its pages can edit", async (command, createPlugin, editorial) => {
+    const stop = new Error("Far enough");
+    const api = { serveCatalog: jest.fn().mockRejectedValue(stop) };
+    const plugin = createPlugin({} as CatalogRuntime, api as never);
+    expect(plugin.command.split(" ")[0]).toBe(command);
+    const run = plugin.handler({
       rootDirectoryPath: root,
       projectConfig: { catalogDirectoryPath: output },
       datasource: {},
-      parsed: { _: [], subcommand, editorial: true },
+      parsed: { _: [command], assets: false },
     });
-    expect(done).toBe(false);
-    expect(api.exportCatalog).not.toHaveBeenCalled();
-    expect(api.serveCatalog).not.toHaveBeenCalled();
+    await expect(run).rejects.toBe(stop);
+    expect(api.serveCatalog.mock.calls[0][3]).toMatchObject({ editorial });
   });
 });

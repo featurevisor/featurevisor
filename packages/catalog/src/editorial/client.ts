@@ -60,7 +60,7 @@ export const execute: Execute = async (request) => {
   ).catch(() => undefined);
   // Something else may be running at its address by now
   if (!Array.isArray(response?.errors)) {
-    throw new Error("The Catalog’s server does not answer. Is it still running?");
+    throw new Error("The editor’s server does not answer. Is it still running?");
   }
   if (response.written) {
     const files = response.changes.flatMap(({ file }) => file ?? []);

@@ -50,12 +50,12 @@ export async function serveInstructions({
   const { port = DEFAULT_PORT, dryRun, set, request } = parsed;
   if (request !== undefined) {
     throw new FeaturevisorCLIError("A server is sent its requests, so give --serve none.", {
-      code: "invalid_arguments",
+      code: "invalid_cli_arguments",
     });
   }
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new FeaturevisorCLIError("--port takes a number from 0 to 65535.", {
-      code: "invalid_arguments",
+      code: "invalid_cli_arguments",
     });
   }
   // refuses a Set the project does not have

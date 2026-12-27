@@ -325,7 +325,7 @@ function Logo(props: { collapsed?: boolean }) {
   return (
     <Link
       to="/"
-      aria-label="Featurevisor Catalog home"
+      aria-label="Featurevisor home"
       className={`${LOGO_CLASS} rounded-md pointer-coarse:h-10 ${FOCUS_RING}`}
     >
       <LogoImages collapsed={props.collapsed} />

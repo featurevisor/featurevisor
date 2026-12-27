@@ -1,6 +1,6 @@
 # @featurevisor/catalog
 
-A read only website for browsing Featurevisor definitions, targeting, dependencies and test specs.
+A website for browsing Featurevisor definitions, targeting, dependencies and test specs, and an editor for changing them on your own machine.
 
 ## Installation
 
@@ -16,29 +16,30 @@ Catalog is included with the CLI. Run it from a Featurevisor project:
 npx featurevisor catalog
 ```
 
-With `--editorial`, definitions can be changed there too, on your own machine:
+It is only for reading. To change definitions on the same pages, on your own
+machine, run the editor:
 
 ```bash
-npx featurevisor catalog --editorial
+npx featurevisor editor
 ```
 
 Where the project is in a Git repository, what was changed can be looked at and
 committed there as well, on the branch that is checked out or on a new one.
 Commits stay on your machine until you push them, which can be done there too.
 
-This package contains the UI assets used by the CLI. See the guide for static exports and hosting.
-
-See the [documentation](https://featurevisor.com/docs/catalog/).
+This package contains the UI assets used by the CLI. See the documentation of
+the [Catalog](https://featurevisor.com/docs/catalog/), with static exports and
+hosting, and of the [editor](https://featurevisor.com/docs/editor/).
 
 ## Development
 
 `npm run dev` in this package serves the UI from its sources, with the data of
 an example project or of the one that `--project=<path>` names. Add
-`--editorial` to change that project from it.
+`--editor` to change that project from it.
 
 What edits is in `src/editorial`, and joins the pages through
 `src/editable.tsx` alone. The build keeps it apart in `dist/editorial`, which
-only the server of `catalog --editorial` serves.
+only the server of `featurevisor editor` serves.
 
 ## Browser checks
 
@@ -60,7 +61,7 @@ Coverage includes root and nested deployment paths, browser and hash routing,
 static hosting, Sets with and without environments, slash keys, test and scenario
 matrix permalinks, the clipboard, filters, browser history, Git history pages
 and live prefix changes without copying assets again. It also edits a project
-of its own with `catalog --editorial`, and reads the files that come of it.
+of its own with `featurevisor editor`, and reads the files that come of it.
 
 ## License
 

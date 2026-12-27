@@ -2362,7 +2362,7 @@ async function runQueryEditor() {
   }
 }
 
-/** The Catalog of `catalog --editorial`, as the CLI serves it, with a project of files to write */
+/** The editor, as the CLI serves it, with a project of files to write */
 async function runEditorial() {
   const directory = join(temporary, "editorial");
   const file = (...names) => join(directory, ...names);
@@ -2395,7 +2395,7 @@ async function runEditorial() {
   const cli = join(import.meta.dirname, "../packages/cli/bin.js");
   const port = await reservePort();
   const origin = "http://127.0.0.1:" + port;
-  const running = spawn(process.execPath, [cli, "catalog", "--editorial", "--port=" + port], {
+  const running = spawn(process.execPath, [cli, "editor", "--port=" + port], {
     cwd: directory,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -2417,7 +2417,7 @@ async function runEditorial() {
         ({ ok }) => ok,
         () => false,
       );
-    }, "The editorial Catalog starts");
+    }, "The editor starts");
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: 1280,
       height: 900,

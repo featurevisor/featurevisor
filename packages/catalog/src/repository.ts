@@ -1,7 +1,7 @@
 import type { EntityType } from "@featurevisor/types";
 
 /*
- * What the server of `catalog --editorial` says of the Git repository that a project is in, and what
+ * What the server of `featurevisor editor` says of the Git repository that a project is in, and what
  * it can be asked to do there. Core answers and the editor asks, so it is written down once.
  */
 

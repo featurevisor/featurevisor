@@ -193,7 +193,7 @@ export function App(props: {
   manifest: CatalogManifest;
   live?: boolean;
   stopped?: boolean;
-  /** Only from the server of `catalog --editorial` */
+  /** Only from the server of `featurevisor editor` */
   editorial?: Editorial;
 }) {
   useHeadStart();

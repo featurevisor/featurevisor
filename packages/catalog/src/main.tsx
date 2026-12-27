@@ -26,7 +26,7 @@ let shown: CatalogManifest | undefined;
 let stopped = false;
 let editorial: Editorial | undefined;
 
-/** What edits, which only the server of `catalog --editorial` has and says so. Without it, or
+/** What edits, which only the server of `featurevisor editor` has and says so. Without it, or
  * should it not arrive, everything here is for reading. */
 const editing = document.querySelector(`meta[name="${EDITORIAL_MARK}"]`)
   ? import("./editorial/index")

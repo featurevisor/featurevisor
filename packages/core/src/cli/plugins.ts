@@ -40,6 +40,7 @@ export const projectCommands: Commands = {
   convert: () => (require("../convert") as typeof import("../convert")).convertPlugin,
   execute: () => (require("../instructions") as typeof import("../instructions")).executePlugin,
   catalog: () => catalog().createCatalogPlugin(catalogRuntime()),
+  editor: () => catalog().createEditorPlugin(catalogRuntime()),
   query: () => catalog().createQueryPlugin(catalogRuntime()),
 };
 

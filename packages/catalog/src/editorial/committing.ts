@@ -40,7 +40,7 @@ const withNote = (text: string, note?: string) => (note ? `${text}. ${note}` : t
 type Ask = (request?: RepositoryRequest) => Promise<RepositoryResponse>;
 type Say = (notice: Notice | undefined) => void;
 
-const NOBODY = "The Catalog’s server does not answer. Is it still running?";
+const NOBODY = "The editor’s server does not answer. Is it still running?";
 
 /** What tells one state of the repository from another */
 const identify = (state: RepositoryState | undefined) =>

@@ -163,7 +163,7 @@ export interface Places {
 }
 
 /**
- * What `featurevisor catalog --editorial` adds. All of it is in `editorial/`, which a page loads
+ * What `featurevisor editor` adds. All of it is in `editorial/`, which a page loads
  * only from that command's server. Any other Catalog comes without the code, and shows what is
  * inside each place as it is.
  */

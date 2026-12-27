@@ -348,6 +348,16 @@ npx featurevisor generate-code --language typescript --out-dir ./src/featureviso
 
 TypeScript bindings for features, global variables and context. See [code-generation.md](code-generation.md).
 
+## execute
+
+```bash
+npx featurevisor execute --json --dry-run changes.json
+npx featurevisor execute --json changes.json
+npx featurevisor execute --serve --port=4000
+```
+
+Reads and changes definitions through JSON instructions, every change of a request or none. `--dry-run` shows the diffs without writing. See [instructions.md](instructions.md).
+
 ## promote (Sets only)
 
 ```bash
@@ -356,14 +366,13 @@ npx featurevisor promote --from=dev --to=staging --include-features="checkout"
 npx featurevisor promote --from=dev --to=staging --apply
 ```
 
-Previews by default. `--apply` writes destination files, the only command that edits definitions. See [sets-promotions.md](sets-promotions.md).
+Previews by default. `--apply` writes destination files. See [sets-promotions.md](sets-promotions.md).
 
 ## catalog
 
 ```bash
 npx featurevisor catalog
 npx featurevisor catalog --port=4000
-npx featurevisor catalog --editorial
 npx featurevisor catalog export
 npx featurevisor catalog export --out-dir=./out --hash-router
 npx featurevisor catalog serve
@@ -371,7 +380,20 @@ npx featurevisor catalog serve
 
 `catalog` exports, serves at `http://127.0.0.1:3000` and reloads on every saved change. When the project's remote is on GitHub, GitLab or Bitbucket, each definition has a Propose change link that opens it in the Git host's editor, which suits people who would rather not clone the repository. `catalog export` writes a static site to `catalog/` for hosting. `--hash-router` suits static hosts without a fallback to `index.html`. `--test-report=<file>` shows results from a saved `test --json` report. Its sidebar links the Query page, in beta, for FQL queries ([catalog-query.md](catalog-query.md)). Set `catalogBasePath` in the configuration to host it under a path, and `catalogSetsAsEnvironments` to show sets that are environments as one project ([sets-promotions.md](sets-promotions.md#sets-that-are-environments)). Full docs: <https://featurevisor.com/docs/catalog/>.
 
-`catalog --editorial` lets the pages change the project: a rollout is dragged, rules and other lists are dragged into order, conditions are typed as expressions or changed as a tree, a value or a description is changed where it stands, and definitions are created, renamed, duplicated and deleted. A mark in the margin says what a changed value was and puts it back. Changes wait in the browser until Save, are linted and tested against the project meanwhile, and are written as [instructions](instructions.md), so files keep their comments and layout. Changes to a file from elsewhere merge with what is not saved yet. It answers on this machine only, and goes with neither `export` nor `serve`: an exported Catalog has no editing code in it.
+## editor
+
+```bash
+npx featurevisor editor
+npx featurevisor editor --port=4000
+```
+
+Serves the Catalog's pages with everything on them open to change, at `http://127.0.0.1:3000` and on this machine only. A rollout is dragged, rules and other lists are dragged into order, conditions are typed as expressions or changed as a tree, a value or a description is changed where it stands, and definitions are created, renamed, duplicated and deleted. A mark in the margin says what a changed value was and puts it back. The Source tab has the file itself.
+
+Changes wait in the browser until Save. Until then they are linted, the definition's specs run with them, and changes to the same file from elsewhere merge with them. Save writes them as [instructions](instructions.md), so files keep their comments and layout, and one save writes everything or nothing. A failing spec does not stop a save.
+
+In a Git repository the top bar has the branch and what is uncommitted. Its page shows each file's changes with what they mean for users, takes a message and commits the files that are ticked. It also makes and checks out branches, pulls, pushes and links to a new pull request.
+
+`--test-report=<file>` shows results as in the Catalog. An exported Catalog has no editing code in it. Full docs: <https://featurevisor.com/docs/editor/>.
 
 ## version
 

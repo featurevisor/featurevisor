@@ -159,14 +159,13 @@ function startVite(env) {
 
 // The CLI's own server has the data and runs the instructions, and Vite has the app, so that both
 // a change to the project and one to the app show in the open page.
-if (process.argv.slice(2).includes("--editorial")) {
+if (process.argv.slice(2).includes("--editor")) {
   const backendPort = String(Number(port) + 1000);
   const backend = spawn(
     "node",
     [
       path.join(repoRoot, "packages/cli/bin.js"),
-      "catalog",
-      "--editorial",
+      "editor",
       `--port=${backendPort}`,
       ...(testReport ? [`--test-report=${path.resolve(process.cwd(), testReport)}`] : []),
     ],

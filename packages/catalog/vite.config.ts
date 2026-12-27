@@ -60,7 +60,7 @@ function preloadFonts(): Plugin {
 }
 
 /**
- * `npm run dev -- --editorial` runs the CLI's own editorial server for the data and the
+ * `npm run dev -- --editor` runs the server of the CLI's `editor` for the data and the
  * instructions, and gives its pages this server's app, which reloads as it is edited.
  */
 const backend = process.env.CATALOG_BACKEND;
