@@ -1,5 +1,5 @@
 {
-  "kind": "featurevisor.sdk-package-conditions",
+  "kind": "featurevisor.sdk-extension-conditions",
   "schemaVersion": 3,
   "datafile": {
     "schemaVersion": "4",
@@ -747,7 +747,7 @@
       "expected": true
     },
     {
-      "name": "calls: a package that changes values in its conditions gets answers for them as they are now",
+      "name": "calls: an extension that changes values in its conditions gets answers for them as they are now",
       "conditions": {
         "or": [
           {

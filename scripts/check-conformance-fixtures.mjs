@@ -20,7 +20,8 @@ const fixtures = [
   { name: "sdk-composition.json", required: true },
   { name: "openfeature-provider.json", required: true },
   { name: "sdk-sections.json", required: true },
-  { name: "sdk-package-conditions.json", required: true },
+  { name: "sdk-extension-conditions.json", required: true },
+  { name: "sdk-extensions.json", required: true },
   { name: "sdk-events.json", required: true },
   { name: "conditions-today.json", required: true },
   { name: "conditions-value-from.json", required: true },
@@ -30,6 +31,7 @@ const fixtures = [
   { name: "schemas-datafile.json", required: true, schemas: true },
   { name: "schemas-agreement.json", required: false, schemas: true },
   { name: "schemas-evaluations.json", required: true, schemas: true },
+  { name: "schemas-children.json", required: true, schemas: true },
 ];
 
 const nativeSdks = [

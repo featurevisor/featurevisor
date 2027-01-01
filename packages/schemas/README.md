@@ -25,7 +25,16 @@ s.validate("signUp", { email: "user-1@example.com", displayName: "A", country: "
 // [{ path: ["displayName"], code: "minLength", ... }]
 ```
 
-`@featurevisor/schemas-react`, a package of its own, adds a provider and hooks for forms, so this package depends on no React package.
+Create it once, beside the SDK instance. The rest of the application finds it on that instance, and a server on each request's child, where it answers with the child's context:
+
+```ts
+f.getExtension("schemas")?.isValid("signUp", input);
+
+const child = f.spawn({ userId: "user-1" });
+child.getExtension("schemas")?.isValid("signUp", input);
+```
+
+`@featurevisor/schemas-react`, a package of its own, adds hooks for forms, so this package depends on no React package.
 
 See the documentation:
 

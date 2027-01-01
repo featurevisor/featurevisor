@@ -1,4 +1,4 @@
-import type { Featurevisor } from "@featurevisor/sdk";
+import type { Featurevisor, FeaturevisorChildInstance } from "@featurevisor/sdk";
 import type { Context } from "@featurevisor/types";
 
 import { SchemaHandleImpl, type CheckWrapper, type HandleShared } from "./handle.js";
@@ -47,6 +47,25 @@ const NO_REVISION = "unknown";
 const INTERNALS = Symbol.for("@featurevisor/schemas/internals");
 
 /**
+ * Calls back when an instance's context changes, or for a child, when its own
+ * or its instance's does, until the returned function is called. A child's
+ * `context_set` tells only of its own, and its answers follow both.
+ */
+export function onContext(
+  f: Featurevisor | FeaturevisorChildInstance,
+  callback: () => void,
+): () => void {
+  const listener = () => callback();
+  const stop = f.on("context_set", listener);
+  if (!("parent" in f)) return stop;
+  const stopParent = f.onParent("context_set", listener);
+  return () => {
+    stop();
+    stopParent();
+  };
+}
+
+/**
  * Validates data against the schemas the SDK instance's datafile carries. The
  * instance holds no copy of them: every handle reads the current datafile when
  * it is used, so a new datafile takes effect at the next validation.
@@ -55,17 +74,26 @@ const INTERNALS = Symbol.for("@featurevisor/schemas/internals");
  * const s = createSchemas(f)
  * const result = s.validate("signUp", input)
  * ```
+ *
+ * The first one made is the one `f.getExtension("schemas")` finds, and what
+ * hooks validate with. On a child it answers with the child's context and
+ * sticky values, and only the child finds it.
  */
 export function createSchemas<
   TSchemas extends object = Record<string, unknown>,
   TVocabularies extends object = Record<string, unknown>,
   TContext extends Context = Context,
->(f: Featurevisor, options: SchemasOptions = {}): Schemas<TSchemas, TVocabularies, TContext> {
+>(
+  f: Featurevisor | FeaturevisorChildInstance,
+  options: SchemasOptions = {},
+): Schemas<TSchemas, TVocabularies, TContext> {
   const store = getStore(f);
   const unsubscribes = new Set<() => void>();
   const listenTo =
     (events: ReadonlyArray<Parameters<Featurevisor["on"]>[0]>) => (callback: () => void) => {
-      const stops = events.map((event) => f.on(event, () => callback()));
+      const stops = events.map((event) =>
+        event === "context_set" ? onContext(f, callback) : f.on(event, () => callback()),
+      );
       const stop = () => stops.forEach((unsubscribe) => unsubscribe());
       unsubscribes.add(stop);
       return () => {
@@ -94,13 +122,13 @@ export function createSchemas<
   const internals: SchemasInternals = {
     createHandle: (key, getOptions, wrapCheck, scope) =>
       new SchemaHandleImpl(shared, key, getOptions, [], wrapCheck, undefined, scope),
-    subscribe: listenTo(["datafile_set", ...CONTEXT_EVENTS]),
+    subscribe: listen,
     version: (key) => store.contextualVersion(key),
     followsContext: (key) => store.followsContext(key),
     expectSchema: (key) => {
       const report = () => {
         // Before the first datafile, a form is waiting and nothing is missing yet.
-        if (f.getRevision() !== NO_REVISION && !store.entry(key)) store.reportMissing(key);
+        if (store.api.getRevision() !== NO_REVISION && !store.entry(key)) store.reportMissing(key);
       };
       report();
       return listenToDatafiles(report);
@@ -126,7 +154,17 @@ export function createSchemas<
     [INTERNALS]: internals,
   };
 
-  return schemas as unknown as Schemas<TSchemas, TVocabularies>;
+  if (options.register !== false) {
+    unsubscribes.add(
+      store.api.registerExtension("schemas", schemas, {
+        child: "parent" in f ? f : undefined,
+        replace: options.register,
+        forChild: (child) => createSchemas(child, { ...options, register: false }),
+      }),
+    );
+  }
+
+  return schemas as unknown as Schemas<TSchemas, TVocabularies, TContext>;
 }
 
 /** The internals of an instance made by `createSchemas`. */

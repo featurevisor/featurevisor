@@ -31,8 +31,6 @@ export interface AnswerKeeper {
   reading?: Set<Seen>;
   /** Counts the calls validations have waited on, so a hook can tell whether one waits for a check. */
   readonly waited: number;
-  /** Whether a check or source has been seen to read the context, so a hook asks again when it changes. */
-  readonly readsContext: boolean;
   /** Whether one has been seen to read the input without naming it in `reads`, so views follow all of it. */
   readonly readsInput: boolean;
 }
@@ -143,7 +141,7 @@ export function createAnswerKeeper(onForget: () => void): AnswerKeeper {
           },
           context: {
             enumerable: true,
-            get: () => ((what.context = keeper.readsContext = true), info.context),
+            get: () => ((what.context = true), info.context),
           },
         });
         const outcome = check(value, given);
@@ -210,7 +208,6 @@ export function createAnswerKeeper(onForget: () => void): AnswerKeeper {
 
   const keeper = {
     waited: 0,
-    readsContext: false,
     readsInput: false,
     reading: undefined as Set<Seen> | undefined,
     forget(key?: string) {

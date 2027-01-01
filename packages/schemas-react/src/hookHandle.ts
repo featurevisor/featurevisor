@@ -651,11 +651,6 @@ export class HookHandle {
     return field;
   }
 
-  /** The context a hook's render hands to application code, a message included. */
-  handedContext(at: At): Context | undefined {
-    return this.contextFor(at.scope, undefined);
-  }
-
   validate(value: unknown, options: ValidateOptions & AtOptions = {}) {
     const at = options[AT];
     // A hook keeps its own latest validation, so it neither ends nor joins one the application

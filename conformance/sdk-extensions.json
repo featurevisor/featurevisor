@@ -1,0 +1,1151 @@
+{
+  "kind": "featurevisor.sdk-extensions",
+  "schemaVersion": 1,
+  "datafile": {
+    "schemaVersion": "4",
+    "revision": "1",
+    "segments": {
+      "dutch": {
+        "hash": "d1",
+        "conditions": [
+          {
+            "attribute": "country",
+            "operator": "equals",
+            "value": "nl"
+          }
+        ]
+      }
+    },
+    "features": {
+      "beta": {
+        "hash": "f1",
+        "bucketBy": "userId",
+        "traffic": [
+          {
+            "key": "testers",
+            "conditions": [
+              {
+                "attribute": "tester",
+                "operator": "equals",
+                "value": true
+              }
+            ],
+            "percentage": 100000
+          }
+        ]
+      }
+    },
+    "variables": {
+      "maxGuests": {
+        "type": "integer",
+        "defaultValue": 4,
+        "overrides": [
+          {
+            "key": "dutch",
+            "conditions": [
+              {
+                "attribute": "country",
+                "operator": "equals",
+                "value": "nl"
+              }
+            ],
+            "value": 6
+          }
+        ]
+      }
+    }
+  },
+  "context": {
+    "userId": "user-1",
+    "country": "de"
+  },
+  "cases": [
+    {
+      "name": "a child's context answers over the instance's, which keeps its own",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child",
+          "context": {
+            "country": "nl"
+          }
+        },
+        {
+          "op": "match",
+          "on": "child",
+          "conditions": "dutch",
+          "expected": true
+        },
+        {
+          "op": "match",
+          "on": "root",
+          "conditions": "dutch",
+          "expected": false
+        },
+        {
+          "op": "read",
+          "on": "child",
+          "source": {
+            "variable": "maxGuests"
+          },
+          "expected": 6
+        },
+        {
+          "op": "read",
+          "on": "root",
+          "source": {
+            "variable": "maxGuests"
+          },
+          "expected": 4
+        },
+        {
+          "op": "read",
+          "on": "child",
+          "source": {
+            "attribute": "userId"
+          },
+          "expected": "user-1"
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a call's context answers over the child's",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child",
+          "context": {
+            "country": "nl"
+          }
+        },
+        {
+          "op": "match",
+          "on": "child",
+          "conditions": "dutch",
+          "expected": false,
+          "context": {
+            "country": "de"
+          }
+        },
+        {
+          "op": "read",
+          "on": "child",
+          "source": {
+            "variable": "maxGuests"
+          },
+          "expected": 4,
+          "context": {
+            "country": "de"
+          }
+        },
+        {
+          "op": "match",
+          "on": "child",
+          "conditions": "dutch",
+          "expected": true
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a feature that is sticky for a child is on for it alone",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child",
+          "stickyFeatures": {
+            "beta": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "op": "match",
+          "on": "child",
+          "conditions": [
+            {
+              "feature": "beta"
+            }
+          ],
+          "expected": true
+        },
+        {
+          "op": "match",
+          "on": "root",
+          "conditions": [
+            {
+              "feature": "beta"
+            }
+          ],
+          "expected": false
+        },
+        {
+          "op": "spawn",
+          "as": "other"
+        },
+        {
+          "op": "match",
+          "on": "other",
+          "conditions": [
+            {
+              "feature": "beta"
+            }
+          ],
+          "expected": false
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a variable that is sticky for a child is read by it alone",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child",
+          "stickyVariables": {
+            "maxGuests": 12
+          }
+        },
+        {
+          "op": "read",
+          "on": "child",
+          "source": {
+            "variable": "maxGuests"
+          },
+          "expected": 12
+        },
+        {
+          "op": "read",
+          "on": "root",
+          "source": {
+            "variable": "maxGuests"
+          },
+          "expected": 4
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "the instance's sticky values do not reach a child, as for its flags",
+      "steps": [
+        {
+          "op": "setStickyFeatures",
+          "on": "root",
+          "value": {
+            "beta": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "match",
+          "on": "root",
+          "conditions": [
+            {
+              "feature": "beta"
+            }
+          ],
+          "expected": true
+        },
+        {
+          "op": "match",
+          "on": "child",
+          "conditions": [
+            {
+              "feature": "beta"
+            }
+          ],
+          "expected": false
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "what changes on a child or its instance later is read",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "match",
+          "on": "child",
+          "conditions": "dutch",
+          "expected": false
+        },
+        {
+          "op": "setContext",
+          "on": "child",
+          "value": {
+            "country": "nl"
+          }
+        },
+        {
+          "op": "match",
+          "on": "child",
+          "conditions": "dutch",
+          "expected": true
+        },
+        {
+          "op": "setStickyFeatures",
+          "on": "child",
+          "value": {
+            "beta": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "op": "match",
+          "on": "child",
+          "conditions": [
+            {
+              "feature": "beta"
+            }
+          ],
+          "expected": true
+        },
+        {
+          "op": "setStickyVariables",
+          "on": "child",
+          "value": {
+            "maxGuests": 2
+          }
+        },
+        {
+          "op": "read",
+          "on": "child",
+          "source": {
+            "variable": "maxGuests"
+          },
+          "expected": 2
+        },
+        {
+          "op": "setContext",
+          "on": "root",
+          "value": {
+            "tester": true
+          }
+        },
+        {
+          "op": "match",
+          "on": "root",
+          "conditions": [
+            {
+              "feature": "beta"
+            }
+          ],
+          "expected": true
+        },
+        {
+          "op": "read",
+          "on": "child",
+          "source": {
+            "attribute": "tester"
+          },
+          "expected": true
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a name nobody took finds nothing",
+      "steps": [
+        {
+          "op": "get",
+          "on": "root",
+          "found": null
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": null
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "the first keeps the name, and whoever asks is told once that several were made",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root"
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "first"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "first"
+        },
+        {
+          "op": "register",
+          "as": "third",
+          "on": "root"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "first"
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "nobody is told while nobody asks",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root"
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a child that asks is told too, once for both",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "first"
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "one that replaces another keeps the name, and nobody is told",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root"
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root",
+          "replace": true
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "second"
+        },
+        {
+          "op": "register",
+          "as": "third",
+          "on": "root"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "second"
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a name that was given back is free",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root"
+        },
+        {
+          "op": "release",
+          "as": "first"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": null
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "second"
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "giving back a name that another has by now changes nothing",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root"
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root",
+          "replace": true
+        },
+        {
+          "op": "release",
+          "as": "first"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "second"
+        },
+        {
+          "op": "register",
+          "as": "third",
+          "on": "root"
+        },
+        {
+          "op": "release",
+          "as": "third"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "second"
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a child gets one made from the instance's, once for each child",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "spawn",
+          "as": "other"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
+        },
+        {
+          "op": "get",
+          "on": "other",
+          "found": {
+            "madeFrom": "first",
+            "time": 2
+          }
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "first"
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a child finds nothing where the instance's makes none for children",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root"
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": null
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "one made on a child is found by it alone, and tells nobody",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "register",
+          "as": "own",
+          "on": "child"
+        },
+        {
+          "op": "spawn",
+          "as": "other"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": "own"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "first"
+        },
+        {
+          "op": "get",
+          "on": "other",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
+        },
+        {
+          "op": "release",
+          "as": "own"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 2
+          }
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "one made on a child takes the place of one it was given, which it finds again after it",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
+        },
+        {
+          "op": "register",
+          "as": "own",
+          "on": "child"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": "own"
+        },
+        {
+          "op": "release",
+          "as": "own"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a child gets another once the instance's is another or gone, and closes both",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root",
+          "forChild": true,
+          "replace": true
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "second",
+            "time": 1
+          }
+        },
+        {
+          "op": "release",
+          "as": "second"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": null
+        },
+        {
+          "op": "close",
+          "on": "child",
+          "closes": ["first", "second"]
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "closing a child closes what it was given, and nothing else",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "spawn",
+          "as": "other"
+        },
+        {
+          "op": "register",
+          "as": "own",
+          "on": "other"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
+        },
+        {
+          "op": "get",
+          "on": "other",
+          "found": "own"
+        },
+        {
+          "op": "close",
+          "on": "other",
+          "closes": []
+        },
+        {
+          "op": "close",
+          "on": "child",
+          "closes": ["first"]
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "first"
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "one given back by who is told of several is not found",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "release",
+              "as": "first"
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": null
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": null
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "one replaced by who is told of several is not found",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "register",
+              "as": "chosen",
+              "on": "root",
+              "replace": true
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "chosen"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "chosen"
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "who is told of several can ask",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "get",
+              "on": "root",
+              "found": "first"
+            },
+            {
+              "op": "get",
+              "on": "child",
+              "found": {
+                "madeFrom": "first",
+                "time": 1
+              }
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "first"
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "a child finds the one made on it by who is told of several",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "register",
+              "as": "own",
+              "on": "child"
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": "own"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "first"
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "a child gets one made from the instance's that who is told of several chose",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "register",
+              "as": "chosen",
+              "on": "root",
+              "replace": true,
+              "forChild": true
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "chosen",
+            "time": 1
+          }
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "chosen",
+            "time": 1
+          }
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "a child whose own is given back by who is told of several gets one made from the instance's",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "register",
+          "as": "own",
+          "on": "child"
+        },
+        {
+          "op": "register",
+          "as": "other",
+          "on": "child"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "release",
+              "as": "own"
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "the next one several want is told of as well",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "release",
+              "as": "first"
+            },
+            {
+              "op": "register",
+              "as": "third",
+              "on": "root"
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "third"
+        },
+        {
+          "op": "register",
+          "as": "fourth",
+          "on": "root"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "third"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "third"
+        }
+      ],
+      "diagnostics": ["duplicate_extension", "duplicate_extension"]
+    }
+  ]
+}

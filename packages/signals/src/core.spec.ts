@@ -1,4 +1,10 @@
-import { createFeaturevisor, type Evaluation, type FeaturevisorModule } from "@featurevisor/sdk";
+import {
+  createFeaturevisor,
+  type Evaluation,
+  type Featurevisor,
+  type FeaturevisorChildInstance,
+  type FeaturevisorModule,
+} from "@featurevisor/sdk";
 import type { Context, DatafileContent } from "@featurevisor/types";
 
 import { copyValue, createSignals, createValue, mergeContext, sameValue } from "./index";
@@ -450,6 +456,56 @@ describe("values", () => {
     f.setDatafile(datafile());
 
     expect(told).toEqual(["revision 1"]);
+  });
+});
+
+describe("on a child", () => {
+  // As the providers of React and Vue give it, whose readers are typed for an instance.
+  const signalsOf = (child: FeaturevisorChildInstance) =>
+    createSignals(child as unknown as Featurevisor);
+
+  test("a value follows what its instance's context brings, and only that", async () => {
+    const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
+    const child = f.spawn({ userId: "user-1" });
+    const checkout = signalsOf(child).flag("checkout");
+    const told: boolean[] = [];
+    const stop = checkout.listen(() => told.push(checkout.read()));
+    expect(checkout.read()).toBe(false);
+
+    f.setContext({ country: "nl" });
+    f.setContext({ country: "nl" });
+    expect(told).toEqual([true]);
+
+    // The child's own stands over its instance's.
+    child.setContext({ country: "de" });
+    f.setContext({ country: "be" });
+    f.setContext({ country: "nl" });
+    expect(told).toEqual([true, false]);
+
+    child.setContext({ userId: "user-1" }, true);
+    expect(told).toEqual([true, false, true]);
+
+    stop();
+    await Promise.resolve();
+    f.setContext({ country: "de" });
+    expect(told).toHaveLength(3);
+    expect(checkout.read()).toBe(false);
+  });
+
+  test("works with a child of an SDK that cannot listen to its instance", () => {
+    const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
+    const child = f.spawn({ userId: "user-1" });
+    const older: typeof child = Object.create(child, {
+      on: { value: child.on.bind(child) },
+      onParent: { value: undefined },
+    });
+    const checkout = signalsOf(older).flag("checkout");
+    let told = 0;
+    checkout.listen(() => told++);
+
+    child.setContext({ country: "nl" });
+    expect(told).toBe(1);
+    expect(checkout.read()).toBe(true);
   });
 });
 

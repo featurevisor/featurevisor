@@ -33,7 +33,7 @@ describe("sdk: findUnsupportedCondition", () => {
     ).toBe("key operator");
   });
 
-  it("knows a package's reads only through its readers", () => {
+  it("knows an extension's reads only through its readers", () => {
     const readers = { input: () => undefined };
     const leaf = { input: "email", operator: "equals", valueFrom: { input: "confirm" } };
     expect(findUnsupportedCondition(leaf, readers)).toBeUndefined();

@@ -27,6 +27,8 @@ setupApp(app, f);
 app.mount("#app");
 ```
 
+`setupApp` also takes a child, `f.spawn(context)`, such as one person's on a server, and the composables then answer for it.
+
 Inside a component's setup, call `useFlag("checkout", { userId: "123" })` from `@featurevisor/vue`. It returns a readonly ref that updates when the datafile, the context or sticky values change. See the guide for reactive context and other value types.
 
 See the [documentation](https://featurevisor.com/docs/vue/).

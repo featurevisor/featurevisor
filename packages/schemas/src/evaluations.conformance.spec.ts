@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 import { resolve } from "path";
 
 import { createFeaturevisor, type AnyEvaluation } from "@featurevisor/sdk";
-import type { Context, DatafileContent } from "@featurevisor/types";
+import type { Context, DatafileContent, StickyFeatures } from "@featurevisor/types";
 
 import { createSchemas } from "./index";
 
@@ -18,13 +18,18 @@ interface Observation {
   source: string;
   reason: string;
   value?: unknown;
+  context?: Context;
 }
 
 interface Case {
   name: string;
   schema: string;
   value: unknown;
-  modules?: Array<{ afterEvaluation: { type: string; set: Record<string, unknown> } }>;
+  child?: { context: Context; stickyFeatures?: StickyFeatures };
+  modules?: Array<{
+    beforeEvaluation?: { type: string; context: Context };
+    afterEvaluation?: { type: string; set: Record<string, unknown> };
+  }>;
   issues: Issue[];
   observations: Observation[];
   diagnostics: string[];
@@ -63,6 +68,7 @@ function sorted(observation: Observation): Observation {
 }
 
 function run(testCase: Case) {
+  const { child } = testCase;
   const observations: Observation[] = [];
   const diagnostics: string[] = [];
   const f = createFeaturevisor({
@@ -74,8 +80,12 @@ function run(testCase: Case) {
   (testCase.modules || []).forEach((spec, index) =>
     f.addModule({
       name: `case-module-${index}`,
+      beforeEvaluation: (options) =>
+        options.type === spec.beforeEvaluation?.type
+          ? { ...options, context: { ...options.context, ...spec.beforeEvaluation.context } }
+          : options,
       afterEvaluation: (evaluation) =>
-        evaluation.type === spec.afterEvaluation.type
+        evaluation.type === spec.afterEvaluation?.type
           ? ({ ...evaluation, ...spec.afterEvaluation.set } as AnyEvaluation)
           : evaluation,
     }),
@@ -94,10 +104,12 @@ function run(testCase: Case) {
         reason: evaluation.reason,
       };
       if (value !== undefined) observation.value = JSON.parse(JSON.stringify(value));
+      if (child) observation.context = { ...options.context };
       observations.push(observation);
     },
   });
-  const result = createSchemas(f).get(testCase.schema).validate(testCase.value) as {
+  const holder = child ? f.spawn(child.context, { stickyFeatures: child.stickyFeatures }) : f;
+  const result = createSchemas(holder).get(testCase.schema).validate(testCase.value) as {
     issues?: Issue[];
   };
   return { issues: result.issues || [], observations, diagnostics };
@@ -106,7 +118,7 @@ function run(testCase: Case) {
 describe("schemas-evaluations.json", () => {
   test("is a fixture this runner knows", () => {
     expect(fixture.kind).toBe("featurevisor.schemas-evaluations");
-    expect(fixture.schemaVersion).toBe(1);
+    expect(fixture.schemaVersion).toBe(2);
   });
 
   for (const testCase of fixture.cases) {

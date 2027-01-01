@@ -424,7 +424,7 @@ selectors and entities keep working. A selector holds a construct the SDK does
 not know when any of its objects has:
 
 - no key naming a comparison kind the SDK reads (`attribute`, `variable`,
-  `feature`, or a reader's key in package conditions), and no `and`, `or` or
+  `feature`, or a reader's key in extension conditions), and no `and`, `or` or
   `not`
 - a key its kind does not list. An attribute comparison lists `attribute`,
   `operator`, `value`, `valueFrom` and `regexFlags`. A variable comparison
@@ -450,9 +450,9 @@ with details holding entityType, entityKey, construct, a free text description
 of the first construct found, and featurevisorVersion when the datafile has
 one. A description that lists an object's keys lists them in order of code
 points, and of several keys a kind does not list it names the first in that
-order, since several languages keep no written order of a map's keys. Package conditions are checked the first time each conditions object is
+order, since several languages keep no written order of a map's keys. Extension conditions are checked the first time each conditions object is
 matched with each set of reader names, since a leaf only a reader answers is
-unknown without that reader, and report the same code with the package's
+unknown without that reader, and report the same code with the extension's
 type, and its key when given, as entityType and entityKey. Each entry
 reports a construct at most once per conditions object and set of reader
 names, and an SDK may report it once per entry, readers and construct
@@ -498,7 +498,7 @@ getter, then apply their compiled path and condition operator.
 ### Malformed comparisons
 
 Lint refuses comparisons that are written wrongly, and Core never writes one,
-but a datafile written by hand or a package's conditions built in code can
+but a datafile written by hand or an extension's conditions built in code can
 still hold one: a comparison with no `operator` or one that is not text, an
 attribute named by something other than text, a feature leaf whose `enabled`
 is not true or false or whose `variation` is not text, a group whose value is
@@ -933,12 +933,51 @@ locks, actors, processes plus ETS, atomic references, or another mechanism with
 the same observable guarantees. Conformance specifies behaviour, not one memory
 model.
 
-## Package conditions
+## Extensions
+
+An extension is a package that builds on an instance, such as schemas. It gives
+itself to the instance under a name, and applications ask for it with
+`getExtension(name)`, or the language's own form of it, such as one typed by
+what it returns. `sdk-extensions.json` pins what follows.
+
+- The first extension made keeps the name. A later one leaves it, unless it asks
+  to replace it, and giving back a name another has taken since changes nothing.
+- When several were made and none asked for the name, the instance warns with
+  `duplicate_extension`, the name in its details, the next time somebody asks
+  for it, a child included, and once. Nobody is told while nobody asks. Whoever is
+  told can close one or choose another, and the lookup then gives what is there
+  after that, looking once more and no further.
+- A closed extension gives its name back, also when another thread that found it
+  closes it before the call that made it has returned.
+- A child answers `getExtension` for itself. It gives one made on the child, or
+  else one made from the instance's own for that child, the first time it is
+  asked, and the same one after that, also once one made on the child has come
+  and gone. Once the instance's is another or gone, a child gets one of the new
+  one or none. An extension that makes none for children is not found on a child.
+- Closing a child closes the ones made for it, never the instance's or one the
+  application made on the child, which the application closes.
+
+**On a child.** An extension answers for a child with that child's context and
+sticky values, as the child's flags do: conditions, `read` and what a module
+sees in `beforeEvaluation`. The module API's requests name the child, and an
+answer an extension keeps has to know whose it is, since two children with
+equal contexts can hold different sticky values. What depends on the datafile
+alone, such as a compiled pattern, is shared by an instance and its children,
+so a child for each request costs little.
+
+What a child answers follows its instance's context for every key it has no value
+of its own for, while its own `context_set` tells only of its own changes. So an
+extension on a child listens to its instance's `context_set` as well, until it or
+the child closes, and calls its own listeners only when an answer changed. A key
+the child has a value for changes nothing. Sticky values do not reach a child, so
+those of its instance need no listener.
+
+## Extension conditions
 
 The module API's `matchConditions(conditions, context, { type, key, readers })`
-answers a package's own conditions, such as a schema's mutations, with the
+answers an extension's own conditions, such as a schema's mutations, with the
 instance's engine. JavaScript has it today, and a native SDK gains it with its
-first package. Segments, attributes and groups match as they do in features.
+first extension. Segments, attributes and groups match as they do in features.
 Feature and variable leaves read through the getters as dependencies, with
 `dependencyOf: { type, key }`, sticky values and modules.
 
@@ -955,11 +994,11 @@ describes. A condition that cannot be answered does not match and reports
 Core writes them, whitespace first included, and text that starts like JSON
 but does not parse reports `conditions_parse_error` and does not match.
 
-A package may keep its conditions as an object and change values in it
+An extension may keep its conditions as an object and change values in it
 between matches: each match answers the object as it is then, never a copy an
 SDK kept from an earlier match. An SDK may cache by the object's identity what
 its shape says, such as whether it holds a construct the SDK does not know and
-whether it reads attributes alone. So a package that changes what kind of
+whether it reads attributes alone. So an extension that changes what kind of
 leaf an entry is, or adds keys, passes a new object.
 
 A reader tells an absent value from null. A leaf with no `value` and no
@@ -972,14 +1011,14 @@ feature's variable through `valueFrom`, and an attribute, a variable or a
 feature's variable may compare with a reader's key, such as
 `{ attribute: "cartTotal", operator: "lessThan", valueFrom: { input: "total" } }`.
 Both are read as "Comparing two reads" describes, with its rule for a missing
-side. Two of a package's reads keep the answers above.
+side. Two of an extension's reads keep the answers above.
 
-A package answers its conditions in a package evaluation, `evaluate` or
+An extension answers its conditions in an extension evaluation, `evaluate` or
 `read` with `({ type, key, context }, callback)` on the module API, as a getter
 evaluates a flag. The request's context is merged over the instance's, then
 every module's `beforeEvaluation` runs in registration order with the
-package's `type`, such as `schema`, its entry's `key` and that context, so a
-module that adds or changes context does so for every condition the package
+extension's `type`, such as `schema`, its entry's `key` and that context, so a
+module that adds or changes context does so for every condition the extension
 answers, as it does for flags. The callback gets the resulting context, and a
 `matchConditions` and a `read` bound to it and to one dependency session, whose
 requester is the entry. The scope's `read(source)` gives what a condition's
@@ -992,14 +1031,14 @@ evaluation contract" describes. `read` reads without answering, such as
 describing a form field: the callback's result is returned as it is,
 `afterEvaluation` and `observeEvaluation` do not run, and a condition that fails
 only fails itself. A feature or variable leaf is evaluated as itself, with its
-own modules, never with the package's key or readers. `matchConditions` called
-outside an evaluation runs no module phases. `sdk-package-conditions.json` pins
-these answers for every SDK with a package, each case answered in a package
+own modules, never with the extension's key or readers. `matchConditions` called
+outside an evaluation runs no module phases. `sdk-extension-conditions.json` pins
+these answers for every SDK with an extension, each case answered in an extension
 evaluation, some with a module that adds context.
 
 ## The evaluation contract
 
-Every evaluation, a flag's, a variation's, a variable's or a package's, runs
+Every evaluation, a flag's, a variation's, a variable's or an extension's, runs
 four phases, in order, once each:
 
 1. `beforeEvaluation`, every module in registration order, as "Getter
@@ -1007,8 +1046,8 @@ four phases, in order, once each:
    with a new `context` when it changes the context, never by writing into the
    ones it gets: the evaluations of one call may share a context, and the phase
    applies whole or not at all only for changes a module returns.
-2. The evaluation: the SDK's own for flags, variations and variables, and a
-   package's callback for its types. `bucketKey` and `bucketValue` run for
+2. The evaluation: the SDK's own for flags, variations and variables, and an
+   extension's callback for its types. `bucketKey` and `bucketValue` run for
    features only, since nothing else buckets.
 3. `afterEvaluation`, every module in registration order, each able to replace
    the result. Only for an evaluation that completes: one that fails in any
@@ -1016,7 +1055,7 @@ four phases, in order, once each:
    as a bucket key hook that throws. The call's default values still apply to it,
    as to every failed evaluation. A module that returns no evaluation
    fails it, as one that throws does. A module changes a result by returning a
-   new one, never by changing the one it gets in place: a package's details may
+   new one, never by changing the one it gets in place: an extension's details may
    be shared between evaluations, and an SDK may make them read only, so a
    change in place can fail the evaluation.
 4. `observeEvaluation`, every module that has it, in registration order, on the
@@ -1033,7 +1072,7 @@ and `options.context`, the context after every `beforeEvaluation`. The source
 is:
 
 - `dependency` when another evaluation asked for it, through a feature or
-  variable leaf, a composition or a package's conditions. A dependency is
+  variable leaf, a composition or an extension's conditions. A dependency is
   observed as an evaluation of its own, before the one that asked for it, and
   once for each evaluation that reads it in a session, since a session
   remembers what each one read, however often. Two evaluations that read the
@@ -1045,27 +1084,28 @@ is:
   makes for its result, a child's included. The source goes down the call,
   not on the instance, so a getter a module or an observer calls during a bulk
   read is that code's own read, `application`, as it is on another thread.
-- `application` for every other read, a child's and a package's method
+- `application` for every other read, a child's and an extension's method
   included.
 
 **The envelope.** Every evaluation has `type`, `key`, `reason`, and `error`
 when the reason is `error`. `key` names the datafile entry it read: the
 feature's key for flags, variations and a feature's variables, the feature a
 module's `beforeEvaluation` redirected to when it changed `featureKey`, a
-global variable's own key, and a package's entry key. A failed evaluation is
+global variable's own key, and an extension's entry key. A failed evaluation is
 named as a successful one would be, after every `beforeEvaluation` that ran:
 its `key` and `featureKey` name the feature a module redirected to, and its
 observers get the context those modules left. The `beforeEvaluation` phase
 applies whole or not at all: when one of its modules throws, none of the
 phase's changes apply, and the failed evaluation is named as asked. A global variable's
 evaluation has no `featureKey`, which tells it from a feature's variable of the
-same name. Feature evaluations keep every other field they have, and a
-package's evaluation carries the package's answer in `details`. `error`, and
+same name. Feature evaluations keep every other field they have, and an
+extension's evaluation carries the extension's answer in `details`. `error`, and
 `<kind>_not_found` such as `feature_not_found`, mean the same in every type, so
-a module counts failures without knowing which packages exist.
+a module counts failures without knowing which extensions exist.
 
-**Package evaluations.** `evaluate({ type, key, context }, callback)` on the
-module API answers for a package's entry through the four phases:
+**Extension evaluations.** `evaluate({ type, key, context }, callback)` on the
+module API answers for an extension's entry through the four phases, for a child
+when the request names one, as "Extensions" describes:
 
 1. The request's context is merged over the instance's, and every module's
    `beforeEvaluation` runs with `{ type, key, context }`.
@@ -1081,14 +1121,14 @@ diagnostic: an exception of a module in any phase, of the callback, or of a
 condition that cannot be answered, such as one reading a dependency cycle. A
 failed condition keeps the evaluation failed: every later `matchConditions`
 call in it throws the same failure, and the answer is `error` whatever the
-callback returns, so a package that catches cannot answer in part. A callback
-that answers no reason fails with an error naming `read`, for a package written
+callback returns, so an extension that catches cannot answer in part. A callback
+that answers no reason fails with an error naming `read`, for an extension written
 for the released `evaluate`, and one that answers `error` fails as if it had
 thrown, so an `error` evaluation always has its error and its diagnostic, and
-`afterEvaluation` never gets one. A package builds its public result from what
+`afterEvaluation` never gets one. An extension builds its public result from what
 comes back, since `afterEvaluation` may change it.
 
-`read` is for what answers nothing on its own, as "Package conditions"
+`read` is for what answers nothing on its own, as "Extension conditions"
 describes. The dependencies either one reads are evaluations of their own,
 observed as `dependency`. `sdk-observations.json` pins what an observer sees, and `schemas-evaluations.json` what a schema validation tells it.
 
@@ -1096,7 +1136,8 @@ observed as `dependency`. `sdk-observations.json` pins what an observer sees, an
 
 `@featurevisor/schemas` and its native ports validate values against a
 datafile's `schemas` section. `schemas-validation.json` pins their rules, and
-these behaviours sit beside them:
+`schemas-children.json` what a child's schemas answer, asked for on the child or
+made on it. These behaviours sit beside them:
 
 - `required` lists keys that must be present whatever `properties` holds, so
   an object with `additionalProperties` only, or with no `properties` at all,

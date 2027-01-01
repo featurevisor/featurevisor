@@ -336,10 +336,9 @@ describe("the repository of a project", () => {
   it("does not wait for what a hook leaves running", async () => {
     await startWithCommit();
     write("attributes/city.yml", ATTRIBUTE);
-    hook("post-commit", ["sleep 8 &"]);
-    const started = Date.now();
+    // Waiting for it would take longer than a test here may
+    hook("post-commit", ["sleep 60 &"]);
     expect((await commit("Add city")).committed).toBeDefined();
-    expect(Date.now() - started).toBeLessThan(5000);
   });
 
   it("commits nothing that nobody has seen", async () => {

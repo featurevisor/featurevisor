@@ -52,7 +52,7 @@ describe("matchConditions on the module API", () => {
     expect(api.matchConditions({ not: [{ feature: "paid" }] }, {})).toBe(false);
   });
 
-  test("reads leaves only the package knows through its readers, and compares two reads", () => {
+  test("reads leaves only the extension knows through its readers, and compares two reads", () => {
     const { api } = setup();
     const value: Record<string, unknown> = { accountType: "business", password: "a", confirm: "a" };
     const readers = { input: (path: string) => value[path] };
@@ -165,7 +165,7 @@ describe("matchConditions on the module API", () => {
     void f.close();
   });
 
-  test("findUnsupportedCondition names a construct the SDK does not know, so a package can fail closed", () => {
+  test("findUnsupportedCondition names a construct the SDK does not know, so an extension can fail closed", () => {
     const { api, diagnostics } = setup();
     const readers = { input: () => undefined };
     // Conditions from a newer release, which no type of this one describes.
@@ -239,7 +239,7 @@ describe("matchConditions on the module API", () => {
     void f.close();
   });
 
-  test("feature leaves reach modules as dependencies of the package's entry", () => {
+  test("feature leaves reach modules as dependencies of the extension's entry", () => {
     const seen: unknown[] = [];
     const { api } = setup([
       {

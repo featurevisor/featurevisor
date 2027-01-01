@@ -6,16 +6,16 @@ import type {
   FeaturevisorModule,
   FeaturevisorModuleApi,
   ObserveEvaluationOptions,
-  PackageEvaluation,
+  ExtensionEvaluation,
 } from "./modules";
 
-// The SDK names no package, so its tests register the types they evaluate, as a
-// package does. Type checking reads every spec together, so the other specs use
+// The SDK names no extension, so its tests register the types they evaluate, as an
+// extension does. Type checking reads every spec together, so the other specs use
 // these too.
 declare module "./modules" {
-  interface PackageEvaluations {
-    schema: PackageEvaluation<"schema", string, unknown>;
-    test: PackageEvaluation<"test", "answered" | "test_not_found", { value?: unknown }>;
+  interface ExtensionEvaluations {
+    schema: ExtensionEvaluation<"schema", string, unknown>;
+    test: ExtensionEvaluation<"test", "answered" | "test_not_found", { value?: unknown }>;
   }
 }
 
@@ -440,7 +440,7 @@ describe("evaluate and read", () => {
       try {
         scope.matchConditions([{ feature: "loop" }]);
       } catch {
-        // A package that catches broadly cannot answer in part.
+        // An extension that catches broadly cannot answer in part.
       }
       try {
         scope.matchConditions("*");
@@ -639,7 +639,7 @@ describe("evaluate and read", () => {
     ]);
   });
 
-  test("an afterEvaluation that returns nothing fails the evaluation, a getter's and a package's alike", () => {
+  test("an afterEvaluation that returns nothing fails the evaluation, a getter's and an extension's alike", () => {
     const seen: Seen[] = [];
     const { f, api, diagnostics } = setup([
       { name: "forgetful", afterEvaluation: () => undefined as never },

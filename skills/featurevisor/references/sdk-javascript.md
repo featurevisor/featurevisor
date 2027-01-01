@@ -264,7 +264,7 @@ app.get('/dashboard', (req, res) => {
 })
 ```
 
-Children have every evaluation method, `setContext`, `setStickyFeatures`, `setStickyVariables`, `getFeatureEvaluations`, `getVariableEvaluations`, `on` and `close`. `spawn(context, { stickyFeatures, stickyVariables })` sets child sticky values. Children do not inherit sticky values from the parent, and see parent datafile updates automatically.
+Children have every evaluation method, `setContext`, `setStickyFeatures`, `setStickyVariables`, `getFeatureEvaluations`, `getVariableEvaluations`, `getRevision`, `getExtension`, `on` and `close`. `spawn(context, { stickyFeatures, stickyVariables })` sets child sticky values. Children do not inherit sticky values from the parent, and see parent datafile updates automatically. `child.on('context_set')` reports the child's own changes only, while signals, the React and Vue hooks and a schema's `subscribe` follow the parent's context as well.
 
 Context model, the same in every SDK: a child snapshots the parent context at spawn time, keeps inheriting parent keys added later, and its own keys always win.
 
@@ -338,6 +338,24 @@ A throwing diagnostic handler never breaks evaluation. Codes worth knowing:
 - `conditions_parse_error`: malformed stringified selector JSON in the datafile. It is reported at error level once per selector per datafile load, on first read for v4 datafiles and during `setDatafile()` for v3 datafiles, with details `{ conditions: raw, entityType, entityKey }` where `entityType` is `'feature'`, `'segment'` or `'variable'`. The whole selector returns false, even under `not` or when it references a malformed segment, and other entities keep working. Replacing an entity lets its diagnostic fire again. Retained entities do not repeat it.
 - `evaluation_error`: a dependency cycle or too deep a chain. The getter returns `false` or `null` with reason `error`.
 
+## Extensions
+
+A package that builds on the SDK, such as `@featurevisor/schemas`, is an extension. Create it once, beside `f`, and the instance keeps it for the rest of the application:
+
+```js
+export const f = createFeaturevisor({ datafile })
+createSchemas(f)
+
+// anywhere else
+f.getExtension('schemas')?.validate('signUp', input)
+
+// on a server, for one request
+const child = f.spawn({ userId: req.user.id })
+child.getExtension('schemas')?.validate('signUp', input)
+```
+
+What a child gives answers with the child's context and sticky values, and closes with it. `getExtension` returns `undefined` when none was created. Its names and types come from the extensions the code imports. Create extensions before anything asks: what the code already holds, such as a schema's handle, stays with the instance it came from. Extensions use the features and variables an instance reads, while [modules](#modules) change or observe how it evaluates them.
+
 ## Modules
 
 Modules intercept evaluation. They power analytics ([tracking.md](tracking.md)), context enrichment and custom bucketing:
@@ -370,11 +388,11 @@ const remove = f.addModule(myModule)
 ```
 
 - `beforeEvaluation`, `afterEvaluation` and `observeEvaluation` run for feature and global variable evaluations. Every evaluation has `type` and `key`, the feature's or the global variable's. A variable evaluation without `featureKey` is a global variable.
-- They also run when a schema validates, with `type === 'schema'` and the schema's `key` instead of a `featureKey`, and the evaluation's `reason` is `valid`, `invalid`, `schema_not_found` or `error`, with `details` holding `valid`, `hash` and `issues` by path and code. Check `type` before reading or changing anything else, and type stored options as `EvaluationOptions | PackageEvaluationOptions`.
+- They also run when a schema validates, with `type === 'schema'` and the schema's `key` instead of a `featureKey`, and the evaluation's `reason` is `valid`, `invalid`, `schema_not_found` or `error`, with `details` holding `valid`, `hash` and `issues` by path and code. Check `type` before reading or changing anything else, and type stored options as `EvaluationOptions | ExtensionEvaluationOptions`.
 - `observeEvaluation` is where to record what users got: it sees each answer the caller gets once, errors included, after `afterEvaluation`. `source` is `application`, `dependency` when another evaluation asked for it, or `bulk` for `getFeatureEvaluations` and `getVariableEvaluations`. What it returns is ignored, and an error it throws is reported once per module and revision as `module_observer_error`. It gets no `dependencyPurpose`, so a tracker that counts variations consumed through compositions acts in `afterEvaluation` instead ([tracking.md](tracking.md)).
 - **Always return** the options or evaluation from every branch, a new object to change one rather than writing into it. Returning nothing fails the evaluation, as throwing does, with an error naming the module: flags read `false`, and variations and variables the call's default or `null`.
-- Dependency reads from conditions arrive with `options.dependencyPurpose === 'condition'` and `dependencyOf`. Skip them when recording exposure. Reads for a composition arrive with `'composition'` and are real exposures. A schema's conditions arrive with `dependencyOf: { type: 'schema', key: 'signUp' }`: `type` is a package's own, or the asking module's name, and `key` the package's entry.
-- **Package evaluations** (experimental, for package authors only, never applications): `setup(api)` gets `getEntry(section, key)` and `getEntryKeys(section)` for a datafile section such as `schemas`, read only, `matchConditions(conditions, context, { type, key, readers })`, where `readers` answer leaves only the package knows, such as `{ input: (path) => ... }`, and `valueFrom: { input: 'email' }` compares two reads, as `valueFrom` with an attribute or a variable does through the SDK, and `evaluate({ type, key, context }, callback)` and `read` with the same arguments, which run every module's `beforeEvaluation` and then `callback(scope)` with `scope.context` and `scope.matchConditions` in one dependency session. `evaluate` answers: the callback returns `{ reason, details }`, and the evaluation goes through `afterEvaluation` and `observeEvaluation`. `read` returns the callback's result as it is, for what answers nothing on its own. The callback must be synchronous, since the session ends when it returns.
+- Dependency reads from conditions arrive with `options.dependencyPurpose === 'condition'` and `dependencyOf`. Skip them when recording exposure. Reads for a composition arrive with `'composition'` and are real exposures. A schema's conditions arrive with `dependencyOf: { type: 'schema', key: 'signUp' }`: `type` is an extension's own, or the asking module's name, and `key` the extension's entry.
+- **Extension evaluations** (experimental, for authors of extensions only, never applications): `setup(api)` gets `getEntry(section, key)` and `getEntryKeys(section)` for a datafile section such as `schemas`, read only, `matchConditions(conditions, context, { type, key, readers })`, where `readers` answer leaves only the extension knows, such as `{ input: (path) => ... }`, and `valueFrom: { input: 'email' }` compares two reads, as `valueFrom` with an attribute or a variable does through the SDK, and `evaluate({ type, key, context, child }, callback)` and `read` with the same arguments, which run every module's `beforeEvaluation` and then `callback(scope)` with `scope.context` and `scope.matchConditions` in one dependency session, as the `child` when one is given. `evaluate` answers: the callback returns `{ reason, details }`, and the evaluation goes through `afterEvaluation` and `observeEvaluation`. `read` returns the callback's result as it is, for what answers nothing on its own. The callback must be synchronous, since the session ends when it returns.
 - `bucketKey` and `bucketValue` apply to features only. Global variables are never bucketed.
 
 `await f.close()` removes listeners and closes modules when the application shuts down.

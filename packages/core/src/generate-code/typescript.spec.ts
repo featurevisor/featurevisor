@@ -1644,7 +1644,7 @@ export { every, some };
     expect(getGeneratedTypeScriptDiagnostics(outputPath)).toEqual([]);
   });
 
-  it("types the schemas a target delivers, with a typed createSchemas and schema hooks", async () => {
+  it("types the schemas a target delivers, with a typed createSchemas, getSchemas and schema hooks", async () => {
     fs.writeFileSync(
       path.join(tempProjectPath, "schemas", "signUp.yml"),
       [
@@ -1736,7 +1736,7 @@ export { every, some };
       path.join(outputPath, "usage.ts"),
       [
         'import type { Featurevisor } from "@featurevisor/sdk";',
-        'import { createSchemas, useSchema, useSearch, useValidation } from "./index.js";',
+        'import { createSchemas, getSchemas, useSchema, useSearch, useValidation } from "./index.js";',
         "",
         'export function countries(f: Featurevisor): Array<"GB" | "NL"> {',
         '  const signUp = createSchemas(f).get("signUp");',
@@ -1753,6 +1753,19 @@ export { every, some };
         '  signUp.field("country").option("GB")?.flg;',
         "  void [placeholder, title, flag];",
         '  return signUp.field("country").options.map((option) => option.value);',
+        "}",
+        "",
+        "export function emailOf(f: Featurevisor, body: unknown): string | undefined {",
+        "  // Asked of a child, which answers for one person, or of the instance itself.",
+        '  const child = f.spawn({ userId: "user-1" });',
+        "  createSchemas(child, { register: true });",
+        "  const s = getSchemas(child) ?? getSchemas(f);",
+        "  // @ts-expect-error there may be none",
+        '  getSchemas(f).validate("signUp", body);',
+        "  // @ts-expect-error a schema the datafile lacks",
+        '  s?.validate("signOut", body);',
+        '  const result = s?.validate("signUp", body);',
+        "  return result && !result.issues ? result.value.email : undefined;",
         "}",
         "",
         "export function useEmail(value: string): string | undefined {",

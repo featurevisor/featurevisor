@@ -18,6 +18,14 @@ import { getValueByType, type VariableGetter } from "./variable.js";
 import { getStickyChangeKeys } from "./keys.js";
 import type { StickyState } from "./session.js";
 import { createContextSetDetails, mergeContext } from "./context.js";
+import {
+  findExtension,
+  heldExtension,
+  type FeaturevisorExtensions,
+  type HeldExtension,
+  type HeldExtensions,
+} from "./extensions.js";
+import type { FeaturevisorDiagnosticHandler } from "./diagnostics.js";
 
 function mergeLookup<TValue>(
   previous: Record<string, TValue> | undefined,
@@ -44,13 +52,18 @@ type ChildListeners = {
 };
 
 export class FeaturevisorChildInstance {
-  private parent: Featurevisor;
+  /** @internal Shared with Featurevisor's own extensions, not a supported application API. */
+  readonly parent: Featurevisor;
   private context: Context;
   private stickyFeatures: StickyFeatures;
   private stickyVariables: StickyVariables;
   private listeners: ChildListeners = {};
   private parentUnsubscribers: (() => void)[] = [];
   private evaluationGeneration = 0;
+  /** The extensions made on this child. */
+  private extensions?: HeldExtensions;
+  /** Those it was given, each with the parent's it was made from. */
+  private given: Array<{ source: HeldExtension; instance: unknown }> = [];
 
   constructor(options: {
     parent: Featurevisor;
@@ -90,6 +103,20 @@ export class FeaturevisorChildInstance {
       );
     }
 
+    return this.onParent(eventName, callback);
+  }
+
+  /**
+   * Listens to the instance until it is called or this child closes. What a
+   * child answers follows its instance's context as well, which its own
+   * `context_set` does not tell of.
+   *
+   * @internal Shared with Featurevisor's own packages, not a supported application API.
+   */
+  onParent<TEventName extends EventName>(
+    eventName: TEventName,
+    callback: EventCallback<TEventName>,
+  ): () => void {
     const unsubscribeFromParent = this.parent.on(eventName as never, callback as never);
     let isActive = true;
 
@@ -156,6 +183,39 @@ export class FeaturevisorChildInstance {
         console.error(err);
       }
     });
+  }
+
+  /** The revision of the instance's datafile, which every child reads. */
+  getRevision(): string {
+    return this.parent.getRevision();
+  }
+
+  /**
+   * The extension with this name, such as `schemas`, answering for this child,
+   * with its context and sticky values: one made on the child itself, or else
+   * one like the parent's, made when it is first asked for. Undefined when the
+   * parent has none either.
+   */
+  getExtension<TName extends keyof FeaturevisorExtensions & string>(
+    name: TName,
+  ): FeaturevisorExtensions[TName] | undefined {
+    const { parent } = this;
+    const report = (parent as unknown as { reportDiagnostic: FeaturevisorDiagnosticHandler })
+      .reportDiagnostic;
+    let own = findExtension(this, name, report);
+    const source = own ? undefined : findExtension(parent, name, report);
+    // Whoever was told that the parent has several can have made one on this child.
+    own = own || heldExtension(this, name);
+    if (own) return own.instance as FeaturevisorExtensions[TName];
+    if (!source || !source.forChild) return undefined;
+    let given = this.given.filter((one) => one.source === source)[0];
+    if (!given) {
+      const instance = source.forChild(this);
+      given = { source, instance };
+      this.given.push(given);
+      this.parentUnsubscribers.push(() => instance.close && instance.close());
+    }
+    return given.instance as FeaturevisorExtensions[TName];
   }
 
   close() {

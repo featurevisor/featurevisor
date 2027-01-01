@@ -63,6 +63,13 @@ test("server rendering attaches nothing to a shared instance", async () => {
     expect(await renderToString(app)).toBe("<p>true:Welkom:2</p>");
   }
 
+  // One person's child, whose context answers over the instance's.
+  const child = f.spawn({ country: "de" });
+  const app = createSSRApp(Component);
+  setupApp(app, child);
+  expect(await renderToString(app)).toBe("<p>false:Welcome:undefined</p>");
+  child.close();
+
   expect(on).not.toHaveBeenCalled();
   expect(addModule).not.toHaveBeenCalled();
   expect(f.getVariable("checkout", "settings", { userId: "user-1" })).toEqual({

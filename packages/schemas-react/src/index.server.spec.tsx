@@ -5,6 +5,7 @@ import * as React from "react";
 import { renderToString } from "react-dom/server";
 import { createFeaturevisor } from "@featurevisor/sdk";
 import { FeaturevisorProvider } from "@featurevisor/react";
+import { createSchemas } from "@featurevisor/schemas";
 import type { DatafileContent } from "@featurevisor/types";
 
 import { useSchema, useSearch, useValidation } from "./index";
@@ -75,4 +76,30 @@ test("useSchema and useValidation render on the server, answering rules and runn
   // A check in code waits for the browser, where the effect runs it.
   expect(html).toBe("<p>3 minLength true required true</p>");
   expect(asked).toBe(0);
+});
+
+test("each request renders with a child of its own, in its person's language", () => {
+  const f = createFeaturevisor({ datafile, logLevel: "warn" });
+  const words: Record<string, string> = { en: "Too short", nl: "Te kort" };
+  createSchemas(f, { translate: (_issue, { context }) => words[String(context.locale)] });
+  function Form() {
+    const { issues } = useValidation(useSchema("signUp"), { username: "ad" });
+    return <p>{issues?.[0].message}</p>;
+  }
+  const page = (locale: string) => {
+    const child = f.spawn({ locale });
+    const html = renderToString(
+      <FeaturevisorProvider instance={child}>
+        <Form />
+      </FeaturevisorProvider>,
+    );
+    child.close();
+    return html;
+  };
+
+  expect([page("nl"), page("en"), page("nl")]).toEqual([
+    "<p>Te kort</p>",
+    "<p>Too short</p>",
+    "<p>Te kort</p>",
+  ]);
 });

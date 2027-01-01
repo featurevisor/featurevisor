@@ -1,4 +1,4 @@
-import type { Featurevisor } from "@featurevisor/sdk";
+import type { Featurevisor, FeaturevisorChildInstance } from "@featurevisor/sdk";
 import type { Context, DatafileSchema } from "@featurevisor/types";
 
 import {
@@ -90,8 +90,8 @@ import {
   type Progress,
 } from "./view.js";
 
-/** For an SDK whose evaluations read nothing for a package, so a form is described without what it would read. */
-const NOTHING_READ = () => undefined;
+/** What an evaluation that failed before it read anything says, for wording the issue it leaves. */
+const UNREAD = { match: () => false, read: () => undefined, unsupported: () => undefined };
 
 /** The checks of a handle without any. */
 const NO_CHECKS: Check[] = [];
@@ -225,10 +225,10 @@ interface Described {
 
 /** What a handle needs from the instance that made it. */
 export interface HandleShared {
-  /** The SDK instance the schemas come from, whose context they read. */
-  readonly sdk: Featurevisor;
+  /** The SDK instance the schemas come from, or a child of one, whose context they read. */
+  readonly sdk: Featurevisor | FeaturevisorChildInstance;
   readonly store: Store;
-  /** The instance's options, one object whose members are read each time a handle validates. */
+  /** The options the instance was made with. */
   readonly options: SchemasOptions;
   /**
    * Calls back on every datafile the SDK instance accepts, and every change of
@@ -791,7 +791,7 @@ export class SchemaHandleImpl {
             undefined,
             walk ? walk.adjust : unchanged,
             store.resolve,
-            reads ? (scope && scope.read) || NOTHING_READ : undefined,
+            reads ? scope!.read : undefined,
             undefined,
             true,
           ),
@@ -821,7 +821,7 @@ export class SchemaHandleImpl {
               field.value,
               adjust,
               store.resolve,
-              reads ? scope.read || NOTHING_READ : undefined,
+              reads ? scope.read : undefined,
               field.around,
               open || field.open,
             ),
@@ -981,8 +981,8 @@ export class SchemaHandleImpl {
   }
 
   /**
-   * Runs `callback` with a run in the schema's package evaluation, so modules
-   * see it and its conditions read the context they leave.
+   * Runs `callback` with a run in the schema's evaluation, so modules see it
+   * and its conditions read the context they leave.
    */
   private evaluated<T>(given: Context | undefined, callback: (run: Run) => T): T {
     return this.shared.store.read(this.key, this.contextFor(given), (scope) =>
@@ -1014,7 +1014,7 @@ export class SchemaHandleImpl {
       if (located && run.reading) read = run.reading.settled(located.node, located.value);
       return validationAnswer(run, root && (root.node as DatafileSchema));
     });
-    if (!run) run = this.run({ context: this.contextFor(given) || {}, match: () => false });
+    if (!run) run = this.run({ ...UNREAD, context: this.contextFor(given) || {} });
     if (evaluation.reason === "valid") {
       if (run.issues.length) run.issues.length = 0;
     } else if (evaluation.reason === "error" || run.issues.length === 0) {
@@ -1716,7 +1716,7 @@ export class SchemaHandleImpl {
               view ? field.value : {},
               adjust,
               store.resolve,
-              scope.read || NOTHING_READ,
+              scope.read,
             );
             return Object.freeze({
               required: Object.freeze(result.required),
@@ -2031,7 +2031,7 @@ export class SchemaHandleImpl {
         value: field.value,
         adjust,
         rows,
-        read: store.readsValues(this.key) ? scope.read || NOTHING_READ : undefined,
+        read: store.readsValues(this.key) ? scope.read : undefined,
       });
     });
   }

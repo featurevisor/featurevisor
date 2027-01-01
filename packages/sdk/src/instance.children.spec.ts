@@ -160,6 +160,29 @@ describe("Featurevisor public API: child instances", () => {
     expect(forwarded).toEqual([]);
   });
 
+  it("tells of its own context only, and lets Featurevisor's packages follow its instance's", () => {
+    const parent = createFeaturevisor({ logLevel: "fatal" });
+    const child = parent.spawn({ country: "nl" });
+    const own: unknown[] = [];
+    const inherited: unknown[] = [];
+    child.on("context_set", (event) => own.push(event.context));
+    const stop = child.onParent("context_set", (event) => inherited.push(event.context));
+
+    parent.setContext({ plan: "pro" });
+    child.setContext({ country: "de" });
+    expect(own).toEqual([{ country: "de" }]);
+    expect(inherited).toEqual([{ plan: "pro" }]);
+    expect(child.getContext()).toEqual({ plan: "pro", country: "de" });
+
+    stop();
+    stop();
+    parent.setContext({ plan: "free" });
+    child.onParent("context_set", (event) => inherited.push(event.context));
+    child.close();
+    parent.setContext({ plan: "pro" });
+    expect(inherited).toHaveLength(1);
+  });
+
   it("delegates typed getters and aggregate evaluations with child context", () => {
     const parent = createFeaturevisor({
       logLevel: "fatal",

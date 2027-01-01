@@ -7,7 +7,6 @@ import { idOf, valueKey } from "./keys.js";
 import type { Seen } from "./answers.js";
 import { type At, AT, HookHandle, scopeFor } from "./hookHandle.js";
 import { useStore, useInstanceContext, useOrigin, noChanges, none } from "./subscriptions.js";
-import { type Words, WordsContext, speak, useSchemas } from "./provider.js";
 
 export interface ValidationOptions {
   /** Milliseconds to wait after the value changes before running checks in code. Rules never wait. */
@@ -42,10 +41,7 @@ interface Checked {
   /** All of it but the value, for knowing which issues still hold for another value. */
   readonly around: string;
   readonly value: unknown;
-  /** Unworded where the provider's instance validated, for wording while rendering. */
   readonly issues: Issues;
-  /** The provider's words when they were checked, which chose their messages. */
-  readonly words: Words | undefined;
 }
 
 /** An issue's place and reason, without its wording, which can change with the language. */
@@ -109,24 +105,20 @@ function stillHeld(checked: Checked, around: string, value: unknown, rules: Sche
  * `debounce`, and run where the rules found nothing, as `validate` does, and
  * the result says when they run. In a view of a hook's handle, a check that
  * reads the input without naming what in `reads` is asked again when any of it
- * changes. Checks and sources that read the context, the instance's or a
- * scope's, are asked again when it changes, and issues are worded again at once
- * for other words or another context, asking nothing.
+ * changes. When the context changes, the instance's or a scope's, issues are
+ * worded again for it, as for another language, and only the checks and sources
+ * that read it are asked again.
  */
 export function useValidation<T = unknown>(
   field: SchemaHandle<T, boolean, any>,
   value: unknown,
   options: ValidationOptions = {},
 ): ValidationResult<T> {
-  const schemas = useSchemas();
   if (typeof field !== "object" || !field)
     throw new TypeError("useValidation takes a handle, such as useSchema(key) gives.");
   const handle = field as unknown as RulesHandle;
   const { sdk, version } = useOrigin(handle as unknown as SchemaHandleImpl | HookHandle);
   const scope = useScopeContext();
-  const cell = React.useContext(WordsContext);
-  // The provider's words as committed, which a hook renders again for only where its issues read otherwise.
-  const words = cell && cell.committed;
   const hook = handle instanceof HookHandle ? handle : undefined;
   // A hook's handle renders again once options it reads are committed, or answers are forgotten.
   const changes = useStore(
@@ -137,31 +129,9 @@ export function useValidation<T = unknown>(
   // What this render validates with, which its effects use too, never a later render's.
   const at: At | undefined = hook ? { scope, inner: hook.inner } : undefined;
   const given = at ? { [AT]: at } : { context: scopeFor(handle, scope) };
-  // The provider's own instance validates unworded, with the messages chosen, and the hook
-  // words its issues while rendering, so a new translate words them with no validation.
-  const unworded = !!words && !!hook && hook.lasting.schemas === schemas;
-  const validate = (rules: boolean, signal?: AbortSignal) => {
-    const run = () =>
-      rules ? handle.validateRules(value, given) : handle.validate(value, { ...given, signal });
-    return unworded ? speak(cell, { messages: words!.messages }, run) : run();
-  };
 
   // Rules are worked out on every render, so the result holds the value as they read it now.
-  const rules = validate(true) as SchemaResult<unknown>;
-  /**
-   * Issues worded by a translate, with the context validation hands a
-   * message, the instance's under this render's scope, as validation words
-   * its issues last.
-   */
-  const word = (raw: Issues, translate = words && words.translate): Issues => {
-    if (!unworded || !translate || raw.length === 0) return raw;
-    const own = hook ? hook.handedContext(at!) : scopeFor(handle, scope);
-    const info = { context: sdk.getContext(own) };
-    return raw.map((issue) => {
-      const said = translate(issue, info);
-      return typeof said === "string" ? { ...issue, message: said } : issue;
-    });
-  };
+  const rules = handle.validateRules(value, given);
   const needsChecks = handle.hasChecks();
 
   const [checked, setChecked] = React.useState<Checked | undefined>();
@@ -185,20 +155,13 @@ export function useValidation<T = unknown>(
   const wanted = followsInput ? `${forKey}\u0000${inputKey(view)}` : forKey;
   // What the last answer was for, until another check is asked.
   const answered = React.useRef<string | undefined>(undefined);
-  // A context its checks or sources read, as the component's kept answers have seen, asks them
-  // again when it changes. A plain handle keeps no answers to tell, and one an instance of the
-  // application's own words can only word again by validating, so either follows any context.
   const keeper = hook ? hook.keeper : undefined;
-  const readsContext = needsChecks && (!keeper || keeper.readsContext || !unworded);
-  // Issues follow the instance's context too, which their words can read.
-  const hasIssues = !!rules.issues || (!!checked && checked.issues.length > 0);
-  const context = useInstanceContext(sdk, readsContext || hasIssues);
+  // Checks can read the instance's context, and so can the words of any issue.
+  const context = useInstanceContext(sdk, needsChecks || !!rules.issues);
   // What can change an answer, or its wording, without changing what is checked: answers forgotten,
-  // options committed and a context checks read. A settled result stays on screen while it is
-  // checked again for them.
-  const refresh = needsChecks
-    ? valueKey([changes, readsContext ? [context, scope, hook ? hook.givenKey : ""] : 0])
-    : "";
+  // options committed and the context. A settled result stays on screen while it is checked again
+  // for them, where a hook's handle asks again only the checks that read what changed.
+  const refresh = needsChecks ? valueKey([changes, context, scope, hook ? hook.givenKey : ""]) : "";
 
   // The checks in flight, which a newer validation aborts once it has joined the calls they share,
   // and unmounting does.
@@ -222,7 +185,7 @@ export function useValidation<T = unknown>(
     let outcome: SchemaResult<unknown> | Promise<SchemaResult<unknown>>;
     if (keeper) keeper.reading = reading.current;
     try {
-      outcome = validate(false, controller.signal);
+      outcome = handle.validate(value, { ...given, signal: controller.signal });
     } catch (error) {
       fail(error);
       return;
@@ -244,7 +207,6 @@ export function useValidation<T = unknown>(
         around,
         value,
         issues: checksOf(result, rules),
-        words,
       });
       // A validation a newer one aborted is stale, so its error goes nowhere.
     }, fail);
@@ -269,15 +231,8 @@ export function useValidation<T = unknown>(
   }, [wanted, needsChecks, options.debounce]);
 
   const settled = needsChecks && checked !== undefined && checked.for === wanted;
-  // A settled result is checked again at once for what can change it: other messages choose
-  // another message for its issues. Kept answers are not asked again.
-  const stale =
-    settled &&
-    (checked.refresh !== refresh ||
-      (checked.issues.length > 0 &&
-        (unworded
-          ? !checked.words || checked.words.said !== words!.said
-          : checked.words !== words)));
+  // A settled result is checked again at once for what can change it. Kept answers are not asked again.
+  const stale = settled && checked.refresh !== refresh;
   const again = `${wanted}\u0001${refresh}`;
   React.useEffect(() => {
     if (!stale) return;
@@ -289,7 +244,7 @@ export function useValidation<T = unknown>(
     return () => {
       active = false;
     };
-  }, [stale, words, again]);
+  }, [stale, again]);
 
   const checks =
     !needsChecks || !checked
@@ -298,22 +253,7 @@ export function useValidation<T = unknown>(
         ? checked.issues
         : stillHeld(checked, around, value, rules);
   // The rules' issues come first, then the checks', as `validate` gives them.
-  const found = checks.length > 0 ? [...(rules.issues || []), ...checks] : rules.issues;
-  // Renders again when the provider's words change what this hook's issues say, and only then:
-  // their messages chosen, and their words as the committed translate gives them. A handle of
-  // another instance, worded by it, renders again for any new words, and validates again.
-  useStore(
-    cell ? cell.subscribe : noChanges,
-    () => {
-      if (!cell) return "";
-      const now = cell.committed;
-      if (!unworded) return now;
-      const worded = word(found || NO_ISSUES, now.translate);
-      return `${idOf(now.said)}\u0000${valueKey(worded.map((issue) => issue.message))}`;
-    },
-    cell,
-  );
-  const issues = found && word(found);
+  const issues = checks.length > 0 ? [...(rules.issues || []), ...checks] : rules.issues;
   // Checking where the rules pass, or once a check is asked: for a new value, or again.
   const validating =
     needsChecks && (settled ? stale && running === again : !rules.issues || running === forKey);

@@ -1,6 +1,11 @@
 import { defineComponent, h, nextTick, ref, type Ref } from "vue";
 import { mount } from "@vue/test-utils";
-import { createFeaturevisor, type Evaluation, type Featurevisor } from "@featurevisor/sdk";
+import {
+  createFeaturevisor,
+  type Evaluation,
+  type Featurevisor,
+  type FeaturevisorChildInstance,
+} from "@featurevisor/sdk";
 import type { DatafileContent } from "@featurevisor/types";
 import { useSource } from "@featurevisor/signals/vue";
 
@@ -9,8 +14,12 @@ import { setupApp } from "./setupApp";
 import { useEveryFlag } from "./useEveryFlag";
 import { useFlag } from "./useFlag";
 import { useFlags } from "./useFlags";
+import { useRevision } from "./useRevision";
+import { useSdk } from "./useSdk";
 import { useSignals } from "./useSignals";
+import { useSomeFlag } from "./useSomeFlag";
 import { useVariable } from "./useVariable";
+import { useVariation } from "./useVariation";
 
 const everyone = { key: "everyone", conditions: "*" as const, percentage: 100000 };
 
@@ -65,7 +74,7 @@ function setup() {
   return { f, evaluations };
 }
 
-function mountWith(f: Featurevisor, setupFn: () => () => unknown) {
+function mountWith(f: Featurevisor | FeaturevisorChildInstance, setupFn: () => () => unknown) {
   return mount(defineComponent({ setup: setupFn }), {
     global: { plugins: [{ install: (app) => setupApp(app, f) }] },
   });
@@ -168,6 +177,78 @@ describe("precise updates in Vue", () => {
     f.setContext({ country: "de" });
     await nextTick();
     expect(wrapper.text()).toBe("false:true:false");
+  });
+
+  test("every composable answers for a child, and follows it and its instance's datafile", async () => {
+    const { f } = setup();
+    const child = f.spawn(
+      { country: "de" },
+      { stickyFeatures: { reviews: { enabled: true, variation: "sticky" } } },
+    );
+    const wrapper = mountWith(child, () => {
+      const checkout = useFlag("checkout");
+      const flags = useFlags(["checkout", "reviews"]);
+      const every = useEveryFlag(["checkout", "reviews"]);
+      const some = useSomeFlag(["checkout", "reviews"]);
+      const variation = useVariation("reviews");
+      const banner = useVariable("banner");
+      const revision = useRevision();
+      const signalled = useSource(useSignals().revision);
+      const own = useSdk() === (child as unknown);
+      return () =>
+        h(
+          "p",
+          JSON.stringify([
+            checkout.value,
+            flags.map((flag) => flag.value),
+            every.value,
+            some.value,
+            variation.value,
+            banner.value,
+            revision.value,
+            signalled.value,
+            own,
+          ]),
+        );
+    });
+    const seen = () => JSON.parse(wrapper.text());
+    expect(seen()).toEqual([
+      false,
+      [false, true],
+      false,
+      true,
+      "sticky",
+      "Welcome",
+      "1",
+      "1",
+      true,
+    ]);
+
+    const after = [true, [true, true], true, true, "sticky", "Welkom", "2", "2", true];
+    child.setContext({ country: "nl" });
+    f.setDatafile({ ...datafile(), revision: "2" });
+    await nextTick();
+    expect(seen()).toEqual(after);
+
+    // What the child has no key of its own for comes from its instance, and so do its changes.
+    child.setContext({ userId: "user-1" }, true);
+    f.setContext({ country: "de" });
+    await nextTick();
+    expect(seen()).toEqual([
+      false,
+      [false, true],
+      false,
+      true,
+      "sticky",
+      "Welcome",
+      "2",
+      "2",
+      true,
+    ]);
+    f.setContext({ country: "nl" });
+    await nextTick();
+    expect(seen()).toEqual(after);
+    expect(f.isEnabled("checkout", { country: "de" })).toBe(false);
   });
 
   test("useSignals gives the instance's reader, shared by every component", async () => {

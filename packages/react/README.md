@@ -28,6 +28,8 @@ export function App() {
 }
 ```
 
+`instance` also takes a child, `f.spawn(context)`, such as one person's on a server, and the hooks then answer for it.
+
 See the [documentation](https://featurevisor.com/docs/react/).
 
 ## License

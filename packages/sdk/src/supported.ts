@@ -39,7 +39,7 @@ const SOURCES: Record<string, Lookup> = {
   feature: lookup("feature variable path"),
 };
 
-/** A package's reads, such as `input`, take these beside their own key. */
+/** An extension's reads, such as `input`, take these beside their own key. */
 const READER_KEYS = lookup("operator value valueFrom regexFlags");
 
 /**
@@ -64,7 +64,7 @@ const keysOf = (record: Record<string, unknown>) => Object.keys(record).sort();
 
 /**
  * The first of `names` a record has as its own key, in that order, or else the first key, when
- * sorted, a package's reader answers.
+ * sorted, an extension's reader answers.
  */
 function firstKey(record: Record<string, unknown>, names: string[], readers?: object) {
   for (const name of names) if (hasOwn(record, name)) return name;
@@ -83,7 +83,7 @@ function unknownKey(record: Record<string, unknown>, known: Lookup, own?: string
 
 /**
  * The first construct in `conditions` this SDK does not know, described for a diagnostic, or
- * undefined when it knows them all. `readers` are the package reads a caller answers.
+ * undefined when it knows them all. `readers` are the extension reads a caller answers.
  */
 export function findUnsupportedCondition(
   conditions: unknown,

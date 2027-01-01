@@ -1,6 +1,8 @@
 import { createFeaturevisor } from '@featurevisor/sdk'
+import { createSchemas } from '@featurevisor/schemas'
 import bundled from './datafiles/featurevisor-web-forms.json'
 import { eighteenYearsAgo, today } from './dates'
+import { t } from './i18n'
 import { report } from './monitoring'
 import { userId } from './userId'
 
@@ -24,6 +26,20 @@ export const f = createFeaturevisor({
       report(diagnostic)
   },
   context,
+})
+
+createSchemas(f, {
+  messages: {
+    required: 'errors.required',
+    maxLength: 'errors.maxLength',
+    refineError: 'errors.couldNotCheck',
+    schemaNotFound: 'errors.unavailable',
+  },
+  translate: (issue, { context: { locale } }) =>
+    t(locale, issue.message, {
+      ...issue.params,
+      title: issue.params.title && t(locale, issue.params.title),
+    }),
 })
 
 export async function refresh() {

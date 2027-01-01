@@ -182,57 +182,6 @@ describe("keywords that read their value, on a handle", () => {
     expect(diagnostics.filter(({ code }) => /^schema_/.test(code))).toEqual([]);
   });
 
-  test("an SDK whose evaluations read nothing for a package fails closed only what needs it", () => {
-    const form: DatafileSchema = {
-      hash: "s1",
-      type: "object",
-      properties: {
-        deposit: { type: "integer", maximum: { attribute: "depositLimit" } as never },
-        method: { type: "string" },
-        discount: {
-          type: "integer",
-          maximum: { lookup: { table: { gift: 10 } }, key: { input: "method" } } as never,
-        },
-        tip: { type: "integer", maximum: 30 },
-      },
-      mutations: [
-        {
-          key: "small",
-          conditions: "*",
-          operations: [{ op: "set", path: ["properties", "tip", "maximum"], value: 5 }],
-        },
-      ],
-    };
-    const { f, diagnostics } = setup({ form }, { depositLimit: 5 });
-    const { getStore } = jest.requireActual("./store") as typeof import("./store");
-    const { api } = getStore(f);
-    for (const method of ["evaluate", "read"] as const) {
-      const own = api[method] as (request: never, callback: unknown) => unknown;
-      (api as unknown as Record<string, unknown>)[method] = (
-        request: never,
-        callback: (scope: object) => unknown,
-      ) => own(request, (scope: object) => callback({ ...scope, read: undefined }));
-    }
-    const s = createSchemas(f);
-
-    const value = { deposit: 1, method: "gift", discount: 11, tip: 6 };
-    expect(
-      s
-        .validate("form", value)
-        .issues!.map(({ code, path, mutation }) => [code, path[0], mutation]),
-    ).toEqual([
-      ["refineError", "deposit", undefined],
-      ["maximum", "discount", undefined],
-      ["maximum", "tip", "small"],
-    ]);
-    expect(diagnostics.map(({ code }) => code)).toContain("schema_keyword_unsupported");
-    expect(s.get("form").withInput(value).constraints).toMatchObject({
-      deposit: { step: 1 },
-      discount: { max: 10 },
-      tip: { max: 5 },
-    });
-  });
-
   describe("a lookup beside a title or messages", () => {
     const table = { nl: ["passport", "idCard"], us: ["passport"] };
     const form = (kind: object, root: object = {}): DatafileSchema =>

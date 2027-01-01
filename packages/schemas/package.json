@@ -65,7 +65,7 @@
     "@featurevisor/types": "4.24.0"
   },
   "peerDependencies": {
-    "@featurevisor/sdk": "^4.17.0"
+    "@featurevisor/sdk": "^4.25.0"
   },
   "license": "MIT",
   "devDependencies": {

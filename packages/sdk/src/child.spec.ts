@@ -286,4 +286,48 @@ describe("sdk: child", function () {
 
     childF.close();
   });
+
+  it("keeps its sticky values in a bulk read during which the instance changes", function () {
+    const traffic = (percentage: number) => [
+      { key: "all", segments: "*", percentage, allocation: [] },
+    ];
+    let reads = 0;
+    const f = createFeaturevisor({
+      datafile: {
+        schemaVersion: "4",
+        revision: "1",
+        segments: {},
+        features: {
+          first: { bucketBy: "userId", traffic: traffic(100000) },
+          second: { bucketBy: "userId", traffic: traffic(0) },
+        },
+        variables: {
+          one: { type: "string", defaultValue: "base" },
+          two: { type: "string", defaultValue: "base" },
+        },
+      },
+      modules: [
+        {
+          name: "changes",
+          beforeEvaluation: (options) => {
+            if (++reads % 2 === 1) f.setContext({ reads });
+            return options;
+          },
+        },
+      ],
+    });
+    const child = f.spawn(
+      { userId: "user-1" },
+      { stickyFeatures: { second: { enabled: true } }, stickyVariables: { two: "sticky" } },
+    );
+    expect(child.getFeatureEvaluations({}, ["first", "second"])).toEqual({
+      first: { enabled: true },
+      second: { enabled: true },
+    });
+    expect(child.getVariableEvaluations({}, ["one", "two"])).toEqual({
+      one: "base",
+      two: "sticky",
+    });
+    expect(reads).toBe(4);
+  });
 });

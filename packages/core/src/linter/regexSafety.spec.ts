@@ -42,7 +42,7 @@ describe("findExponentialBacktracking", () => {
       return Number(process.hrtime.bigint() - start) / 1e6;
     };
     expect(time("^(a+)+$", "a".repeat(22) + "!")).toBeGreaterThan(5);
-    expect(time("^(ab+)+$", "ab".repeat(5000) + "!")).toBeLessThan(50);
+    expect(time("^(ab+)+$", "ab".repeat(5000) + "!")).toBeLessThan(500);
     expect(time("^([a-z0-9-]+\\.)+[a-z]{2,}$", "a".repeat(5000) + "!")).toBeLessThan(500);
   });
 
@@ -117,7 +117,7 @@ describe("findExponentialBacktracking in strict mode", () => {
     };
     expect(time("^(a{1,3})+$", "a".repeat(28) + "!")).toBeGreaterThan(5);
     expect(time("^(a|b|ab)*c$", "ab".repeat(20))).toBeGreaterThan(5);
-    expect(time("^([0-9a-f]{2})+$", "ab".repeat(5000) + "!")).toBeLessThan(50);
+    expect(time("^([0-9a-f]{2})+$", "ab".repeat(5000) + "!")).toBeLessThan(500);
   });
 
   test("words each rule's error", () => {

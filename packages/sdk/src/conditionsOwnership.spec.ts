@@ -21,7 +21,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-describe("conditions an application or a package gives the SDK", () => {
+describe("conditions an application or an extension gives the SDK", () => {
   // The SDK keeps what a condition's shape says on trees it owns. These tests hold that it
   // never adds anything to an object it was given, frozen or not.
   const conditions: Conditions = {
@@ -60,12 +60,12 @@ describe("conditions an application or a package gives the SDK", () => {
     }
   });
 
-  test("a package's conditions given as objects are never changed", () => {
+  test("an extension's conditions given as objects are never changed", () => {
     let api: FeaturevisorModuleApi | undefined;
     createFeaturevisor({
       datafile: datafile(),
       logLevel: "fatal",
-      modules: [{ name: "package", setup: (moduleApi) => (api = moduleApi) }],
+      modules: [{ name: "extension", setup: (moduleApi) => (api = moduleApi) }],
     });
     const given = JSON.parse(JSON.stringify(conditions));
     const before = shapeOf(given);

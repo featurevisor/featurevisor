@@ -5,14 +5,7 @@ import { FeaturevisorProvider, FeaturevisorScope } from "@featurevisor/react";
 import type { DatafileContent, DatafileSchema } from "@featurevisor/types";
 
 import { createSchemas, SchemaError } from "@featurevisor/schemas";
-import {
-  forgetAnswers,
-  SchemasProvider,
-  useSchema,
-  useSchemas,
-  useSearch,
-  useValidation,
-} from "./index";
+import { forgetAnswers, useSchema, useSchemas, useSearch, useValidation } from "./index";
 import type { SchemaHandle } from "@featurevisor/schemas";
 
 const signUp: DatafileSchema = {
@@ -210,30 +203,66 @@ describe("useSchema", () => {
     expect(await first).toEqual(await second);
   });
 
-  test("SchemasProvider's messages apply, and an instance can be passed in", () => {
+  test("a provider with a new key finds the schemas that replaced the first", () => {
     const f = sdk();
+    const first = createSchemas(f, { messages: { pattern: "First" } });
+    let used: unknown;
+    function Form() {
+      used = useSchemas();
+      const [issue] = useSchema("coupon").validate("x").issues || [];
+      return <p>{issue?.message}</p>;
+    }
+    const app = (key: string) => (
+      <FeaturevisorProvider key={key} instance={f}>
+        <Form />
+      </FeaturevisorProvider>
+    );
+    const { container, rerender } = render(app("first"));
+    expect(container.textContent).toBe("First");
+
+    const second = createSchemas(f, { register: true, messages: { pattern: "Second" } });
+    first.close();
+    rerender(app("second"));
+    expect(container.textContent).toBe("Second");
+    expect(used).toBe(second);
+  });
+
+  test("the hooks use the schemas made for the instance, or a child, and make some where nobody did", () => {
+    const f = sdk();
+    let used: unknown;
     let message = "";
     function Form() {
+      used = useSchemas();
       const handle = useSchema("coupon");
       message = (handle.validate("x").issues || [])[0]?.message || "";
       return null;
     }
-    render(
-      <FeaturevisorProvider instance={f}>
-        <SchemasProvider messages={{ pattern: "Check the code" }}>
+    const shown = (instance: any) => {
+      render(
+        <FeaturevisorProvider instance={instance}>
           <Form />
-        </SchemasProvider>
-      </FeaturevisorProvider>,
-    );
-    expect(message).toBe("Check the code");
+        </FeaturevisorProvider>,
+      );
+      return message;
+    };
 
-    const own = createSchemas(sdk(), { messages: { pattern: "From elsewhere" } });
-    render(
-      <SchemasProvider schemas={own}>
-        <Form />
-      </SchemasProvider>,
-    );
-    expect(message).toBe("From elsewhere");
+    expect(shown(f)).toBe("Value does not match the expected pattern.");
+    const made = used;
+    shown(f);
+    expect(used).toBe(made);
+    // What the hooks made for themselves stands in nobody's way.
+    expect(f.getExtension("schemas")).toBeUndefined();
+
+    const s = createSchemas(f, { messages: { pattern: "Check the code" } });
+    expect(shown(f)).toBe("Check the code");
+    expect(used).toBe(s);
+
+    const child = f.spawn();
+    expect(shown(child)).toBe("Check the code");
+    expect(used).toBe(child.getExtension("schemas"));
+    createSchemas(child, { messages: { pattern: "Just for you" } });
+    expect(shown(child)).toBe("Just for you");
+    expect(shown(f)).toBe("Check the code");
   });
 
   test("throws without a provider", () => {
@@ -242,7 +271,7 @@ describe("useSchema", () => {
       return null;
     }
     jest.spyOn(console, "error").mockImplementation(() => {});
-    expect(() => render(<Form />)).toThrow("needs a SchemasProvider or a FeaturevisorProvider");
+    expect(() => render(<Form />)).toThrow("needs a FeaturevisorProvider above it");
     jest.restoreAllMocks();
   });
 
@@ -1053,16 +1082,15 @@ describe("the hook's handle", () => {
       });
       return null;
     }
+    createSchemas(f, {
+      translate: (issue) => {
+        if (issue.code === "minLength") throw new Error("translator broke");
+        return undefined;
+      },
+    });
     render(
       <FeaturevisorProvider instance={f}>
-        <SchemasProvider
-          translate={(issue) => {
-            if (issue.code === "minLength") throw new Error("translator broke");
-            return undefined;
-          }}
-        >
-          <Form />
-        </SchemasProvider>
+        <Form />
       </FeaturevisorProvider>,
     );
     const outer = new AbortController();
@@ -1088,15 +1116,14 @@ describe("the hook's handle", () => {
       handle = useSchema("signUp");
       return null;
     }
+    createSchemas(f, {
+      translate: () => {
+        throw new Error("translator broke");
+      },
+    });
     render(
       <FeaturevisorProvider instance={f}>
-        <SchemasProvider
-          translate={() => {
-            throw new Error("translator broke");
-          }}
-        >
-          <Form />
-        </SchemasProvider>
+        <Form />
       </FeaturevisorProvider>,
     );
 
@@ -1599,27 +1626,6 @@ describe("a view kept for its input", () => {
       expect(renders.lastName).toBe(first.lastName + 1);
     });
   });
-
-  test("a provider takes its messages or an instance, never both", () => {
-    const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
-    const s = createSchemas(f);
-    const both = () => (
-      // @ts-expect-error an instance created elsewhere has its own messages
-      <SchemasProvider schemas={s} messages={{ required: "Fill this in" }}>
-        {null}
-      </SchemasProvider>
-    );
-    void both;
-    const either = [
-      <SchemasProvider key="a" schemas={s}>
-        {null}
-      </SchemasProvider>,
-      <SchemasProvider key="b" messages={{ required: "Fill this in" }}>
-        {null}
-      </SchemasProvider>,
-    ];
-    void either;
-  });
 });
 
 describe("useValidation", () => {
@@ -1954,13 +1960,12 @@ describe("errors while checking", () => {
       return <>{result.validating ? "checking" : (result.issues?.[0].message ?? "ok")}</>;
     }
     const silence = quiet();
+    createSchemas(f, { translate });
     const view = render(
       <FeaturevisorProvider instance={f}>
-        <SchemasProvider translate={translate}>
-          <Boundary>
-            <NameField />
-          </Boundary>
-        </SchemasProvider>
+        <Boundary>
+          <NameField />
+        </Boundary>
       </FeaturevisorProvider>,
     );
     await act(() => wait(20));
@@ -2101,59 +2106,13 @@ describe("a language switch", () => {
     nl: { fmt: "Verkeerde vorm", bad: "Deze kortingscode is niet geldig" },
   };
 
-  test("words the issues of checks again at once, without asking them again", async () => {
+  test("words the issues of rules and checks again, without asking the checks again", async () => {
     const f = sdk();
-    const asked: string[] = [];
-    const seen: { latest?: any } = {};
-    const promo = {
-      key: "promo",
-      check: async (code: string) => {
-        asked.push(code);
-        return code === "GOOD1234";
-      },
-      message: "bad",
-    };
-    function Promo({ value }: { value: string }) {
-      const coupon = useSchema("coupon", { refine: [promo] });
-      seen.latest = useValidation(coupon, value);
-      return null;
-    }
-    const tree = (locale: string, value: string) => (
-      <FeaturevisorProvider instance={f}>
-        <SchemasProvider
-          messages={{ pattern: "fmt" }}
-          translate={(issue) => words[locale][issue.message]}
-        >
-          <Promo value={value} />
-        </SchemasProvider>
-      </FeaturevisorProvider>
-    );
-    const message = () => seen.latest.issues?.[0]?.message;
-
-    const view = render(tree("en", "bad code"));
-    expect(message()).toBe("Wrong format");
-    view.rerender(tree("nl", "bad code"));
-    expect(message()).toBe("Verkeerde vorm");
-
-    view.rerender(tree("nl", "WRONG123"));
-    await act(() => wait(10));
-    expect(message()).toBe("Deze kortingscode is niet geldig");
-
-    view.rerender(tree("en", "WRONG123"));
-    await act(() => wait(0));
-    expect(message()).toBe("This promo code is not valid");
-    expect(seen.latest.validating).toBe(false);
-    expect(asked).toEqual(["WRONG123"]);
-
-    // The same words, written anew on every render, ask for nothing more.
-    view.rerender(tree("en", "WRONG123"));
-    await act(() => wait(0));
-    expect(message()).toBe("This promo code is not valid");
-    expect(asked).toEqual(["WRONG123"]);
-  });
-
-  test("a new translate renders only the fields whose words it changes, asking nothing", async () => {
-    const f = sdk();
+    f.setContext({ locale: "en" });
+    createSchemas(f, {
+      messages: { pattern: "fmt" },
+      translate: (issue, { context }) => words[String(context.locale)][issue.message],
+    });
     const asked: string[] = [];
     const promo = {
       key: "promo",
@@ -2163,47 +2122,43 @@ describe("a language switch", () => {
       },
       message: "bad",
     };
-    let renders = 0;
-    const seen: { message?: string } = {};
+    const seen: Record<string, any> = {};
+    const renders: Record<string, number> = {};
+    // Memoized, so only what each hook follows renders it again.
     const Promo = React.memo(function Promo({ value }: { value: string }) {
-      renders++;
+      renders[value] = (renders[value] || 0) + 1;
       const coupon = useSchema("coupon", { refine: [promo] });
-      seen.message = useValidation(coupon, value).issues?.[0]?.message;
+      seen[value] = useValidation(coupon, value);
       return null;
     });
-    let setLocale: (locale: string) => void = () => {};
-    let tick: () => void = () => {};
-    function App() {
-      const [locale, setter] = React.useState("en");
-      setLocale = setter;
-      tick = React.useReducer((count: number) => count + 1, 0)[1];
-      return (
-        // A translate written inline is another function on every render of the app.
-        <SchemasProvider translate={(issue) => words[locale][issue.message]}>
-          <Promo value="WRONG123" />
-        </SchemasProvider>
-      );
-    }
+    const Plain = React.memo(function Plain({ value }: { value: string }) {
+      renders[value] = (renders[value] || 0) + 1;
+      seen[value] = useValidation(useSchema("coupon"), value);
+      return null;
+    });
     render(
       <FeaturevisorProvider instance={f}>
-        <App />
+        <Promo value="bad code" />
+        <Promo value="WRONG123" />
+        <Plain value="ABCD1234" />
       </FeaturevisorProvider>,
     );
     await act(() => wait(10));
-    expect(seen.message).toBe("This promo code is not valid");
+    const message = (value: string) => seen[value].issues?.[0]?.message;
+    expect(message("bad code")).toBe("Wrong format");
+    expect(message("WRONG123")).toBe("This promo code is not valid");
 
-    // A translate that words the same renders no memoized field.
-    renders = 0;
-    act(() => tick());
-    await act(() => wait(10));
-    expect(renders).toBe(0);
-
-    renders = 0;
-    act(() => setLocale("nl"));
-    expect(seen.message).toBe("Deze kortingscode is niet geldig");
-    await act(() => wait(10));
-    expect(renders).toBe(1);
+    const before = { ...renders };
+    act(() => f.setContext({ locale: "nl" }));
+    expect(message("bad code")).toBe("Verkeerde vorm");
+    expect(seen["WRONG123"].validating).toBe(false);
+    await act(() => wait(0));
+    expect(message("WRONG123")).toBe("Deze kortingscode is niet geldig");
     expect(asked).toEqual(["WRONG123"]);
+    // A value with no issue and no check has nothing to word.
+    expect(renders["ABCD1234"]).toBe(before["ABCD1234"]);
+    // Once for the switch, and once for the check's issue in its new words.
+    expect(renders["WRONG123"]).toBe(before["WRONG123"] + 2);
   });
 });
 
@@ -2233,8 +2188,9 @@ describe("a context only checks, sources or words read", () => {
     });
   }
 
-  test("a language switch in a scope words a check's issue again at once, asking nothing", async () => {
+  test("a language switch in a scope words a check's issue again, asking nothing", async () => {
     const f = profileSdk();
+    createSchemas(f, { translate });
     const asked: string[] = [];
     const refine = [
       {
@@ -2260,11 +2216,9 @@ describe("a context only checks, sources or words read", () => {
     }
     const tree = (locale: string) => (
       <FeaturevisorProvider instance={f}>
-        <SchemasProvider translate={translate}>
-          <FeaturevisorScope context={{ locale }}>
-            <Fields />
-          </FeaturevisorScope>
-        </SchemasProvider>
+        <FeaturevisorScope context={{ locale }}>
+          <Fields />
+        </FeaturevisorScope>
       </FeaturevisorProvider>
     );
     const view = render(tree("en"));
@@ -2273,9 +2227,11 @@ describe("a context only checks, sources or words read", () => {
 
     shown.length = 0;
     view.rerender(tree("nl"));
-    expect(shown[0]).toBe("Te kort, Die naam is bezet");
+    // The check's own a moment later, and never as if it were checking.
+    expect(shown[0]).toBe("Te kort, That name is taken");
     await act(() => wait(10));
-    expect(shown.every((text) => text === "Te kort, Die naam is bezet")).toBe(true);
+    expect(shown[shown.length - 1]).toBe("Te kort, Die naam is bezet");
+    expect(shown.some((text) => /checking/.test(text))).toBe(false);
     expect(asked).toEqual(["ada"]);
   });
 
@@ -2302,7 +2258,7 @@ describe("a context only checks, sources or words read", () => {
       const profile = useSchema("profile", { refine });
       return (
         <>
-          <Field name="provider" field={profile.field("displayName")} value="Ad" />
+          <Field name="rule" field={profile.field("displayName")} value="Ad" />
           <Field name="check" field={profile.field("nickname")} value="ada" />
         </>
       );
@@ -2313,17 +2269,13 @@ describe("a context only checks, sources or words read", () => {
     }
     render(
       <FeaturevisorProvider instance={f}>
-        <SchemasProvider translate={translate}>
-          <Fields />
-        </SchemasProvider>
-        <SchemasProvider schemas={s}>
-          <Plain />
-        </SchemasProvider>
+        <Fields />
+        <Plain />
       </FeaturevisorProvider>,
     );
     await act(() => wait(10));
     expect(shown).toEqual({
-      provider: "Too short",
+      rule: "Too short",
       check: "That name is taken",
       own: "That name is taken",
     });
@@ -2331,7 +2283,7 @@ describe("a context only checks, sources or words read", () => {
     act(() => f.setContext({ locale: "nl" }));
     await act(() => wait(10));
     expect(shown).toEqual({
-      provider: "Te kort",
+      rule: "Te kort",
       check: "Die naam is bezet",
       own: "Die naam is bezet",
     });
@@ -2339,38 +2291,30 @@ describe("a context only checks, sources or words read", () => {
     expect(asked).toEqual(["ada", "ada", "ada"]);
   });
 
-  // However the schemas reach the hooks, they follow the instance the schemas come from.
-  const around: Array<[string, (f: any, other: any) => (children: React.ReactNode) => any]> = [
+  const around: Array<[string, (context: Record<string, string>) => any]> = [
+    ["the instance", (context) => profileSdk(context)],
+    ["a child", (context) => profileSdk({ clinicId: "gp-1", account: "one" }).spawn(context)],
     [
-      "under its FeaturevisorProvider",
-      (f) => (children) => <FeaturevisorProvider instance={f}>{children}</FeaturevisorProvider>,
-    ],
-    [
-      "given to a SchemasProvider alone",
-      (f) => {
-        const s = createSchemas(f);
-        return (children) => <SchemasProvider schemas={s}>{children}</SchemasProvider>;
-      },
-    ],
-    [
-      "given under another instance's FeaturevisorProvider",
-      (f, other) => {
-        const s = createSchemas(f);
-        return (children) => (
-          <FeaturevisorProvider instance={other}>
-            <SchemasProvider schemas={s}>{children}</SchemasProvider>
-          </FeaturevisorProvider>
-        );
+      "a child whose instance has the context",
+      (context) => {
+        const f = profileSdk();
+        const child = f.spawn();
+        f.setContext(context);
+        // What the tests change is the instance's, and what the hooks are given is the child.
+        child.setContext = f.setContext.bind(f);
+        return child;
       },
     ],
   ];
 
   test.each(around)(
-    "a source and a check that read the instance's context ask again when it changes, %s",
-    async (_name, within) => {
-      const f = profileSdk({ clinicId: "gp-1" });
+    "a source and a check that read the context ask again when it changes on %s",
+    async (_name, sdkWith) => {
+      const f = sdkWith({ clinicId: "gp-1" });
       const other = profileSdk({ clinicId: "elsewhere" });
-      const wrap = within(f, other);
+      const wrap = (children: React.ReactNode) => (
+        <FeaturevisorProvider instance={f}>{children}</FeaturevisorProvider>
+      );
       const calls: string[] = [];
       const slots: Record<string, string[]> = { "gp-1": ["gp-0930"], "derm-1": ["derm-1000"] };
       const source = {
@@ -2416,10 +2360,12 @@ describe("a context only checks, sources or words read", () => {
   );
 
   test.each(around)(
-    "an answer for the last account never lands after the next one's, %s",
-    async (_name, within) => {
-      const f = profileSdk({ account: "one" });
-      const wrap = within(f, profileSdk({ account: "elsewhere" }));
+    "an answer for the last account never lands after the next one's, on %s",
+    async (_name, sdkWith) => {
+      const f = sdkWith({ account: "one" });
+      const wrap = (children: React.ReactNode) => (
+        <FeaturevisorProvider instance={f}>{children}</FeaturevisorProvider>
+      );
       const answers: Array<[string, () => void]> = [];
       const later = (account: string, value: unknown) =>
         new Promise<any>((done) => answers.push([account, () => done(value)]));
@@ -2479,7 +2425,7 @@ describe("a context only checks, sources or words read", () => {
   );
 
   test("the hooks follow the next provider's instance when it is replaced", async () => {
-    const [one, two] = ["one", "two"].map((account) => createSchemas(profileSdk({ account })));
+    const [one, two] = ["one", "two"].map((account) => profileSdk({ account }));
     const source = {
       key: "slots",
       path: "slot",
@@ -2495,10 +2441,10 @@ describe("a context only checks, sources or words read", () => {
       state = [found.map((option) => option.value), Boolean(live.issues)];
       return null;
     }
-    const tree = (schemas: any) => (
-      <SchemasProvider schemas={schemas}>
+    const tree = (instance: any) => (
+      <FeaturevisorProvider instance={instance}>
         <Slots />
-      </SchemasProvider>
+      </FeaturevisorProvider>
     );
     const view = render(tree(one));
     await act(() => wait(10));
@@ -3120,8 +3066,9 @@ describe("concurrent rendering", () => {
     await wait(60);
   });
 
-  test("a submit while a transition waits uses the committed options and words", async () => {
+  test("a submit while a transition waits uses the committed options and context", async () => {
     const f = sdk();
+    createSchemas(f, { translate: (issue, { context }) => `${context.locale}: ${issue.message}` });
     let handle: any;
     function Form({ locale }: { locale: string }) {
       handle = useSchema("signUp", {
@@ -3134,9 +3081,9 @@ describe("concurrent rendering", () => {
       const [locale, setLocale] = React.useState("en");
       choose = setLocale;
       return (
-        <SchemasProvider translate={(issue) => `${locale}: ${issue.message}`}>
+        <FeaturevisorScope context={{ locale }}>
           <Form locale={locale} />
-        </SchemasProvider>
+        </FeaturevisorScope>
       );
     }
     mount(

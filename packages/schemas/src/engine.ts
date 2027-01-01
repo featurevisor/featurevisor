@@ -129,10 +129,10 @@ export interface Run {
    * once, rather than after as many steps as its branches multiply to.
    */
   following?: Array<string | number>;
-  /** Answers a mutation's or an issue entry's conditions, in the schema's package evaluation. */
+  /** Answers a mutation's or an issue entry's conditions, in the schema's evaluation. */
   readonly match: Matcher;
-  /** Reads what a keyword or an entry's param names, in the same evaluation, where the SDK can. */
-  readonly read?: Reader;
+  /** Reads what a keyword or an entry's param names, in the same evaluation. */
+  readonly read: Reader;
   /** How the value is read, for a schema that does not read every value as given. */
   reading?: Reading;
   /**
@@ -141,8 +141,8 @@ export interface Run {
    * the SDK once.
    */
   matched?: unknown[];
-  /** The first construct in conditions the SDK does not know, where the SDK can say, which fails a node closed. */
-  readonly unsupported?: (conditions: unknown) => string | undefined;
+  /** The first construct in conditions the SDK does not know, which fails a node closed. */
+  readonly unsupported: (conditions: unknown) => string | undefined;
   /**
    * Reports only the issue entries of the objects above this depth, for a
    * field of a view, which judges the entries around it on the whole input
@@ -177,8 +177,8 @@ export interface Reading {
 }
 
 /**
- * Answers conditions with the SDK's engine, in the schema's package
- * evaluation, so a module's context reaches them as it reaches a flag's.
+ * Answers conditions with the SDK's engine, in the schema's evaluation, so a
+ * module's context reaches them as it reaches a flag's.
  */
 export type Matcher = (conditions: unknown, readers: ConditionReaders) => boolean;
 
@@ -1075,17 +1075,9 @@ function compileRules(node: Node, resolve: Resolve): Validate {
   const names = readKeywords(node);
   if (names.length > 0) {
     return (value, run, at) => {
-      // An SDK whose evaluations read nothing for a package cannot say what a source holds,
-      // while a table written in place, with a key from a field beside it, needs none of it.
-      let unread = false;
-      const read = run.read || (() => void (unread = true));
-      const found = resolveKeywords(node, names, read, at.around);
-      if (unread || found.problem) {
-        resolve.fail(
-          found.problem && !unread
-            ? { ...found.problem, schema: run.schema }
-            : { code: "schema_keyword_unsupported", schema: run.schema, keyword: names[0] },
-        );
+      const found = resolveKeywords(node, names, run.read, at.around);
+      if (found.problem) {
+        resolve.fail({ ...found.problem, schema: run.schema });
         report(run, at, "refineError", {});
         return;
       }
@@ -1545,7 +1537,7 @@ export function inputsOf(conditions: unknown, found: (path: string) => void): vo
 function entryParams(
   params: NonNullable<DatafileSchemaIssueEntry["params"]>,
   value: unknown,
-  read: Reader = () => undefined,
+  read: Reader,
 ): Record<string, unknown> {
   const resolved: Record<string, unknown> = {};
   for (const name of Object.keys(params)) {
@@ -1717,15 +1709,13 @@ const unknownConditions = new WeakMap<object, string | null>();
  * refuses: the node fails closed instead.
  */
 function unsupportedConditions(node: Node, run: Run): string | undefined {
-  const { unsupported } = run;
-  if (!unsupported) return undefined;
   let found = unknownConditions.get(node);
   if (found === undefined) {
     found = null;
     for (const list of [node.mutations, node.issues]) {
       if (!Array.isArray(list)) continue;
       for (const entry of list) {
-        const construct = isPlainObject(entry) ? unsupported(entry.conditions) : undefined;
+        const construct = isPlainObject(entry) ? run.unsupported(entry.conditions) : undefined;
         if (construct !== undefined) {
           found = construct;
           break;

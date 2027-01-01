@@ -65,7 +65,6 @@ const packages = [
     directory: "schemas-react",
     name: "@featurevisor/schemas-react",
     runtimeExports: {
-      SchemasProvider: "function",
       useSchema: "function",
       useSchemas: "function",
       useSearch: "function",
