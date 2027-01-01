@@ -948,9 +948,9 @@ what it returns. `sdk-extensions.json` pins what follows.
 - A closed extension gives its name back.
 - A child answers `getExtension` for itself. It gives one made on the child, or
   else one made from the instance's own for that child, the first time it is
-  asked, and the same one after that. Once the instance's is another or gone, a
-  child gets one of the new one or none. An extension that makes none for
-  children is not found on a child.
+  asked, and the same one after that, also once one made on the child has come
+  and gone. Once the instance's is another or gone, a child gets one of the new
+  one or none. An extension that makes none for children is not found on a child.
 - Closing a child closes the ones made for it, never the instance's or one the
   application made on the child, which the application closes.
 

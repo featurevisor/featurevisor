@@ -686,7 +686,7 @@
       "diagnostics": []
     },
     {
-      "name": "one made on a child takes the place of one it was given",
+      "name": "one made on a child takes the place of one it was given, which it finds again after it",
       "steps": [
         {
           "op": "register",
@@ -715,12 +715,24 @@
           "op": "get",
           "on": "child",
           "found": "own"
+        },
+        {
+          "op": "release",
+          "as": "own"
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
         }
       ],
       "diagnostics": []
     },
     {
-      "name": "a child gets another once the instance's is another or gone",
+      "name": "a child gets another once the instance's is another or gone, and closes both",
       "steps": [
         {
           "op": "register",
@@ -763,6 +775,11 @@
           "op": "get",
           "on": "child",
           "found": null
+        },
+        {
+          "op": "close",
+          "on": "child",
+          "closes": ["first", "second"]
         }
       ],
       "diagnostics": []

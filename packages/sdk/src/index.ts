@@ -24,11 +24,7 @@ export type {
   EvaluationOptions,
   EvaluationReason,
 } from "./evaluate.js";
-export type {
-  FeaturevisorExtensionName,
-  FeaturevisorExtensions,
-  RegisterExtensionOptions,
-} from "./extensions.js";
+export type { FeaturevisorExtensions } from "./extensions.js";
 export type { DependencyOf } from "./session.js";
 export type { EvaluationReads, TrackResult } from "./reads.js";
 export type {

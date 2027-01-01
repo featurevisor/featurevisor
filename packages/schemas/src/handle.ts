@@ -228,7 +228,7 @@ export interface HandleShared {
   /** The SDK instance the schemas come from, or a child of one, whose context they read. */
   readonly sdk: Featurevisor | FeaturevisorChildInstance;
   readonly store: Store;
-  /** The instance's options, one object whose members are read each time a handle validates. */
+  /** The options the instance was made with. */
   readonly options: SchemasOptions;
   /**
    * Calls back on every datafile the SDK instance accepts, and every change of

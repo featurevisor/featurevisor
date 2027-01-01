@@ -44,7 +44,6 @@ import { FeaturevisorChildInstance } from "./child.js";
 import {
   findExtension,
   holdExtension,
-  type FeaturevisorExtensionName,
   type FeaturevisorExtensions,
   type HeldExtensions,
 } from "./extensions.js";
@@ -1750,7 +1749,7 @@ export class Featurevisor {
    * The extension with this name, such as `schemas` once `createSchemas` has
    * made one for this instance, or undefined.
    */
-  getExtension<TName extends FeaturevisorExtensionName>(
+  getExtension<TName extends keyof FeaturevisorExtensions & string>(
     name: TName,
   ): FeaturevisorExtensions[TName] | undefined {
     const held = findExtension(this, name, this.reportDiagnostic);

@@ -68,14 +68,6 @@ export function createSchemas<
   f: Featurevisor | FeaturevisorChildInstance,
   options: SchemasOptions = {},
 ): Schemas<TSchemas, TVocabularies, TContext> {
-  return createInstance(f, options, options.register !== false) as Schemas<any, any, any>;
-}
-
-function createInstance(
-  f: Featurevisor | FeaturevisorChildInstance,
-  options: SchemasOptions,
-  register?: boolean,
-): Schemas {
   const store = getStore(f);
   const unsubscribes = new Set<() => void>();
   const listenTo =
@@ -141,17 +133,17 @@ function createInstance(
     [INTERNALS]: internals,
   };
 
-  if (register) {
+  if (options.register !== false) {
     unsubscribes.add(
       store.api.registerExtension("schemas", schemas, {
         child: "parent" in f ? f : undefined,
         replace: options.register,
-        forChild: (child) => createInstance(child, options),
+        forChild: (child) => createSchemas(child, { ...options, register: false }),
       }),
     );
   }
 
-  return schemas as unknown as Schemas;
+  return schemas as unknown as Schemas<TSchemas, TVocabularies, TContext>;
 }
 
 /** The internals of an instance made by `createSchemas`. */

@@ -16,9 +16,6 @@ import type { FeaturevisorDiagnosticHandler } from "./diagnostics.js";
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface FeaturevisorExtensions {}
 
-/** The names of the extensions an application has installed. */
-export type FeaturevisorExtensionName = keyof FeaturevisorExtensions & string;
-
 export interface RegisterExtensionOptions {
   /** The child it was made on, which alone finds it then. */
   child?: FeaturevisorChildInstance;
@@ -31,14 +28,14 @@ export interface RegisterExtensionOptions {
   forChild?: (child: FeaturevisorChildInstance) => { close?: () => void };
 }
 
-/** An extension under its name, on an instance or a child. */
-interface HeldExtension {
+/** An extension under its name, on the instance or the child it was made on. */
+export interface HeldExtension {
   instance: unknown;
   forChild?: RegisterExtensionOptions["forChild"];
-  /** True once another wants the name, and false once somebody was told, or chose this one. */
+  /** Whether another was made since, which did not get the name. */
   contested?: boolean;
-  /** For one a child was given, the parent's it was made from. */
-  source?: HeldExtension;
+  /** Whether this one was chosen, or somebody was told that several were made. */
+  settled?: boolean;
 }
 
 export type HeldExtensions = Record<string, HeldExtension | undefined>;
@@ -48,13 +45,6 @@ interface Holder {
   extensions?: HeldExtensions;
 }
 
-/** The extensions of an instance or a child, to add one to. */
-export function extensionsOf(holder: object): HeldExtensions {
-  return (
-    (holder as Holder).extensions || ((holder as Holder).extensions = Object.create(null) as never)
-  );
-}
-
 /** Gives an extension its name while it is free, or whoever has it with `replace`. */
 export function holdExtension(
   holder: object,
@@ -62,13 +52,14 @@ export function holdExtension(
   instance: unknown,
   { replace, forChild }: RegisterExtensionOptions,
 ): () => void {
-  const extensions = extensionsOf(holder);
+  const owner = holder as Holder;
+  const extensions = owner.extensions || (owner.extensions = Object.create(null) as HeldExtensions);
   const before = extensions[name];
-  if (before && !before.source && !replace) {
-    if (before.contested === undefined) before.contested = true;
+  if (before && !replace) {
+    before.contested = true;
     return () => {};
   }
-  const held: HeldExtension = { instance, forChild, contested: replace ? false : undefined };
+  const held: HeldExtension = { instance, forChild, settled: replace };
   extensions[name] = held;
   return () => {
     if (extensions[name] === held) delete extensions[name];
@@ -83,8 +74,8 @@ export function findExtension(
 ): HeldExtension | undefined {
   const { extensions } = holder as Holder;
   const held = extensions && extensions[name];
-  if (held && held.contested) {
-    held.contested = false;
+  if (held && held.contested && !held.settled) {
+    held.settled = true;
     report({
       level: "warn",
       code: "duplicate_extension",

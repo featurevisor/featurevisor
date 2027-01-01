@@ -239,7 +239,7 @@ describe("matchConditions on the module API", () => {
     void f.close();
   });
 
-  test("feature leaves reach modules as dependencies of the package's entry", () => {
+  test("feature leaves reach modules as dependencies of the extension's entry", () => {
     const seen: unknown[] = [];
     const { api } = setup([
       {

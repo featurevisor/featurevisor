@@ -19,10 +19,9 @@ import { getStickyChangeKeys } from "./keys.js";
 import type { StickyState } from "./session.js";
 import { createContextSetDetails, mergeContext } from "./context.js";
 import {
-  extensionsOf,
   findExtension,
-  type FeaturevisorExtensionName,
   type FeaturevisorExtensions,
+  type HeldExtension,
   type HeldExtensions,
 } from "./extensions.js";
 import type { FeaturevisorDiagnosticHandler } from "./diagnostics.js";
@@ -60,8 +59,10 @@ export class FeaturevisorChildInstance {
   private listeners: ChildListeners = {};
   private parentUnsubscribers: (() => void)[] = [];
   private evaluationGeneration = 0;
-  /** The extensions made on this child, and those it was given, from the parent's. */
+  /** The extensions made on this child. */
   private extensions?: HeldExtensions;
+  /** Those it was given, each with the parent's it was made from. */
+  private given: Array<{ source: HeldExtension; instance: unknown }> = [];
 
   constructor(options: {
     parent: Featurevisor;
@@ -180,26 +181,25 @@ export class FeaturevisorChildInstance {
    * one like the parent's, made when it is first asked for. Undefined when the
    * parent has none either.
    */
-  getExtension<TName extends FeaturevisorExtensionName>(
+  getExtension<TName extends keyof FeaturevisorExtensions & string>(
     name: TName,
   ): FeaturevisorExtensions[TName] | undefined {
     const { parent } = this;
     const report = (parent as unknown as { reportDiagnostic: FeaturevisorDiagnosticHandler })
       .reportDiagnostic;
-    let held = findExtension(this, name, report);
-    if (!held || held.source) {
-      const source = findExtension(parent, name, report);
-      // Whoever was just told of several can have asked this child, or made one on it.
-      held = this.extensions && this.extensions[name];
-      // The parent's was closed, or another has its name, since this one was made.
-      if (!held || (held.source && held.source !== source)) {
-        if (!source || !source.forChild) return undefined;
-        const instance = source.forChild(this);
-        extensionsOf(this)[name] = held = { instance, source };
-        this.parentUnsubscribers.push(() => instance.close && instance.close());
-      }
+    const own = findExtension(this, name, report);
+    if (own) return own.instance as FeaturevisorExtensions[TName];
+
+    const source = findExtension(parent, name, report);
+    if (!source || !source.forChild) return undefined;
+    let given = this.given.filter((one) => one.source === source)[0];
+    if (!given) {
+      const instance = source.forChild(this);
+      given = { source, instance };
+      this.given.push(given);
+      this.parentUnsubscribers.push(() => instance.close && instance.close());
     }
-    return held.instance as FeaturevisorExtensions[TName];
+    return given.instance as FeaturevisorExtensions[TName];
   }
 
   close() {
