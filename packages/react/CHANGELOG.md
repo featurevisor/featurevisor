@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.25.0](https://github.com/featurevisor/featurevisor/compare/v4.24.0...v4.25.0) (2027-01-01)
+
+### Features
+
+* extensions, found from an SDK instance or a child ([#461](https://github.com/featurevisor/featurevisor/issues/461)) ([74f4c14](https://github.com/featurevisor/featurevisor/commit/74f4c1425fe139a2a7508d616095be9aa8fdb900))
+
+
 ## [4.24.0](https://github.com/featurevisor/featurevisor/compare/v4.23.1...v4.24.0) (2026-12-27)
 
 **Note:** Version bump only for package @featurevisor/react

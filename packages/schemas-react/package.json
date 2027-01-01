@@ -1,7 +1,7 @@
 {
   "name": "@featurevisor/schemas-react",
   "sideEffects": false,
-  "version": "4.24.0",
+  "version": "4.25.0",
   "description": "React hooks for Featurevisor schemas: handles, validation and search that follow the datafile",
   "main": "cjs/index.js",
   "module": "esm/index.js",
@@ -55,15 +55,15 @@
   },
   "peerDependencies": {
     "@featurevisor/react": "^4.14.0",
-    "@featurevisor/schemas": "^4.24.0",
+    "@featurevisor/schemas": "^4.25.0",
     "@featurevisor/sdk": "^4.25.0",
     "react": ">=16.8"
   },
   "license": "MIT",
   "devDependencies": {
-    "@featurevisor/react": "4.24.0",
-    "@featurevisor/schemas": "4.24.0",
-    "@featurevisor/sdk": "4.24.0",
+    "@featurevisor/react": "4.25.0",
+    "@featurevisor/schemas": "4.25.0",
+    "@featurevisor/sdk": "4.25.0",
     "@testing-library/react": "^16.3.2",
     "jest-environment-jsdom": "^30.4.1",
     "react": "^19.2.7",
