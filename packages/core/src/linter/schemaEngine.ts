@@ -71,7 +71,10 @@ function engineFor(schemasByKey: Record<string, Schema>): Engine {
   });
   const api = {
     getEntry,
-    getEntryKeys: (section: string) => (section === "schemas" ? Object.keys(entries) : []),
+    // The package asks for the keys to see what changed since it last looked, which here is the node
+    // alone: the schemas are copied once, for each object that holds them. Naming them all would
+    // make every value checked cost as much as the project has schemas.
+    getEntryKeys: (section: string) => (section === "schemas" ? [NODE] : []),
     matchConditions: () => false,
     evaluate: (
       request: { type: string; key: string; context?: Record<string, unknown> },
