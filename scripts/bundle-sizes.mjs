@@ -17,7 +17,7 @@ const packages = [
     name: "@featurevisor/sdk",
     entry: path.join(rootDir, "packages/sdk/src/index.ts"),
     fileName: "featurevisor-sdk",
-    budget: 19_800,
+    budget: 19_350,
     external: [],
   },
   {
@@ -103,7 +103,7 @@ const packages = [
     fileName: "featurevisor-openfeature-provider-web",
     // Bundles the SDK, so it keeps the SDK's own headroom: the SDK can grow to its
     // budget before this one fails.
-    budget: 27_600,
+    budget: 27_150,
     external: [
       // "@openfeature/web-sdk"
     ],

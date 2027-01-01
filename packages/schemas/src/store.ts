@@ -92,7 +92,7 @@ export interface Store {
    * read. It only ever grows.
    */
   contextVersion(): number;
-  /** Reports `schema_not_found` once per key and datafile. */
+  /** Reports `schema_not_found` once per key and datafile revision. */
   reportMissing(key: string): void;
   /**
    * Runs `callback` in a read of the schema, as a getter runs a flag's:
@@ -370,7 +370,7 @@ function createKept(api: FeaturevisorModuleApi): Kept {
     return edition;
   };
   resolve.compile = compile;
-  // A schema that fails values closed says why once per datafile, as an error.
+  // A schema that fails values closed says why once per datafile revision, as an error.
   resolve.fail = (failure: Failure) => {
     const { code } = failure;
     const { message, details } = describeFailure(failure);

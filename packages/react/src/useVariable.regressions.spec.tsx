@@ -472,8 +472,6 @@ describe("react: useVariable evaluation and subscriptions", () => {
           : useVariable("policy", { userId: "123" });
         return <span data-testid="value">{JSON.stringify(value)}</span>;
       }
-      // The provider currently types only primary instances; children implement
-      // the getter and subscription surface consumed by this hook as well.
       const tree = () => (
         <FeaturevisorProvider instance={child}>
           <Reader />

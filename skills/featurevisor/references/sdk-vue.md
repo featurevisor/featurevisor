@@ -32,6 +32,8 @@ setupApp(app, f)
 app.mount('#app')
 ```
 
+`setupApp` takes a [child](sdk-javascript.md#child-instances-server-side) too, such as one person's on a server, and every composable below then answers for the child.
+
 ## Read values
 
 ```html

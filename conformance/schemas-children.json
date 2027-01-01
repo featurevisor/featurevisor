@@ -659,6 +659,187 @@
         }
       ],
       "diagnostics": ["schema_not_found"]
+    },
+    {
+      "name": "a problem is reported once for a revision, and again for the next",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "validate",
+          "on": "root",
+          "schema": "missing",
+          "value": {},
+          "issues": [
+            {
+              "path": [],
+              "code": "schemaNotFound"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "root",
+          "schema": "broken",
+          "value": "a",
+          "issues": [
+            {
+              "path": [],
+              "code": "pattern"
+            }
+          ]
+        },
+        {
+          "op": "setDatafile",
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "1",
+            "segments": {},
+            "features": {},
+            "schemas": {
+              "broken": {
+                "hash": "s2",
+                "type": "string",
+                "pattern": "("
+              },
+              "booking": {
+                "hash": "s7",
+                "type": "object",
+                "properties": {
+                  "guests": {
+                    "type": "integer",
+                    "maximum": 7
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "validate",
+          "on": "root",
+          "schema": "booking",
+          "value": {
+            "guests": 7
+          },
+          "issues": []
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "missing",
+          "value": {},
+          "issues": [
+            {
+              "path": [],
+              "code": "schemaNotFound"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "broken",
+          "value": "a",
+          "issues": [
+            {
+              "path": [],
+              "code": "pattern"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "root",
+          "schema": "missing",
+          "value": {},
+          "issues": [
+            {
+              "path": [],
+              "code": "schemaNotFound"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "root",
+          "schema": "broken",
+          "value": "a",
+          "issues": [
+            {
+              "path": [],
+              "code": "pattern"
+            }
+          ]
+        },
+        {
+          "op": "setDatafile",
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "2",
+            "segments": {},
+            "features": {},
+            "schemas": {
+              "broken": {
+                "hash": "s2",
+                "type": "string",
+                "pattern": "("
+              },
+              "booking": {
+                "hash": "s8",
+                "type": "object",
+                "properties": {
+                  "guests": {
+                    "type": "integer",
+                    "maximum": 8
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "validate",
+          "on": "root",
+          "schema": "booking",
+          "value": {
+            "guests": 8
+          },
+          "issues": []
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "missing",
+          "value": {},
+          "issues": [
+            {
+              "path": [],
+              "code": "schemaNotFound"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "root",
+          "schema": "broken",
+          "value": "a",
+          "issues": [
+            {
+              "path": [],
+              "code": "pattern"
+            }
+          ]
+        }
+      ],
+      "diagnostics": [
+        "schema_not_found",
+        "schema_pattern_unsupported",
+        "schema_not_found",
+        "schema_pattern_unsupported"
+      ]
     }
   ]
 }
