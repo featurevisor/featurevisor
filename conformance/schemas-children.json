@@ -840,6 +840,551 @@
         "schema_not_found",
         "schema_pattern_unsupported"
       ]
+    },
+    {
+      "name": "a child's handle hears what its instance's context brings",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "subscribe",
+          "on": "child",
+          "schema": "booking"
+        },
+        {
+          "op": "subscribe",
+          "on": "root",
+          "schema": "booking"
+        },
+        {
+          "op": "setContext",
+          "on": "root",
+          "value": {
+            "noteLimit": 3
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "heard",
+          "on": "root",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "note": "long"
+          },
+          "issues": [
+            {
+              "path": ["note"],
+              "code": "maxLength"
+            }
+          ]
+        },
+        {
+          "op": "setContext",
+          "on": "root",
+          "value": {
+            "noteLimit": 3
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "heard",
+          "on": "root",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "setContext",
+          "on": "root",
+          "value": {
+            "locale": "nl-NL"
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "heard",
+          "on": "root",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "setContext",
+          "on": "root",
+          "value": {
+            "userId": "user-1",
+            "country": "de"
+          },
+          "replace": true
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "heard",
+          "on": "root",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "note": "long"
+          },
+          "issues": []
+        },
+        {
+          "op": "unsubscribe",
+          "on": "child",
+          "schema": "booking"
+        },
+        {
+          "op": "setContext",
+          "on": "root",
+          "value": {
+            "noteLimit": 2
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "heard",
+          "on": "root",
+          "schema": "booking",
+          "times": 1
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a child's own key stands over its instance's, until the child gives it up",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child",
+          "context": {
+            "noteLimit": 9
+          }
+        },
+        {
+          "op": "subscribe",
+          "on": "child",
+          "schema": "booking"
+        },
+        {
+          "op": "setContext",
+          "on": "root",
+          "value": {
+            "noteLimit": 3,
+            "country": "nl"
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "note": "long"
+          },
+          "issues": []
+        },
+        {
+          "op": "setContext",
+          "on": "child",
+          "value": {
+            "userId": "user-1"
+          },
+          "replace": true
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "note": "long"
+          },
+          "issues": [
+            {
+              "path": ["street"],
+              "code": "required",
+              "mutation": "dutchStreet"
+            },
+            {
+              "path": ["note"],
+              "code": "maxLength"
+            }
+          ]
+        },
+        {
+          "op": "setContext",
+          "on": "root",
+          "value": {
+            "country": "de"
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "note": "long"
+          },
+          "issues": [
+            {
+              "path": ["note"],
+              "code": "maxLength"
+            }
+          ]
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "each child hears what its instance's change means for it",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child",
+          "stickyFeatures": {
+            "beta": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "op": "spawn",
+          "as": "other"
+        },
+        {
+          "op": "subscribe",
+          "on": "child",
+          "schema": "booking"
+        },
+        {
+          "op": "subscribe",
+          "on": "other",
+          "schema": "booking"
+        },
+        {
+          "op": "setContext",
+          "on": "root",
+          "value": {
+            "tester": true
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "heard",
+          "on": "other",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "setStickyVariables",
+          "on": "root",
+          "value": {
+            "maxGuests": 2
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "heard",
+          "on": "other",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "setStickyVariables",
+          "on": "other",
+          "value": {
+            "maxGuests": 2
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "heard",
+          "on": "other",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "setContext",
+          "on": "child",
+          "value": {
+            "country": "nl"
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "heard",
+          "on": "other",
+          "schema": "booking",
+          "times": 0
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a new datafile is heard once",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "subscribe",
+          "on": "child",
+          "schema": "booking"
+        },
+        {
+          "op": "subscribe",
+          "on": "root",
+          "schema": "booking"
+        },
+        {
+          "op": "setDatafile",
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "2",
+            "segments": {},
+            "features": {},
+            "schemas": {
+              "booking": {
+                "hash": "s8",
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": {
+                      "attribute": "noteLimit",
+                      "ifMissing": "skip"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "heard",
+          "on": "root",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "setContext",
+          "on": "root",
+          "value": {
+            "noteLimit": 3
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "heard",
+          "on": "root",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "setDatafile",
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "3",
+            "segments": {},
+            "features": {},
+            "schemas": {
+              "booking": {
+                "hash": "s8",
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": {
+                      "attribute": "noteLimit",
+                      "ifMissing": "skip"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "heard",
+          "on": "root",
+          "schema": "booking",
+          "times": 0
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a closed child hears nothing more",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "subscribe",
+          "on": "child",
+          "schema": "booking"
+        },
+        {
+          "op": "spawn",
+          "as": "other"
+        },
+        {
+          "op": "subscribe",
+          "on": "other",
+          "schema": "booking"
+        },
+        {
+          "op": "close",
+          "on": "child"
+        },
+        {
+          "op": "setContext",
+          "on": "root",
+          "value": {
+            "noteLimit": 3
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "heard",
+          "on": "other",
+          "schema": "booking",
+          "times": 1
+        },
+        {
+          "op": "setDatafile",
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "2",
+            "segments": {},
+            "features": {},
+            "schemas": {
+              "booking": {
+                "hash": "s8",
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": {
+                      "attribute": "noteLimit",
+                      "ifMissing": "skip"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "heard",
+          "on": "child",
+          "schema": "booking",
+          "times": 0
+        },
+        {
+          "op": "heard",
+          "on": "other",
+          "schema": "booking",
+          "times": 1
+        }
+      ],
+      "diagnostics": []
     }
   ]
 }

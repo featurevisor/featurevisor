@@ -203,6 +203,30 @@ describe("useSchema", () => {
     expect(await first).toEqual(await second);
   });
 
+  test("a provider with a new key finds the schemas that replaced the first", () => {
+    const f = sdk();
+    const first = createSchemas(f, { messages: { pattern: "First" } });
+    let used: unknown;
+    function Form() {
+      used = useSchemas();
+      const [issue] = useSchema("coupon").validate("x").issues || [];
+      return <p>{issue?.message}</p>;
+    }
+    const app = (key: string) => (
+      <FeaturevisorProvider key={key} instance={f}>
+        <Form />
+      </FeaturevisorProvider>
+    );
+    const { container, rerender } = render(app("first"));
+    expect(container.textContent).toBe("First");
+
+    const second = createSchemas(f, { register: true, messages: { pattern: "Second" } });
+    first.close();
+    rerender(app("second"));
+    expect(container.textContent).toBe("Second");
+    expect(used).toBe(second);
+  });
+
   test("the hooks use the schemas made for the instance, or a child, and make some where nobody did", () => {
     const f = sdk();
     let used: unknown;
@@ -2270,6 +2294,17 @@ describe("a context only checks, sources or words read", () => {
   const around: Array<[string, (context: Record<string, string>) => any]> = [
     ["the instance", (context) => profileSdk(context)],
     ["a child", (context) => profileSdk({ clinicId: "gp-1", account: "one" }).spawn(context)],
+    [
+      "a child whose instance has the context",
+      (context) => {
+        const f = profileSdk();
+        const child = f.spawn();
+        f.setContext(context);
+        // What the tests change is the instance's, and what the hooks are given is the child.
+        child.setContext = f.setContext.bind(f);
+        return child;
+      },
+    ],
   ];
 
   test.each(around)(

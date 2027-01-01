@@ -1,6 +1,7 @@
 import type {
   EvaluationReads,
   Featurevisor,
+  FeaturevisorChildInstance,
   FeaturevisorModuleApi,
   TrackResult,
 } from "@featurevisor/sdk";
@@ -209,6 +210,18 @@ export class Engine {
       f.on("sticky_features_set", ({ features }) => this.sticky(this.features, features)),
       f.on("sticky_variables_set", ({ variables }) => this.sticky(this.variables, variables)),
     ];
+    // A child tells only of its own context, and its answers follow its instance's too. Its values
+    // are all untracked. An SDK before 4.25 has no way to listen for that.
+    const child = f as unknown as Partial<FeaturevisorChildInstance>;
+    if (typeof child.onParent === "function") {
+      this.stop.push(
+        child.onParent("context_set", () => {
+          const touched = this.touch();
+          collect(this.untracked, touched);
+          this.update(touched);
+        }),
+      );
+    }
   }
 
   watch(node: AnyNode): void {

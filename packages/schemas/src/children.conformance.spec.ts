@@ -33,10 +33,15 @@ type Step =
       context?: Context;
       issues: Issue[];
     }
-  | { op: "setContext"; on: string; value: Context }
+  | { op: "setContext"; on: string; value: Context; replace?: boolean }
   | { op: "setStickyFeatures"; on: string; value: StickyFeatures }
   | { op: "setStickyVariables"; on: string; value: StickyVariables }
-  | { op: "setDatafile"; datafile: DatafileContent };
+  | { op: "setDatafile"; datafile: DatafileContent }
+  | { op: "subscribe"; on: string; schema: string }
+  | { op: "unsubscribe"; on: string; schema: string }
+  /** How often a subscription was called back since the last step that asked. */
+  | { op: "heard"; on: string; schema: string; times: number }
+  | { op: "close"; on: string };
 
 const fixture = JSON.parse(
   readFileSync(resolve(__dirname, "../../../conformance/schemas-children.json"), "utf8"),
@@ -74,8 +79,9 @@ describe("portable schemas on children", () => {
     createSchemas(f);
     const children: Record<string, FeaturevisorChildInstance> = {};
     const target = (on: string) => (on === "root" ? f : children[on]);
+    const subscriptions: Record<string, { heard: number; stop: () => void }> = {};
 
-    for (const step of steps) {
+    for (const [index, step] of steps.entries()) {
       if (step.op === "spawn") {
         const { context, stickyFeatures, stickyVariables } = step;
         const child = f.spawn(context, { stickyFeatures, stickyVariables });
@@ -91,8 +97,19 @@ describe("portable schemas on children", () => {
           ...(mutation ? { mutation } : {}),
         }));
         expect(inOrder(found)).toEqual(inOrder(step.issues));
-      } else if (step.op === "setDatafile") f.setDatafile(step.datafile);
-      else if (step.op === "setContext") target(step.on).setContext(step.value);
+      } else if (step.op === "subscribe") {
+        const subscription = { heard: 0, stop: () => {} };
+        const handle = target(step.on).getExtension("schemas")!.get(step.schema);
+        subscription.stop = handle.subscribe(() => void subscription.heard++);
+        subscriptions[`${step.on} ${step.schema}`] = subscription;
+      } else if (step.op === "unsubscribe") subscriptions[`${step.on} ${step.schema}`].stop();
+      else if (step.op === "heard") {
+        const subscription = subscriptions[`${step.on} ${step.schema}`];
+        expect([index, subscription.heard]).toEqual([index, step.times]);
+        subscription.heard = 0;
+      } else if (step.op === "close") children[step.on].close();
+      else if (step.op === "setDatafile") f.setDatafile(step.datafile);
+      else if (step.op === "setContext") target(step.on).setContext(step.value, step.replace);
       else if (step.op === "setStickyFeatures") target(step.on).setStickyFeatures(step.value);
       else target(step.on).setStickyVariables(step.value);
     }

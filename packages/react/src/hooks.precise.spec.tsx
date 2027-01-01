@@ -424,7 +424,15 @@ describe("precise updates in React", () => {
 
     act(() => child.setContext({ country: "nl" }));
     act(() => void f.setDatafile(datafile("2")));
-    expect(seen).toEqual([true, true, true, true, "sticky", "EUR", "2", "2", "nl", true, true]);
+    const after = [true, true, true, true, "sticky", "EUR", "2", "2", "nl", true, true];
+    expect(seen).toEqual(after);
+
+    // What the child has no key of its own for comes from its instance, and so do its changes.
+    act(() => child.setContext({ userId: "user-1" }, true));
+    act(() => f.setContext({ country: "de" }));
+    expect(seen).toEqual([false, false, false, true, "sticky", "EUR", "2", "2", "de", false, true]);
+    act(() => f.setContext({ country: "nl" }));
+    expect(seen).toEqual(after);
   });
 
   test("useSignals gives the instance's reader, for package hooks", () => {

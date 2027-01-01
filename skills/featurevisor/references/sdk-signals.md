@@ -56,6 +56,6 @@ In React, `useSignals()` from `@featurevisor/react` returns the provider's reade
 ## Guidance
 
 - A module that changes answers from application state should take that state from the context. Otherwise create the reader with `precise: false`.
-- A child instance cannot say what an answer read, so its values follow every change the child reports.
+- A child instance cannot say what an answer read, so its values ask again on every change to its own context and sticky values, and to its parent's datafile and context.
 - Reading on a server evaluates without listening, so nothing attaches to a shared instance.
 - An evaluation that throws throws from `read()`. A listener that throws is reported through `console.error`, and the others still run.

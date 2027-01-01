@@ -425,6 +425,9 @@ the instance, or the child a `spawn` step made under that name.
 - `get` asks for the extension by its name. `found` is null for none, the `as`
   of one registered, or `{ madeFrom, time }` for one `madeFrom` made for a
   child, the `time`th it made, with no more made than that.
+- `whenTold` runs its own `steps` while the next `duplicate_extension` is being
+  reported, from the diagnostic handler itself. A case whose steps never ran
+  fails.
 - `close` closes a child, and the ones made for it that close with it are those
   `closes` lists.
 
@@ -594,9 +597,14 @@ above, and one schemas instance on it. Run the case's `steps` in order, with
 "Extensions". `validate` checks `value` against `schema` with the step's
 `context`, through the schemas of the instance or the child `on` names, and
 compares each issue's `path`, `code` and `mutation` with `issues`, in any order.
-`setDatafile` gives the instance `datafile`. Run every case twice, once asking each
-child for the instance's schemas and once making schemas on each child, since
-both answer alike and report alike.
+`setDatafile` gives the instance `datafile`, and `setContext` replaces the context
+with `replace`. `subscribe` listens to the handle of `schema` on the instance or
+the child, once for each, and `unsubscribe` stops that. `heard` compares how often
+the listener was called since the last `heard` with `times`, without reading the
+handle first, so a listener that was not called is not hidden by a right answer.
+`close` closes the child. Run every case twice, once asking each child for the
+instance's schemas and once making schemas on each child, since both answer alike
+and report alike.
 
 ## Schemas on a built datafile
 

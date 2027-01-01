@@ -172,7 +172,7 @@ A check gets the value at its path and `{ input, context, signal }`, and can ret
 
 - **`input`** is the whole value on the schema's handle, and the field's own value on a field's handle such as `signUp.field('displayName')`. A field's handle from a `withInput` view at the root gets the whole input, with the field's value in its place.
 - **When it runs:** after the rules, held back only by issues at or inside its `path`, or in the fields its `reads` names. A check without a `path` waits for the whole value. So an order's coupon check runs even when an item's `sku` is wrong, unless `reads: ['items']` makes it wait for the items.
-- **A check that throws** fails closed with `refineError`, and the SDK reports `schema_check_error` with the error, once per schema and check key until the next datafile.
+- **A check that throws** fails closed with `refineError`, and the SDK reports `schema_check_error` with the error, once per schema and check key for each datafile revision.
 
 ## Options from the application
 

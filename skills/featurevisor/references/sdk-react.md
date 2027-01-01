@@ -31,7 +31,7 @@ root.render(
 )
 ```
 
-`instance` takes a [child](sdk-javascript.md#child-instances-server-side) too, such as one person's on a server or for one part of a page, and every hook below then answers for the child. An [extension](sdk-javascript.md#extensions) such as `@featurevisor/schemas` needs no provider of its own: create it beside `f`, and its hooks find it.
+`instance` takes a [child](sdk-javascript.md#child-instances-server-side) too, such as one person's on a server or for one part of a page, and every hook below then answers for the child. An [extension](sdk-javascript.md#extensions) such as `@featurevisor/schemas` needs no provider of its own: create it beside `f` before rendering, and its hooks find it. Closing or replacing it renders nothing again, so give the provider a new `key` then.
 
 Outside the provider, every hook except `useSdk` throws "Featurevisor SDK is not available", and `useSdk` returns `undefined`. That error means missing wiring, not a missing feature.
 
@@ -157,7 +157,7 @@ function SignIn() {
 }
 ```
 
-These do **not** re-render on changes. Use them in event handlers, for example `setContext({ userId })` after sign in, not for render time branching. `useSdk` also covers what `useFeaturevisor` lacks, such as `setDatafile` in a refresh effect. `onFeatureChange(sdk, featureKey, callback)`, `onFeaturesChange(sdk, featureKeys, callback)` and `onVariableChange(sdk, variableKey, callback)` subscribe outside hooks, and each returns an unsubscribe function.
+These do **not** re-render on changes. Use them in event handlers, for example `setContext({ userId })` after sign in, not for render time branching. `useSdk` also covers what `useFeaturevisor` lacks, such as `setDatafile` in a refresh effect. Under a provider given a child it returns the child, which has no `setDatafile`, though it is typed as the instance. `onFeatureChange(sdk, featureKey, callback)`, `onFeaturesChange(sdk, featureKeys, callback)` and `onVariableChange(sdk, variableKey, callback)` subscribe outside hooks, and each returns an unsubscribe function.
 
 ## Server rendering
 

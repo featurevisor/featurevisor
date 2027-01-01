@@ -836,6 +836,316 @@
         }
       ],
       "diagnostics": []
+    },
+    {
+      "name": "one given back by who is told of several is not found",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "release",
+              "as": "first"
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": null
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": null
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "one replaced by who is told of several is not found",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "register",
+              "as": "chosen",
+              "on": "root",
+              "replace": true
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "chosen"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "chosen"
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "who is told of several can ask",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "get",
+              "on": "root",
+              "found": "first"
+            },
+            {
+              "op": "get",
+              "on": "child",
+              "found": {
+                "madeFrom": "first",
+                "time": 1
+              }
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "first"
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "a child finds the one made on it by who is told of several",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "register",
+              "as": "own",
+              "on": "child"
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": "own"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "first"
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "a child gets one made from the instance's that who is told of several chose",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "register",
+              "as": "chosen",
+              "on": "root",
+              "replace": true,
+              "forChild": true
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "chosen",
+            "time": 1
+          }
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "chosen",
+            "time": 1
+          }
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "a child whose own is given back by who is told of several gets one made from the instance's",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "register",
+          "as": "own",
+          "on": "child"
+        },
+        {
+          "op": "register",
+          "as": "other",
+          "on": "child"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "release",
+              "as": "own"
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "child",
+          "found": {
+            "madeFrom": "first",
+            "time": 1
+          }
+        }
+      ],
+      "diagnostics": ["duplicate_extension"]
+    },
+    {
+      "name": "the next one several want is told of as well",
+      "steps": [
+        {
+          "op": "register",
+          "as": "first",
+          "on": "root",
+          "forChild": true
+        },
+        {
+          "op": "register",
+          "as": "second",
+          "on": "root"
+        },
+        {
+          "op": "whenTold",
+          "steps": [
+            {
+              "op": "release",
+              "as": "first"
+            },
+            {
+              "op": "register",
+              "as": "third",
+              "on": "root"
+            }
+          ]
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "third"
+        },
+        {
+          "op": "register",
+          "as": "fourth",
+          "on": "root"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "third"
+        },
+        {
+          "op": "get",
+          "on": "root",
+          "found": "third"
+        }
+      ],
+      "diagnostics": ["duplicate_extension", "duplicate_extension"]
     }
   ]
 }

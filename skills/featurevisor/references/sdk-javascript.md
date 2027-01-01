@@ -264,7 +264,7 @@ app.get('/dashboard', (req, res) => {
 })
 ```
 
-Children have every evaluation method, `setContext`, `setStickyFeatures`, `setStickyVariables`, `getFeatureEvaluations`, `getVariableEvaluations`, `getRevision`, `getExtension`, `on` and `close`. `spawn(context, { stickyFeatures, stickyVariables })` sets child sticky values. Children do not inherit sticky values from the parent, and see parent datafile updates automatically.
+Children have every evaluation method, `setContext`, `setStickyFeatures`, `setStickyVariables`, `getFeatureEvaluations`, `getVariableEvaluations`, `getRevision`, `getExtension`, `on` and `close`. `spawn(context, { stickyFeatures, stickyVariables })` sets child sticky values. Children do not inherit sticky values from the parent, and see parent datafile updates automatically. `child.on('context_set')` reports the child's own changes only, while signals, the React and Vue hooks and a schema's `subscribe` follow the parent's context as well.
 
 Context model, the same in every SDK: a child snapshots the parent context at spawn time, keeps inheriting parent keys added later, and its own keys always win.
 
@@ -354,7 +354,7 @@ const child = f.spawn({ userId: req.user.id })
 child.getExtension('schemas')?.validate('signUp', input)
 ```
 
-What a child gives answers with the child's context and sticky values, and closes with it. `getExtension` returns `undefined` when none was created. Its names and types come from the extensions installed. Extensions use the features and variables an instance reads, while [modules](#modules) change or observe how it evaluates them.
+What a child gives answers with the child's context and sticky values, and closes with it. `getExtension` returns `undefined` when none was created. Its names and types come from the extensions the code imports. Create extensions before anything asks: what the code already holds, such as a schema's handle, stays with the instance it came from. Extensions use the features and variables an instance reads, while [modules](#modules) change or observe how it evaluates them.
 
 ## Modules
 

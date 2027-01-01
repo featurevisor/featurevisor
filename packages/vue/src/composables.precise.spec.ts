@@ -224,10 +224,30 @@ describe("precise updates in Vue", () => {
       true,
     ]);
 
+    const after = [true, [true, true], true, true, "sticky", "Welkom", "2", "2", true];
     child.setContext({ country: "nl" });
     f.setDatafile({ ...datafile(), revision: "2" });
     await nextTick();
-    expect(seen()).toEqual([true, [true, true], true, true, "sticky", "Welkom", "2", "2", true]);
+    expect(seen()).toEqual(after);
+
+    // What the child has no key of its own for comes from its instance, and so do its changes.
+    child.setContext({ userId: "user-1" }, true);
+    f.setContext({ country: "de" });
+    await nextTick();
+    expect(seen()).toEqual([
+      false,
+      [false, true],
+      false,
+      true,
+      "sticky",
+      "Welcome",
+      "2",
+      "2",
+      true,
+    ]);
+    f.setContext({ country: "nl" });
+    await nextTick();
+    expect(seen()).toEqual(after);
     expect(f.isEnabled("checkout", { country: "de" })).toBe(false);
   });
 

@@ -944,8 +944,11 @@ what it returns. `sdk-extensions.json` pins what follows.
   to replace it, and giving back a name another has taken since changes nothing.
 - When several were made and none asked for the name, the instance warns with
   `duplicate_extension`, the name in its details, the next time somebody asks
-  for it, a child included, and once. Nobody is told while nobody asks.
-- A closed extension gives its name back.
+  for it, a child included, and once. Nobody is told while nobody asks. Whoever is
+  told can close one or choose another, and the lookup then gives what is there
+  after that, looking once more and no further.
+- A closed extension gives its name back, also when another thread that found it
+  closes it before the call that made it has returned.
 - A child answers `getExtension` for itself. It gives one made on the child, or
   else one made from the instance's own for that child, the first time it is
   asked, and the same one after that, also once one made on the child has come
@@ -961,6 +964,13 @@ answer an extension keeps has to know whose it is, since two children with
 equal contexts can hold different sticky values. What depends on the datafile
 alone, such as a compiled pattern, is shared by an instance and its children,
 so a child for each request costs little.
+
+What a child answers follows its instance's context for every key it has no value
+of its own for, while its own `context_set` tells only of its own changes. So an
+extension on a child listens to its instance's `context_set` as well, until it or
+the child closes, and calls its own listeners only when an answer changed. A key
+the child has a value for changes nothing. Sticky values do not reach a child, so
+those of its instance need no listener.
 
 ## Extension conditions
 

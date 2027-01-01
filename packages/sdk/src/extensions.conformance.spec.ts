@@ -33,7 +33,9 @@ type Step =
   /** The one found by name, the nth one made from another for a child, or none. */
   | { op: "get"; on: On; found: string | { madeFrom: string; time: number } | null }
   /** Closes a child, which closes the ones made from these for it. */
-  | { op: "close"; on: On; closes: string[] };
+  | { op: "close"; on: On; closes: string[] }
+  /** Runs steps while the next `duplicate_extension` is being reported. */
+  | { op: "whenTold"; steps: Step[] };
 
 const fixture = JSON.parse(
   readFileSync(resolve(__dirname, "../../../conformance/sdk-extensions.json"), "utf8"),
@@ -54,11 +56,17 @@ describe("portable extensions", () => {
 
   test.each(fixture.cases)("$name", ({ steps, diagnostics }) => {
     const reported: string[] = [];
+    let whenTold: Step[] = [];
     const f = createFeaturevisor({
       datafile: fixture.datafile,
       context: fixture.context,
       logLevel: "warn",
-      onDiagnostic: (diagnostic) => void reported.push(diagnostic.code),
+      onDiagnostic: (diagnostic) => {
+        reported.push(diagnostic.code);
+        const next = whenTold;
+        whenTold = [];
+        next.forEach(run);
+      },
     });
     let api!: FeaturevisorModuleApi;
     f.addModule({ name: "extension", setup: (moduleApi) => void (api = moduleApi) });
@@ -70,7 +78,7 @@ describe("portable extensions", () => {
     const made: Record<string, object[]> = {};
     let closed: string[] = [];
 
-    for (const step of steps) {
+    function run(step: Step) {
       if (step.op === "spawn") {
         const { context, stickyFeatures, stickyVariables } = step;
         children[step.as] = f.spawn(context, { stickyFeatures, stickyVariables });
@@ -118,12 +126,16 @@ describe("portable extensions", () => {
           expect(made[found.madeFrom]).toHaveLength(found.time);
           expect(instance).toBe(made[found.madeFrom][found.time - 1]);
         }
-      } else {
+      } else if (step.op === "whenTold") whenTold = step.steps;
+      else {
         closed = [];
         children[step.on].close();
         expect(closed).toEqual(step.closes);
       }
     }
+    steps.forEach(run);
+    // Every step that waited to be told ran.
+    expect(whenTold).toEqual([]);
     expect(reported).toEqual(diagnostics);
   });
 });

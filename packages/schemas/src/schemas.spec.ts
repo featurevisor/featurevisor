@@ -3057,10 +3057,15 @@ describe("the instance", () => {
     f.setDatafile({ ...datafile(), revision: "2" });
     expect(changes).toBe(3);
 
+    // What a child answers follows its instance's context too.
+    f.setContext({ plan: "pro" });
+    expect(changes).toBe(4);
+
     child.close();
     f.setDatafile({ ...datafile(), revision: "3" });
+    f.setContext({ plan: "free" });
     child.setContext({ country: "de" });
-    expect(changes).toBe(3);
+    expect(changes).toBe(4);
   });
 
   test("children compile no schema again", () => {

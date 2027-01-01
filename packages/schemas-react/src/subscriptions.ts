@@ -3,7 +3,7 @@
 import * as React from "react";
 import type { Featurevisor, FeaturevisorChildInstance } from "@featurevisor/sdk";
 import type { Context } from "@featurevisor/types";
-import { getInternals, type SchemaHandleImpl } from "@featurevisor/schemas/internal";
+import { getInternals, onContext, type SchemaHandleImpl } from "@featurevisor/schemas/internal";
 import type { Schemas } from "@featurevisor/schemas";
 
 import { valueKey } from "./keys.js";
@@ -41,13 +41,13 @@ export function useStore<T>(
   return value;
 }
 
-/** Listens to an SDK instance's context, one function per instance. */
+/** Listens to an SDK instance's context, and for a child to its instance's too, one function per instance. */
 const contextListeners = new WeakMap<Sdk, (listener: () => void) => () => void>();
 
 function listenToContext(sdk: Sdk): (listener: () => void) => () => void {
   let listen = contextListeners.get(sdk);
   if (!listen) {
-    listen = (listener) => sdk.on("context_set", () => listener());
+    listen = (listener) => onContext(sdk, listener);
     contextListeners.set(sdk, listen);
   }
   return listen;

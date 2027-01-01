@@ -47,6 +47,25 @@ const NO_REVISION = "unknown";
 const INTERNALS = Symbol.for("@featurevisor/schemas/internals");
 
 /**
+ * Calls back when an instance's context changes, or for a child, when its own
+ * or its instance's does, until the returned function is called. A child's
+ * `context_set` tells only of its own, and its answers follow both.
+ */
+export function onContext(
+  f: Featurevisor | FeaturevisorChildInstance,
+  callback: () => void,
+): () => void {
+  const listener = () => callback();
+  const stop = f.on("context_set", listener);
+  if (!("parent" in f)) return stop;
+  const stopParent = f.onParent("context_set", listener);
+  return () => {
+    stop();
+    stopParent();
+  };
+}
+
+/**
  * Validates data against the schemas the SDK instance's datafile carries. The
  * instance holds no copy of them: every handle reads the current datafile when
  * it is used, so a new datafile takes effect at the next validation.
@@ -72,7 +91,9 @@ export function createSchemas<
   const unsubscribes = new Set<() => void>();
   const listenTo =
     (events: ReadonlyArray<Parameters<Featurevisor["on"]>[0]>) => (callback: () => void) => {
-      const stops = events.map((event) => f.on(event, () => callback()));
+      const stops = events.map((event) =>
+        event === "context_set" ? onContext(f, callback) : f.on(event, () => callback()),
+      );
       const stop = () => stops.forEach((unsubscribe) => unsubscribe());
       unsubscribes.add(stop);
       return () => {

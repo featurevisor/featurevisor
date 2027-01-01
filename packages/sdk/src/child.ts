@@ -20,6 +20,7 @@ import type { StickyState } from "./session.js";
 import { createContextSetDetails, mergeContext } from "./context.js";
 import {
   findExtension,
+  heldExtension,
   type FeaturevisorExtensions,
   type HeldExtension,
   type HeldExtensions,
@@ -102,6 +103,20 @@ export class FeaturevisorChildInstance {
       );
     }
 
+    return this.onParent(eventName, callback);
+  }
+
+  /**
+   * Listens to the instance until it is called or this child closes. What a
+   * child answers follows its instance's context as well, which its own
+   * `context_set` does not tell of.
+   *
+   * @internal Shared with Featurevisor's own packages, not a supported application API.
+   */
+  onParent<TEventName extends EventName>(
+    eventName: TEventName,
+    callback: EventCallback<TEventName>,
+  ): () => void {
     const unsubscribeFromParent = this.parent.on(eventName as never, callback as never);
     let isActive = true;
 
@@ -187,10 +202,11 @@ export class FeaturevisorChildInstance {
     const { parent } = this;
     const report = (parent as unknown as { reportDiagnostic: FeaturevisorDiagnosticHandler })
       .reportDiagnostic;
-    const own = findExtension(this, name, report);
+    let own = findExtension(this, name, report);
+    const source = own ? undefined : findExtension(parent, name, report);
+    // Whoever was told that the parent has several can have made one on this child.
+    own = own || heldExtension(this, name);
     if (own) return own.instance as FeaturevisorExtensions[TName];
-
-    const source = findExtension(parent, name, report);
     if (!source || !source.forChild) return undefined;
     let given = this.given.filter((one) => one.source === source)[0];
     if (!given) {

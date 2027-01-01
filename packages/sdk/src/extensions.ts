@@ -66,22 +66,27 @@ export function holdExtension(
   };
 }
 
+/** The extension that has a name now. */
+export function heldExtension(holder: object, name: string): HeldExtension | undefined {
+  const { extensions } = holder as Holder;
+  return extensions && extensions[name];
+}
+
 /** Finds an extension by its name, and says once when several wanted it and nobody chose. */
 export function findExtension(
   holder: object,
   name: string,
   report: FeaturevisorDiagnosticHandler,
 ): HeldExtension | undefined {
-  const { extensions } = holder as Holder;
-  const held = extensions && extensions[name];
-  if (held && held.contested && !held.settled) {
-    held.settled = true;
-    report({
-      level: "warn",
-      code: "duplicate_extension",
-      message: `Several "${name}" extensions were made, and the first is shared. Give the one to share \`register: true\`, or the others \`register: false\`.`,
-      details: { extensionName: name },
-    });
-  }
-  return held;
+  const held = heldExtension(holder, name);
+  if (!held || !held.contested || held.settled) return held;
+  held.settled = true;
+  report({
+    level: "warn",
+    code: "duplicate_extension",
+    message: `Several "${name}" extensions were made, and the first is shared. Give the one to share \`register: true\`, or the others \`register: false\`.`,
+    details: { extensionName: name },
+  });
+  // Whoever was told can have closed it, or chosen another.
+  return heldExtension(holder, name);
 }
