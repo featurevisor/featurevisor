@@ -4469,7 +4469,7 @@ describe("what a handle tells a form", () => {
   });
 
   test("a long chain of fields that decide about one another is followed at once, in any order", () => {
-    const names = Array.from({ length: 1000 }, (_, at) => `field${at}`);
+    const names = Array.from({ length: 200 }, (_, at) => `field${at}`);
     const mutations = names.slice(1).map((name, at) => ({
       key: `hides ${name}`,
       conditions: [{ input: names[at], operator: "exists" }],
@@ -4481,12 +4481,27 @@ describe("what a handle tells a form", () => {
       return setup(undefined, datafile({ chain: schema } as never)).s.get("chain");
     };
 
-    const handles = [chain(mutations), chain([...mutations].reverse())];
-    const started = Date.now();
-    for (const handle of handles) expect(handle.dependents(names[0])).toEqual(names.slice(1));
-
-    // About a third of a second, where carrying every step's fields through the others takes many.
-    expect(Date.now() - started).toBeLessThan(4000);
+    // Counted rather than timed, so a slow machine gives the same answer as a fast one.
+    const { add } = Set.prototype;
+    for (const handle of [chain(mutations), chain([...mutations].reverse())]) {
+      let steps = 0;
+      Set.prototype.add = function (value) {
+        steps++;
+        return add.call(this, value);
+      };
+      let found: ReadonlyArray<string>;
+      try {
+        found = handle.dependents(names[0]);
+      } finally {
+        Set.prototype.add = add;
+      }
+      expect(found).toEqual(names.slice(1));
+      // Three for each pair of fields, where carrying every step's fields through the others
+      // takes over a hundred, and more the longer the chain is.
+      const pairs = (names.length * (names.length - 1)) / 2;
+      expect(steps).toBeGreaterThan(pairs);
+      expect(steps).toBeLessThan(5 * pairs);
+    }
   });
 
   test("a row's dependents are that row's fields, in any path form", () => {

@@ -138,23 +138,23 @@ describe("what a request can make a validation do", () => {
         },
       },
     });
-    const asked: string[] = [];
+    let asked = 0;
     const team = s.get("team", {
-      refine: [
-        {
-          key: "free",
-          path: "rows[].email",
-          check: (email: string) => asked.push(email) > 0,
-        },
-      ],
+      refine: [{ key: "free", path: "rows[].email", check: () => ++asked > 0 }],
     });
     const rows = Array.from({ length: 20_000 }, (_, at) => ({ email: at % 2 ? "user" : "x" }));
-    const started = Date.now();
-    const { issues } = team.validate({ rows });
-    // Comparing each row with every issue took minutes.
-    expect(Date.now() - started).toBeLessThan(4_000);
-    expect(issues).toHaveLength(10_000);
-    expect(asked).toHaveLength(10_000);
+    /** The processor time some runs take, which waiting for a busy machine adds nothing to. */
+    const used = (handle: typeof team, runs: number) => {
+      const before = process.cpuUsage();
+      for (let run = 0; run < runs; run++)
+        expect(handle.validate({ rows }).issues).toHaveLength(10_000);
+      const { user, system } = process.cpuUsage(before);
+      return user + system;
+    };
+    // Compared with the same rows without the check, so a slow machine gives the same answer as a
+    // fast one: about 6 times as long, where comparing each row with every issue takes over 100.
+    expect(used(team, 1)).toBeLessThan(4 * used(s.get("team"), 10));
+    expect(asked).toBe(10_000);
   });
 
   test("a node keeps a bounded number of combinations of its mutations", () => {
