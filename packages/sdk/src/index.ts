@@ -24,6 +24,11 @@ export type {
   EvaluationOptions,
   EvaluationReason,
 } from "./evaluate.js";
+export type {
+  FeaturevisorExtensionName,
+  FeaturevisorExtensions,
+  RegisterExtensionOptions,
+} from "./extensions.js";
 export type { DependencyOf } from "./session.js";
 export type { EvaluationReads, TrackResult } from "./reads.js";
 export type {
@@ -35,24 +40,24 @@ export type {
 } from "./diagnostics.js";
 export type {
   AnyEvaluation,
+  BeforeEvaluation,
   ConfigureBucketKey,
   ConfigureBucketKeyOptions,
   ConfigureBucketValue,
   ConfigureBucketValueOptions,
-  BeforeEvaluation,
+  ExtensionAnswer,
+  ExtensionEvaluation,
+  ExtensionEvaluationOptions,
+  ExtensionEvaluationRequest,
+  ExtensionEvaluationScope,
+  ExtensionEvaluationType,
+  ExtensionEvaluations,
+  ExtensionRead,
   FeaturevisorModule,
   FeaturevisorModuleApi,
   FeaturevisorModuleUnsubscribe,
   FeaturevisorUnsubscribe,
   ObserveEvaluationOptions,
-  PackageAnswer,
-  PackageEvaluation,
-  PackageEvaluationOptions,
-  PackageEvaluationRequest,
-  PackageEvaluationScope,
-  PackageRead,
-  PackageEvaluationType,
-  PackageEvaluations,
 } from "./modules.js";
 export type {
   ContextSetEventDetails,

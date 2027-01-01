@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { SchemasProvider } from '@featurevisor/schemas-react'
+import { FeaturevisorScope } from '@featurevisor/react'
 import { Checkout } from './Checkout'
 import { SignUp } from './SignUp'
 import { EditProfile } from './components/EditProfile'
@@ -7,14 +7,7 @@ import { ProfileSettings } from './components/ProfileSettings'
 import { SchemaForm } from './components/SchemaForm'
 import { SignUpWizard } from './components/SignUpWizard'
 import { f } from './featurevisor'
-import { LocaleContext, t } from './i18n'
-
-const messages = {
-  required: 'errors.required',
-  maxLength: 'errors.maxLength',
-  refineError: 'errors.couldNotCheck',
-  schemaNotFound: 'errors.unavailable',
-}
+import { LocaleContext } from './i18n'
 
 const profile = { id: 7, displayName: 'Frodo', interests: ['books'] }
 
@@ -87,15 +80,7 @@ export function App() {
 
   return (
     <LocaleContext.Provider value={locale}>
-      <SchemasProvider
-        messages={messages}
-        translate={(issue) =>
-          t(locale, issue.message, {
-            ...issue.params,
-            title: issue.params.title && t(locale, issue.params.title),
-          })
-        }
-      >
+      <FeaturevisorScope context={{ locale }}>
         <nav>
           {Object.keys(pages).map((name) => (
             <button
@@ -128,7 +113,7 @@ export function App() {
         ) : (
           <main key={page}>{pages[page](setSent)}</main>
         )}
-      </SchemasProvider>
+      </FeaturevisorScope>
     </LocaleContext.Provider>
   )
 }

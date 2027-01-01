@@ -31,6 +31,8 @@ root.render(
 )
 ```
 
+`instance` takes a [child](sdk-javascript.md#child-instances-server-side) too, such as one person's on a server or for one part of a page, and every hook below then answers for the child. An [extension](sdk-javascript.md#extensions) such as `@featurevisor/schemas` needs no provider of its own: create it beside `f`, and its hooks find it.
+
 Outside the provider, every hook except `useSdk` throws "Featurevisor SDK is not available", and `useSdk` returns `undefined`. That error means missing wiring, not a missing feature.
 
 ## Hooks
@@ -159,7 +161,7 @@ These do **not** re-render on changes. Use them in event handlers, for example `
 
 ## Server rendering
 
-Evaluating separately on server and client can disagree and cause hydration mismatches or flicker. Evaluate once per request on the server with a child instance, serialize `getFeatureEvaluations()` and `getVariableEvaluations()` into the page, and start the client instance with them as `stickyFeatures` and `stickyVariables` ([SSR handoff](sdk-javascript.md#ssr-handoff)). See the [Next.js guide](https://featurevisor.com/docs/frameworks/nextjs/).
+Evaluating separately on server and client can disagree and cause hydration mismatches or flicker. Evaluate once per request on the server with a child instance, given to `FeaturevisorProvider` as its `instance`, serialize `getFeatureEvaluations()` and `getVariableEvaluations()` into the page, and start the client instance with them as `stickyFeatures` and `stickyVariables` ([SSR handoff](sdk-javascript.md#ssr-handoff)). See the [Next.js guide](https://featurevisor.com/docs/frameworks/nextjs/).
 
 ## Guidance
 

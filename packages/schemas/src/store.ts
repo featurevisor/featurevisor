@@ -1,7 +1,8 @@
 import type {
   Featurevisor,
+  FeaturevisorChildInstance,
   FeaturevisorModuleApi,
-  PackageEvaluationScope,
+  ExtensionEvaluationScope,
 } from "@featurevisor/sdk";
 import type { Context, DatafileSchema, SchemaMessages } from "@featurevisor/types";
 
@@ -40,7 +41,11 @@ import {
   type OutsideReads,
 } from "./view.js";
 
-/** What every schemas instance on one SDK instance shares: its module API and compiled schemas. */
+/**
+ * What every schemas instance on one SDK instance shares: its module API, its
+ * compiled schemas and what was reported. The store of a child is its parent's,
+ * but for what follows the context, which answers for the child.
+ */
 export interface Store {
   readonly api: FeaturevisorModuleApi;
   /** A schema of the current datafile, compiled, or undefined when the datafile has none. */
@@ -78,6 +83,8 @@ export interface Store {
   edition(): number;
   /** Whether what a schema says or accepts follows the context, through what its rules read. */
   followsContext(key: string): boolean;
+  /** The conditions and sources a schema reads outside its value, which its contextual version answers. */
+  outsideReads(key: string): OutsideReads;
   /**
    * A number that changes when the SDK instance's context or sticky values do,
    * which a view's conditions read, and with every datafile it accepts, since
@@ -114,20 +121,23 @@ export interface Store {
   ): SchemaEvaluation;
 }
 
-/** What a schema's package evaluation gives: its context and a matcher for its conditions. */
+/** What a schema's evaluation gives: its context and a matcher for its conditions. */
 export interface Scope {
   readonly context: Context;
   readonly match: Matcher;
-  /** What a keyword reads, which an SDK from before keywords could read does not give. */
-  readonly read?: Reader;
-  /** The first construct in conditions the SDK does not know, where the SDK can say. */
-  readonly unsupported?: (conditions: unknown) => string | undefined;
+  /** What a keyword reads. */
+  readonly read: Reader;
+  /** The first construct in conditions the SDK does not know. */
+  readonly unsupported: (conditions: unknown) => string | undefined;
 }
 
 /** The readers a schema's conditions take, whose names say which leaves the SDK knows. */
 const SCHEMA_READERS = { input: () => undefined };
 
-const stores = new WeakMap<Featurevisor, Store>();
+/** The part of a store that is one for an SDK instance and its children. */
+type Kept = Omit<Store, "contextVersion" | "contextualVersion" | "read" | "evaluate">;
+
+const stores = new WeakMap<Featurevisor | FeaturevisorChildInstance, Store>();
 
 const SECTION = "schemas";
 
@@ -148,19 +158,13 @@ const NAMED = Symbol.for("@featurevisor/schemas/module");
 
 /**
  * The first release of @featurevisor/sdk this package works with, the one whose
- * modules answer package evaluations. The peer ranges on the SDK of this package
+ * instances keep their extensions. The peer ranges on the SDK of this package
  * and of @featurevisor/schemas-react name the same version, which a test in each
  * keeps in step.
  */
-export const FIRST_SDK_RELEASE = "4.17.0";
+export const FIRST_SDK_RELEASE = "4.25.0";
 
 function registerModule(f: Featurevisor): FeaturevisorModuleApi {
-  if (typeof (f as Partial<Featurevisor>).addModule !== "function") {
-    throw new Error(
-      "@featurevisor/schemas takes the instance createFeaturevisor returns, not a child. Pass a child's context to validate instead.",
-    );
-  }
-
   let api: FeaturevisorModuleApi | undefined;
   const marks = f as unknown as Record<symbol, boolean>;
   // A frozen module without evaluation hooks costs evaluations nothing.
@@ -176,41 +180,12 @@ function registerModule(f: Featurevisor): FeaturevisorModuleApi {
 
   // Only a closed instance skips a module's setup.
   if (!api) throw new Error("@featurevisor/schemas cannot use an SDK instance that is closed.");
-  // Reading a datafile section came first. Validations answer through every module
-  // phase since the evaluation contract, which renamed the earlier evaluate to read,
-  // so an SDK from before has no read.
-  if (typeof api.getEntry !== "function" || typeof api.read !== "function") {
+  if (typeof api.registerExtension !== "function") {
     throw new Error(
-      `@featurevisor/schemas needs @featurevisor/sdk ${FIRST_SDK_RELEASE} or later, whose modules answer package evaluations.`,
+      `@featurevisor/schemas needs @featurevisor/sdk ${FIRST_SDK_RELEASE} or later, whose instances keep their extensions.`,
     );
   }
   return api;
-}
-
-/** What says which constructs in a schema's conditions the SDK does not know, where it can. */
-function unsupportedOf(api: FeaturevisorModuleApi): Scope["unsupported"] {
-  // An SDK from before it has no such member, and leaves such conditions to not match.
-  const find = (
-    api as {
-      findUnsupportedCondition?: (
-        conditions: unknown,
-        options: { readers: typeof SCHEMA_READERS },
-      ) => string | undefined;
-    }
-  ).findUnsupportedCondition;
-  return typeof find === "function"
-    ? (conditions) => find.call(api, conditions, { readers: SCHEMA_READERS })
-    : undefined;
-}
-
-/** A package evaluation's scope as the engine reads it. */
-function scopeOf(scope: PackageEvaluationScope, api: FeaturevisorModuleApi): Scope {
-  return {
-    context: scope.context,
-    match: (conditions, readers) => scope.matchConditions(conditions as never, { readers }),
-    read: scope.read && ((source) => scope.read(source as never)),
-    unsupported: unsupportedOf(api),
-  };
 }
 
 /** Readers for answering a schema's conditions without a value, whose `input` leaves read nothing. */
@@ -284,29 +259,39 @@ function describeFailure(failure: Failure): { message: string; details: Record<s
   }
 }
 
+/** How many diagnostics, and versions of schemas, are remembered before starting over. */
+const MAX_REPORTED = 1024;
+
 /** The value of an open object that allows any value, `additionalProperties: true`, which no rule judges. */
 const ANY_VALUE = Object.freeze({});
 
-/** The store for an SDK instance, created and registered on first use. */
-export function getStore(f: Featurevisor): Store {
-  const existing = stores.get(f);
-  if (existing) return existing;
+/** The store for an SDK instance or a child of one, created and registered on first use. */
+export function getStore(f: Featurevisor | FeaturevisorChildInstance): Store {
+  let store = stores.get(f);
+  if (!store) {
+    store =
+      "parent" in f
+        ? withContextOf(getStore(f.parent), f)
+        : withContextOf(createKept(registerModule(f)));
+    stores.set(f, store);
+  }
+  return store;
+}
 
-  const api = registerModule(f);
+/** What is kept of an SDK instance's schemas, whatever context reads them. */
+function createKept(api: FeaturevisorModuleApi): Kept {
   // Kept per store, never for the module, since two SDK instances can share node
   // objects while their references resolve to different schemas.
   const compiled = new WeakMap<object, Validate>();
   // Any value of an open object that allows any is valid, whatever its type.
   compiled.set(ANY_VALUE, () => {});
   // What was reported, and patterns compiled, for the datafile of `revision`, dropped for a new one.
-  const MAX_REPORTED = 1024;
   const reported = new Set<string>();
   const patterns = new Map<string, RegExp | null>();
   // What a schema's rules say of it, worked out once per edition, by what it is and the
   // schema's key. Asked on every validation, so it makes no text to look one up.
-  // Each is kept with the node it was worked out for, for an SDK that counts no changes.
-  const facts = new Map<string, Map<string, { node: unknown; found: boolean }>>();
-  const outside = new Map<string, { node: unknown; reads: OutsideReads }>();
+  const facts = new Map<string, Map<string, boolean>>();
+  const outside = new Map<string, OutsideReads>();
   const fact = (
     name: string,
     key: string,
@@ -315,12 +300,13 @@ export function getStore(f: Featurevisor): Store {
     fresh();
     let byKey = facts.get(name);
     if (!byKey) facts.set(name, (byKey = new Map()));
-    const node = entry(key);
-    const kept = byKey.get(key);
-    if (kept && kept.node === node) return kept.found;
-    const found = work(node, resolve);
-    // A key the datafile lacks keeps nothing, so keys a request names cannot grow it.
-    if (node !== undefined) byKey.set(key, { node, found });
+    let found = byKey.get(key);
+    if (found === undefined) {
+      const node = entry(key);
+      found = work(node, resolve);
+      // A key the datafile lacks keeps nothing, so keys a request names cannot grow it.
+      if (node) byKey.set(key, found);
+    }
     return found;
   };
   let revision: string | undefined;
@@ -329,16 +315,14 @@ export function getStore(f: Featurevisor): Store {
   // The schemas of the edition. A datafile can keep its revision and still change one.
   let entries: unknown[] = [];
   const fresh = () => {
-    if (api.getGeneration) {
-      const now = api.getGeneration();
-      if (now === generation) return;
-      generation = now;
-      const next = api.getEntryKeys(SECTION).map((key) => api.getEntry(SECTION, key));
-      const same =
-        next.length === entries.length && next.every((node, index) => node === entries[index]);
-      if (same && api.getRevision() === revision) return;
-      entries = next;
-    } else if (api.getRevision() === revision) return;
+    const now = api.getGeneration();
+    if (now === generation) return;
+    generation = now;
+    const next = api.getEntryKeys(SECTION).map((key) => api.getEntry(SECTION, key));
+    const same =
+      next.length === entries.length && next.every((node, index) => node === entries[index]);
+    if (same && api.getRevision() === revision) return;
+    entries = next;
     edition++;
     facts.clear();
     outside.clear();
@@ -357,9 +341,7 @@ export function getStore(f: Featurevisor): Store {
     reported.add(id);
     api.reportDiagnostic(diagnostic);
   };
-  let contextChanges = 0;
   let asWritten = false;
-  let watching = false;
 
   const entry = (key: string): DatafileSchema | undefined => {
     const value = api.getEntry(SECTION, key);
@@ -407,10 +389,7 @@ export function getStore(f: Featurevisor): Store {
     return pattern;
   };
 
-  // What each schema reads from outside its value, and the version each last made of it.
-  const fingerprints = new Map<string, { version: string; stamp: string; made: string }>();
-
-  const store: Store = {
+  return {
     api,
     resolve,
     entry,
@@ -428,88 +407,12 @@ export function getStore(f: Featurevisor): Store {
       const node = entry(key);
       return node ? (node.hash ?? node) : undefined;
     },
-    contextualVersion(key, context) {
-      const version = store.version(key);
-      if (typeof version !== "string" || !store.followsContext(key)) return version;
-      // Worked out again only once the context, a sticky value or the datafile has changed,
-      // counting datafiles that keep their revision too.
-      const stamp = `${store.contextVersion()} ${api.getRevision()} ${textOf(context)}`;
-      const kept = fingerprints.get(key);
-      if (kept && kept.version === version && kept.stamp === stamp) return kept.made;
-      fresh();
-      const fact = outside.get(key);
-      const reads =
-        fact && fact.node === entry(key)
-          ? fact.reads
-          : (outside.set(key, { node: entry(key), reads: outsideReadsOf(entry(key), resolve) }),
-            outside.get(key)!.reads);
-      const answers = store.read(key, context, (scope) => {
-        const answer = (work: () => unknown) => {
-          try {
-            return work();
-          } catch {
-            return "error";
-          }
-        };
-        return [
-          ...reads.conditions.map((conditions) => answer(() => scope.match(conditions, NO_INPUT))),
-          ...reads.sources.map((source) => answer(() => scope.read && scope.read(source))),
-        ];
-      });
-      const made = `${version} ${digest(textOf(answers))}`;
-      if (fingerprints.size >= MAX_REPORTED) fingerprints.clear();
-      fingerprints.set(key, { version, stamp, made });
-      return made;
-    },
     followsContext: (key) => fact("context", key, followsContext),
-    contextVersion() {
-      if (api.getGeneration) return api.getGeneration();
-      // An SDK before it counted is listened to from the first view on, so an instance without one
-      // never makes it work out what changed.
-      if (!watching) {
-        watching = true;
-        for (const event of [...CONTEXT_EVENTS, "datafile_set"] as const)
-          f.on(event, () => contextChanges++);
-      }
-      return contextChanges;
-    },
-    read(key, context, callback) {
-      return api.read({ type: "schema", key, context }, (scope) => callback(scopeOf(scope, api)));
-    },
-    evaluate(key, context, callback) {
-      let conditionFailed = false;
-      let thrown: { error: unknown } | undefined;
-      const evaluation = api.evaluate({ type: "schema", key, context }, (scope) => {
-        try {
-          return callback({
-            context: scope.context,
-            unsupported: unsupportedOf(api),
-            match: (conditions, readers) => {
-              try {
-                return scope.matchConditions(conditions as never, { readers });
-              } catch (error) {
-                conditionFailed = true;
-                throw error;
-              }
-            },
-            read:
-              scope.read &&
-              ((source) => {
-                try {
-                  return scope.read(source as never);
-                } catch (error) {
-                  conditionFailed = true;
-                  throw error;
-                }
-              }),
-          });
-        } catch (error) {
-          if (!conditionFailed) thrown = { error };
-          throw error;
-        }
-      });
-      if (thrown) throw thrown.error;
-      return evaluation;
+    outsideReads(key) {
+      fresh();
+      let reads = outside.get(key);
+      if (!reads) outside.set(key, (reads = outsideReadsOf(entry(key), resolve)));
+      return reads;
     },
     reportMissing(key: string) {
       once({
@@ -520,8 +423,87 @@ export function getStore(f: Featurevisor): Store {
       });
     },
   };
-  stores.set(f, store);
-  return store;
+}
+
+/** The store of an SDK instance, or of `child`, whose context and sticky values it reads with. */
+function withContextOf(kept: Kept, child?: FeaturevisorChildInstance): Store {
+  const { api } = kept;
+  const unsupported: Scope["unsupported"] = (conditions) =>
+    api.findUnsupportedCondition(conditions as never, { readers: SCHEMA_READERS });
+  const contextVersion = () => api.getGeneration(child);
+  // The version each schema that follows the context last had, and what it was made for.
+  const fingerprints = new Map<string, { version: string; stamp: string; made: string }>();
+
+  const read: Store["read"] = (key, context, callback) =>
+    api.read({ type: "schema", key, context, child }, (scope: ExtensionEvaluationScope) =>
+      callback({
+        context: scope.context,
+        match: (conditions, readers) => scope.matchConditions(conditions as never, { readers }),
+        read: (source) => scope.read(source as never),
+        unsupported,
+      }),
+    );
+
+  // It inherits what is kept, since a child is made for every request and a copy would cost more.
+  return Object.assign(Object.create(kept) as Kept, {
+    contextVersion,
+    contextualVersion(key, context) {
+      const version = kept.version(key);
+      if (typeof version !== "string" || !kept.followsContext(key)) return version;
+      // Worked out again only once the context, a sticky value or the datafile has changed,
+      // counting datafiles that keep their revision too.
+      const stamp = `${contextVersion()} ${textOf(context)}`;
+      const last = fingerprints.get(key);
+      if (last && last.version === version && last.stamp === stamp) return last.made;
+      const reads = kept.outsideReads(key);
+      const answers = read(key, context, (scope) => {
+        const answer = (work: () => unknown) => {
+          try {
+            return work();
+          } catch {
+            return "error";
+          }
+        };
+        return [
+          ...reads.conditions.map((conditions) => answer(() => scope.match(conditions, NO_INPUT))),
+          ...reads.sources.map((source) => answer(() => scope.read(source))),
+        ];
+      });
+      const made = `${version} ${digest(textOf(answers))}`;
+      if (fingerprints.size >= MAX_REPORTED) fingerprints.clear();
+      fingerprints.set(key, { version, stamp, made });
+      return made;
+    },
+    read,
+    evaluate(key, context, callback) {
+      let conditionFailed = false;
+      let thrown: { error: unknown } | undefined;
+      const noting = <T>(work: () => T): T => {
+        try {
+          return work();
+        } catch (error) {
+          conditionFailed = true;
+          throw error;
+        }
+      };
+      const evaluation = api.evaluate({ type: "schema", key, context, child }, (scope) => {
+        try {
+          return callback({
+            context: scope.context,
+            match: (conditions, readers) =>
+              noting(() => scope.matchConditions(conditions as never, { readers })),
+            read: (source) => noting(() => scope.read(source as never)),
+            unsupported,
+          });
+        } catch (error) {
+          if (!conditionFailed) thrown = { error };
+          throw error;
+        }
+      });
+      if (thrown) throw thrown.error;
+      return evaluation;
+    },
+  } satisfies Omit<Store, keyof Kept>);
 }
 
 /** A field inside a schema: its node, and the message path and messages around it. */

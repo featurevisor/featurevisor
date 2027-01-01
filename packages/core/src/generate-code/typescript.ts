@@ -35,7 +35,7 @@ export interface TypeScriptGenerationOptions {
   tag?: string | string[];
   target?: string | string[];
   react?: boolean;
-  /** A typed `createSchemas` for `@featurevisor/schemas`, and typed schema hooks with `react`. */
+  /** A typed `createSchemas` and `getSchemas` for `@featurevisor/schemas`, and typed schema hooks with `react`. */
   schemas?: boolean;
   /** The environment whose version of each schema types are written from. The one starting with `prod` by default. */
   environment?: string;
@@ -427,8 +427,8 @@ function generateSchemasFileContent(
   const lines: string[] = [];
   if (options.createSchemas) {
     lines.push(
-      `import { createSchemas as createSchemasBase, type SchemasOptions } from ${JSON.stringify(options.importSchemasPath)};`,
-      `import type { Featurevisor } from ${JSON.stringify(options.importSdkPath)};`,
+      `import { createSchemas as createSchemasBase, type Schemas, type SchemasOptions } from ${JSON.stringify(options.importSchemasPath)};`,
+      `import type { Featurevisor, FeaturevisorChildInstance } from ${JSON.stringify(options.importSdkPath)};`,
       "",
       'import type { Context } from "./context.js";',
       "",
@@ -487,8 +487,18 @@ function generateSchemasFileContent(
     lines.push(
       "",
       "/** createSchemas from @featurevisor/schemas, with keys, values, annotations, options and the context typed. */",
-      "export function createSchemas(f: Featurevisor, options?: SchemasOptions) {",
+      "export function createSchemas(",
+      "  f: Featurevisor | FeaturevisorChildInstance,",
+      "  options?: SchemasOptions,",
+      ") {",
       "  return createSchemasBase<SchemaTypes, SchemaVocabularies, Context>(f, options);",
+      "}",
+      "",
+      '/** The schemas made for an instance, as `f.getExtension("schemas")` finds them, typed alike. A child\'s answer for the child. */',
+      "export function getSchemas(",
+      "  f: Featurevisor | FeaturevisorChildInstance,",
+      "): Schemas<SchemaTypes, SchemaVocabularies, Context> | undefined {",
+      '  return f.getExtension("schemas") as Schemas<any, any, any> | undefined;',
       "}",
     );
   }

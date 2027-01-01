@@ -299,9 +299,9 @@ segment. An instance without a datafile has the revision `unknown`.
 Compare `keys`, `features`, `variables`, `segments` and each section's list as
 unordered. The native copy guard requires this file in every native SDK.
 
-## Package conditions
+## Extension conditions
 
-`sdk-package-conditions.json` uses `kind: "featurevisor.sdk-package-conditions"`
+`sdk-extension-conditions.json` uses `kind: "featurevisor.sdk-extension-conditions"`
 and `schemaVersion: 3`, for SDKs with the module API's `read`, the method
 named `evaluate` until the evaluation contract. For each case,
 create an instance from the fixture's `datafile` and `context`. When the case
@@ -322,13 +322,13 @@ only, since a patch changes an object.
 Version 2 adds `reports` and `calls`. A case with `calls` makes them in turn,
 once each, on one instance and one conditions object of the runner's own,
 decoded from `conditions`, in place of the two rounds. Before a call, set each
-`patch` entry's `value` at its `path` in that object, in place, the way a
-package holding its conditions changes them. Read the entry `key`,
+`patch` entry's `value` at its `path` in that object, in place, the way an
+extension holding its conditions changes them. Read the entry `key`,
 `subject` when absent, and pass readers named by `readers`, in that order,
 each reading `input`. Without `readers`, pass `input` when the case gives
 `input`, and nothing otherwise. An empty list passes no readers. Compare the
 answer with the call's `expected`, and what the call alone reports with its
-`reports`. `runtime.md` describes what the cases pin, under "Package
+`reports`. `runtime.md` describes what the cases pin, under "Extension
 conditions".
 
 Version 3 adds `reads`, for the scope's `read`, and the global variables they
@@ -353,7 +353,7 @@ in order, each behaving as described:
 - `beforeEvaluation.context` merges its values over the options' context, for
   every evaluation.
 - `beforeEvaluation.throwFor` throws for an evaluation of its `type` whose
-  feature key, package entry key or global variable key is its `key`.
+  feature key, extension entry key or global variable key is its `key`.
 - `beforeEvaluation.featureKey` maps a feature key to the one to evaluate
   instead, for every evaluation whose feature key it names.
 - `afterEvaluation` returns, for an evaluation of its `type`, a copy with the
@@ -373,8 +373,8 @@ records each observation: `type`, `key`, `source`, `reason`, `value` and, when
 the case lists `observeContext`, `context` with those keys of the options'
 `context`.
 `value` is `enabled` for a flag, the variation's value for a variation,
-`variableValue` for a variable and `details` for a package's evaluation, and is
-left out when absent. Where an SDK always gives a package's details as a
+`variableValue` for a variable and `details` for an extension's evaluation, and is
+left out when absent. Where an SDK always gives an extension's details as a
 dictionary, an empty one counts as absent. Last, add a module to reach the module API.
 
 Make the case's `calls` in order:
@@ -399,6 +399,37 @@ Make the case's `calls` in order:
 Compare the observations with `observations`, in order, the recorded
 `afterEvaluation` calls with `afterEvaluation` when the case gives it, and the
 diagnostic codes with `diagnostics`, none when it is absent.
+
+## Extensions
+
+`sdk-extensions.json` uses `kind: "featurevisor.sdk-extensions"` and
+`schemaVersion: 1`, for SDKs with `getExtension`. For each case, create an
+instance from the fixture's `datafile` and `context`, collecting the codes of
+diagnostics at level `warn` and above, and add a module to reach the module API.
+Then run the case's `steps` in order. `on` names what a step is about: `root`,
+the instance, or the child a `spawn` step made under that name.
+
+- `spawn` makes a child under the name in `as`, with `context`,
+  `stickyFeatures` and `stickyVariables` when the step gives them.
+- `match` compares the answer of `conditions` with `expected`, for the child
+  when `on` names one, in `read`, in `evaluate` and with the module API's own
+  `matchConditions`, each with the step's `context`.
+- `read` compares what the scope's `read` gives for `source` with `expected`.
+- `setContext`, `setStickyFeatures` and `setStickyVariables` give `value` to
+  the instance or the child.
+- `register` gives the instance or the child an extension of the runner's own,
+  under one name of the runner's for every step, and calls it `as`. With
+  `replace` it takes the name. With `forChild` it makes one for a child when
+  asked, whose `close` the runner records.
+- `release` gives back the name of the one called `as`.
+- `get` asks for the extension by its name. `found` is null for none, the `as`
+  of one registered, or `{ madeFrom, time }` for one `madeFrom` made for a
+  child, the `time`th it made, with no more made than that.
+- `close` closes a child, and the ones made for it that close with it are those
+  `closes` lists.
+
+Compare the collected codes with `diagnostics` at the end, each a new instance's
+own.
 
 ## Conditions today
 
@@ -460,7 +491,7 @@ Version 2 adds rules that change under conditions. A case can give the
 Schemas can carry `mutations`, each `{ key, conditions, operations }`, and
 `issues`, each `{ key, conditions, path, message }`, with conditions written
 as trees, `input` leaves reading the value at the node they sit on, and
-`valueFrom` reading the other side of a comparison, as "Package conditions" in
+`valueFrom` reading the other side of a comparison, as "Extension conditions" in
 `runtime.md` describes. An expected issue can name the `mutation` that set or
 changed its rule, and an issue entry reports `code: "refine"` with its key in
 `params.refine`. Compare `mutation` when an expected issue gives it.
@@ -519,7 +550,7 @@ either. Native validators run every case.
 ## Schemas evaluations
 
 `schemas-evaluations.json` uses `kind: "featurevisor.schemas-evaluations"` and
-`schemaVersion: 1`, for schemas packages whose validations answer through the
+`schemaVersion: 2`, for schemas packages whose validations answer through the
 module API's `evaluate`, as "The evaluation contract" in `runtime.md`
 describes. Reject an unsupported kind or version before running any case.
 
@@ -527,11 +558,14 @@ For each case, create an instance from the fixture's `datafile` and `context`,
 collecting the codes of diagnostics at level `warn` and above. Add the case's
 `modules` in order, each an `afterEvaluation` that returns, for an evaluation
 of its `type`, a copy with the fields in `set`, and every other evaluation as
-it is. Then add a recording module whose `observeEvaluation` records each
+it is, or a `beforeEvaluation` that adds its `context` to the one of an
+evaluation of its `type`. Then add a recording module whose `observeEvaluation` records each
 observation as `sdk-observations.json` does: `type`, `key`, `source`, `reason`
-and `value`, which is `enabled` for a flag and `details` for a package's
+and `value`, which is `enabled` for a flag and `details` for an extension's
 evaluation, left out when absent. Create the schemas package on the instance
-and validate the case's `value` against its `schema` once.
+and validate the case's `value` against its `schema` once. A case with `child`
+does so on a child spawned with its `context` and `stickyFeatures`, and records
+each observation's `context` too.
 
 Compare the result's issues with `issues` as an unordered list, by `path` and
 `code`, and by `mutation` when the expected issue gives it. Compare the
@@ -546,7 +580,23 @@ The cases pin what a schema evaluation tells observers: `valid`, the schema's
 observed first as a `dependency`, a condition that fails, such as a dependency
 cycle, failing the value closed with one `refineError` at the root and one
 `evaluation_error`, and the result built from what `afterEvaluation` returns:
-`valid` passes the value, and `invalid` with no issues fails it closed.
+`valid` passes the value, and `invalid` with no issues fails it closed. Those
+with a child pin that modules see its context and sticky values, and that what
+`beforeEvaluation` answers stands over both.
+
+## Schemas on a child
+
+`schemas-children.json` uses `kind: "featurevisor.schemas-children"` and
+`schemaVersion: 1`. For each case, create an instance from the fixture's
+`datafile` and `context`, collecting the codes of diagnostics at level `warn` and
+above, and one schemas instance on it. Run the case's `steps` in order, with
+`spawn`, `setContext`, `setStickyFeatures` and `setStickyVariables` as in
+"Extensions". `validate` checks `value` against `schema` with the step's
+`context`, through the schemas of the instance or the child `on` names, and
+compares each issue's `path`, `code` and `mutation` with `issues`, in any order.
+`setDatafile` gives the instance `datafile`. Run every case twice, once asking each
+child for the instance's schemas and once making schemas on each child, since
+both answer alike and report alike.
 
 ## Schemas on a built datafile
 

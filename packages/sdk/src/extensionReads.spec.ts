@@ -1,5 +1,5 @@
 import { createFeaturevisor } from "./instance";
-import type { FeaturevisorModuleApi, PackageEvaluationScope, PackageRead } from "./modules";
+import type { FeaturevisorModuleApi, ExtensionEvaluationScope, ExtensionRead } from "./modules";
 
 const datafile = {
   schemaVersion: "4",
@@ -44,13 +44,13 @@ function setup() {
     onDiagnostic: ({ code, details }) => diagnostics.push({ code, details }),
   });
   let api: FeaturevisorModuleApi | undefined;
-  f.addModule({ name: "package", setup: (given) => (api = given) as never });
-  const read = (source: PackageRead, context = {}) =>
+  f.addModule({ name: "extension", setup: (given) => (api = given) as never });
+  const read = (source: ExtensionRead, context = {}) =>
     api!.read({ type: "schema", key: "signUp", context }, (scope) => scope.read(source));
   return { f, api: api!, read, diagnostics };
 }
 
-describe("what a package's evaluation reads", () => {
+describe("what an extension's evaluation reads", () => {
   it("reads attributes, global variables and features' variables as valueFrom does", () => {
     const { read } = setup();
 
@@ -94,7 +94,7 @@ describe("what a package's evaluation reads", () => {
     ]);
 
     const evaluation = api.evaluate({ type: "schema" as never, key: "signUp", context: {} }, ((
-      scope: PackageEvaluationScope,
+      scope: ExtensionEvaluationScope,
     ) => {
       try {
         scope.read({ variable: "loop" });

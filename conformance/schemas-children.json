@@ -1,0 +1,664 @@
+{
+  "kind": "featurevisor.schemas-children",
+  "schemaVersion": 1,
+  "datafile": {
+    "schemaVersion": "4",
+    "revision": "1",
+    "segments": {
+      "dutch": {
+        "hash": "d1",
+        "conditions": [
+          {
+            "attribute": "country",
+            "operator": "equals",
+            "value": "nl"
+          }
+        ]
+      }
+    },
+    "features": {
+      "beta": {
+        "hash": "f1",
+        "bucketBy": "userId",
+        "traffic": [
+          {
+            "key": "testers",
+            "conditions": [
+              {
+                "attribute": "tester",
+                "operator": "equals",
+                "value": true
+              }
+            ],
+            "percentage": 100000
+          }
+        ]
+      }
+    },
+    "variables": {
+      "maxGuests": {
+        "type": "integer",
+        "defaultValue": 4,
+        "overrides": [
+          {
+            "key": "dutch",
+            "conditions": [
+              {
+                "attribute": "country",
+                "operator": "equals",
+                "value": "nl"
+              }
+            ],
+            "value": 6
+          }
+        ]
+      }
+    },
+    "schemas": {
+      "booking": {
+        "hash": "s1",
+        "type": "object",
+        "properties": {
+          "guests": {
+            "type": "integer",
+            "maximum": {
+              "variable": "maxGuests"
+            }
+          },
+          "phone": {
+            "type": "string"
+          },
+          "street": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": {
+              "attribute": "noteLimit",
+              "ifMissing": "skip"
+            }
+          }
+        },
+        "mutations": [
+          {
+            "key": "betaPhone",
+            "conditions": [
+              {
+                "feature": "beta"
+              }
+            ],
+            "operations": [
+              {
+                "op": "append",
+                "path": ["required"],
+                "value": "phone"
+              }
+            ]
+          },
+          {
+            "key": "dutchStreet",
+            "conditions": "dutch",
+            "operations": [
+              {
+                "op": "append",
+                "path": ["required"],
+                "value": "street"
+              }
+            ]
+          }
+        ],
+        "required": []
+      },
+      "broken": {
+        "hash": "s2",
+        "type": "string",
+        "pattern": "("
+      }
+    }
+  },
+  "context": {
+    "userId": "user-1",
+    "country": "de"
+  },
+  "cases": [
+    {
+      "name": "a child's context reaches conditions and what keywords read",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child",
+          "context": {
+            "country": "nl"
+          }
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 7
+          },
+          "issues": [
+            {
+              "path": ["street"],
+              "code": "required",
+              "mutation": "dutchStreet"
+            },
+            {
+              "path": ["guests"],
+              "code": "maximum"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 6,
+            "street": "Singel 1"
+          },
+          "issues": []
+        },
+        {
+          "op": "validate",
+          "on": "root",
+          "schema": "booking",
+          "value": {
+            "guests": 5
+          },
+          "issues": [
+            {
+              "path": ["guests"],
+              "code": "maximum"
+            }
+          ]
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a call's context answers over the child's",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child",
+          "context": {
+            "country": "nl",
+            "noteLimit": 3
+          }
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "note": "long"
+          },
+          "issues": [
+            {
+              "path": ["street"],
+              "code": "required",
+              "mutation": "dutchStreet"
+            },
+            {
+              "path": ["note"],
+              "code": "maxLength"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "note": "long"
+          },
+          "context": {
+            "country": "de",
+            "noteLimit": 4
+          },
+          "issues": []
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a feature and a variable that are sticky for a child",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child",
+          "stickyFeatures": {
+            "beta": {
+              "enabled": true
+            }
+          },
+          "stickyVariables": {
+            "maxGuests": 12
+          }
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 12
+          },
+          "issues": [
+            {
+              "path": ["phone"],
+              "code": "required",
+              "mutation": "betaPhone"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "root",
+          "schema": "booking",
+          "value": {
+            "guests": 12
+          },
+          "issues": [
+            {
+              "path": ["guests"],
+              "code": "maximum"
+            }
+          ]
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "what changes on a child later",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 4
+          },
+          "issues": []
+        },
+        {
+          "op": "setStickyFeatures",
+          "on": "child",
+          "value": {
+            "beta": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 4
+          },
+          "issues": [
+            {
+              "path": ["phone"],
+              "code": "required",
+              "mutation": "betaPhone"
+            }
+          ]
+        },
+        {
+          "op": "setStickyFeatures",
+          "on": "child",
+          "value": {
+            "beta": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 4
+          },
+          "issues": []
+        },
+        {
+          "op": "setStickyVariables",
+          "on": "child",
+          "value": {
+            "maxGuests": 3
+          }
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 4
+          },
+          "issues": [
+            {
+              "path": ["guests"],
+              "code": "maximum"
+            }
+          ]
+        },
+        {
+          "op": "setContext",
+          "on": "child",
+          "value": {
+            "country": "nl"
+          }
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 3
+          },
+          "issues": [
+            {
+              "path": ["street"],
+              "code": "required",
+              "mutation": "dutchStreet"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "root",
+          "schema": "booking",
+          "value": {
+            "guests": 4
+          },
+          "issues": []
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "one instance's context and datafile reach its children",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 4
+          },
+          "issues": []
+        },
+        {
+          "op": "setContext",
+          "on": "root",
+          "value": {
+            "tester": true
+          }
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 4
+          },
+          "issues": [
+            {
+              "path": ["phone"],
+              "code": "required",
+              "mutation": "betaPhone"
+            }
+          ]
+        },
+        {
+          "op": "setDatafile",
+          "datafile": {
+            "schemaVersion": "4",
+            "revision": "2",
+            "segments": {
+              "dutch": {
+                "hash": "d1",
+                "conditions": [
+                  {
+                    "attribute": "country",
+                    "operator": "equals",
+                    "value": "nl"
+                  }
+                ]
+              }
+            },
+            "features": {
+              "beta": {
+                "hash": "f1",
+                "bucketBy": "userId",
+                "traffic": [
+                  {
+                    "key": "testers",
+                    "conditions": [
+                      {
+                        "attribute": "tester",
+                        "operator": "equals",
+                        "value": true
+                      }
+                    ],
+                    "percentage": 100000
+                  }
+                ]
+              }
+            },
+            "variables": {
+              "maxGuests": {
+                "type": "integer",
+                "defaultValue": 4,
+                "overrides": [
+                  {
+                    "key": "dutch",
+                    "conditions": [
+                      {
+                        "attribute": "country",
+                        "operator": "equals",
+                        "value": "nl"
+                      }
+                    ],
+                    "value": 6
+                  }
+                ]
+              }
+            },
+            "schemas": {
+              "booking": {
+                "hash": "s3",
+                "type": "object",
+                "properties": {
+                  "guests": {
+                    "type": "integer",
+                    "maximum": 1
+                  }
+                }
+              },
+              "broken": {
+                "hash": "s2",
+                "type": "string",
+                "pattern": "("
+              }
+            }
+          }
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 2
+          },
+          "issues": [
+            {
+              "path": ["guests"],
+              "code": "maximum"
+            }
+          ]
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "two children do not see each other",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child",
+          "context": {
+            "country": "nl"
+          }
+        },
+        {
+          "op": "spawn",
+          "as": "other",
+          "context": {
+            "tester": true
+          }
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 6
+          },
+          "issues": [
+            {
+              "path": ["street"],
+              "code": "required",
+              "mutation": "dutchStreet"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "other",
+          "schema": "booking",
+          "value": {
+            "guests": 6
+          },
+          "issues": [
+            {
+              "path": ["phone"],
+              "code": "required",
+              "mutation": "betaPhone"
+            },
+            {
+              "path": ["guests"],
+              "code": "maximum"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "booking",
+          "value": {
+            "guests": 6,
+            "street": "Singel 1"
+          },
+          "issues": []
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a rule that fails closed is reported once, whoever validates",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "spawn",
+          "as": "other"
+        },
+        {
+          "op": "validate",
+          "on": "root",
+          "schema": "broken",
+          "value": "a",
+          "issues": [
+            {
+              "path": [],
+              "code": "pattern"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "broken",
+          "value": "a",
+          "issues": [
+            {
+              "path": [],
+              "code": "pattern"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "other",
+          "schema": "broken",
+          "value": "a",
+          "issues": [
+            {
+              "path": [],
+              "code": "pattern"
+            }
+          ]
+        }
+      ],
+      "diagnostics": ["schema_pattern_unsupported"]
+    },
+    {
+      "name": "a schema the datafile lacks is reported once, whoever validates",
+      "steps": [
+        {
+          "op": "spawn",
+          "as": "child"
+        },
+        {
+          "op": "validate",
+          "on": "child",
+          "schema": "missing",
+          "value": {},
+          "issues": [
+            {
+              "path": [],
+              "code": "schemaNotFound"
+            }
+          ]
+        },
+        {
+          "op": "validate",
+          "on": "root",
+          "schema": "missing",
+          "value": {},
+          "issues": [
+            {
+              "path": [],
+              "code": "schemaNotFound"
+            }
+          ]
+        }
+      ],
+      "diagnostics": ["schema_not_found"]
+    }
+  ]
+}

@@ -18,6 +18,14 @@ import { getValueByType, type VariableGetter } from "./variable.js";
 import { getStickyChangeKeys } from "./keys.js";
 import type { StickyState } from "./session.js";
 import { createContextSetDetails, mergeContext } from "./context.js";
+import {
+  extensionsOf,
+  findExtension,
+  type FeaturevisorExtensionName,
+  type FeaturevisorExtensions,
+  type HeldExtensions,
+} from "./extensions.js";
+import type { FeaturevisorDiagnosticHandler } from "./diagnostics.js";
 
 function mergeLookup<TValue>(
   previous: Record<string, TValue> | undefined,
@@ -44,13 +52,16 @@ type ChildListeners = {
 };
 
 export class FeaturevisorChildInstance {
-  private parent: Featurevisor;
+  /** @internal Shared with Featurevisor's own extensions, not a supported application API. */
+  readonly parent: Featurevisor;
   private context: Context;
   private stickyFeatures: StickyFeatures;
   private stickyVariables: StickyVariables;
   private listeners: ChildListeners = {};
   private parentUnsubscribers: (() => void)[] = [];
   private evaluationGeneration = 0;
+  /** The extensions made on this child, and those it was given, from the parent's. */
+  private extensions?: HeldExtensions;
 
   constructor(options: {
     parent: Featurevisor;
@@ -156,6 +167,39 @@ export class FeaturevisorChildInstance {
         console.error(err);
       }
     });
+  }
+
+  /** The revision of the instance's datafile, which every child reads. */
+  getRevision(): string {
+    return this.parent.getRevision();
+  }
+
+  /**
+   * The extension with this name, such as `schemas`, answering for this child,
+   * with its context and sticky values: one made on the child itself, or else
+   * one like the parent's, made when it is first asked for. Undefined when the
+   * parent has none either.
+   */
+  getExtension<TName extends FeaturevisorExtensionName>(
+    name: TName,
+  ): FeaturevisorExtensions[TName] | undefined {
+    const { parent } = this;
+    const report = (parent as unknown as { reportDiagnostic: FeaturevisorDiagnosticHandler })
+      .reportDiagnostic;
+    let held = findExtension(this, name, report);
+    if (!held || held.source) {
+      const source = findExtension(parent, name, report);
+      // Whoever was just told of several can have asked this child, or made one on it.
+      held = this.extensions && this.extensions[name];
+      // The parent's was closed, or another has its name, since this one was made.
+      if (!held || (held.source && held.source !== source)) {
+        if (!source || !source.forChild) return undefined;
+        const instance = source.forChild(this);
+        extensionsOf(this)[name] = held = { instance, source };
+        this.parentUnsubscribers.push(() => instance.close && instance.close());
+      }
+    }
+    return held.instance as FeaturevisorExtensions[TName];
   }
 
   close() {

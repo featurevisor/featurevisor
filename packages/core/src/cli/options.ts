@@ -176,7 +176,8 @@ const definitions: Record<string, CLIOptionDefinitions> = {
     react: { type: "boolean", description: "generate React helpers" },
     schemas: {
       type: "boolean",
-      description: "generate a typed createSchemas, and typed schema hooks with --react",
+      description:
+        "generate a typed createSchemas and getSchemas, and typed schema hooks with --react",
     },
     environment: {
       type: "string",

@@ -92,11 +92,11 @@ export function refreshEvaluationState(options: EvaluateDependencies): void {
 }
 
 export interface DependencyOf {
-  /** A getter's type, or a package's own, such as `schema`, for conditions a package answers. */
+  /** A getter's type, or an extension's own, such as `schema`, for conditions an extension answers. */
   type: EvaluationType | (string & {});
   featureKey?: string;
   variableKey?: string;
-  /** The package's entry, such as a schema's key, when `type` is a package's. */
+  /** The extension's entry, such as a schema's key, when `type` is an extension's. */
   key?: string;
 }
 
@@ -186,7 +186,7 @@ function sameIdentity(a: DependencyOf, b: DependencyOf): boolean {
 
 /**
  * Memoised dependency values, by purpose, then the dependency's type, feature and variable,
- * then the requester's type, feature, variable and package entry key. Each level is a plain
+ * then the requester's type, feature, variable and extension entry key. Each level is a plain
  * object keyed by text the SDK already holds, which looks up faster than one key built from
  * them on every call, and needs no Map.
  */
@@ -195,7 +195,7 @@ type MemoTree = { [part: string]: MemoTree | MemoEntry[] | undefined };
 const MISSING = "\u0000";
 
 function memoPath(borrowed: boolean, options: DependencyOf, requester: DependencyOf) {
-  // A package's entry key only when there is one, so getters keep their own entries.
+  // An extension's entry key only when there is one, so getters keep their own entries.
   return [
     borrowed ? "composition" : "condition",
     options.type,

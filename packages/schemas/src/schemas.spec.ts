@@ -12,7 +12,11 @@ import {
   type PathKey,
   type SchemaIssue,
   type SchemaResult,
+  type Schemas,
+  type SchemasOptions,
 } from "./index";
+import { getInternals } from "./internal";
+import { getStore } from "./store";
 
 const signUp: DatafileSchema = {
   hash: "s1",
@@ -2924,21 +2928,14 @@ describe("flattenIssues", () => {
 });
 
 describe("the instance", () => {
-  test("refuses a child instance", () => {
-    const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
-
-    expect(() => createSchemas(f.spawn({}) as never)).toThrow("not a child");
-  });
-
   test("an SDK older than the peer range is refused by the release it needs", () => {
     const { FIRST_SDK_RELEASE } = jest.requireActual("./store");
     const manifest = jest.requireActual("../package.json");
     expect(manifest.peerDependencies["@featurevisor/sdk"]).toBe(`^${FIRST_SDK_RELEASE}`);
 
-    // The module API of v4.16, which reads datafile sections and answers no package evaluations.
+    // The module API of v4.24, which keeps no extensions.
     const older = {
-      addModule: (module: { setup: (api: unknown) => void }) =>
-        module.setup({ getEntry: () => undefined }),
+      addModule: (module: { setup: (api: unknown) => void }) => module.setup({ read: () => {} }),
     };
     expect(() => createSchemas(older as never)).toThrow(
       `needs @featurevisor/sdk ${FIRST_SDK_RELEASE} or later`,
@@ -2969,6 +2966,111 @@ describe("the instance", () => {
     expect(copy!.createSchemas(f).isValid("coupon", "ABCD1234")).toBe(true);
     expect(copy!.createSchemas(f).isValid("coupon", "abcd1234")).toBe(false);
     expect(errors).toEqual([]);
+  });
+
+  test("the SDK instance finds the first one made, unless another asks for it or it stays out", () => {
+    const codes: string[] = [];
+    const f = createFeaturevisor({
+      datafile: datafile(),
+      logLevel: "warn",
+      onDiagnostic: (diagnostic) => void codes.push(diagnostic.code),
+    });
+    expect(f.getExtension("schemas")).toBeUndefined();
+
+    createSchemas(f, { register: false });
+    expect(f.getExtension("schemas")).toBeUndefined();
+
+    const first: Schemas = createSchemas(f);
+    expect(f.getExtension("schemas")).toBe(first);
+    createSchemas(f, { register: false });
+    expect(codes).toEqual([]);
+
+    createSchemas(f);
+    expect(f.getExtension("schemas")).toBe(first);
+    expect(f.getExtension("schemas")).toBe(first);
+    expect(codes).toEqual(["duplicate_extension"]);
+
+    const chosen = createSchemas(f, { register: true });
+    expect(f.getExtension("schemas")).toBe(chosen);
+    first.close();
+    expect(f.getExtension("schemas")).toBe(chosen);
+    chosen.close();
+    expect(f.getExtension("schemas")).toBeUndefined();
+    const next = createSchemas(f);
+    expect(f.getExtension("schemas")).toBe(next);
+    expect(codes).toEqual(["duplicate_extension"]);
+  });
+
+  test("a child gets the instance's options, worded for its own context", () => {
+    const f = createFeaturevisor({
+      datafile: datafile(),
+      context: { locale: "en" },
+      logLevel: "fatal",
+    });
+    const words: Record<string, string> = { en: "Too short", nl: "Te kort" };
+    const options: SchemasOptions = {
+      translate: (issue, { context }) =>
+        issue.code === "minLength" ? words[String(context.locale)] : undefined,
+    };
+    const s = createSchemas(f, options);
+    const child = f.spawn({ locale: "nl" });
+    const own = child.getExtension("schemas")!;
+    const message = (schemas: Schemas) =>
+      schemas
+        .validate("signUp", { email: "ada@example.com", displayName: "A" })
+        .issues!.map((issue) => issue.message);
+
+    expect(own).not.toBe(s);
+    expect(child.getExtension("schemas")).toBe(own);
+    expect(message(s)).toEqual(["Too short"]);
+    expect(message(own)).toEqual(["Te kort"]);
+    // The options are one object, so what the application changes in it reaches children too.
+    words.nl = "Te weinig";
+    expect(message(own)).toEqual(["Te weinig"]);
+  });
+
+  test("one made on a child has options of its own, which only the child sees", () => {
+    const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
+    const s = createSchemas(f);
+    const child = f.spawn();
+    const own = createSchemas(child, { messages: { minLength: "Meer" } });
+
+    expect(child.getExtension("schemas")).toBe(own);
+    expect(f.getExtension("schemas")).toBe(s);
+    expect(f.spawn().getExtension("schemas")).not.toBe(own);
+    own.close();
+    // Without one of its own, the child is given the instance's again.
+    expect(child.getExtension("schemas")).not.toBe(own);
+    expect(child.getExtension("schemas")!.isValid("coupon", "ABCD1234")).toBe(true);
+  });
+
+  test("a child's schemas follow its changes, and stop with it", () => {
+    const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
+    createSchemas(f);
+    const child = f.spawn();
+    const { subscribe } = getInternals(child.getExtension("schemas")!);
+    let changes = 0;
+    subscribe(() => changes++);
+
+    child.setContext({ country: "nl" });
+    child.setStickyFeatures({});
+    f.setDatafile({ ...datafile(), revision: "2" });
+    expect(changes).toBe(3);
+
+    child.close();
+    f.setDatafile({ ...datafile(), revision: "3" });
+    child.setContext({ country: "de" });
+    expect(changes).toBe(3);
+  });
+
+  test("children compile no schema again", () => {
+    const f = createFeaturevisor({ datafile: datafile(), logLevel: "fatal" });
+    createSchemas(f);
+    const store = getStore(f);
+    const children = [getStore(f.spawn()), getStore(f.spawn({ country: "nl" }))];
+
+    for (const child of children)
+      expect(child.resolve("signUp")!.validate).toBe(store.resolve("signUp")!.validate);
   });
 
   test("refuses a closed instance, saying so", async () => {

@@ -10,10 +10,10 @@
     "translations": "node scripts/checkTranslations.js"
   },
   "dependencies": {
-    "@featurevisor/react": "^4.21.0",
-    "@featurevisor/schemas": "^4.21.0",
-    "@featurevisor/schemas-react": "^4.21.0",
-    "@featurevisor/sdk": "^4.21.0",
+    "@featurevisor/react": "^4.25.0",
+    "@featurevisor/schemas": "^4.25.0",
+    "@featurevisor/schemas-react": "^4.25.0",
+    "@featurevisor/sdk": "^4.25.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

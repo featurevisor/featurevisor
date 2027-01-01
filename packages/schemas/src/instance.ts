@@ -1,4 +1,4 @@
-import type { Featurevisor } from "@featurevisor/sdk";
+import type { Featurevisor, FeaturevisorChildInstance } from "@featurevisor/sdk";
 import type { Context } from "@featurevisor/types";
 
 import { SchemaHandleImpl, type CheckWrapper, type HandleShared } from "./handle.js";
@@ -55,12 +55,27 @@ const INTERNALS = Symbol.for("@featurevisor/schemas/internals");
  * const s = createSchemas(f)
  * const result = s.validate("signUp", input)
  * ```
+ *
+ * The first one made is the one `f.getExtension("schemas")` finds, and what
+ * hooks validate with. On a child it answers with the child's context and
+ * sticky values, and only the child finds it.
  */
 export function createSchemas<
   TSchemas extends object = Record<string, unknown>,
   TVocabularies extends object = Record<string, unknown>,
   TContext extends Context = Context,
->(f: Featurevisor, options: SchemasOptions = {}): Schemas<TSchemas, TVocabularies, TContext> {
+>(
+  f: Featurevisor | FeaturevisorChildInstance,
+  options: SchemasOptions = {},
+): Schemas<TSchemas, TVocabularies, TContext> {
+  return createInstance(f, options, options.register !== false) as Schemas<any, any, any>;
+}
+
+function createInstance(
+  f: Featurevisor | FeaturevisorChildInstance,
+  options: SchemasOptions,
+  register?: boolean,
+): Schemas {
   const store = getStore(f);
   const unsubscribes = new Set<() => void>();
   const listenTo =
@@ -94,13 +109,13 @@ export function createSchemas<
   const internals: SchemasInternals = {
     createHandle: (key, getOptions, wrapCheck, scope) =>
       new SchemaHandleImpl(shared, key, getOptions, [], wrapCheck, undefined, scope),
-    subscribe: listenTo(["datafile_set", ...CONTEXT_EVENTS]),
+    subscribe: listen,
     version: (key) => store.contextualVersion(key),
     followsContext: (key) => store.followsContext(key),
     expectSchema: (key) => {
       const report = () => {
         // Before the first datafile, a form is waiting and nothing is missing yet.
-        if (f.getRevision() !== NO_REVISION && !store.entry(key)) store.reportMissing(key);
+        if (store.api.getRevision() !== NO_REVISION && !store.entry(key)) store.reportMissing(key);
       };
       report();
       return listenToDatafiles(report);
@@ -126,7 +141,17 @@ export function createSchemas<
     [INTERNALS]: internals,
   };
 
-  return schemas as unknown as Schemas<TSchemas, TVocabularies>;
+  if (register) {
+    unsubscribes.add(
+      store.api.registerExtension("schemas", schemas, {
+        child: "parent" in f ? f : undefined,
+        replace: options.register,
+        forChild: (child) => createInstance(child, options),
+      }),
+    );
+  }
+
+  return schemas as unknown as Schemas;
 }
 
 /** The internals of an instance made by `createSchemas`. */

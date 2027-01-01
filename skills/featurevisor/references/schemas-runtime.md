@@ -62,6 +62,8 @@ if (result.issues) {
 ```
 
 - Name the instance `s`, as the SDK instance is `f`.
+- **Create it once**, in the file that creates `f`, with its `messages` and `translate`. Everywhere else, `f.getExtension('schemas')` finds it, or gives `undefined` where none was created, and so do the React hooks. A second one leaves the first in place, and the SDK warns with `duplicate_extension` once somebody asks. Give a second one `register: false`, or `register: true` to the one others should find.
+- **On a server**, ask the request's child: `f.spawn({ userId }).getExtension('schemas')` has the same options and answers with the child's context and sticky values. It compiles no schema again. `createSchemas(child, options)` gives one request options of its own.
 - `validate` returns `{ value }`, what was checked, or `{ issues }`. The value is the input itself unless the schema leaves out or trims part of it, as [What people enter](#what-people-enter) says, and the input never changes. It never coerces, fills defaults or strips keys the schema allows. `isValid` returns a boolean. `parse` returns that value or throws a `SchemaError`, whose `flattened` holds the issues by field.
 - Each takes a context as a third argument, merged over the instance's, for conditions, checks in code and messages.
 - Every call reads the datafile the SDK has now, so a new datafile takes effect at the next validation.
@@ -120,6 +122,7 @@ annotations:
 
 - In the schema, `messages` beside an object's `properties` words its fields, keyed by field and then by issue code, and `messages` beside any node words its own issues. Templates fill params, such as `Use at least {minLength} characters` or `{title} is required`. Without a message, a field with a `title` words its own issues, such as `Email address is required.`, and one without a title names its path, such as `Value at "email" is required.`, so give every field people fill in a short title first and word only what needs more.
 - In the application, `createSchemas(f, { messages, translate })` words every schema, and `translate` translates each issue. `s.get(key, { messages })` words one form.
+- `translate: (issue, { context }) => ...` gets the context, so read the language from it, such as `context.locale`. A child then words issues in its person's language, and in React `f.setContext({ locale })` or a `FeaturevisorScope` with a `locale` words what is on screen again, asking no check in code again that does not read the context.
 - Write text in English first. When the application translates, titles, choices' titles and messages can be keys its own translation system turns into text, so Featurevisor never holds translations. A project writes every message as text or every one as a key, never some of each: validation fills `{placeholders}` and hands a key to `translate` unchanged.
 - An option source's `enum` issue names no list, so a wording that fills in `{options}` or `{titles}` is passed over for the next one, down to the default.
 - A check in code's own message wins, then the form's, then the schema's, then the application's, then the English default.
@@ -361,8 +364,8 @@ Only `@featurevisor/schemas` reads the sections above for now, with `exclusiveMi
 
 - `formAction(handle, fn, { context, omit })` turns a handle into a server action that reads form data, validates it and answers with the issues by field, or runs `fn` with what was checked. The action takes `(previous, formData)`, as `useActionState` passes them, or `formData` alone, as a plain `<form action>` passes it. `initialFormState` is the state before the first submit, and `omit` keeps fields such as a password out of what a failed submit sends back.
 - `fromFormData` reads `true` for `on` or `true` and `false` for `false`, other text staying text. Unchecked boxes read as `false`, and required lists with nothing chosen as `[]`, at every depth, inside objects no input names too, though an optional object is filled in only when that is all it requires. An entry whose index is not below the number of entries read is dropped, so one field cannot build a huge list.
-- A tRPC or Hono router validates with the instance's context. Once rules read who is asking, such as a `plan`, validate in the handler with the request's context instead.
-- `@featurevisor/schemas-react`, a package of its own, has `useSchema(key, options)`, which renders again when a new datafile changes the schema or what its conditions read, and when the context changes if its rules read it, `useValidation(handle, value, options)`, such as `useSchema`'s handle or a field's, which aborts the request of an older value through the check's `signal`, `useSearch(handle, query, { debounce, minLength })` for an option source's suggestions as `{ options, searching, error }`, and an optional `SchemasProvider`. Under a `FeaturevisorProvider` they need nothing more, and inside a `FeaturevisorScope` they validate with the scope's context ([sdk-react.md](sdk-react.md)).
+- A tRPC or Hono router validates with the instance's context. Once rules read who is asking, such as a `plan`, validate in the handler with the request's child or context instead.
+- `@featurevisor/schemas-react`, a package of its own, has `useSchema(key, options)`, which renders again when a new datafile changes the schema or what its conditions read, and when the context changes if its rules read it, `useValidation(handle, value, options)`, such as `useSchema`'s handle or a field's, which aborts the request of an older value through the check's `signal`, `useSearch(handle, query, { debounce, minLength })` for an option source's suggestions as `{ options, searching, error }`. They use the instance `createSchemas(f, options)` made for the `FeaturevisorProvider` above them, so there is no provider of their own, and without one they validate with the schemas' own words. Inside a `FeaturevisorScope` they validate with the scope's context ([sdk-react.md](sdk-react.md)).
 - One `useSchema` handle with checks serves one stream of values, letting the latest validation win, so validate a batch with `useSchemas().get(key, options)`. `useSchemas()` is the instance itself and ignores `FeaturevisorScope`, so pass it `useScopeContext()` when the scope matters. The handle is a new object when the schema's rules, or the context they read, change, and the same one until then, so it works in an effect's dependencies, in `memo` and under the React Compiler. `hash` is `undefined` until the datafile has the schema, so render a form once it is there, or its defaults start empty.
 
 ## Rendering a form
@@ -385,7 +388,7 @@ Only `@featurevisor/schemas` reads the sections above for now, with `exclusiveMi
 npx featurevisor generate-code --language typescript --out-dir src/featurevisor --target web --schemas --react
 ```
 
-`--schemas` adds a typed `createSchemas`, so a wrong key, field path, annotation or choice is a type error, and `--react` adds typed hooks ([code-generation.md](code-generation.md)).
+`--schemas` adds a typed `createSchemas`, and `getSchemas(f)` for `f.getExtension('schemas')` with the same types, so a wrong key, field path, annotation or choice is a type error, and `--react` adds typed hooks ([code-generation.md](code-generation.md)).
 
 ## Testing
 

@@ -17,7 +17,7 @@ const packages = [
     name: "@featurevisor/sdk",
     entry: path.join(rootDir, "packages/sdk/src/index.ts"),
     fileName: "featurevisor-sdk",
-    budget: 18_850,
+    budget: 19_800,
     external: [],
   },
   {
@@ -87,7 +87,7 @@ const packages = [
     entry: path.join(rootDir, "packages/schemas-react/src/index.tsx"),
     fileName: "featurevisor-schemas-react",
     // The hooks alone, since applications install @featurevisor/schemas beside them.
-    budget: 7_300,
+    budget: 6_700,
     external: [
       "react",
       "react-dom",
@@ -103,7 +103,7 @@ const packages = [
     fileName: "featurevisor-openfeature-provider-web",
     // Bundles the SDK, so it keeps the SDK's own headroom: the SDK can grow to its
     // budget before this one fails.
-    budget: 26_650,
+    budget: 27_600,
     external: [
       // "@openfeature/web-sdk"
     ],

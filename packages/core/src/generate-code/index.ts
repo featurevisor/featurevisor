@@ -125,7 +125,7 @@ export const generateCodePlugin: Plugin = {
       command:
         "generate-code --language typescript --out-dir src/generated --target web --schemas --react",
       description:
-        "Also generate a typed createSchemas and typed schema hooks for @featurevisor/schemas",
+        "Also generate a typed createSchemas and getSchemas, and typed schema hooks, for @featurevisor/schemas",
     },
   ],
 };

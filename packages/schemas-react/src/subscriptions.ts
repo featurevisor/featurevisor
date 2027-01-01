@@ -1,13 +1,16 @@
 // What the hooks listen to, and render again for.
 
 import * as React from "react";
-import type { Featurevisor } from "@featurevisor/sdk";
+import type { Featurevisor, FeaturevisorChildInstance } from "@featurevisor/sdk";
 import type { Context } from "@featurevisor/types";
 import { getInternals, type SchemaHandleImpl } from "@featurevisor/schemas/internal";
 import type { Schemas } from "@featurevisor/schemas";
 
 import { valueKey } from "./keys.js";
 import { HookHandle } from "./hookHandle.js";
+
+/** What the hooks follow: an SDK instance, or a child of one. */
+type Sdk = Featurevisor | FeaturevisorChildInstance;
 
 const { useSyncExternalStore } = React as Partial<typeof React>;
 
@@ -39,9 +42,9 @@ export function useStore<T>(
 }
 
 /** Listens to an SDK instance's context, one function per instance. */
-const contextListeners = new WeakMap<Featurevisor, (listener: () => void) => () => void>();
+const contextListeners = new WeakMap<Sdk, (listener: () => void) => () => void>();
 
-function listenToContext(sdk: Featurevisor): (listener: () => void) => () => void {
+function listenToContext(sdk: Sdk): (listener: () => void) => () => void {
   let listen = contextListeners.get(sdk);
   if (!listen) {
     listen = (listener) => sdk.on("context_set", () => listener());
@@ -64,7 +67,7 @@ function contextKeyOf(context: Context): string {
  * so the hook renders again when it changes: checks and sources read it, and
  * messages can.
  */
-export function useInstanceContext(sdk: Featurevisor, follow: boolean): string {
+export function useInstanceContext(sdk: Sdk, follow: boolean): string {
   return useStore(listenToContext(sdk), () => (follow ? contextKeyOf(sdk.getContext()) : ""), sdk);
 }
 
@@ -77,11 +80,11 @@ export function useSchemaVersion(schemas: Schemas<any, any>, key: string): unkno
 
 /**
  * The SDK instance behind a handle, and its schema's version, as
- * `useSchemaVersion` follows it. It is the handle's own, since a provider can
- * be given schemas of another instance than the one around it.
+ * `useSchemaVersion` follows it. It is the handle's own, since a handle can be
+ * another instance's than the one the provider around it has.
  */
 export function useOrigin(handle: SchemaHandleImpl | HookHandle): {
-  sdk: Featurevisor;
+  sdk: Sdk;
   version: unknown;
 } {
   const { sdk, listen, version } = (handle instanceof HookHandle ? handle.inner : handle).origin;

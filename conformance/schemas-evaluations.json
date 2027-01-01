@@ -1,6 +1,6 @@
 {
   "kind": "featurevisor.schemas-evaluations",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "datafile": {
     "schemaVersion": "4",
     "revision": "1",
@@ -177,6 +177,35 @@
             ],
             "path": "phone",
             "message": "Give a phone number or an email"
+          }
+        ]
+      },
+      "seats": {
+        "hash": "s5",
+        "type": "object",
+        "properties": {
+          "seats": {
+            "type": "integer",
+            "maximum": 1
+          }
+        },
+        "mutations": [
+          {
+            "key": "paid",
+            "conditions": [
+              {
+                "attribute": "plan",
+                "operator": "equals",
+                "value": "paid"
+              }
+            ],
+            "operations": [
+              {
+                "op": "set",
+                "path": ["properties", "seats", "maximum"],
+                "value": 10
+              }
+            ]
           }
         ]
       }
@@ -452,6 +481,94 @@
                 "refine": "contactMissing"
               }
             ]
+          }
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "a child's validation is observed with its context, and what it reads with its sticky values",
+      "schema": "checkout",
+      "value": {
+        "email": "ada@example.com"
+      },
+      "child": {
+        "context": {
+          "plan": "free"
+        },
+        "stickyFeatures": {
+          "beta": {
+            "enabled": false
+          }
+        }
+      },
+      "issues": [],
+      "observations": [
+        {
+          "type": "flag",
+          "key": "beta",
+          "source": "dependency",
+          "reason": "sticky",
+          "value": false,
+          "context": {
+            "userId": "user-1",
+            "plan": "free"
+          }
+        },
+        {
+          "type": "schema",
+          "key": "checkout",
+          "source": "application",
+          "reason": "valid",
+          "value": {
+            "valid": true,
+            "hash": "s2",
+            "issues": []
+          },
+          "context": {
+            "userId": "user-1",
+            "plan": "free"
+          }
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "name": "beforeEvaluation answers over a child's context",
+      "schema": "seats",
+      "value": {
+        "seats": 5
+      },
+      "child": {
+        "context": {
+          "plan": "free"
+        }
+      },
+      "modules": [
+        {
+          "beforeEvaluation": {
+            "type": "schema",
+            "context": {
+              "plan": "paid"
+            }
+          }
+        }
+      ],
+      "issues": [],
+      "observations": [
+        {
+          "type": "schema",
+          "key": "seats",
+          "source": "application",
+          "reason": "valid",
+          "value": {
+            "valid": true,
+            "hash": "s5",
+            "issues": []
+          },
+          "context": {
+            "userId": "user-1",
+            "plan": "paid"
           }
         }
       ],

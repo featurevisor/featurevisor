@@ -13,7 +13,7 @@ import { shapeOf } from "./keys.js";
 import { useCommitEffect, useLayoutEffect } from "./effects.js";
 import { createLasting, HookHandle } from "./hookHandle.js";
 import { useStore, useSchemaVersion } from "./subscriptions.js";
-import { useSchemas } from "./provider.js";
+import { useSchemas } from "./useSchemas.js";
 
 /** `T` as written, never inferred from where it is used, so options never type the schema. */
 type Uninferred<T> = [T][T extends unknown ? 0 : never];

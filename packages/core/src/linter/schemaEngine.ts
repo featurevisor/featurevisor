@@ -12,6 +12,8 @@ const NODE = "\u0000node";
 
 interface Engine {
   entries: Record<string, unknown>;
+  /** Counts the nodes checked, each of which goes under the same key. */
+  generation: number;
   s: Schemas;
 }
 
@@ -57,6 +59,7 @@ function engineFor(schemasByKey: Record<string, Schema>): Engine {
   const existing = engines.get(schemasByKey);
   if (existing) return existing;
   const entries: Record<string, unknown> = {};
+  const engine = { entries, generation: 0 } as Engine;
   for (const key of Object.keys(schemasByKey)) entries[key] = forEngine(schemasByKey[key]);
   const getEntry = (section: string, key: string) =>
     section === "schemas" && hasOwn(entries, key) ? entries[key] : undefined;
@@ -64,6 +67,7 @@ function engineFor(schemasByKey: Record<string, Schema>): Engine {
   const scopeFor = (request: { context?: Record<string, unknown> }) => ({
     context: request.context || {},
     matchConditions: () => false,
+    read: () => undefined,
   });
   const api = {
     getEntry,
@@ -76,6 +80,9 @@ function engineFor(schemasByKey: Record<string, Schema>): Engine {
     read: (request: { context?: Record<string, unknown> }, callback: (scope: unknown) => unknown) =>
       callback(scopeFor(request)),
     getRevision: () => "lint",
+    getGeneration: () => engine.generation,
+    findUnsupportedCondition: () => undefined,
+    registerExtension: () => () => {},
     reportDiagnostic: () => {},
   } as unknown as FeaturevisorModuleApi;
   const f = {
@@ -83,10 +90,9 @@ function engineFor(schemasByKey: Record<string, Schema>): Engine {
     on: () => () => {},
     getContext: () => ({}),
   } as unknown as Featurevisor;
-  const s = createSchemas(f);
+  engine.s = createSchemas(f);
   // Lint holds what a file writes to the rules, as it is written. How input is read is a form's.
-  getInternals(s).readAsWritten();
-  const engine = { entries, s };
+  getInternals(engine.s).readAsWritten();
   engines.set(schemasByKey, engine);
   return engine;
 }
@@ -103,6 +109,7 @@ export function validatesWithEngine(
 ): boolean {
   const engine = engineFor(schemasByKey);
   engine.entries[NODE] = forEngine(node);
+  engine.generation++;
   try {
     return engine.s.isValid(NODE, value) === true;
   } finally {

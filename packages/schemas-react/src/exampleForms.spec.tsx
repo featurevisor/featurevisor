@@ -11,9 +11,8 @@ import * as path from "path";
 import * as React from "react";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { createFeaturevisor } from "@featurevisor/sdk";
-import { FeaturevisorProvider } from "@featurevisor/react";
-
-import { SchemasProvider } from "./index";
+import { FeaturevisorProvider, FeaturevisorScope } from "@featurevisor/react";
+import { createSchemas } from "@featurevisor/schemas";
 
 const root = path.resolve(__dirname, "../../..");
 const example = path.join(root, "examples/example-forms");
@@ -76,21 +75,26 @@ const pass = async (milliseconds = 10) => {
 /** Longer than the pause before a draft is kept. */
 const PAUSE = 900;
 
-const instance = () => createFeaturevisor({ datafile, context, logLevel: "fatal" });
+function instance() {
+  const { t } = shop("i18n.js");
+  const f = createFeaturevisor({ datafile, context, logLevel: "fatal" });
+  createSchemas(f, {
+    messages: { required: "errors.required" },
+    translate: (issue, { context: { locale } }) =>
+      t(locale, issue.message, {
+        ...issue.params,
+        title: issue.params.title && t(locale, issue.params.title),
+      }),
+  });
+  return f;
+}
 
 function within(child: React.ReactNode, f = instance(), locale = "en-GB") {
-  const { LocaleContext, t } = shop("i18n.js");
-  const translate = (issue: any) =>
-    t(locale, issue.message, {
-      ...issue.params,
-      title: issue.params.title && t(locale, issue.params.title),
-    });
+  const { LocaleContext } = shop("i18n.js");
   return (
     <FeaturevisorProvider instance={f}>
       <LocaleContext.Provider value={locale}>
-        <SchemasProvider messages={{ required: "errors.required" }} translate={translate}>
-          {child}
-        </SchemasProvider>
+        <FeaturevisorScope context={{ locale }}>{child}</FeaturevisorScope>
       </LocaleContext.Provider>
     </FeaturevisorProvider>
   );

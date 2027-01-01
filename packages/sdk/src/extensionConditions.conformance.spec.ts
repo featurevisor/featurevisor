@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { Context, DatafileContent } from "@featurevisor/types";
 
 import { createFeaturevisor } from "./index";
-import type { FeaturevisorModuleApi, PackageRead } from "./modules";
+import type { FeaturevisorModuleApi, ExtensionRead } from "./modules";
 
 interface Report {
   entityType: string;
@@ -37,10 +37,10 @@ interface Case {
   calls?: Call[];
 }
 
-/** One value a package's evaluation reads: what it gives, or that it has none. */
+/** One value an extension's evaluation reads: what it gives, or that it has none. */
 interface Read {
   name: string;
-  source: PackageRead;
+  source: ExtensionRead;
   context?: Context;
   module?: { context: Context };
   expected?: unknown;
@@ -50,7 +50,7 @@ interface Read {
 }
 
 const fixture = JSON.parse(
-  readFileSync(resolve(__dirname, "../../../conformance/sdk-package-conditions.json"), "utf8"),
+  readFileSync(resolve(__dirname, "../../../conformance/sdk-extension-conditions.json"), "utf8"),
 ) as {
   kind: string;
   schemaVersion: number;
@@ -60,9 +60,9 @@ const fixture = JSON.parse(
   reads: Read[];
 };
 
-describe("portable package conditions", () => {
+describe("portable extension conditions", () => {
   test("is the version this runner knows", () => {
-    expect(fixture.kind).toBe("featurevisor.sdk-package-conditions");
+    expect(fixture.kind).toBe("featurevisor.sdk-extension-conditions");
     expect(fixture.schemaVersion).toBe(3);
     expect(fixture.cases.length).toBeGreaterThan(0);
   });
@@ -93,7 +93,7 @@ describe("portable package conditions", () => {
         beforeEvaluation: (options) => ({ ...options, context: { ...options.context, ...added } }),
       });
     }
-    f.addModule({ name: "package", setup: (moduleApi) => void (api = moduleApi) });
+    f.addModule({ name: "extension", setup: (moduleApi) => void (api = moduleApi) });
     const input = testCase.input;
     // An absent key reads as nothing, which differs from null.
     const read = (path: string) =>
@@ -106,12 +106,12 @@ describe("portable package conditions", () => {
       );
 
     if (!testCase.calls) {
-      // Twice, so a cached answer is the answer, each in a package evaluation as a package makes one.
+      // Twice, so a cached answer is the answer, each in an extension evaluation as an extension makes one.
       for (let attempt = 0; attempt < 2; attempt++)
         expect(match(given, "subject", input ? ["input"] : [])).toBe(testCase.expected);
       expect(reports).toEqual(testCase.reports || []);
     } else {
-      // One conditions object the package keeps and changes, as a package holding its own may.
+      // One conditions object the extension keeps and changes, as an extension holding its own may.
       const conditions = JSON.parse(JSON.stringify(testCase.conditions));
       for (const call of testCase.calls) {
         for (const { path, value } of call.patch || []) {
@@ -153,7 +153,7 @@ describe("portable package conditions", () => {
         }),
       });
     let api: FeaturevisorModuleApi | undefined;
-    f.addModule({ name: "package", setup: (moduleApi) => void (api = moduleApi) });
+    f.addModule({ name: "extension", setup: (moduleApi) => void (api = moduleApi) });
     const read = () =>
       api!.read({ type: "schema", key: "subject", context: context || {} }, (scope) =>
         scope.read(source),

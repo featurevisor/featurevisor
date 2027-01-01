@@ -141,7 +141,7 @@ export interface Evaluation {
 }
 
 /**
- * Readers for kinds of condition leaf a package answers itself, such as
+ * Readers for kinds of condition leaf an extension answers itself, such as
  * `input`: each gets the leaf's path and returns the value to compare. A
  * leaf's `valueFrom`, such as `{ input: "password" }`, is read the same way.
  */
@@ -149,7 +149,7 @@ export type ConditionReaders = Readonly<Record<string, (path: string) => unknown
 
 export interface EvaluateDependencies {
   context: Context;
-  /** Readers for leaves only a package can answer, such as `{ input: "country", ... }`. */
+  /** Readers for leaves only an extension can answer, such as `{ input: "country", ... }`. */
   readers?: ConditionReaders;
   /** Immediate requester for an internal dependency, absent on application calls. */
   dependencyOf?: DependencyOf;

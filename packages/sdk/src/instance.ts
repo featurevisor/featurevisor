@@ -28,10 +28,10 @@ import type {
   FeaturevisorModuleApi,
   FeaturevisorModuleUnsubscribe,
   ObserveEvaluationOptions,
-  PackageAnswer,
-  PackageEvaluation,
-  PackageEvaluationRequest,
-  PackageEvaluationScope,
+  ExtensionAnswer,
+  ExtensionEvaluation,
+  ExtensionEvaluationRequest,
+  ExtensionEvaluationScope,
 } from "./modules.js";
 import { evaluateWithModules, beforeEvaluation, afterEvaluation, withDefault } from "./evaluate.js";
 import type {
@@ -41,6 +41,13 @@ import type {
   VariableEvaluateOptions,
 } from "./evaluate.js";
 import { FeaturevisorChildInstance } from "./child.js";
+import {
+  findExtension,
+  holdExtension,
+  type FeaturevisorExtensionName,
+  type FeaturevisorExtensions,
+  type HeldExtensions,
+} from "./extensions.js";
 import { applyVariableOperations, copyVariableObject } from "./mutations.js";
 import type {
   ContextSetEventDetails,
@@ -135,7 +142,7 @@ export function getRequiredVariableValueAtPath(
 
 /**
  * Whether a module takes part in evaluations. A frozen module without hooks,
- * as packages add, can never gain one, so it costs evaluations nothing. Any
+ * as extensions add, can never gain one, so it costs evaluations nothing. Any
  * other module may set a hook after it is added, and takes part as before.
  */
 function takesPartInEvaluations(module: FeaturevisorModule): boolean {
@@ -194,7 +201,7 @@ function isSection(value: unknown): value is Section {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Throws a package evaluation's kept failure, if it has one. */
+/** Throws an extension evaluation's kept failure, if it has one. */
 function throwFailure(failure: { error: unknown } | undefined): void {
   if (failure) throw failure.error;
 }
@@ -382,7 +389,7 @@ type InstanceEvaluationDataProvider = EvaluateDependencies["datafile"];
 /**
  * Whether conditions read attributes alone, so they are answered without the dependency
  * session. A comparison of an attribute reads attributes alone unless its other side reads a
- * variable or a feature. A leaf of another kind, such as a package's `input`, is answered in
+ * variable or a feature. A leaf of another kind, such as an extension's `input`, is answered in
  * matchConditions, and a group whose value is not a list matches nothing, as matchGroup
  * answers it.
  */
@@ -427,8 +434,8 @@ function ownAttributesAlone(conditions: Conditions): boolean {
   return alone;
 }
 
-/** A package's conditions, parsed once when given as text, and what their shape says. */
-interface PackageCheck {
+/** An extension's conditions, parsed once when given as text, and what their shape says. */
+interface ExtensionCheck {
   conditions: Conditions;
   /** The construct found without readers, or undefined when every set of readers knows all. */
   found: string | undefined;
@@ -438,12 +445,19 @@ interface PackageCheck {
   byNames?: Record<string, string>;
 }
 
-function checkPackageConditions(conditions: Conditions): PackageCheck {
+function checkExtensionConditions(conditions: Conditions): ExtensionCheck {
   return {
     conditions,
     found: findUnsupportedCondition(conditions),
     alone: readsAttributesAlone(conditions),
   };
+}
+
+/** What a child lends the SDK, for an extension's evaluations to be the child's. */
+interface ChildAccess {
+  evaluationGeneration: number;
+  getChildContext(context?: Context): Context;
+  getChildOptions(): InternalOverrideOptions;
 }
 
 export class Featurevisor {
@@ -461,24 +475,24 @@ export class Featurevisor {
   private evaluationGeneration = 0;
   private regexCache: Record<string, RegExp> = {};
   /**
-   * A package's conditions as Core writes them, JSON text, parsed and checked once per text
+   * An extension's conditions as Core writes them, JSON text, parsed and checked once per text
    * for the current datafile, at most 1,000 texts before starting over.
    */
-  private packageTexts: Record<string, PackageCheck> = createLookup();
-  private packageTextCount = 0;
+  private extensionTexts: Record<string, ExtensionCheck> = createLookup();
+  private extensionTextCount = 0;
   /**
-   * A package's conditions given as objects, the 32 used last, newest last, with what their
+   * An extension's conditions given as objects, the 32 used last, newest last, with what their
    * shape says. Values are always read as they are now. Without a WeakMap the SDK cannot key
-   * on any object, so it compares the few a package uses again and again.
+   * on any object, so it compares the few an extension uses again and again.
    */
-  private packageObjects: object[] = [];
-  private packageObjectChecks: PackageCheck[] = [];
+  private extensionObjects: object[] = [];
+  private extensionObjectChecks: ExtensionCheck[] = [];
   /**
-   * Constructs reported for a package's conditions, once per entry, set of readers and
+   * Constructs reported for an extension's conditions, once per entry, set of readers and
    * construct, at most 1,000 before starting over.
    */
-  private packageReports: Record<string, 1> = createLookup();
-  private packageReportCount = 0;
+  private extensionReports: Record<string, 1> = createLookup();
+  private extensionReportCount = 0;
   /** Every added module, in the order added. */
   private registeredModules: FeaturevisorModule[] = [];
   /** The added modules with evaluation hooks, which evaluations iterate. */
@@ -493,6 +507,8 @@ export class Featurevisor {
   private failedObservers: FeaturevisorModule[] = [];
   private moduleDiagnosticSubscriptions: FeaturevisorModuleDiagnosticSubscription[] = [];
   private listeners: Listeners = {};
+  /** The extension each name finds, as `getExtension` gives it. */
+  private extensions?: HeldExtensions;
   private closed = false;
 
   constructor(options: FeaturevisorOptions) {
@@ -565,16 +581,16 @@ export class Featurevisor {
       this.regexCache = {};
       // An observer that threw is reported again for the next revision.
       if (this.failedObservers.length) this.failedObservers = [];
-      // Package memories start over with the datafile, built anew only once used.
-      if (this.packageTextCount) {
-        this.packageTexts = createLookup();
-        this.packageTextCount = 0;
+      // Extension memories start over with the datafile, built anew only once used.
+      if (this.extensionTextCount) {
+        this.extensionTexts = createLookup();
+        this.extensionTextCount = 0;
       }
-      this.packageObjects.length = 0;
-      this.packageObjectChecks.length = 0;
-      if (this.packageReportCount) {
-        this.packageReports = createLookup();
-        this.packageReportCount = 0;
+      this.extensionObjects.length = 0;
+      this.extensionObjectChecks.length = 0;
+      if (this.extensionReportCount) {
+        this.extensionReports = createLookup();
+        this.extensionReportCount = 0;
       }
 
       // Report after storage so callbacks can read the newly accepted datafile.
@@ -911,7 +927,7 @@ export class Featurevisor {
           .variationValue === conditions.variation
       );
     }
-    // A leaf only a package knows, such as `input`, is read through the package's reader.
+    // A leaf only an extension knows, such as `input`, is read through the extension's reader.
     const readers = dependencies.readers;
     // The unknown check leaves one reader's key per leaf, so walking the readers finds it.
     let kind: string | undefined;
@@ -928,7 +944,7 @@ export class Featurevisor {
     );
   }
 
-  /** A leaf a package's reader answers, compared with a value or what its `valueFrom` reads. */
+  /** A leaf an extension's reader answers, compared with a value or what its `valueFrom` reads. */
   private matchReaders(
     leaf: Record<string, never>,
     kind: string,
@@ -955,7 +971,7 @@ export class Featurevisor {
         leaf as never,
         this.reportDiagnostic,
       );
-    // Two of a package's reads keep the answers they have had since 4.14. A pattern read from
+    // Two of an extension's reads keep the answers they have had since 4.14. A pattern read from
     // a value is one nobody reviewed, so it never runs.
     if (/atches$/.test(leaf.operator)) return false;
     return valueIsMatched(
@@ -966,7 +982,7 @@ export class Featurevisor {
   }
 
   /**
-   * What one side of a comparison reads: an attribute from the context, a key a package's
+   * What one side of a comparison reads: an attribute from the context, a key an extension's
    * reader answers, or a global or feature's variable through the dependency session, with its
    * path. A variable with no value reads as missing.
    */
@@ -1138,7 +1154,7 @@ export class Featurevisor {
    * evaluation that asked for it.
    */
   private observe(
-    evaluation: Evaluation | PackageEvaluation,
+    evaluation: Evaluation | ExtensionEvaluation,
     context: Context,
     reached: { dependencyOf?: unknown; bulk?: true },
   ): void {
@@ -1379,7 +1395,9 @@ export class Featurevisor {
 
     return {
       getRevision: () => this.getRevision(),
-      getGeneration: () => this.evaluationGeneration,
+      getGeneration: (child) =>
+        this.evaluationGeneration +
+        (child ? (child as unknown as ChildAccess).evaluationGeneration : 0),
       onDiagnostic,
       reportDiagnostic,
       track,
@@ -1392,8 +1410,8 @@ export class Featurevisor {
         return entries ? Object.keys(entries) : [];
       },
       evaluate: (request, callback) =>
-        this.evaluatePackage(request, callback as never, true) as never,
-      read: (request, callback) => this.evaluatePackage(request, callback, false) as never,
+        this.evaluateExtension(request, callback as never, true) as never,
+      read: (request, callback) => this.evaluateExtension(request, callback, false) as never,
       findUnsupportedCondition: (conditions, options = {}) => {
         // Text that is no JSON, such as a segment key, is a construct every SDK knows.
         const parsed =
@@ -1405,38 +1423,54 @@ export class Featurevisor {
           : undefined;
       },
       matchConditions: (conditions, context, options = {}) => {
-        const type = options.type || module.name || "package";
+        const type = options.type || module.name || "extension";
         // A session opens when a leaf first reads a dependency, and ends with this call.
-        const dependencies = this.getEvaluationDependencies(
-          context,
-          {},
-          { type, key: options.key, readers: options.readers },
-        );
+        const dependencies = this.getExtensionDependencies(context, options.child, {
+          type,
+          key: options.key,
+          readers: options.readers,
+        });
         try {
-          return this.matchPackageConditions(conditions, dependencies, type, options.key);
+          return this.matchExtensionConditions(conditions, dependencies, type, options.key);
         } finally {
           endEvaluation(dependencies as never);
         }
       },
+      registerExtension: (name, instance, options = {}) =>
+        holdExtension(options.child || this, name, instance, options),
     };
   };
 
+  /** What an extension's conditions evaluate with, as the getters of the instance or the child do. */
+  private getExtensionDependencies<T extends { type: DependencyOf["type"] }>(
+    context: Context | undefined,
+    child: FeaturevisorChildInstance | undefined,
+    params: T,
+  ): EvaluateDependencies & T {
+    const access = child as unknown as ChildAccess | undefined;
+    return this.getEvaluationDependencies(
+      access ? access.getChildContext(context) : context || {},
+      access && access.getChildOptions(),
+      params,
+    );
+  }
+
   /**
-   * A package's evaluation of one of its entries, for the module API's `read`,
+   * An extension's evaluation of one of its entries, for the module API's `read`,
    * and for its `evaluate` when `strict` is set. The request's context is
-   * merged over the instance's and every module's `beforeEvaluation` runs in
+   * merged over the instance's, or the child's, and every module's `beforeEvaluation` runs in
    * the evaluation's session, then the callback runs with the scope. `read`
    * returns what the callback returns. `evaluate` keeps the first failure, a module's or a
    * condition's, fails every condition after it, and answers through
    * `afterEvaluation` and `observeEvaluation`, with `error` after any failure.
    */
-  private evaluatePackage<T>(
-    request: PackageEvaluationRequest,
-    callback: (scope: PackageEvaluationScope) => T,
+  private evaluateExtension<T>(
+    request: ExtensionEvaluationRequest,
+    callback: (scope: ExtensionEvaluationScope) => T,
     strict: boolean,
-  ): T | Evaluation | PackageEvaluation {
+  ): T | Evaluation | ExtensionEvaluation {
     const { type, key } = request;
-    let options = this.getEvaluationDependencies(request.context || {}, {}, { type, key });
+    let options = this.getExtensionDependencies(request.context, request.child, { type, key });
     let failure: { error: unknown } | undefined;
     // The modules run in the evaluation's session, as a getter's do. Those
     // without a beforeEvaluation hook are passed over.
@@ -1465,7 +1499,7 @@ export class Featurevisor {
       session ||
       (session = inheritEvaluation(options, Object.assign({}, options) as EvaluateDependencies));
     // Closures, so a callback may destructure them.
-    const scope: PackageEvaluationScope = {
+    const scope: ExtensionEvaluationScope = {
       context: options.context,
       matchConditions: (conditions, matchOptions = {}) => {
         if (failure) throw failure.error;
@@ -1473,7 +1507,7 @@ export class Featurevisor {
         const previous = own.readers;
         own.readers = matchOptions.readers;
         try {
-          return this.matchPackageConditions(conditions, own, type, key, strict);
+          return this.matchExtensionConditions(conditions, own, type, key, strict);
         } catch (error) {
           failure = { error };
           throw error;
@@ -1510,9 +1544,9 @@ export class Featurevisor {
       }
     }
 
-    let evaluation: Evaluation | PackageEvaluation;
+    let evaluation: Evaluation | ExtensionEvaluation;
     try {
-      const answer = (failure ? undefined : callback(scope)) as unknown as PackageAnswer;
+      const answer = (failure ? undefined : callback(scope)) as unknown as ExtensionAnswer;
       // A failure, a module's or a condition's, fails the answer whatever the
       // callback did with it.
       throwFailure(failure);
@@ -1526,7 +1560,7 @@ export class Featurevisor {
           `The callback of evaluate for ${type} "${key}" answered error. Throw the error instead.`,
         );
       evaluation = { type, key, reason: answer.reason, details: answer.details };
-      // Without modules, afterEvaluation leaves a package's evaluation as it is.
+      // Without modules, afterEvaluation leaves an extension's evaluation as it is.
       if (this.modules.length)
         evaluation = afterEvaluation(this.modules, evaluation as never, options as never);
     } catch (error) {
@@ -1535,11 +1569,11 @@ export class Featurevisor {
         key,
         reason: "error",
         error: toError(failure ? failure.error : error),
-      } as PackageEvaluation;
+      } as ExtensionEvaluation;
       this.reportDiagnostic({
         level: "error",
         code: "evaluation_error",
-        message: "Package evaluation failed",
+        message: "Extension evaluation failed",
         originalError: evaluation.error,
         details: { type, key },
       });
@@ -1551,14 +1585,14 @@ export class Featurevisor {
   }
 
   /**
-   * Whether a package's conditions match, for both of the module API's
+   * Whether an extension's conditions match, for both of the module API's
    * matchConditions. Conditions given as text are parsed once per text for the
    * current datafile. Only what parsing changes is kept: conditions given as
    * an object, text that is not JSON, such as a segment key, and text that
    * fails to parse all come back as they are. So text that fails is reported
    * on every call, as before.
    */
-  private matchPackageConditions(
+  private matchExtensionConditions(
     conditions: Conditions | string,
     dependencies: EvaluateDependencies,
     type: string,
@@ -1567,36 +1601,36 @@ export class Featurevisor {
   ): boolean {
     try {
       const readers = dependencies.readers;
-      let check: PackageCheck | undefined;
+      let check: ExtensionCheck | undefined;
       if (typeof conditions === "string") {
-        check = this.packageTexts[conditions];
+        check = this.extensionTexts[conditions];
         if (!check) {
           const parsed = parseConditionsIfStringified(conditions, this.reportDiagnostic);
           // Text that is not JSON, such as a segment key, is matched as it is.
           if (parsed === conditions) return this.conditionsAreMatched(conditions, dependencies);
-          // Text a package makes up at run time cannot grow the cache without bound.
-          if (this.packageTextCount >= 1000) {
-            this.packageTexts = createLookup();
-            this.packageTextCount = 0;
+          // Text an extension makes up at run time cannot grow the cache without bound.
+          if (this.extensionTextCount >= 1000) {
+            this.extensionTexts = createLookup();
+            this.extensionTextCount = 0;
           }
-          this.packageTextCount++;
-          check = this.packageTexts[conditions] = checkPackageConditions(parsed as Conditions);
+          this.extensionTextCount++;
+          check = this.extensionTexts[conditions] = checkExtensionConditions(parsed as Conditions);
         }
       } else if (conditions && typeof conditions === "object") {
-        const objects = this.packageObjects;
+        const objects = this.extensionObjects;
         for (let index = objects.length - 1; index >= 0; index--)
           if (objects[index] === conditions) {
-            check = this.packageObjectChecks[index];
+            check = this.extensionObjectChecks[index];
             break;
           }
         if (!check) {
-          check = checkPackageConditions(conditions);
+          check = checkExtensionConditions(conditions);
           if (objects.length >= 32) {
             objects.shift();
-            this.packageObjectChecks.shift();
+            this.extensionObjectChecks.shift();
           }
           objects.push(conditions);
-          this.packageObjectChecks.push(check);
+          this.extensionObjectChecks.push(check);
         }
       } else return this.conditionsAreMatched(conditions, dependencies);
       // Conditions every set of readers knows answer from what was found. A leaf only a
@@ -1611,7 +1645,7 @@ export class Featurevisor {
         found = known || undefined;
       }
       if (found !== undefined) {
-        this.reportPackageConstruct(found, readers, type, key);
+        this.reportExtensionConstruct(found, readers, type, key);
         return false;
       }
       // Conditions parsed from text are the SDK's own, so what their shape says is kept on them.
@@ -1633,12 +1667,12 @@ export class Featurevisor {
   }
 
   /**
-   * Reports a construct in a package's conditions that neither this SDK nor the package's
+   * Reports a construct in an extension's conditions that neither this SDK nor the extension's
    * readers know, once per entry, set of readers and construct, so the same construct in
    * several conditions of one entry reports once. Objects carry no identity the SDK keeps
    * without a WeakMap, so it is these, not the conditions, that it remembers.
    */
-  private reportPackageConstruct(
+  private reportExtensionConstruct(
     construct: string,
     readers: EvaluateDependencies["readers"],
     type: string,
@@ -1646,13 +1680,13 @@ export class Featurevisor {
   ): void {
     const names = readers ? Object.keys(readers).sort().join() : "";
     const reported = type + "\n" + key + "\n" + names + "\n" + construct;
-    if (this.packageReports[reported]) return;
-    if (this.packageReportCount >= 1000) {
-      this.packageReports = createLookup();
-      this.packageReportCount = 0;
+    if (this.extensionReports[reported]) return;
+    if (this.extensionReportCount >= 1000) {
+      this.extensionReports = createLookup();
+      this.extensionReportCount = 0;
     }
-    this.packageReportCount++;
-    this.packageReports[reported] = 1;
+    this.extensionReportCount++;
+    this.extensionReports[reported] = 1;
     this.reportDiagnostic(
       unsupportedDiagnostic(type, key, construct, this.datafile.featurevisorVersion),
     );
@@ -1713,6 +1747,17 @@ export class Featurevisor {
   }
 
   /**
+   * The extension with this name, such as `schemas` once `createSchemas` has
+   * made one for this instance, or undefined.
+   */
+  getExtension<TName extends FeaturevisorExtensionName>(
+    name: TName,
+  ): FeaturevisorExtensions[TName] | undefined {
+    const held = findExtension(this, name, this.reportDiagnostic);
+    return held && (held.instance as FeaturevisorExtensions[TName]);
+  }
+
+  /**
    * Flag
    */
   private getEvaluationDependencies<
@@ -1762,7 +1807,7 @@ export class Featurevisor {
     dependencies: EvaluateDependencies,
     borrowed = false,
   ): Evaluation {
-    // A package's entry key and readers stay with the package, so the flag is evaluated as itself.
+    // An extension's entry key and readers stay with the extension, so the flag is evaluated as itself.
     const options = Object.assign({}, dependencies, {
       type,
       featureKey,
@@ -1811,7 +1856,7 @@ export class Featurevisor {
     dependencies: EvaluateDependencies,
     borrowed = false,
   ): VariableValue | null | undefined {
-    // A package's entry key and readers stay with the package, so the variable is evaluated as itself.
+    // An extension's entry key and readers stay with the extension, so the variable is evaluated as itself.
     const options = Object.assign({}, dependencies, {
       type: "variable" as const,
       featureKey: required.feature,

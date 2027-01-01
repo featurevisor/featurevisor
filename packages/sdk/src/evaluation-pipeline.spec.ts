@@ -1,4 +1,8 @@
-import type { EvaluationOptions, FeaturevisorDiagnostic, PackageEvaluationOptions } from "./index";
+import type {
+  EvaluationOptions,
+  FeaturevisorDiagnostic,
+  ExtensionEvaluationOptions,
+} from "./index";
 import { createFeaturevisor } from "./instance";
 import { createDatafile, createFeature } from "./instance.test-fixtures";
 
@@ -71,7 +75,7 @@ describe("shared evaluation plumbing", () => {
   });
 
   it("retains captured feature identity when a bucketing module changes its retained options then throws", () => {
-    let options: EvaluationOptions | PackageEvaluationOptions;
+    let options: EvaluationOptions | ExtensionEvaluationOptions;
     const diagnostics: FeaturevisorDiagnostic[] = [];
     const f = createFeaturevisor({
       datafile: createDatafile({ features: { checkout: createFeature() } }),

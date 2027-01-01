@@ -10,8 +10,11 @@ import {
   FeaturevisorProvider,
   FeaturevisorScope,
   useEveryFlag,
+  useFeaturevisor,
   useFlag,
   useFlags,
+  useRevision,
+  useSdk,
   useSignals,
   useSomeFlag,
   useVariable,
@@ -377,13 +380,51 @@ describe("precise updates in React", () => {
       return null;
     }
     render(
-      <FeaturevisorProvider instance={child as unknown as Featurevisor}>
+      <FeaturevisorProvider instance={child}>
         <Reader />
       </FeaturevisorProvider>,
     );
     expect(seen).toBe(false);
     act(() => child.setContext({ country: "nl" }));
     expect(seen).toBe(true);
+  });
+
+  test("every hook answers for a child, and follows it and its instance's datafile", () => {
+    const { f } = setup();
+    const child = f.spawn(
+      { country: "de" },
+      { stickyFeatures: { wishlist: { enabled: true, variation: "sticky" } } },
+    );
+    let seen: unknown[] = [];
+    function Reader() {
+      const signals = useSignals();
+      const api = useFeaturevisor();
+      seen = [
+        useFlag("checkout"),
+        useFlags(["checkout", "wishlist"])[0],
+        useEveryFlag(["checkout", "wishlist"]),
+        useSomeFlag(["checkout", "wishlist"]),
+        useVariation("wishlist"),
+        useVariable<{ currency: string }>("wishlist", "settings")?.currency,
+        useRevision(),
+        useSource(signals.revision),
+        api.getContext().country,
+        api.isEnabled("checkout"),
+        useSdk() === (child as unknown),
+      ];
+      return null;
+    }
+    render(
+      <FeaturevisorProvider instance={child}>
+        <Reader />
+      </FeaturevisorProvider>,
+    );
+    const before = [false, false, false, true, "sticky", "EUR", "1", "1", "de", false, true];
+    expect(seen).toEqual(before);
+
+    act(() => child.setContext({ country: "nl" }));
+    act(() => void f.setDatafile(datafile("2")));
+    expect(seen).toEqual([true, true, true, true, "sticky", "EUR", "2", "2", "nl", true, true]);
   });
 
   test("useSignals gives the instance's reader, for package hooks", () => {

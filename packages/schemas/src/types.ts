@@ -1,4 +1,4 @@
-import type { PackageEvaluation } from "@featurevisor/sdk";
+import type { ExtensionEvaluation } from "@featurevisor/sdk";
 import type { Context } from "@featurevisor/types";
 
 import type { StandardSchemaV1 } from "./standard.js";
@@ -59,15 +59,18 @@ export interface SchemaEvaluationDetails {
 }
 
 /** A validation of a schema's rules, as modules see it in `afterEvaluation` and `observeEvaluation`. */
-export type SchemaEvaluation = PackageEvaluation<
+export type SchemaEvaluation = ExtensionEvaluation<
   "schema",
   SchemaEvaluationReason,
   SchemaEvaluationDetails
 >;
 
 declare module "@featurevisor/sdk" {
-  interface PackageEvaluations {
+  interface ExtensionEvaluations {
     schema: SchemaEvaluation;
+  }
+  interface FeaturevisorExtensions {
+    schemas: Schemas;
   }
 }
 
@@ -130,6 +133,12 @@ export interface SchemasOptions {
    * is where a key becomes text.
    */
   translate?: (issue: SchemaIssue, info: MessageInfo) => string | undefined;
+  /**
+   * Whether `f.getExtension("schemas")` finds this instance. The first one made
+   * on an SDK instance, or on a child, takes the name while it is free. `true`
+   * takes it from whichever has it, and `false` leaves it alone.
+   */
+  register?: boolean;
 }
 
 /** What a check in code gets besides the value at its path. */
@@ -990,7 +999,7 @@ export interface Schemas<
   keys(): string[];
   /** Whether the current datafile has a schema. */
   has(key: string): key is keyof TSchemas & string;
-  /** Stops listening to the SDK instance. */
+  /** Stops listening to the SDK instance, which no longer finds this one. */
   close(): void;
 }
 

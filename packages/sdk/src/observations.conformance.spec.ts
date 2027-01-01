@@ -112,7 +112,7 @@ function moduleOf(spec: ModuleSpec, index: number): FeaturevisorModule {
   return module;
 }
 
-/** What an observation records: the envelope, the getter's value or the package's details, and context values asked for. */
+/** What an observation records: the envelope, the getter's value or the extension's details, and context values asked for. */
 function observed(
   evaluation: AnyEvaluation,
   source: string,
@@ -165,7 +165,7 @@ function run(testCase: Case) {
   });
   f.addModule(
     Object.freeze({
-      name: "package",
+      name: "extension",
       setup: (moduleApi: FeaturevisorModuleApi) => void (api = moduleApi),
     }),
   );
